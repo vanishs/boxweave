@@ -34,16 +34,6 @@ func PolicySupported(config map[string]string) bool {
 	return config["restricted"] == "true" && (config[DiskPolicyKey] == "managed" || Enabled(config))
 }
 
-func WithOptIn(base api.ProjectPut, observed map[string]string) api.ProjectPut {
-	if !Enabled(observed) {
-		return base
-	}
-	base.Config = maps.Clone(base.Config)
-	base.Config[DiskPolicyKey] = "allow"
-	base.Config[DiskPathsKey] = ViewPrefix
-	return base
-}
-
 // namespace opens only the fixed trusted directories. It deliberately
 // never creates a Box generation or reads a source directory's contents.
 func namespace(root string, create bool) (int, error) {
@@ -297,6 +287,14 @@ func checkedViews(root string, authorize func([]string) error) ([]string, error)
 	return names, nil
 }
 
+func requiredViews(root string, authorize func([]string) error) ([]string, error) {
+	names, err := checkedViews(root, authorize)
+	if err == nil && names == nil {
+		return nil, errors.New("SHARES_NAMESPACE_MISSING")
+	}
+	return names, err
+}
+
 func restoreViews(root string, authorize func([]string) error, required bool) error {
 	names, err := checkedViews(root, authorize)
 	if err != nil {
@@ -326,12 +324,9 @@ func RestoreViews(authorize func([]string) error, required bool) error {
 // A lifecycle service restart is not a native cold boot. Never create
 // missing mounts underneath an already active native controller.
 func VerifyRegisteredViews(authorize func([]string) error) error {
-	names, err := checkedViews(hostlayout.V2SharesDir, authorize)
+	names, err := requiredViews(hostlayout.V2SharesDir, authorize)
 	if err != nil {
 		return err
-	}
-	if names == nil {
-		return errors.New("SHARES_NAMESPACE_MISSING")
 	}
 	for _, name := range names {
 		v, err := ForBox(name)
@@ -349,12 +344,9 @@ func VerifyRegisteredViews(authorize func([]string) error) error {
 // may reconcile children of a verified existing publication, but never
 // creates a missing root under an already running Incus daemon.
 func RecoverRegisteredViews(authorize func([]string) error) error {
-	names, err := checkedViews(hostlayout.V2SharesDir, authorize)
+	names, err := requiredViews(hostlayout.V2SharesDir, authorize)
 	if err != nil {
 		return err
-	}
-	if names == nil {
-		return errors.New("SHARES_NAMESPACE_MISSING")
 	}
 	for _, name := range names {
 		v, err := ForBox(name)

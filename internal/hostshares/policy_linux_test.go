@@ -27,11 +27,7 @@ func TestExactOperatorPolicy(t *testing.T) {
 	c[DiskPolicyKey] = "allow"
 	c[DiskPathsKey] = ViewPrefix
 	if !Enabled(c) || !PolicySupported(c) {
-		t.Fatal("exact opt-in refused")
-	}
-	p := WithOptIn(api.ProjectPut{Config: legacy}, c)
-	if !Enabled(p.Config) || Enabled(legacy) {
-		t.Fatal("operator projection mutated historical policy")
+		t.Fatal("exact default policy refused")
 	}
 	c["restricted"] = "false"
 	if Enabled(c) || PolicySupported(c) {
@@ -203,5 +199,8 @@ func TestRequiredBootNamespace(t *testing.T) {
 	}
 	if err := restoreViews(root, nil, true); err == nil || err.Error() != "SHARES_NAMESPACE_MISSING" {
 		t.Fatal("default Shares absent namespace accepted", err)
+	}
+	if _, err := requiredViews(root, nil); err == nil || err.Error() != "SHARES_NAMESPACE_MISSING" {
+		t.Fatal("missing running default namespace accepted", err)
 	}
 }

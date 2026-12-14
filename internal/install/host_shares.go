@@ -45,35 +45,35 @@ func operationalProject(p api.ProjectPut) api.ProjectPut {
 // A new installation records its default policy in its original fresh review.
 // Historical managed-only installations remain distinct; no MCP request can
 // set policy or supply a Host pathname.
-func initializeHostShares(ctx context.Context, r nativePeerFreshJournalRecord) error {
+func initializeHostShares(ctx context.Context, r nativePeerFreshJournalRecord) (bool, error) {
 	project := r.Project
 	c, err := prepareClient(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	p, tag, err := c.UseProject(project).GetProject(project)
 	if err != nil || p == nil || tag == "" || p.Name != project {
-		return errors.New("SHARES_PROJECT_UNVERIFIED")
+		return false, errors.New("SHARES_PROJECT_UNVERIFIED")
 	}
 	pre, err := scopedForwardPreimageRead(r)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if pre.defaultShares() != hostshares.Enabled(p.Config) {
-		return errors.New("SHARES_DEFAULT_POLICY_UNVERIFIED")
+		return false, errors.New("SHARES_DEFAULT_POLICY_UNVERIFIED")
 	}
 	if hostshares.Enabled(p.Config) {
 		// Forward's sealed witness must not be changed at target startup.
 		// Normal service restart can recover exact journaled child intents,
 		// never recreate a missing root under a running native controller.
 		if CheckForwardFence() != nil {
-			return hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r))
+			return true, hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r))
 		}
-		return hostshares.RecoverRegisteredViews(shareLineageObserver(ctx, r))
+		return true, hostshares.RecoverRegisteredViews(shareLineageObserver(ctx, r))
 	}
 	// Existing managed-only installations do not create a Shares tree.
 	// Do not block ordinary reviewed repair of unrelated Project drift.
-	return nil
+	return false, nil
 }
 
 func prepareCreateShare(c incus.InstanceServer, project string, p scopedCreateNativeProof, inst *api.Instance) (map[string]string, error) {

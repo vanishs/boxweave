@@ -389,6 +389,19 @@ func maintenanceConfig(actual, before, after any) string {
 	return "DRIFT"
 }
 
+// maintenanceProjectConfig uses the recorded endpoint; a live disk grant
+// never changes the expected policy. Verify the fixed namespace only for
+// an exact matching Shares endpoint.
+func maintenanceProjectConfig(actual api.ProjectPut, i MaintenanceInstallation, layout int, verifyNamespace func() error) string {
+	result := maintenanceConfig(actual, i.beforeProject, i.afterProject)
+	if layout == hostlayout.LayoutV2 && i.Mode == "SCOPED_V2" &&
+		hostshares.Enabled(i.afterProject.Config) && result == "AFTER" &&
+		verifyNamespace() != nil {
+		return "UNVERIFIED"
+	}
+	return result
+}
+
 // Native identity observation is independent of controller runtime and
 // network preflight. Do not connect if Incus is inactive (socket activation).
 // Only the exact dedicated Project is queried, plus its pinned bridge/ACLs.
@@ -492,12 +505,7 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 		if i.Preimage.State == "OBSERVED" {
 			// The expected endpoint comes from the immutable preimage and
 			// verified supplemental Forward receipt, not today's live grant.
-			o.ProjectConfig = maintenanceConfig(pr.Writable(), i.beforeProject, i.afterProject)
-			if layout == hostlayout.LayoutV2 && i.Mode == "SCOPED_V2" &&
-				hostshares.Enabled(i.afterProject.Config) && o.ProjectConfig == "AFTER" &&
-				hostshares.VerifyNamespace() != nil {
-				o.ProjectConfig = "UNVERIFIED"
-			}
+			o.ProjectConfig = maintenanceProjectConfig(pr.Writable(), i, layout, hostshares.VerifyNamespace)
 			o.ProfileConfig = maintenanceConfig(pf.Writable(), i.beforeProfile, i.afterProfile)
 		}
 		acls := map[string]api.NetworkACL{}

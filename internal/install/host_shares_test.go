@@ -14,7 +14,7 @@ import (
 func TestOperatorSharePolicyPreservesPreparationHistory(t *testing.T) {
 	before := api.ProjectPut{Config: api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": "incusbr-1001", hostshares.DiskPathsKey: "/home/boxweave"}}
 	baseline := nativePrepareProject(before)
-	actual := hostshares.WithOptIn(baseline, api.ConfigMap{"restricted": "true", hostshares.DiskPolicyKey: "allow", hostshares.DiskPathsKey: hostshares.ViewPrefix})
+	actual := freshSharesProject(before)
 	if !hostshares.Enabled(actual.Config) || !reflect.DeepEqual(operationalProject(actual), actual) {
 		t.Fatal("exact operator grant not recognized")
 	}

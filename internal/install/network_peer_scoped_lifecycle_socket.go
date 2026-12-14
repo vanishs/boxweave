@@ -71,7 +71,8 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return err
 	}
-	if err = initializeHostShares(ctx, r); err != nil {
+	sharesEnabled, err := initializeHostShares(ctx, r)
+	if err != nil {
 		return err
 	}
 	u, err := user.Lookup("boxweave")
@@ -139,13 +140,15 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		}
 		return func() { release(); lifecycleSerial.Unlock() }, nil
 	}
-	watchCtx, cancelWatch := context.WithCancel(ctx)
-	watchDone := make(chan struct{})
-	go func() {
-		defer close(watchDone)
-		hostshares.WatchViews(watchCtx, shareLineageObserver(watchCtx, r), enterWatch)
-	}()
-	defer func() { cancelWatch(); <-watchDone }()
+	if sharesEnabled {
+		watchCtx, cancelWatch := context.WithCancel(ctx)
+		watchDone := make(chan struct{})
+		go func() {
+			defer close(watchDone)
+			hostshares.WatchViews(watchCtx, shareLineageObserver(watchCtx, r), enterWatch)
+		}()
+		defer func() { cancelWatch(); <-watchDone }()
+	}
 	return nativePeerRootServeListener(ctx, ln, uint32(uid), func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 		lifecycleSerial.Lock()
 		defer lifecycleSerial.Unlock()

@@ -25,6 +25,7 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | Connect by SSH, VPN or HTTPS reverse proxy | [SSH forwarding](getting-started/CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh), [private networking](getting-started/CONNECT_MCP.md#private-network--vpn), [HTTPS proxy](getting-started/CONNECT_MCP.md#other-https-reverse-proxies) |
 | Set or change OAuth password/origin, configure and check a client | [OAuth](getting-started/CONNECT_MCP.md#configure-oauth), [client registration](getting-started/CONNECT_MCP.md#register-the-client), [verify and troubleshoot](getting-started/CONNECT_MCP.md#verify-the-connection) |
 | First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
+| Publish trusted Host data to a Box (Layout v2) | [Host Shares](getting-started/HOST_SHARES.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
 | Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
 | Follow concrete tool sequences for Box, Exec, files, Volume and Artifact workflows | [MCP workflow examples](getting-started/MCP_WORKFLOWS.md) |

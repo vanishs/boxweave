@@ -222,7 +222,7 @@ func WatchViews(ctx context.Context, authorize func([]string) error, enter func(
 				lastRaw = raw
 			}
 			err = w.coordinatedStep(ctx, stamps, time.Now(), enter,
-				func() ([]string, error) { return checkedViews(hostlayout.V2SharesDir, authorize) },
+				func() ([]string, error) { return requiredViews(hostlayout.V2SharesDir, authorize) },
 				func(name string, known map[string]identity) error {
 					v, e := ForBox(name)
 					if e != nil {
