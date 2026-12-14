@@ -254,47 +254,66 @@ func TestWatchBackoffAndChangedTopology(t *testing.T) {
 	step := func(at time.Time) {
 		t.Helper()
 		err := w.step(context.Background(), stamps, at,
-			func() ([]string,error) { reads++; return []string{testUUID},nil },
-			func(_ string,_ map[string]identity) error {
+			func() ([]string, error) { reads++; return []string{testUUID}, nil },
+			func(_ string, _ map[string]identity) error {
 				calls++
-				if fail {return errors.New("persistent fault")}
+				if fail {
+					return errors.New("persistent fault")
+				}
 				return nil
-			},nil)
-		if err!=nil { t.Fatal(err) }
+			}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	step(now)
 	step(now.Add(time.Second))
-	step(now.Add(2*time.Second))
-	if calls!=2 || reads!=2 {t.Fatal("persistent failure rescanned before backoff",calls,reads)}
-	stamps = map[string]string{testUUID:"changed"}
-	fail=false
-	step(now.Add(2*time.Second))
-	if calls!=3 || w.generations[testUUID].pending {t.Fatal("new topology did not reset retry")}
+	step(now.Add(2 * time.Second))
+	if calls != 2 || reads != 2 {
+		t.Fatal("persistent failure rescanned before backoff", calls, reads)
+	}
+	stamps = map[string]string{testUUID: "changed"}
+	fail = false
+	step(now.Add(2 * time.Second))
+	if calls != 3 || w.generations[testUUID].pending {
+		t.Fatal("new topology did not reset retry")
+	}
 }
 
 func TestWatchCoordinationDefersWithoutDispatch(t *testing.T) {
-	w:=newViewWatch()
-	now:=time.Now()
-	stamps:=map[string]string{testUUID:"mount"}
-	entered,reads,calls,released:=0,0,0,0
-	mode:="busy"
-	enter:=func()(func(),error) {
+	w := newViewWatch()
+	now := time.Now()
+	stamps := map[string]string{testUUID: "mount"}
+	entered, reads, calls, released := 0, 0, 0, 0
+	mode := "busy"
+	enter := func() (func(), error) {
 		entered++
 		switch mode {
-		case "busy": return nil,nil
-		case "fenced": return nil,errors.New("maintenance fence")
-		default: return func(){released++},nil
+		case "busy":
+			return nil, nil
+		case "fenced":
+			return nil, errors.New("maintenance fence")
+		default:
+			return func() { released++ }, nil
 		}
 	}
-	inventory:=func()([]string,error){reads++;return []string{testUUID},nil}
-	reconcile:=func(string,map[string]identity)error{calls++;return nil}
-	step:=func()error{
-		return w.coordinatedStep(context.Background(),stamps,now,enter,inventory,reconcile,nil)
+	inventory := func() ([]string, error) { reads++; return []string{testUUID}, nil }
+	reconcile := func(string, map[string]identity) error { calls++; return nil }
+	step := func() error {
+		return w.coordinatedStep(context.Background(), stamps, now, enter, inventory, reconcile, nil)
 	}
-	if err:=step();err!=nil||reads!=0||calls!=0 {t.Fatal("busy gate dispatched",err)}
-	mode="fenced"
-	if err:=step();err==nil||reads!=0||calls!=0 {t.Fatal("fenced gate dispatched",err)}
-	mode="open"
-	if err:=step();err!=nil||reads!=1||calls!=1||released!=1 {t.Fatal("deferred work not recovered",err)}
-	if err:=step();err!=nil||entered!=3||reads!=1||calls!=1 {t.Fatal("idle watcher acquired gate",err)}
+	if err := step(); err != nil || reads != 0 || calls != 0 {
+		t.Fatal("busy gate dispatched", err)
+	}
+	mode = "fenced"
+	if err := step(); err == nil || reads != 0 || calls != 0 {
+		t.Fatal("fenced gate dispatched", err)
+	}
+	mode = "open"
+	if err := step(); err != nil || reads != 1 || calls != 1 || released != 1 {
+		t.Fatal("deferred work not recovered", err)
+	}
+	if err := step(); err != nil || entered != 3 || reads != 1 || calls != 1 {
+		t.Fatal("idle watcher acquired gate", err)
+	}
 }
