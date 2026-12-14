@@ -175,7 +175,6 @@ def run_case(root, index, listen, target, abstract=False, fd=False):
 
 def main():
     assert socket.gethostname() == EXPECTED_HOST
-    assert PROJECT not in json.loads(call("project","list","--format=json").stdout)[0].get("name","") # exact absence separately below
     assert all(x["name"] != PROJECT for x in json.loads(call("project","list","--format=json").stdout))
     emit(version=call("version").stdout.strip(), apparmor=pathlib.Path("/proc/self/attr/current").read_text().strip())
     root = pathlib.Path(tempfile.mkdtemp(prefix="bw296-", dir="/run"))
@@ -184,7 +183,12 @@ def main():
         call("project","create",PROJECT,"-c","restricted=true","-c","restricted.devices.proxy=allow")
         created=True
         call("profile","device","add","default","root","disk","pool=default","path=/","--project",PROJECT)
-        call("image","copy","local:"+IMAGE,"local:","--project",IMAGE_PROJECT,"--target-project",PROJECT)
+        with tempfile.TemporaryDirectory(prefix="bw296-image-") as tmp:
+            call("image","export",IMAGE,tmp,"--project",IMAGE_PROJECT)
+            files = sorted(pathlib.Path(tmp).iterdir(), key=lambda p: ("rootfs" in p.name, p.name))
+            assert 1 <= len(files) <= 2 and all(p.is_file() for p in files), files
+            call("image","import",*(str(p) for p in files),"--project",PROJECT)
+            emit(image_import=[p.name for p in files])
         call("launch",IMAGE,BOX,"--project",PROJECT)
         for attempt in range(20):
             if guest("python3","-V",check=False).returncode==0:
@@ -192,7 +196,7 @@ def main():
             time.sleep(1)
         else:
             raise RuntimeError("guest Python unavailable")
-        emit(project=PROJECT, config=json.loads(call("project","show",PROJECT,"--format=json").stdout) if False else call("project","show",PROJECT).stdout, guest_apparmor=guest("cat","/proc/self/attr/current").stdout.strip(), guest_uid_map=guest("cat","/proc/self/uid_map").stdout.strip())
+        emit(project=PROJECT, config=call("project","show",PROJECT).stdout, guest_apparmor=guest("cat","/proc/self/attr/current").stdout.strip(), guest_uid_map=guest("cat","/proc/self/uid_map").stdout.strip())
         for i,(l,t) in enumerate((("tcp","tcp"),("udp","udp"),("unix","unix"),("tcp","unix"),("unix","tcp"),("udp","unix"),("unix","udp"),("tcp","udp"),("udp","tcp"))):
             run_case(root,i,l,t)
         run_case(root,10,"unix","unix",abstract=True)
