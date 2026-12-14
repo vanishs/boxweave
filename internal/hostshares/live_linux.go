@@ -252,13 +252,24 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 	if err != nil {
 		return err
 	}
+	// No child publication is possible without a non-reusable identity.
+	// Older kernels can still use ordinary files in the empty root view.
+	if root.unique == 0 && len(src) == 0 && len(pub) == 0 {
+		clear(known)
+		return nil
+	}
+	journal, err := v.openChildJournal(d, root)
+	if err != nil {
+		return err
+	}
+	defer journal.close()
+	if err = journal.reconcileKnown(src, pub, known); err != nil {
+		return err
+	}
 	remove := map[string]identity{}
 	for rel, id := range pub {
 		s, exists := src[rel]
 		match := exists && sameObject(s, id)
-		if match {
-			known[rel] = id
-		}
 		if withdraw || !match {
 			if known[rel] != id {
 				return errors.New("SHARES_STALE_SUBMOUNT_LINEAGE_UNVERIFIED")
@@ -294,6 +305,10 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		}
 		delete(pub, rel)
 		delete(known, rel)
+		delete(journal.record.Children, rel)
+		if err = journal.store(); err != nil {
+			return err
+		}
 	}
 	if withdraw {
 		return nil
@@ -336,8 +351,15 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 			return err
 		}
 		newID, err := fileIdentity(tree)
-		if err == nil && !sameObject(newID, id) {
+		if err == nil && (!sameObject(newID, id) || newID.unique == 0) {
 			err = errors.New("SHARES_SUBMOUNT_CLONE_CHANGED")
+		}
+		if err == nil {
+			// Record the exact detached mount before the native effect.
+			// On lost acknowledgement a new process can prove its identity
+			// or absence without replaying an uncertain unmount.
+			journal.record.Children[rel] = proofFor(newID)
+			err = journal.store()
 		}
 		if err == nil {
 			err = unix.MoveMount(tree, "", target, "", unix.MOVE_MOUNT_F_EMPTY_PATH|unix.MOVE_MOUNT_T_EMPTY_PATH)
