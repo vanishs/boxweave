@@ -407,6 +407,7 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 	c = c.UseProject("default")
 	afterProject := pre.installedProject()
 	historical := false
+	var shares hostshares.Continuity
 	_, observedProject, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if layout == hostlayout.LayoutV2 {
 		if observedProject != nil && hostshares.Enabled(observedProject.Config) && pre.Schema != 2 {
@@ -415,7 +416,16 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 		if pre.Schema == 2 && (observedProject == nil || !reflect.DeepEqual(observedProject.Writable(), afterProject)) {
 			return zero, errors.New("UPGRADE_SHARES_PROJECT_CHANGED")
 		}
-		if e := hostshares.ViewsEmpty(); e != nil {
+		if pre.Schema == 2 {
+			// A schema-2 installation's exact default Shares policy is
+			// already recorded in its original preparation. Do not detach
+			// active views or rewrite native devices during Forward.
+			var e error
+			shares, e = hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+			if e != nil {
+				return zero, e
+			}
+		} else if e := hostshares.ViewsEmpty(); e != nil {
 			return zero, e
 		}
 	}
@@ -494,7 +504,18 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 		}
 		runtimeSHA = n.forwardRuntimeSHA256
 	}
-	return ForwardNativeWitness{BootSHA256: boot, StructureSHA256: n.forwardStructureSHA256,
+	structureSHA := n.forwardStructureSHA256
+	if layout == hostlayout.LayoutV2 && pre.Schema == 2 {
+		again, e := hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+		if e != nil || again != shares {
+			return zero, errors.New("UPGRADE_SHARES_CONTINUITY_CHANGED")
+		}
+		if shares.Count != 0 {
+			structureSHA = nativePrepareStateDigest("forward-shares-structure-v1", structureSHA, shares.StructureSHA256)
+			runtimeSHA = nativePrepareStateDigest("forward-shares-runtime-v1", runtimeSHA, shares.RuntimeSHA256)
+		}
+	}
+	return ForwardNativeWitness{BootSHA256: boot, StructureSHA256: structureSHA,
 		RuntimeSHA256: nativePrepareStateDigest("forward-native-v2", runtimeSHA, incus["MainPID"],
 			guard["ActiveEnterTimestampMonotonic"], pids), BootPowerMatches: n.forwardBootPowerMatches}, nil
 }
