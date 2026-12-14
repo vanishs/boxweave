@@ -175,43 +175,115 @@ cluster: null
     mid="/run/bw296-middle.sock"
     target="/tmp/bw296-inner-server.sock"
     path=root/"two-hop.sock"
-    cmd=["incus","exec",p.BOX,"--project",p.PROJECT,"--","incus","exec",INNER_BOX,"--project",INNER_PROJECT,"--","python3","-u","-c",p.SERVER,"unix",target,"fd"]
-    srv=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-    try:
-        if not select.select([srv.stdout],[],[],20)[0] or srv.stdout.readline().strip()!="READY":
-            raise RuntimeError("nested FD server not ready")
-        inner("config","device","add",INNER_BOX,"inner-proxy","proxy","bind=host","listen=unix:"+mid,"connect=unix:"+target,"mode=0666","--project",INNER_PROJECT)
-        dev("add","outer-proxy","proxy","bind=host","listen=unix:"+str(path),"connect=unix:"+mid,"mode=0660")
-        with p.connect("unix",str(path)) as c:
-            c.settimeout(8)
-            fd=os.memfd_create("two-hop-client")
-            try:
-                os.write(fd,b"client-fd")
-                c.sendmsg([b"fd"],[(socket.SOL_SOCKET,socket.SCM_RIGHTS,array.array("i",[fd]))])
-                msg,anc,flags,_=c.recvmsg(1024,socket.CMSG_SPACE(4))
-                fds=array.array("i")
-                for lev,typ,val in anc:
-                    if lev==socket.SOL_SOCKET and typ==socket.SCM_RIGHTS:
-                        fds.frombytes(val[:4])
-                assert len(fds)==1
-                try:
-                    assert os.pread(fds[0],20,0)==b"server-fd"
-                finally:
-                    os.close(fds[0])
-            finally:
-                os.close(fd)
-        emit(two_hop_fd="PASS",inner_peercred=msg.decode())
-    finally:
-        dev("remove","outer-proxy",check=False)
-        time.sleep(0.5)
-        clean_stale(path)
-        inner("config","device","remove",INNER_BOX,"inner-proxy","--project",INNER_PROJECT,check=False)
-        srv.terminate()
+    trace_server=r'''
+import array, os, socket, sys
+s=socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+os.chmod(sys.argv[1],0o666)
+s.listen(8)
+print("READY",flush=True)
+while True:
+    c,_=s.accept()
+    with c:
         try:
-            srv.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            srv.kill()
-            srv.wait()
+            data,anc,flags,_=c.recvmsg(1024,socket.CMSG_SPACE(4))
+            fds=array.array("i")
+            for level,typ,value in anc:
+                if level==socket.SOL_SOCKET and typ==socket.SCM_RIGHTS:
+                    fds.frombytes(value[:4])
+            print("SERVER",repr(data),len(fds),flags,file=sys.stderr,flush=True)
+            if data==b"plain":
+                c.sendall(b"echo:plain")
+            elif len(fds)==1:
+                assert os.pread(fds[0],20,0)==b"client-fd"
+                os.close(fds[0])
+                fd=os.memfd_create("server-fd")
+                try:
+                    os.write(fd,b"server-fd")
+                    c.sendmsg([b"fd-ok"],[(socket.SOL_SOCKET,socket.SCM_RIGHTS,array.array("i",[fd]))])
+                finally:
+                    os.close(fd)
+            else:
+                c.sendall(b"missing-fd")
+        except Exception as e:
+            print("SERVER ERROR",repr(e),file=sys.stderr,flush=True)
+'''
+    client=r'''
+import array,os,socket,sys
+path=sys.argv[1]
+with socket.socket(socket.AF_UNIX) as c:
+    c.settimeout(5)
+    c.connect(path)
+    c.sendall(b"plain")
+    reply=c.recv(100)
+    print("plain",repr(reply),flush=True)
+    assert reply==b"echo:plain"
+with socket.socket(socket.AF_UNIX) as c:
+    c.settimeout(5)
+    c.connect(path)
+    fd=os.memfd_create("client")
+    try:
+        os.write(fd,b"client-fd")
+        c.sendmsg([b"fd"],[(socket.SOL_SOCKET,socket.SCM_RIGHTS,array.array("i",[fd]))])
+        msg,anc,flags,_=c.recvmsg(1024,socket.CMSG_SPACE(4))
+        fds=array.array("i")
+        for level,typ,value in anc:
+            if level==socket.SOL_SOCKET and typ==socket.SCM_RIGHTS:
+                fds.frombytes(value[:4])
+        print("fd",repr(msg),len(fds),flags,flush=True)
+        assert len(fds)==1
+        try:
+            assert msg==b"fd-ok" and os.pread(fds[0],20,0)==b"server-fd"
+        finally:
+            os.close(fds[0])
+    finally:
+        os.close(fd)
+'''
+    outer_target="/tmp/bw296-outer-server.sock"
+    outer_path=root/"outer-only.sock"
+    base=["incus","exec",p.BOX,"--project",p.PROJECT,"--"]
+    cmd=base+["incus","exec",INNER_BOX,"--project",INNER_PROJECT,"--","python3","-u","-c",trace_server,target]
+    srv=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    outer_srv=subprocess.Popen(base+["python3","-u","-c",trace_server,outer_target],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    chain_pass=False
+    try:
+        for process in (srv,outer_srv):
+            if not select.select([process.stdout],[],[],20)[0] or process.stdout.readline().strip()!="READY":
+                raise RuntimeError("diagnostic server not ready")
+        inner("config","device","add",INNER_BOX,"inner-proxy","proxy","bind=host","listen=unix:"+mid,"connect=unix:"+target,"mode=0666","--project",INNER_PROJECT)
+        dev("add","outer-only","proxy","bind=host","listen=unix:"+str(outer_path),"connect=unix:"+outer_target,"mode=0660")
+        dev("add","outer-proxy","proxy","bind=host","listen=unix:"+str(path),"connect=unix:"+mid,"mode=0660")
+        for label,run in (
+            ("inner-only",lambda:guest("python3","-c",client,mid,check=False)),
+            ("outer-only",lambda:subprocess.run(["python3","-c",client,str(outer_path)],capture_output=True,text=True,timeout=20)),
+            ("two-hop",lambda:subprocess.run(["python3","-c",client,str(path)],capture_output=True,text=True,timeout=20)),
+        ):
+            q=run()
+            emit(fd_case=label,rc=q.returncode,stdout=q.stdout,stderr=q.stderr)
+            if label=="two-hop":
+                chain_pass=q.returncode==0
+        emit(two_hop_fd="PASS" if chain_pass else "FAIL")
+    finally:
+        time.sleep(0.5)
+        log_cmd='find /var/log/incus /var/lib/incus/logs -type f -name "proxy.*.log" -path "*pr296*" -print -exec tail -n 25 {} \\; 2>/dev/null || true'
+        logs=subprocess.run(["sh","-c",log_cmd],capture_output=True,text=True,timeout=10)
+        nested_logs=guest("sh","-c",log_cmd,check=False)
+        emit(outer_proxy_logs=logs.stdout,inner_proxy_logs=nested_logs.stdout)
+        for name in ("outer-proxy","outer-only"):
+            dev("remove",name,check=False)
+        time.sleep(0.5)
+        for node in (path,outer_path):
+            clean_stale(node)
+        inner("config","device","remove",INNER_BOX,"inner-proxy","--project",INNER_PROJECT,check=False)
+        for label,process in (("inner",srv),("outer",outer_srv)):
+            process.terminate()
+            try:
+                _,err=process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                _,err=process.communicate()
+            emit(server=label,stderr=err)
+    assert chain_pass, "two-hop FD failed; inspect captured diagnostics"
 
 def main():
     assert socket.gethostname()==p.EXPECTED_HOST
