@@ -1413,3 +1413,24 @@ The owner now requires recursive and dynamic child publication. Linux recursive 
 ### Fresh dynamic Shares candidate
 
 The next fresh-install experiment uses an independent shared Host publication root and Incus recursive/rslave attachment. The native readonly flag is false because Incus rejects recursive+readonly; each root and child mount is cloned detached and made readonly/nosuid/nodev before attachment. The writable input is never in the published peer group. The existing Root lifecycle service observes mountinfo changes, independently checks registered generation lineage and mirrors fixed directory child mounts parent-first. Withdrawal is deepest-first and never lazy; only the exact observed source match or the current service's recorded mount identity authorizes removing a child. No public path API, extra daemon, or active-view upgrade bypass is added. This is a fresh-only development candidate: service-restart handling of stale children, durable reconciliation receipts, file mounts, complex concurrent topology, and physical boot acceptance remain open. The observer uses a one-second bounded polling interval; this revises the earlier no-watcher preference for the requested ordinary live bind-mount workflow. The old active-view Forward refusal is intentionally preserved. Actual installed acceptance must prove dynamic content and recursive write refusal; source alone is not acceptance.
+
+
+### Revised remaining delivery order (after installed dynamic Shares PASS)
+
+Baseline `556cf3e`, retained `pr293-recursive-fresh-lab` / `pr293-recursive-child`, Incus 7.7. Fresh installation, default Shares, live ordinary directory bind, L2 read of helloworld and root/child EROFS passed (PR evidence comment 7685917453). Use this implementation and environment, not a new mechanism. The earlier P4.1–P4.9 table is historical; following order supersedes it. P1/P2 accepted and P3 cancelled remain unchanged.
+
+| Stage | Remaining work |
+| --- | --- |
+| P4.1 | Multiple directories, nested directory mounts, dynamic withdrawal/rebind and regular-file bind mounts. Preserve ordinary Host bind workflow and readonly views. |
+| P4.2 | Bounded synchronization, per-generation isolation and concurrent operations. |
+| P4.3 | Recursive readonly and one-way propagation verification, path and device conflicts, generation isolation. |
+| P4.4 | Durable identity and interrupted publication/withdrawal, service and Host restart recovery. |
+| P4.5 | Create/Start/Stop/Restart/Delete lifecycle, retain Host data. |
+| P4.6 | Same-layout active Shares Forward and accepted v1.6.0 Forward; keep existing generation identity and native/SQLite continuity. |
+| P4.7 | Active Shares maintenance/uninstall, safe withdrawal and retained input. |
+| P4.8 | Snapshot/Backup/Restore/Clone/Image/Artifact/Volume compatibility, no inherited Host authorization. |
+| P4.9 | Whole feature code, diagnostics and user/developer docs alignment. |
+| P5.1–P5.3 | Integrated feature, maintenance/recovery, fresh install and ordinary regressions. |
+| P6 | Whole PR review and exact-head CI/merge preparation. |
+
+P4.1 source adds regular-file mount entries using pinned O_PATH descriptors and no-symlink/beneath resolution, rejecting type mismatches and special-file mountpoints. Directory and file trees retain the same detached readonly publication and exact generation contract. Native reconciler test uses only disposable temporary mounts; installed file-mount acceptance is distinct. Do not manually replace the running controller to skip the existing active-view Forward check.

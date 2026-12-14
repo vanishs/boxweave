@@ -97,6 +97,30 @@ func mountSnapshot() (string, error) {
 	return string(raw), err
 }
 
+// A submount may be a directory or a regular file. O_PATH pins the
+// resolved object without opening its contents (or blocking on a FIFO).
+// The existing no-symlink, beneath-root resolution contract is unchanged.
+func openMountEntry(parent int, rel string) (int, uint32, error) {
+	fd, err := unix.Openat2(parent, rel, &unix.OpenHow{
+		Flags: unix.O_PATH | unix.O_CLOEXEC,
+		Resolve: safeResolve,
+	})
+	if err != nil {
+		return -1, 0, err
+	}
+	var st unix.Stat_t
+	if err = unix.Fstat(fd, &st); err != nil {
+		unix.Close(fd)
+		return -1, 0, err
+	}
+	kind := st.Mode & unix.S_IFMT
+	if kind != unix.S_IFDIR && kind != unix.S_IFREG {
+		unix.Close(fd)
+		return -1, 0, errors.New("SHARES_SUBMOUNT_TYPE_UNSUPPORTED")
+	}
+	return fd, kind, nil
+}
+
 func observedChildren(raw, root string, parent int) (map[string]identity, error) {
 	mounts, err := shareMounts(raw, root)
 	if err != nil {
@@ -107,7 +131,7 @@ func observedChildren(raw, root string, parent int) (map[string]identity, error)
 		if rel == "." {
 			continue
 		}
-		fd, err := openDirectory(parent, rel, true)
+		fd, _, err := openMountEntry(parent, rel)
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +191,7 @@ func (v View) verifyCurrentChildren(d directories, viewFD int) error {
 	return nil
 }
 
-// Reconcile only fixed directory submounts. Each mount is cloned detached,
+// Reconcile fixed directory and regular-file submounts. Each is cloned detached,
 // made readonly/nosuid/nodev, then attached below the shared publication.
 // Never propagate the original writable source mount. Parent-first attachment
 // and child-first removal implement recursive trees without a writable window.
@@ -207,7 +231,7 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		}
 	}
 	for _, rel := range childOrder(remove, true) {
-		fd, err := openDirectory(viewFD, rel, true)
+		fd, _, err := openMountEntry(viewFD, rel)
 		if err != nil {
 			return err
 		}
@@ -229,7 +253,7 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		if _, exists := pub[rel]; exists {
 			continue
 		}
-		source, err := openDirectory(d.source, rel, true)
+		source, sourceKind, err := openMountEntry(d.source, rel)
 		if err != nil {
 			return err
 		}
@@ -238,7 +262,7 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 			unix.Close(source)
 			return errors.New("SHARES_SOURCE_SUBMOUNT_CHANGED")
 		}
-		target, err := openDirectory(viewFD, rel, true)
+		target, targetKind, err := openMountEntry(viewFD, rel)
 		if err != nil {
 			unix.Close(source)
 			return err
@@ -251,7 +275,7 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 				break
 			}
 		}
-		if err != nil || targetID.mount != parentID {
+		if err != nil || targetKind != sourceKind || targetID.mount != parentID {
 			unix.Close(source)
 			unix.Close(target)
 			return errors.New("SHARES_SUBMOUNT_TARGET_CHANGED")
