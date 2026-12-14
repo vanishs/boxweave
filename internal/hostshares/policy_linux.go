@@ -167,7 +167,7 @@ func VerifyFreshNamespacePrefix() error {
 		return errors.New("SHARES_LOCAL_ROOT_REQUIRED")
 	}
 	parent, err := unix.Openat2(unix.AT_FDCWD, hostlayout.V2Root, &unix.OpenHow{
-		Flags: unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
 	})
 	if err != nil {
