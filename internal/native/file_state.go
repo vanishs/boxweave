@@ -6,6 +6,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
 )
 
 // Stable stopped rootfs access uses the same supported Incus baseline as
@@ -27,6 +28,7 @@ type guestFileSessionState struct {
 	pool    string
 	version string
 	driver  string
+	shares  bool
 }
 
 // Select the observed scope without opening a native file connection.
@@ -49,7 +51,20 @@ func selectGuestFileSessionState(inst *api.Instance, allowStopped bool) (guestFi
 		inst.ExpandedConfig["raw.lxc"] != "" || inst.ExpandedConfig["security.privileged"] == "true" {
 		return guestFileSessionState{}, ErrNativeUnsupported
 	}
-	for _, dev := range inst.ExpandedDevices {
+	// The fixed default Shares disk is not an arbitrary extra disk.
+	// Validate both native projections and the exact owned generation;
+	// the observer below additionally checks the published mount.
+	if inst.Devices[hostshares.DeviceName] != nil || inst.ExpandedDevices[hostshares.DeviceName] != nil {
+		has, err := hostshares.InstanceShape(inst)
+		if err != nil || !has {
+			return guestFileSessionState{}, ErrNativeUnsupported
+		}
+		state.shares = true
+	}
+	for name, dev := range inst.ExpandedDevices {
+		if state.shares && name == hostshares.DeviceName {
+			continue
+		}
 		switch dev["type"] {
 		case "nic":
 		case "disk":
@@ -69,7 +84,7 @@ func selectGuestFileSessionState(inst *api.Instance, allowStopped bool) (guestFi
 
 func (s guestFileSessionState) matches(other guestFileSessionState) bool {
 	return s.power == other.power && s.start.Equal(other.start) && s.pool == other.pool &&
-		s.version == other.version && s.driver == other.driver
+		s.version == other.version && s.driver == other.driver && s.shares == other.shares
 }
 
 func stoppedGuestFilePoolSupported(version, expectedPool string, pool *api.StoragePool) bool {
@@ -88,6 +103,9 @@ func observeGuestFileSessionState(ctx context.Context, c incus.InstanceServer, i
 		return guestFileSessionState{}, err
 	}
 	if state.power == "Stopped" {
+		if state.shares && hostshares.VerifyInstance(inst) != nil {
+			return guestFileSessionState{}, ErrNativeUnsupported
+		}
 		server, _, err := c.GetServer()
 		if err != nil {
 			return guestFileSessionState{}, err
