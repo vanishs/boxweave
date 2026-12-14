@@ -1,7 +1,6 @@
 package hostshares
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,9 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/vanishs/boxweave/internal/hostlayout"
 	"golang.org/x/sys/unix"
 )
 
@@ -146,7 +143,6 @@ func observedChildren(raw, root string, parent int) (map[string]identity, error)
 }
 
 func sameObject(a, b identity) bool  { return a.dev == b.dev && a.ino == b.ino }
-func under(path, parent string) bool { return strings.HasPrefix(path, parent+"/") }
 func childOrder(m map[string]identity, reverse bool) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -219,9 +215,10 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		}
 	}
 	// A changed parent must be removed after all its mounted children.
+	// Walk only path ancestors instead of comparing every pair of mounts.
 	for rel, id := range pub {
-		for parent := range remove {
-			if under(rel, parent) {
+		for parent := filepath.Dir(rel); parent != "."; parent = filepath.Dir(parent) {
+			if _, changed := remove[parent]; changed {
 				if known[rel] != id {
 					return errors.New("SHARES_SUBMOUNT_LINEAGE_UNVERIFIED")
 				}
@@ -309,8 +306,15 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		if err = verifyShareMounts(raw, v.Published(), root.mount, true); err != nil {
 			return err
 		}
-		current, err := observedChildren(raw, v.Published(), viewFD)
-		if err != nil || current[rel] != newID {
+		// Reopen only the new entry here. The complete pinned inventory
+		// is compared once after the batch; flags remain checked above.
+		fd, _, err := openMountEntry(viewFD, rel)
+		if err != nil {
+			return err
+		}
+		attached, err := fileIdentity(fd)
+		unix.Close(fd)
+		if err != nil || attached != newID {
 			return errors.New("SHARES_CHILD_POSTSTATE_UNVERIFIED")
 		}
 		pub[rel] = newID
@@ -352,57 +356,3 @@ func (v View) reconcileChildren(known map[string]identity) error {
 	return v.syncChildren(d, fd, known, false)
 }
 
-// The existing Root lifecycle service observes mount changes. No new public
-// mutation endpoint or arbitrary Host-path input is introduced. In-memory
-// mount IDs authorize removal during this service lifetime. After restart,
-// only a current exact source/view match can be adopted; an unmatched stale
-// child fails closed instead of unmounting a foreign mount.
-func WatchViews(ctx context.Context, authorize func([]string) error) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	known := map[string]map[string]identity{}
-	last, lastError := "", ""
-	for {
-		raw, err := mountSnapshot()
-		if err == nil && raw != last {
-			names, e := checkedViews(hostlayout.V2SharesDir, authorize)
-			err = e
-			if err == nil {
-				for _, name := range names {
-					if known[name] == nil {
-						known[name] = map[string]identity{}
-					}
-					v, e := ForBox(name)
-					if e == nil {
-						e = v.reconcileChildren(known[name])
-					}
-					if e != nil {
-						err = e
-						break
-					}
-				}
-				if err == nil {
-					for name := range known {
-						if !slices.Contains(names, name) {
-							delete(known, name)
-						}
-					}
-					last = raw
-				}
-			}
-		}
-		if err != nil && ctx.Err() == nil {
-			if err.Error() != lastError {
-				fmt.Fprintln(os.Stderr, "SHARES_CHILD_SYNC_DEFERRED:", err)
-			}
-			lastError = err.Error()
-		} else {
-			lastError = ""
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
