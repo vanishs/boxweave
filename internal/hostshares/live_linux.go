@@ -102,7 +102,7 @@ func mountSnapshot() (string, error) {
 // The existing no-symlink, beneath-root resolution contract is unchanged.
 func openMountEntry(parent int, rel string) (int, uint32, error) {
 	fd, err := unix.Openat2(parent, rel, &unix.OpenHow{
-		Flags: unix.O_PATH | unix.O_CLOEXEC,
+		Flags:   unix.O_PATH | unix.O_CLOEXEC,
 		Resolve: safeResolve,
 	})
 	if err != nil {
