@@ -127,8 +127,19 @@ def test_nested(root, image_files):
     apt=["apt-get","-o","Dir::Etc::sourcelist=/tmp/bw296.list","-o","Dir::Etc::sourceparts=-","-o","Acquire::Languages=none"]
     guest(*apt,"update",timeout=120)
     guest("env","DEBIAN_FRONTEND=noninteractive",*apt,"install","-y","--no-install-recommends","incus-base","incus-client",timeout=300)
-    guest("systemctl","start","incus.service",timeout=90)
+    # Documented BW inherited-enforce nesting configuration; only this fresh
+    # inner daemon opts out of generating its own AppArmor profiles.
+    parent_label=guest("cat","/proc/self/attr/current").stdout.strip()
+    assert parent_label.endswith("(enforce)"), parent_label
+    guest("mkdir","-p","/etc/systemd/system/incus.service.d")
+    guest("sh","-ec",'printf "%s\\n" "[Service]" "Environment=INCUS_SECURITY_APPARMOR=false" > /etc/systemd/system/incus.service.d/90-pr296-inherited-enforce.conf')
+    guest("systemctl","daemon-reload")
+    guest("systemctl","restart","incus.service",timeout=90)
     inner("admin","waitready","--timeout=30")
+    assert guest("cat","/proc/self/attr/current").stdout.strip()==parent_label
+    env=guest("systemctl","show","incus.service","--property=Environment","--value").stdout.strip()
+    assert "INCUS_SECURITY_APPARMOR=false" in env
+    emit(nested_daemon_environment=env, ancestor_enforce=parent_label)
     emit(inner_version=inner("version").stdout.strip(),inner_host_apparmor=guest("cat","/proc/self/attr/current").stdout.strip())
     preseed="""config: {}
 networks: []
@@ -146,7 +157,7 @@ profiles:
 cluster: null
 """
     inner("admin","init","--preseed",input_text=preseed,timeout=90)
-    inner("project","create",INNER_PROJECT,"-c","restricted=true","-c","restricted.devices.proxy=allow")
+    # The dedicated fresh inner Project authorizes the existing exact BW\n    # unchanged-profile option; never change an installed Project policy.\n    inner("project","create",INNER_PROJECT,"-c","restricted=true","-c","restricted.devices.proxy=allow","-c","restricted.containers.lowlevel=allow")
     inner("profile","device","add","default","root","disk","pool=default","path=/","--project",INNER_PROJECT)
     files=[]
     for f in image_files:
@@ -154,9 +165,9 @@ cluster: null
         call("file","push",str(f),p.BOX+dest,"--project",p.PROJECT,timeout=180)
         files.append(dest)
     inner("image","import",*files,"--project",INNER_PROJECT,timeout=180)
-    inner("launch",p.IMAGE,INNER_BOX,"--project",INNER_PROJECT,timeout=180)
+    inner("launch",p.IMAGE,INNER_BOX,"-c","raw.lxc=lxc.apparmor.profile = unchanged","--project",INNER_PROJECT,timeout=180)
     inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","python3","-V")
-    emit(inner_guest_apparmor=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/attr/current").stdout.strip(),inner_guest_uid_map=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/uid_map").stdout.strip())
+    child_label=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/attr/current").stdout.strip()\n    assert child_label==parent_label, (child_label,parent_label)\n    emit(inner_guest_apparmor=child_label,inner_guest_uid_map=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/uid_map").stdout.strip())
     mid="/run/bw296-middle.sock"
     target="/tmp/bw296-inner-server.sock"
     path=root/"two-hop.sock"
@@ -202,12 +213,15 @@ def main():
     assert socket.gethostname()==p.EXPECTED_HOST
     before=inventory()
     assert p.PROJECT not in before[0]
-    assert OLD.is_dir() and set(x.name for x in OLD.iterdir())==OLD_NAMES
-    old={x.name:{"socket":stat.S_ISSOCK(x.lstat().st_mode),"live":live(x)} for x in OLD.iterdir()}
-    emit(previous_stale=old)
-    for x in OLD.iterdir():
-        clean_stale(x)
-    OLD.rmdir()
+    if OLD.exists():
+        assert OLD.is_dir() and set(x.name for x in OLD.iterdir())==OLD_NAMES
+        old={x.name:{"socket":stat.S_ISSOCK(x.lstat().st_mode),"live":live(x)} for x in OLD.iterdir()}
+        emit(previous_stale=old)
+        for x in OLD.iterdir():
+            clean_stale(x)
+        OLD.rmdir()
+    else:
+        emit(previous_stale="already cleaned by original follow-up")
     with tempfile.TemporaryDirectory(prefix="bw296-followup-",dir="/run") as tmp:
         root=pathlib.Path(tmp)
         created=False
