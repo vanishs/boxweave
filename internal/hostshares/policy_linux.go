@@ -297,10 +297,13 @@ func checkedViews(root string, authorize func([]string) error) ([]string, error)
 	return names, nil
 }
 
-func restoreViews(root string, authorize func([]string) error) error {
+func restoreViews(root string, authorize func([]string) error, required bool) error {
 	names, err := checkedViews(root, authorize)
 	if err != nil {
 		return err
+	}
+	if names == nil && required {
+		return errors.New("SHARES_NAMESPACE_MISSING")
 	}
 	for _, name := range names {
 		v, err := newView(root, name)
@@ -314,8 +317,10 @@ func restoreViews(root string, authorize func([]string) error) error {
 	return nil
 }
 
-func RestoreViews(authorize func([]string) error) error {
-	return restoreViews(hostlayout.V2SharesDir, authorize)
+// RestoreViews restores an authorized registered inventory before native
+// autostart. Only a recorded managed-only installation may lack a namespace.
+func RestoreViews(authorize func([]string) error, required bool) error {
+	return restoreViews(hostlayout.V2SharesDir, authorize, required)
 }
 
 // A lifecycle service restart is not a native cold boot. Never create
@@ -333,7 +338,7 @@ func VerifyRegisteredViews(authorize func([]string) error) error {
 		if err != nil {
 			return err
 		}
-		if err = v.Verify(); err != nil {
+		if err = v.verify(true); err != nil {
 			return err
 		}
 	}

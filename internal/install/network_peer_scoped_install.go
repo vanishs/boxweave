@@ -64,6 +64,10 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 		if err = nativePeerFreshQuarantineReceipt(r); err != nil {
 			return err
 		}
+		pre, err := scopedForwardPreimageRead(r)
+		if err != nil {
+			return err
+		}
 		current, _, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 		if err != nil {
 			// No native write has been attempted. The independently verified
@@ -76,12 +80,20 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 			if e := hostshares.ViewsEmpty(); e != nil {
 				return errors.Join(errors.New("SHARES_DEGRADED_BOOT_REQUIRES_VERIFIED_VIEWS"), e)
 			}
+			// Empty directory names alone cannot establish that the default
+			// Shares installation has no enrolled generations. If the
+			// independent ledger is unavailable, retain the boot refusal.
+			if pre.defaultShares() {
+				if e := hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r)); e != nil {
+					return errors.Join(errors.New("SHARES_DEGRADED_BOOT_REQUIRES_VERIFIED_VIEWS"), e)
+				}
+			}
 			return scopedGuardDegradedBoot(ctx, initial)
 		}
 		if err := nativePeerFreshGuardRestorePlan(ctx, current); err != nil {
 			return err
 		}
-		return hostshares.RestoreViews(shareLineageObserver(ctx, r))
+		return hostshares.RestoreViews(shareLineageObserver(ctx, r), pre.defaultShares())
 	}, func() error {
 		if err := CheckScopedGuardDegraded(); err != nil {
 			return err

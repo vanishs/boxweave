@@ -13,8 +13,8 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-// HostSharesStatus is an observation, not an activation review or approval.
-// In particular a verified managed policy does not authorize changing it.
+// HostSharesStatus is a read-only observation of the recorded default policy
+// and exact current generations. It never authorizes a policy change.
 type HostSharesStatus struct {
 	Project                  string   `json:"project"`
 	Policy                   string   `json:"policy"`
@@ -22,19 +22,17 @@ type HostSharesStatus struct {
 	LegacyMountConflicts     []string `json:"legacy_mount_conflicts"`
 	SharedGenerations        []string `json:"shared_generations"`
 	Unsettled                int      `json:"unsettled"`
-	ActivationSupported      bool     `json:"activation_supported"`
-	ExistingBoxesRetrofitted bool     `json:"existing_boxes_retrofitted"`
-	ActivationState          string   `json:"activation_state"`
+	DefaultForNewBoxes bool `json:"default_for_new_boxes"`
 }
 
 func sharesStatusInventory(project string, config api.ConfigMap, ledger state.NativeNetworkLedger, instances []api.Instance) (HostSharesStatus, error) {
-	out := HostSharesStatus{Project: project, Policy: "managed", SharedGenerations: []string{}, LegacyMountConflicts: []string{}, Unsettled: ledger.Unsettled, ActivationState: "ENABLE_WORKFLOW_UNAVAILABLE"}
+	out := HostSharesStatus{Project: project, Policy: "managed", SharedGenerations: []string{}, LegacyMountConflicts: []string{}, Unsettled: ledger.Unsettled}
 	if !hostshares.PolicySupported(config) {
 		return HostSharesStatus{}, errors.New("SHARES_POLICY_UNSUPPORTED")
 	}
 	if hostshares.Enabled(config) {
 		out.Policy = "shares"
-		out.ActivationState = "ALREADY_ENABLED"
+		out.DefaultForNewBoxes = true
 	}
 	if ledger.Project != project || ledger.OrphanBindings != 0 || ledger.OrphanFences != 0 || len(ledger.Boxes) != len(instances) {
 		return HostSharesStatus{}, errors.New("SHARES_INVENTORY_UNVERIFIED")
@@ -89,6 +87,10 @@ func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStat
 	if e != nil || r.Project != project {
 		return HostSharesStatus{}, errors.New("SHARES_PROJECT_UNVERIFIED")
 	}
+	pre, e := scopedForwardPreimageRead(r)
+	if e != nil {
+		return HostSharesStatus{}, errors.New("SHARES_DEFAULT_POLICY_UNVERIFIED")
+	}
 	c, e := prepareClient(ctx)
 	if e != nil {
 		return HostSharesStatus{}, e
@@ -97,6 +99,9 @@ func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStat
 	_, p, nw, e := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if e != nil {
 		return HostSharesStatus{}, e
+	}
+	if pre.defaultShares() != hostshares.Enabled(p.Config) {
+		return HostSharesStatus{}, errors.New("SHARES_DEFAULT_POLICY_UNVERIFIED")
 	}
 	db, e := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
 	if e != nil {
@@ -122,7 +127,7 @@ func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStat
 		if e = verifyShareLineage(r, l, out.SharedGenerations, nativeScopedCreateReceipt); e != nil {
 			return HostSharesStatus{}, e
 		}
-		if len(out.SharedGenerations) == 0 {
+		if !out.DefaultForNewBoxes {
 			if e = hostshares.ViewsEmpty(); e != nil {
 				return HostSharesStatus{}, e
 			}
@@ -147,7 +152,10 @@ func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStat
 		return HostSharesStatus{}, errors.New("SHARES_PROJECT_CHANGED")
 	}
 	second, e := observe()
-	if e != nil || !reflect.DeepEqual(first, second) {
+	if e != nil {
+		return HostSharesStatus{}, e
+	}
+	if !reflect.DeepEqual(first, second) {
 		return HostSharesStatus{}, errors.New("SHARES_INVENTORY_CHANGED")
 	}
 	return second, nil

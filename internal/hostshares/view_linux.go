@@ -151,8 +151,8 @@ func (v View) open(create bool) (d directories, err error) {
 	if d.root, err = get(parent, filepath.Base(v.root), 0755); err != nil {
 		return d, err
 	}
-	// One serialized view mutation or observation at a time. Future
-	// native lifecycle integration must additionally hold its own locks.
+	// One serialized view mutation or observation at a time. Native
+	// lifecycle integration additionally holds its own coordination gates.
 	if err = unix.Flock(d.root, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return d, err
 	}
@@ -335,7 +335,11 @@ func (v View) Publish() error {
 }
 
 // Verify checks a live mount rather than a directory's mere existence.
-func (v View) Verify() error {
+// Verify checks safety of the currently published tree; an independent
+// convergence observation also requires every input child to be published.
+func (v View) Verify() error { return v.verify(false) }
+
+func (v View) verify(complete bool) error {
 	d, err := v.open(false)
 	if err != nil {
 		return err
@@ -349,7 +353,7 @@ func (v View) Verify() error {
 	if !ok {
 		return errors.New("SHARES_VIEW_NOT_PUBLISHED")
 	}
-	return v.verifyCurrentChildren(d, fd)
+	return v.verifyCurrentChildren(d, fd, complete)
 }
 
 // Device returns the only candidate disk definition, after actual mount

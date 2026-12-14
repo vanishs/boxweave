@@ -378,6 +378,26 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 			report.AddRoutedIssue("project", policy.Reason, "project", "UNVERIFIED", "INSPECT_ROOT_EVIDENCE")
 		}
 	}
+	// Shares is a separate root-local observation, not a repair or a
+	// precondition for the restricted service's compatibility preflight.
+	if doctorScopedIdentity(report.Installation) {
+		if os.Geteuid() != 0 {
+			report.SharesObservation = &diagnostic.Source{State: "NOT_CHECKED", Reason: "LOCAL_ROOT_OBSERVATION_REQUIRED"}
+		} else if report.Installation.Mode == "SCOPED_V2" {
+			sc, cancel := context.WithTimeout(ctx, 5*time.Second)
+			shares, err := install.NativeHostSharesStatus(sc, a.Project)
+			cancel()
+			if err != nil {
+				report.SharesObservation = &diagnostic.Source{State: "UNVERIFIED", Reason: "SHARES_STATUS_UNVERIFIED"}
+				report.AddRoutedIssue("shares", "SHARES_STATUS_UNVERIFIED", "shares", "UNVERIFIED", "INSPECT_ROOT_EVIDENCE")
+			} else {
+				report.SharesObservation = &diagnostic.Source{State: "OBSERVED", Reason: "EXACT_GENERATIONS_AND_PUBLICATION", EpochNS: time.Now().UnixNano()}
+				report.Shares = &shares
+			}
+		} else {
+			report.SharesObservation = &diagnostic.Source{State: "UNVERIFIED", Reason: "INSTALLATION_SCOPE_UNVERIFIED"}
+		}
+	}
 	report.MCP = doctorMCP(ctx, report.Installation)
 	if report.MCP.State != "OBSERVED" {
 		report.AddRoutedIssue("service", report.MCP.Reason, "mcp", "UNVERIFIED", "INSPECT_EVIDENCE")

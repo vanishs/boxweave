@@ -143,7 +143,7 @@ func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
 	if e = v.Retire(); e != nil {
 		t.Fatal(e)
 	}
-	if e = restoreViews(root, nil); e != nil {
+	if e = restoreViews(root, nil, false); e != nil {
 		t.Fatal(e)
 	}
 	called := false
@@ -153,7 +153,7 @@ func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
 			t.Fatalf("expected empty view inventory: %v", names)
 		}
 		return errors.New("TEST_EXPECTED_VIEW_MISSING")
-	})
+	}, true)
 	if !called || e == nil || e.Error() != "TEST_EXPECTED_VIEW_MISSING" {
 		t.Fatal("empty inventory skipped lineage validation", called, e)
 	}
@@ -177,7 +177,7 @@ func TestRestoreRequiresLineageBeforeMount(t *testing.T) {
 	if e = v.Prepare(); e != nil {
 		t.Fatal(e)
 	}
-	if e = restoreViews(root, nil); e == nil || e.Error() != "SHARES_VIEW_LINEAGE_REQUIRED" {
+	if e = restoreViews(root, nil, false); e == nil || e.Error() != "SHARES_VIEW_LINEAGE_REQUIRED" {
 		t.Fatal(e)
 	}
 	called := false
@@ -187,11 +187,21 @@ func TestRestoreRequiresLineageBeforeMount(t *testing.T) {
 			t.Fatalf("wrong inventory %v", names)
 		}
 		return errors.New("TEST_LINEAGE_REFUSED")
-	})
+	}, true)
 	if !called || e == nil || e.Error() != "TEST_LINEAGE_REFUSED" {
 		t.Fatal(called, e)
 	}
 	if e = v.Verify(); e == nil {
 		t.Fatal("refused view was mounted")
+	}
+}
+
+func TestRequiredBootNamespace(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "absent")
+	if err := restoreViews(root, nil, false); err != nil {
+		t.Fatal("legacy absent namespace refused", err)
+	}
+	if err := restoreViews(root, nil, true); err == nil || err.Error() != "SHARES_NAMESPACE_MISSING" {
+		t.Fatal("default Shares absent namespace accepted", err)
 	}
 }

@@ -226,7 +226,7 @@ func (v View) childInventory(d directories, viewFD int) (map[string]identity, ma
 	return src, pub, err
 }
 
-func (v View) verifyCurrentChildren(d directories, viewFD int) error {
+func (v View) verifyCurrentChildren(d directories, viewFD int, complete bool) error {
 	src, pub, err := v.childInventory(d, viewFD)
 	if err != nil {
 		return err
@@ -235,6 +235,9 @@ func (v View) verifyCurrentChildren(d directories, viewFD int) error {
 		if s, ok := src[rel]; !ok || !sameObject(s, id) {
 			return errors.New("SHARES_STALE_SUBMOUNT_LINEAGE_UNVERIFIED")
 		}
+	}
+	if complete && len(src) != len(pub) {
+		return errors.New("SHARES_CHILD_SYNC_PENDING")
 	}
 	return nil
 }

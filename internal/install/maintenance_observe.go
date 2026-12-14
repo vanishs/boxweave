@@ -490,11 +490,14 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 			return o, "", errors.New("native profile unavailable")
 		}
 		if i.Preimage.State == "OBSERVED" {
-			after := i.afterProject
-			if layout == hostlayout.LayoutV2 && i.Mode == "SCOPED_V2" && hostshares.Enabled(pr.Config) && hostshares.VerifyNamespace() == nil {
-				after = hostshares.WithOptIn(after, pr.Config)
+			// The expected endpoint comes from the immutable preimage and
+			// verified supplemental Forward receipt, not today's live grant.
+			o.ProjectConfig = maintenanceConfig(pr.Writable(), i.beforeProject, i.afterProject)
+			if layout == hostlayout.LayoutV2 && i.Mode == "SCOPED_V2" &&
+				hostshares.Enabled(i.afterProject.Config) && o.ProjectConfig == "AFTER" &&
+				hostshares.VerifyNamespace() != nil {
+				o.ProjectConfig = "UNVERIFIED"
 			}
-			o.ProjectConfig = maintenanceConfig(pr.Writable(), i.beforeProject, after)
 			o.ProfileConfig = maintenanceConfig(pf.Writable(), i.beforeProfile, i.afterProfile)
 		}
 		acls := map[string]api.NetworkACL{}

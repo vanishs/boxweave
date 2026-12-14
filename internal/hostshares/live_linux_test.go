@@ -162,7 +162,16 @@ func TestLiveSubmountReconciliation(t *testing.T) {
 	bind(srcB, "b")
 	bind(nested, "a/deep")
 	bind(fileSource, "file.txt")
+	if err := v.Verify(); err != nil {
+		t.Fatal("safe existing publication rejected before synchronization", err)
+	}
+	if err := v.verify(true); err == nil || err.Error() != "SHARES_CHILD_SYNC_PENDING" {
+		t.Fatal("incomplete publication reported converged", err)
+	}
 	reconcile()
+	if err := v.verify(true); err != nil {
+		t.Fatal("converged publication refused", err)
+	}
 	read("a/hello.txt", "A")
 	read("b/hello.txt", "B")
 	read("a/deep/hello.txt", "deep")

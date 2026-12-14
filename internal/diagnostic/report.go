@@ -54,6 +54,8 @@ type Report struct {
 	ControllerProtection *install.ControllerProtectionReview `json:"controller_protection,omitempty"`
 	ProjectPolicy        *install.ProjectPolicyReview        `json:"project_policy,omitempty"`
 	RootPolicy           install.DiagnosticRootPolicy        `json:"root_policy"`
+	SharesObservation    *Source                             `json:"shares_observation,omitempty"`
+	Shares               *install.HostSharesStatus           `json:"shares,omitempty"`
 	OAuth                Source                              `json:"oauth"`
 	StorageQuota         Source                              `json:"storage_quota"`
 	Tunnel               Source                              `json:"tunnel"`

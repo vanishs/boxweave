@@ -203,7 +203,8 @@ func (w *viewWatch) coordinatedStep(ctx context.Context, stamps map[string]strin
 // WatchViews uses a single bounded polling loop in the existing Root
 // lifecycle service. enter is the service's nonblocking coordination gate:
 // nil release means defer to a lifecycle request; an error refuses effects.
-// In-memory mount identities are intentionally not persisted in P4.2.
+// Retry scheduling is volatile; exact child mount intents are persisted by
+// the reconciler in the existing generation-scoped journal.
 func WatchViews(ctx context.Context, authorize func([]string) error, enter func() (func(), error)) {
 	ticker := time.NewTicker(watchInterval)
 	defer ticker.Stop()

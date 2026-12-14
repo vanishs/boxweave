@@ -20,11 +20,11 @@ func TestSharesStatusInventory(t *testing.T) {
 		return sharesStatusInventory(project, conf, ledger, []api.Instance{inst})
 	}
 	got, e := check(managed, l, i)
-	if e != nil || got.Policy != "managed" || got.ManagedBoxes != 1 || got.ActivationSupported || got.ExistingBoxesRetrofitted || got.ActivationState != "ENABLE_WORKFLOW_UNAVAILABLE" {
+	if e != nil || got.Policy != "managed" || got.ManagedBoxes != 1 || got.DefaultForNewBoxes {
 		t.Fatalf("managed observation: %+v %v", got, e)
 	}
 	got, e = check(shares, l, i)
-	if e != nil || got.ManagedBoxes != 1 || got.ActivationState != "ALREADY_ENABLED" || got.ActivationSupported {
+	if e != nil || got.ManagedBoxes != 1 || !got.DefaultForNewBoxes {
 		t.Fatalf("non-retrofit observation: %+v %v", got, e)
 	}
 	for _, policy := range []api.ConfigMap{managed, shares} {
