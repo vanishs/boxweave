@@ -1,10 +1,13 @@
 package install
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"golang.org/x/sys/unix"
 )
 
@@ -81,14 +84,14 @@ func TestMaintenanceSharesExpectedEndpoint(t *testing.T) {
 	i := MaintenanceInstallation{Mode: "SCOPED_V2", beforeProject: before, afterProject: legacy}
 	called := false
 	verify := func() error { called = true; return nil }
-	if got := maintenanceProjectConfig(shares, i, 2, verify); got != "DRIFT" || called {
+	if got := maintenanceProjectConfig(shares, i, hostlayout.LayoutV2, verify); got != "DRIFT" || called {
 		t.Fatal("unrecorded live Shares grant adopted", got, called)
 	}
 	i.afterProject = shares
-	if got := maintenanceProjectConfig(shares, i, 2, verify); got != "AFTER" || !called {
+	if got := maintenanceProjectConfig(shares, i, hostlayout.LayoutV2, verify); got != "AFTER" || !called {
 		t.Fatal("recorded Shares grant refused", got, called)
 	}
-	if got := maintenanceProjectConfig(shares, i, 2, func() error { return errors.New("missing namespace") }); got != "UNVERIFIED" {
+	if got := maintenanceProjectConfig(shares, i, hostlayout.LayoutV2, func() error { return errors.New("missing namespace") }); got != "UNVERIFIED" {
 		t.Fatal("missing namespace reported verified", got)
 	}
 }
