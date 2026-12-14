@@ -279,6 +279,13 @@ CONCEPTS = (
     ((r"\b(?:go|compiler|toolchain)\b|编译器|工具链",
       r"\b(?:version|mismatch|minimum|prerequisite\w*|old|require\w*)\b|版本|太旧|前置|要求|不符"),
      ("skill.box-development", "knowledge.developer-start")),
+    # Installed retirement acceptance is a maintenance/development task,
+    # not generic software removal. Require target or scoped PR/phase,
+    # retirement subject, and verification intent together.
+    ((r"\b(?:boxweave|controller|pr\s*#?\s*\d+|p\d+(?:\.\d+)+)\b|控制器",
+      r"\b(?:uninstall\w*|retirement|retire)\b|卸载|退役",
+      r"\b(?:acceptance|verif\w*|test\w*|validat\w*)\b|验收|验证|测试|检查"),
+     ("knowledge.maintenance", "skill.box-development", "skill.verification")),
     ((r"\b(?:controller|install\w*|upgrade)\b|控制器|安装",
       r"\b(?:upgrade|updat\w*|forward|existing)\b|更新|升级"),
      ("knowledge.maintenance", "skill.box-development")),
