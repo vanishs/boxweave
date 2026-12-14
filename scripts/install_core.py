@@ -698,6 +698,15 @@ def valid_downgrade_target(target):
             and forward_build_schema(build) == (FORWARD_BASELINE, 8))
 
 
+def valid_layout_shares_default(value):
+    return (isinstance(value, dict)
+            and set(value) == {"contract", "original_sha256", "source_sha256", "target_sha256"}
+            and value["contract"] == "fixed-generation-readonly-v1"
+            and all(isinstance(value[k], str) and SHA_RE.fullmatch(value[k])
+                    for k in ("original_sha256", "source_sha256", "target_sha256"))
+            and value["source_sha256"] != value["target_sha256"])
+
+
 def valid_forward_review_schema(review):
     try:
         source = forward_build_schema(review["source"]["build"])
@@ -726,8 +735,10 @@ def valid_forward_review_schema(review):
                     and not old["build"].get("unknown_lab_enabled")
                     and not new["build"].get("unknown_lab_enabled")
                     and isinstance(layout, dict)
-                    and set(layout) == {"legacy_review_sha256", "target_unit_sha256"}
-                    and all(SHA_RE.fullmatch(str(v)) for v in layout.values())
+                    and set(layout) in ({"legacy_review_sha256", "target_unit_sha256"},
+                                        {"legacy_review_sha256", "target_unit_sha256", "shares_default"})
+                    and all(SHA_RE.fullmatch(str(layout[k])) for k in ("legacy_review_sha256", "target_unit_sha256"))
+                    and ("shares_default" not in layout or valid_layout_shares_default(layout["shares_default"]))
                     and review.get("pending_originals") == 0
                     and not any(review.get(key) for key in ("delivery_unit_sha256", "retained_create_id",
                         "retained_create_sha256", "retained_update_id", "retained_update_sha256",
