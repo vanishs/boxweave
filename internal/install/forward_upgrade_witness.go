@@ -374,6 +374,10 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 // This is a read-only path adapter. Layout selection comes from the exact
 // original build and phase, never from an arbitrary guest or CLI path.
 func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string, layout int) (ForwardNativeWitness, error) {
+	return forwardNativeObservedLayoutWithShares(ctx, p, l, advisePreparation, version, evolution, nil, required, layout)
+}
+
+func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, layoutShares *ForwardLayoutSharesDefault, required string, layout int) (ForwardNativeWitness, error) {
 	dir, err := forwardLayoutObservationDir(p, layout)
 	if err != nil {
 		return ForwardNativeWitness{}, err
@@ -409,16 +413,16 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 	historical := false
 	var shares hostshares.Continuity
 	_, observedProject, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
-	if layout == hostlayout.LayoutV2 {
-		if observedProject != nil && hostshares.Enabled(observedProject.Config) && pre.Schema != 2 {
+	if layoutShares == nil && layout == hostlayout.LayoutV2 {
+		if observedProject != nil && hostshares.Enabled(observedProject.Config) && !pre.defaultShares() {
 			return zero, errors.New("UPGRADE_SHARES_REQUIRE_WITHDRAWAL")
 		}
-		if pre.Schema == 2 && (observedProject == nil || !reflect.DeepEqual(observedProject.Writable(), afterProject)) {
+		if pre.defaultShares() && (observedProject == nil || !reflect.DeepEqual(observedProject.Writable(), afterProject)) {
 			return zero, errors.New("UPGRADE_SHARES_PROJECT_CHANGED")
 		}
-		if pre.Schema == 2 {
-			// A schema-2 installation's exact default Shares policy is
-			// already recorded in its original preparation. Do not detach
+		if pre.defaultShares() {
+			// The exact default Shares policy is recorded in the fresh
+			// preparation or completed historical migration. Do not detach
 			// active views or rewrite native devices during Forward.
 			var e error
 			shares, e = hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
@@ -430,6 +434,25 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 		}
 	}
 	var projectTarget *api.ProjectPut
+	if layoutShares != nil {
+		if evolution != nil {
+			return zero, errors.New("UPGRADE_SHARES_TRANSITION_INVALID")
+		}
+		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
+		if e != nil || pr == nil || pr.Name != p.Project || tag == "" {
+			return zero, errors.New("UPGRADE_SHARES_HISTORICAL_PROJECT_UNVERIFIED")
+		}
+		actual := pr.Writable()
+		target, e := layoutSharesDefaultObservation(pre, layoutShares, actual, required, layout)
+		if e != nil {
+			return zero, e
+		}
+		pf, _, bridge, e := nativePeerFreshQuarantineReadPolicy(ctx, c, r, "", &actual)
+		if e != nil || !reflect.DeepEqual(pf.Writable(), pre.AfterProfile) || !reflect.DeepEqual(bridge.Writable(), pre.Bridge) {
+			return zero, errors.New("UPGRADE_SHARES_PROJECT_TOPOLOGY_UNVERIFIED")
+		}
+		nw, err, afterProject, projectTarget = bridge, nil, actual, &target
+	}
 	if evolution != nil {
 		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
 		if e != nil || pr == nil || pr.Name != p.Project || tag == "" {
@@ -446,7 +469,7 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 		}
 		nw, err, afterProject, projectTarget = bridge, nil, actual, &target
 	}
-	if err != nil && evolution == nil && advisePreparation && len(forwardBlockingOriginals(l)) == 0 {
+	if err != nil && evolution == nil && layoutShares == nil && advisePreparation && len(forwardBlockingOriginals(l)) == 0 {
 		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
 		if e == nil && pr != nil && tag != "" && historicalProjectDefaultsOnly(pre, pr.Writable(), r.Bridge) {
 			actual := pr.Writable()
@@ -498,14 +521,14 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 		return zero, errors.New("UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED")
 	}
 	runtimeSHA := n.Evidence.SHA256
-	if evolution != nil {
+	if projectTarget != nil {
 		if !validRetirementReviewSHA(n.forwardRuntimeSHA256) {
 			return zero, errors.New("UPGRADE_PROJECT_CONTINUITY_UNVERIFIED")
 		}
 		runtimeSHA = n.forwardRuntimeSHA256
 	}
 	structureSHA := n.forwardStructureSHA256
-	if layout == hostlayout.LayoutV2 && pre.Schema == 2 {
+	if layoutShares == nil && layout == hostlayout.LayoutV2 && pre.defaultShares() {
 		again, e := hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
 		if e != nil || again != shares {
 			return zero, errors.New("UPGRADE_SHARES_CONTINUITY_CHANGED")
