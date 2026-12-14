@@ -16,13 +16,13 @@ import (
 // HostSharesStatus is a read-only observation of the recorded default policy
 // and exact current generations. It never authorizes a policy change.
 type HostSharesStatus struct {
-	Project                  string   `json:"project"`
-	Policy                   string   `json:"policy"`
-	ManagedBoxes             int      `json:"managed_boxes"`
-	LegacyMountConflicts     []string `json:"legacy_mount_conflicts"`
-	SharedGenerations        []string `json:"shared_generations"`
-	Unsettled                int      `json:"unsettled"`
-	DefaultForNewBoxes bool `json:"default_for_new_boxes"`
+	Project              string   `json:"project"`
+	Policy               string   `json:"policy"`
+	ManagedBoxes         int      `json:"managed_boxes"`
+	LegacyMountConflicts []string `json:"legacy_mount_conflicts"`
+	SharedGenerations    []string `json:"shared_generations"`
+	Unsettled            int      `json:"unsettled"`
+	DefaultForNewBoxes   bool     `json:"default_for_new_boxes"`
 }
 
 func sharesStatusInventory(project string, config api.ConfigMap, ledger state.NativeNetworkLedger, instances []api.Instance) (HostSharesStatus, error) {
