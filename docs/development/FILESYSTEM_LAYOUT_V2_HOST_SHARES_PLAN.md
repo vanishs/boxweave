@@ -35,6 +35,35 @@ permits first-install guard boot; the active Shares service's verifier
 requires a namespace. Historical managed Create receipts remain valid.
 This does not enable Shares or establish native boot acceptance.
 
+## P4.1–P4.9 sequential default-feature delivery
+
+This is the active order; source progress does not certify later
+installed acceptance. P4.1 is a genuine dependency, not an approval
+prompt for the owner. Keep prior evidence, existing product safeguards,
+and the accepted v1.6.0 migration. Do not use installer, CI, other
+transport or an operator relay to retry the intercepted policy change.
+
+| Stage | Required deliverable | Current status |
+| --- | --- | --- |
+| P4.1 | Review the default capability boundary; preserve the trusted Host publication contract, fixed generation scope, no caller Host path, and the distinction between Project and per-Box isolation. | Blocked: automatic native authority transition is not implemented or independently accepted. |
+| P4.2 | Fresh install initializes only the reviewed default Shares namespace and verifies exact resulting native policy before serving. | Depends on P4.1. |
+| P4.3 | Integrate the accepted v1.6.0 forward route, exact source/target review, restart-safe transition and continuity. | Depends on P4.1–P4.2; no automatic transition implemented. |
+| P4.4 | Preserve existing Boxes, power, UUID, Volume data and original receipts; handle collisions without masking existing paths. | Partial: read-only native mount-conflict observation added; no retrofit or transition. |
+| P4.5 | Complete lifecycle, boot and interrupted-original reconciliation, retaining source files. | Partial: prior lifecycle code and bidirectional receipt inventory; full interruption design remains open. |
+| P4.6 | Review active Shares during same-layout maintenance and uninstall; retain inputs and never recurse into mounted data. | Open; current Forward/retirement still refuses active publication. |
+| P4.7 | Verify archive/restore/clone/import metadata and new generation behavior, never import Host authorization. | Partial existing integration; exact candidate acceptance open. |
+| P4.8 | Remove superseded opt-in planning and align user documentation with implemented default contract. | Open until implementation; historical evidence preserved. |
+| P4.9 | Review the complete code and regression evidence, then P5 real installed acceptance. | Open. |
+
+The native mount collision check is now shared by existing Shares shape
+verification and the read-only status of historical managed-only Boxes.
+`legacy_mount_conflicts` lists exact owned UUIDs whose local or expanded
+native disks would overlap the reserved guest share path, or whose disk
+path is not canonical. It is a compatibility warning, not permission to
+attach, detach, rename, or overwrite any disk. It does not inspect files
+inside a guest, so an empty conflict list is not a retrofit-ready verdict.
+Legacy instances remain unchanged.
+
 ## P4 native disk overlap review
 
 Normal managed Volume admission already rejects overlapping guest disk paths.

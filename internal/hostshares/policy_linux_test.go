@@ -102,11 +102,22 @@ func TestShareDeviceRejectsOverlappingManagedDisk(t *testing.T) {
 			if _, err := InstanceShape(i); err != nil {
 				t.Fatalf("managed-only semantics changed: %v", err)
 			}
+			if !GuestMountConflict(i) {
+				t.Fatalf("legacy overlap %q local=%v not observed", path, local)
+			}
 		}
 	}
 	i := &api.Instance{InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": testUUID}, Devices: api.DevicesMap{DeviceName: v.Spec(), "root": {"type": "disk", "pool": "default", "path": "/"}, "managed-volume": {"type": "disk", "pool": "default", "source": "volume", "path": "/mnt/shares-other"}}}, ExpandedDevices: api.DevicesMap{DeviceName: v.Spec(), "root": {"type": "disk", "pool": "default", "path": "/"}, "managed-volume": {"type": "disk", "pool": "default", "source": "volume", "path": "/mnt/shares-other"}}}
 	if has, err := InstanceShape(i); !has || err != nil {
 		t.Fatal("independent managed volume refused", has, err)
+	}
+	delete(i.Devices, DeviceName)
+	delete(i.ExpandedDevices, DeviceName)
+	if GuestMountConflict(i) {
+		t.Fatal("disjoint legacy volume reported as conflict")
+	}
+	if !GuestMountConflict(nil) {
+		t.Fatal("missing observation accepted")
 	}
 }
 

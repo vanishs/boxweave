@@ -19,6 +19,7 @@ type HostSharesStatus struct {
 	Project                  string   `json:"project"`
 	Policy                   string   `json:"policy"`
 	ManagedBoxes             int      `json:"managed_boxes"`
+	LegacyMountConflicts     []string `json:"legacy_mount_conflicts"`
 	SharedGenerations        []string `json:"shared_generations"`
 	Unsettled                int      `json:"unsettled"`
 	ActivationSupported      bool     `json:"activation_supported"`
@@ -27,7 +28,7 @@ type HostSharesStatus struct {
 }
 
 func sharesStatusInventory(project string, config api.ConfigMap, ledger state.NativeNetworkLedger, instances []api.Instance) (HostSharesStatus, error) {
-	out := HostSharesStatus{Project: project, Policy: "managed", SharedGenerations: []string{}, Unsettled: ledger.Unsettled, ActivationState: "ENABLE_WORKFLOW_UNAVAILABLE"}
+	out := HostSharesStatus{Project: project, Policy: "managed", SharedGenerations: []string{}, LegacyMountConflicts: []string{}, Unsettled: ledger.Unsettled, ActivationState: "ENABLE_WORKFLOW_UNAVAILABLE"}
 	if !hostshares.PolicySupported(config) {
 		return HostSharesStatus{}, errors.New("SHARES_POLICY_UNSUPPORTED")
 	}
@@ -62,8 +63,12 @@ func sharesStatusInventory(project string, config api.ConfigMap, ledger state.Na
 			out.SharedGenerations = append(out.SharedGenerations, b.UUID)
 		} else {
 			out.ManagedBoxes++
+			if hostshares.GuestMountConflict(&i) {
+				out.LegacyMountConflicts = append(out.LegacyMountConflicts, b.UUID)
+			}
 		}
 	}
+	slices.Sort(out.LegacyMountConflicts)
 	slices.Sort(out.SharedGenerations)
 	return out, nil
 }

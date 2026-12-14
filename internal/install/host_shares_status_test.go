@@ -27,6 +27,19 @@ func TestSharesStatusInventory(t *testing.T) {
 	if e != nil || got.ManagedBoxes != 1 || got.ActivationState != "ALREADY_ENABLED" || got.ActivationSupported {
 		t.Fatalf("non-retrofit observation: %+v %v", got, e)
 	}
+	for _, policy := range []api.ConfigMap{managed, shares} {
+		i.ExpandedDevices = api.DevicesMap{"legacy-volume": {"type": "disk", "pool": "default", "path": "/mnt/shares"}}
+		got, e = check(policy, l, i)
+		if e != nil || len(got.LegacyMountConflicts) != 1 || got.LegacyMountConflicts[0] != uuid || got.ManagedBoxes != 1 {
+			t.Fatalf("legacy overlap observation: %+v %v", got, e)
+		}
+		i.ExpandedDevices = api.DevicesMap{"legacy-volume": {"type": "disk", "pool": "default", "path": "/mnt/shares-other"}}
+		got, e = check(policy, l, i)
+		if e != nil || len(got.LegacyMountConflicts) != 0 {
+			t.Fatalf("disjoint legacy volume: %+v %v", got, e)
+		}
+	}
+	i.ExpandedDevices = nil
 	v, e := hostshares.ForBox(uuid)
 	if e != nil {
 		t.Fatal(e)

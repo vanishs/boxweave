@@ -265,20 +265,35 @@ func InstanceShape(inst *api.Instance) (bool, error) {
 			if d["pool"] == "" && (d["path"] != "/" || d["source"] != "") {
 				return false, errors.New("SHARES_FOREIGN_HOST_DISK")
 			}
-			// Normal Volume admission already rejects overlapping disk paths.
-			// Independently reject native drift on either device projection;
-			// an extra disk must not mask the share or any of its contents.
-			if has && !(name == "root" && d["path"] == "/") {
-				p := d["path"]
-				if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p ||
-					p == "/" || p == GuestPath || strings.HasPrefix(p, GuestPath+"/") ||
-					strings.HasPrefix(GuestPath, p+"/") {
-					return false, errors.New("SHARES_DISK_PATH_CONFLICT")
-				}
+		}
+	}
+	if has && GuestMountConflict(inst) {
+		return false, errors.New("SHARES_DISK_PATH_CONFLICT")
+	}
+	return has, nil
+}
+
+// GuestMountConflict is an observation of both native device projections.
+// It also works for historical managed-only Boxes. It grants no attachment
+// authority and does not inspect or overwrite files in the guest root.
+func GuestMountConflict(inst *api.Instance) bool {
+	if inst == nil {
+		return true
+	}
+	for _, devices := range []api.DevicesMap{inst.Devices, inst.ExpandedDevices} {
+		for name, d := range devices {
+			if name == DeviceName || d["type"] != "disk" || (name == "root" && d["path"] == "/") {
+				continue
+			}
+			p := d["path"]
+			if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p ||
+				p == "/" || p == GuestPath || strings.HasPrefix(p, GuestPath+"/") ||
+				strings.HasPrefix(GuestPath, p+"/") {
+				return true
 			}
 		}
 	}
-	return has, nil
+	return false
 }
 
 // VerifyPublished is a read-only, non-root observation of the exact fixed
