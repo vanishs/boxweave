@@ -1,4 +1,5 @@
 """Installed root-only portability and independent Volume compatibility with active Shares."""
+import argparse
 import hashlib
 import json
 import os
@@ -134,14 +135,16 @@ def volume_compatibility(ops, a, ua, b, ub):
     return {"volume": vol, "volume_import": imported, "volume_artifact": exported}
 
 
-def archive_compatibility(ops, a, ua, b, ub):
-    guest(a, ua, "sh", "-c", "printf root-original > " + ROOT_MARKER)
-    wait_read(a, ua, "plain", "new-a")
-    ops.op("box_stop", "archive-stop", box_id=ua)
+def archive_compatibility(ops, a, ua, b, ub, snapshot=None):
+    if snapshot is None:
+        guest(a, ua, "sh", "-c", "printf root-original > " + ROOT_MARKER)
+        wait_read(a, ua, "plain", "new-a")
+        ops.op("box_stop", "archive-stop", box_id=ua)
+        snapshot = resource(ops.op("box_snapshot_apply", "snapshot", action="create", box_id=ua,
+                                   name="p47-root"), "snapshot_id")
+    require(instance(a)["status"] == "Stopped", "SOURCE_NOT_STOPPED")
     source_device = instance(a)["devices"]["bw-host-shares"]
     root_mount = run("findmnt", "-n", "--mountpoint", str(SHARES / "views" / ua), "-o", "ID").stdout.strip()
-    snapshot = resource(ops.op("box_snapshot_apply", "snapshot", action="create", box_id=ua,
-                               name="p47-root"), "snapshot_id")
     clone = fresh_target(ops, "pr293-p47-clone", "clone", ua, tool="box_clone",
                          source_box_id=ua, snapshot_id=snapshot)
     print("SNAPSHOT_CLONE_ISOLATION_PASS", flush=True)
@@ -190,6 +193,10 @@ def archive_compatibility(ops, a, ua, b, ub):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--continue-after-snapshot", action="store_true",
+                        help="Use only the previously settled exact snapshot and Volume evidence; no repeat effects")
+    args = parser.parse_args()
     os.umask(0o077)
     prior = json.loads((ROOT / "lifecycle.json").read_text())
     concurrent = json.loads((ROOT / "concurrent.json").read_text())
@@ -198,8 +205,13 @@ def main():
     expected = {**RETAINED, a:ua, b:ub, concurrent["name"]:concurrent["new"]}
     require(os.geteuid() == 0 and inventory() == expected, "EXACT_DISPOSABLE_FIXTURE_REQUIRED")
     root = ROOT / "archive"
-    root.mkdir()
-    lease_dir = root / "lease"
+    if not args.continue_after_snapshot:
+        root.mkdir()
+    else:
+        require(root.is_dir() and not (root / "clone-admission.json").exists()
+                and not (root / "result.json").exists() and instance(a)["status"] == "Stopped",
+                "EXACT_SNAPSHOT_CHECKPOINT_REQUIRED")
+    lease_dir = root / ("continuation-lease" if args.continue_after_snapshot else "lease")
     lease_dir.mkdir()
     lease = LocalLease(lease_dir)
     ok = False
@@ -210,10 +222,31 @@ def main():
             require(identity["commit"] == COMMIT and identity["binary_sha256"] == SHA
                     and identity["owned"] == len(expected) and identity["pending_creates"] == 0,
                     "BUILD_OR_LEDGER_MISMATCH")
-            ops = ArchiveOperations(client, root, "pr293-p47")
-            volumes = volume_compatibility(ops, a, ua, b, ub)
-            (root / "volumes.json").write_text(json.dumps(volumes, sort_keys=True))
-            archives = archive_compatibility(ops, a, ua, b, ub)
+            ops = ArchiveOperations(client, root, "pr293-p47-archive")
+            snapshot = None
+            if args.continue_after_snapshot:
+                volumes = json.loads((root / "volumes.json").read_text())
+                # All previous mutating originals must still have their
+                # exact terminal outcome. The malformed clone key was
+                # rejected before admission; never continue an uncertain
+                # clone or repeat a settled snapshot.
+                for key in ("volume-create", "volume-conflict", "volume-attach", "volume-detach",
+                            "volume-export", "volume-import", "volume-import-attach",
+                            "volume-import-detach", "volume-reattach-ro", "volume-final-detach",
+                            "archive-stop", "snapshot"):
+                    old = json.loads((root / (key + "-final.json")).read_text())
+                    now = client.operation_get(old["operation_id"])
+                    require(now["operation_id"] == old["operation_id"] and now["state"] == old["state"]
+                            and now["state"] == ("FAILED" if key == "volume-conflict" else "SUCCEEDED"),
+                            "CHECKPOINT_ORIGINAL_CHANGED:" + key)
+                old = json.loads((root / "snapshot-final.json").read_text())
+                snapshot = resource(old, "snapshot_id")
+                require(old["box_uuid"] == ua and (SHARES / "input" / ua / "plain").read_text() == "new-a"
+                        and (SOURCE / "new-a" / "marker").read_text() == "new-a", "SOURCE_CHANGED")
+            else:
+                volumes = volume_compatibility(ops, a, ua, b, ub)
+                (root / "volumes.json").write_text(json.dumps(volumes, sort_keys=True))
+            archives = archive_compatibility(ops, a, ua, b, ub, snapshot)
             require(all(inventory().get(n) == u for n,u in expected.items()), "RETAINED_GENERATION_CHANGED")
             report = {"result":"PASS","volume_compatibility":"PASS","archive_root_only":"PASS",
                       "new_generation_isolation":"PASS","restore_retained_host":"PASS",**volumes,**archives}
