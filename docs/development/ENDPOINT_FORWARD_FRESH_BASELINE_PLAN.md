@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: active proposal/implementation plan for the topic PR; no runtime or native acceptance claimed yet.
+Status: P0 complete (upstream/source and disposable native primitive acceptance); P1–P9 pending. No BW implementation or installed-candidate acceptance claimed.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -48,7 +48,24 @@ The source's UDP listener branch explicitly handles UDP/UDP only. Host Unix list
 - Installer must create/check dedicated directory under the existing root-owned immutable layout root. Only the trusted controller and root may write it, never a guest or arbitrary host client. Candidate default listener owner is service UID/GID with 0660; directory traversal/access policy must be verified against actual local operator use and nesting. If broader Host client access is required, expose only an explicit trusted Host policy, not arbitrary uid/gid/mode or a caller-controlled directory. Verify exact native spec, directory identity and listener inode; refuse existing foreign entries, symlinks, mounts, ambiguous native state or unexpected type. Do not blindly unlink on an uncertain operation. Native absent device plus exact original stale listener identity and proof that no live listener remains are required before scoped cleanup. Persist evidence for recovery/Doctor; preserve current TCP/UDP conflict and exposure rules. No new daemon. Use current layout v2, not Host Shares.
 - FD passing is native for Unix/Unix only. It can transfer access to resources beyond the socket itself; authentication and granted descriptor authority remain application/Host operator concerns. Do not advertise transparent peer credentials, cross-machine FD support or full Wayland/D-Bus support. One-hop and repeated-layer SCM_RIGHTS are acceptance cases, not extra features.
 
-The documented inherited-enforce nested configuration is the next targeted native test: a newly created inner Project with explicit lowlevel permission for the existing exact unchanged profile option, inner daemon-only INCUS_SECURITY_APPARMOR=false and proof of the ancestor's enforced label. This is a conditional supported lab topology, not a change to existing Project restrictions or a claim of independent per-layer AppArmor policy isolation. See [historical inherited-enforce record](../history/verification/S25_BH019_INCUS76_INHERITED_ENFORCE_RECURSIVE_L5_2026-11-14.md). Current nested probe original `da3334613400b487d8ad3bd95c5aa10d` is pending evidence; do not count it as PASS.
+### Nested native acceptance — PASS at the recorded topology
+
+- After the initial nested image-unpack failure, used the documented [inherited-enforce configuration](../history/verification/S25_BH019_INCUS76_INHERITED_ENFORCE_RECURSIVE_L5_2026-11-14.md): a newly created inner Restricted Project explicitly opted into lowlevel for the existing exact unchanged-profile option, inner daemon-only `INCUS_SECURITY_APPARMOR=false`, and exact enforced ancestor/descendant label readback. No changes to an existing Project's permissions, outer kernel security, or outer daemon. Both independent daemons were 7.7. Inner child UID map was `0 1000000 998000000`; inner host and child shared the enforced label. This is not independent per-depth AppArmor policy isolation.
+- Preserved failed original `da3334613400b487d8ad3bd95c5aa10d` (exit 1, no returned FD). Diagnostic original `6c4df2039085ef16cd07e2af0f382f7c` (exit 1) proved the outer-only plain and FD round trips; inner and chained plain connections reset. Inner native log identified target pathname ENOENT, not an FD-specific error. The earlier nested exec-stream server did not have independently proved sustained service availability. Do not infer an upstream proxy defect from those failed runs.
+- Final [follow-up probe](../../scripts/pr296_endpoint_native_followup.py) commit `e63205eaae843187d8269aba1d374d6c899b575b`, blob `e0b0906d204b971852b6bb6d777ead48df62a167`, delivery `12821574d9ee6bc4eaaf780f407225b1`, identity/py_compile `2c8e6f04fa5669291567e49744f4f396`, Exec `23bbc43b3f9f1d056294e0f9de6c7781`, guest exit 0. Uses detached systemd test services inside disposable fixtures, independently observes pathname and abstract listeners with stat/ss and same mount namespace as instance PID 1, then runs direct and proxied connections. Changed server lifetime and pathname together; the exact cause of the prior ENOENT is not isolated.
+- Final topology: existing L0-owned disposable L1 lab host -> fresh L2 container / independent Incus 7.7 -> fresh L3 container. L1 listener -> L2 pathname proxy -> L3 service. Tested pathname target and abstract target. Every case below returned exact plain echo and one real returned FD whose memfd contents matched; server independently checked incoming memfd contents, and journal showed received SCM_RIGHTS in both directions. All five proxy logs reported Started without the preceding connection error. Before/after project and instance identity inventory matched; test containers, projects, images and scoped stale pathnames cleaned. Earlier permission/collision findings repeated.
+
+| Final case | Plain round trip | Bidirectional memfd |
+| --- | --- | --- |
+| L3 direct pathname | PASS | PASS |
+| L3 direct abstract | PASS | PASS |
+| L2 inner proxy pathname | PASS | PASS |
+| L2 inner proxy abstract target | PASS | PASS |
+| L1 outer-only proxy | PASS | PASS |
+| L1 two-hop pathname target | PASS | PASS |
+| L1 two-hop abstract target | PASS | PASS |
+
+P0 exit: native protocol matrix, pathname/abstract target, permission and overwrite behavior, single-hop and two-hop FD transfer, lifecycle residue and independent cleanup observations are sufficient to begin P1. The native listener cleanup flaw is an explicit P3/P5 implementation obligation, not an assertion of Incus cleanup success. P7 must verify the actual BW candidate and installed/nested behavior, including safe stale-path cleanup, operational failures, exact identity, approved exposure, and live application/FD limitations. No assertion of universal Wayland/D-Bus, arbitrary depth, physical LAN or hostile-tenant isolation.
 
 ## Implementation and acceptance
 
@@ -80,4 +97,4 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 
 ## Evidence log
 
-- P0 source and one-hop native investigation recorded; nested probe pending final evidence. No runtime code or CI gates changed. P1 remains not started.
+- P0 COMPLETE: exact native matrix and conditional nested primitive acceptance recorded above, including all important failed attempts and lifecycle limitations. P1 is next. No runtime code or CI gates changed.
