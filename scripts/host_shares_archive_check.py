@@ -8,6 +8,7 @@ import re
 import stat
 import subprocess
 import tarfile
+import tempfile
 
 from mcp_acceptance import LocalLease, status_identity
 from mcp_testkit import LoopbackMCP, MCPToolError
@@ -51,7 +52,7 @@ def check_archive(client, artifact, kind, evidence):
     d = artifact_detail(client, artifact, kind)
     path = ARTIFACT_STAGE / artifact
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    with os.fdopen(fd, "rb") as f:
+    with os.fdopen(fd, "rb", buffering=0) as f:
         info = os.fstat(f.fileno())
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == 1001
                 and info.st_size == d["size"], "SEALED_FILE_IDENTITY_MISMATCH")
@@ -248,9 +249,7 @@ def main():
                 and instance(a)["status"] == "Stopped", "EXACT_CHECKPOINT_REQUIRED")
         next_key = "backup-import" if args.continue_after_backup else "clone"
         require(not (root / (next_key + "-admission.json")).exists(), "NEXT_ORIGINAL_ALREADY_EXISTS")
-    lease_dir = root / ("backup-continuation-lease" if args.continue_after_backup else
-                        "continuation-lease" if args.continue_after_snapshot else "lease")
-    lease_dir.mkdir()
+    lease_dir = Path(tempfile.mkdtemp(prefix="acceptance-lease-", dir=root))
     lease = LocalLease(lease_dir)
     ok = False
     try:
