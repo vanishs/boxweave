@@ -158,7 +158,12 @@ func observeForwardLayout(ctx context.Context, p Plan, r ForwardUpgradeReceipt, 
 	if err != nil {
 		return "", "", ForwardNativeWitness{}, err
 	}
-	native, err := forwardNativeObservedLayout(ctx, p, l, false, ForwardStateSchema, nil, "source", layout)
+	required := "source"
+	sharesDefault := r.Review.LayoutUpgrade.SharesDefault
+	if sharesDefault != nil && layout == hostlayout.LayoutV2 {
+		required = forwardProjectRequired(r.Phase)
+	}
+	native, err := forwardNativeObservedLayoutWithShares(ctx, p, l, false, ForwardStateSchema, nil, sharesDefault, required, layout)
 	if err != nil {
 		return "", "", native, err
 	}
@@ -377,6 +382,19 @@ func continueForwardLayout(ctx context.Context, p Plan, r *ForwardUpgradeReceipt
 				return err
 			}
 			native, e := matchForwardLayoutSeal(ctx, p, *r, hostlayout.LayoutV2, true, attempt)
+			if e != nil {
+				return e
+			}
+			attempt = &native
+			if err = applyForwardLayoutSharesDefault(ctx, p, *r); err != nil {
+				return err
+			}
+			// Reobserve the exact reviewed target, projected into the
+			// original continuity witness. The supplement and policy
+			// must both exist before allowing activation.
+			next := *r
+			next.Phase = "ACTIVATING"
+			native, e = matchForwardLayoutSeal(ctx, p, next, hostlayout.LayoutV2, true, attempt)
 			if e != nil {
 				return e
 			}
