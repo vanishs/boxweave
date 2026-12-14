@@ -15,7 +15,7 @@ def fixture(enabled=False):
     devices = {"root": {"type": "disk", "pool": "default", "path": "/"}}
     if enabled:
         devices[check.DEVICE] = {"type": "disk", "source": str(check.VIEWS / UUID), "path": "/mnt/shares",
-                                 "readonly": "true", "recursive": "false", "propagation": "private", "required": "true"}
+                                 "readonly": "false", "recursive": "true", "propagation": "rslave", "required": "true"}
     instance = {"project": project["name"], "config": {"volatile.uuid": UUID},
                 "devices": devices, "expanded_devices": deepcopy(devices)}
     return project, [instance]
@@ -33,7 +33,7 @@ class SharesCheck(unittest.TestCase):
             check.check_inventory(p, boxes, "shares", {UUID})
 
     def test_wrong_generation_or_flags(self):
-        for key, value in [("source", str(check.VIEWS / OTHER)), ("readonly", "false"), ("recursive", "true")]:
+        for key, value in [("source", str(check.VIEWS / OTHER)), ("readonly", "true"), ("recursive", "false")]:
             p, boxes = fixture(True)
             boxes[0]["expanded_devices"][check.DEVICE][key] = value
             with self.assertRaisesRegex(ValueError, "DEVICE_MISMATCH"):
@@ -55,11 +55,13 @@ class SharesCheck(unittest.TestCase):
 
     def test_mount_flags_and_submounts(self):
         view = str(check.VIEWS / UUID)
-        good = f"2 1 0:1 / {view} ro,nosuid,nodev - tmpfs none rw\n"
+        good = f"2 1 0:1 / {view} ro,nosuid,nodev shared:1 - tmpfs none rw\n"
         check.check_mounts(good, {UUID})
+        child = good.replace(view, view + "/child").replace("2 1", "3 2").replace("shared:1", "shared:2")
+        check.check_mounts(good + child, {UUID})
         for bad in [good.replace("ro,nosuid", "rw,nosuid"),
-                    good.replace(" - ", " shared:1 - "),
-                    good + good.replace(view, view + "/child")]:
+                    good.replace("shared:1", "master:1"),
+                    good + child.replace("ro,nosuid", "rw,nosuid")]:
             with self.assertRaises(ValueError):
                 check.check_mounts(bad, {UUID})
         with self.assertRaisesRegex(ValueError, "INVENTORY_MISMATCH"):

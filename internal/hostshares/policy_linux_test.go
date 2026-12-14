@@ -54,9 +54,9 @@ func TestExactShareDeviceShape(t *testing.T) {
 		t.Fatal(has, e)
 	}
 	for _, mut := range []func(map[string]string){
-		func(d map[string]string) { d["readonly"] = "false" },
+		func(d map[string]string) { d["readonly"] = "true" },
 		func(d map[string]string) { d["source"] = ViewPrefix + "/other" },
-		func(d map[string]string) { d["recursive"] = "true" },
+		func(d map[string]string) { d["recursive"] = "false" },
 		func(d map[string]string) { d["path"] = "/mnt/other" },
 	} {
 		inst.ExpandedDevices[DeviceName] = v.Spec()

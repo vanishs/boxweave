@@ -46,7 +46,7 @@ def check_inventory(project, instances, expected_policy, expected_shares):
         if DEVICE in local or DEVICE in expanded:
             require(shares, "SHARE_DEVICE_WITHOUT_OPT_IN")
             spec = {"type": "disk", "source": str(VIEWS / uuid), "path": "/mnt/shares",
-                    "readonly": "true", "recursive": "false", "propagation": "private", "required": "true"}
+                    "readonly": "false", "recursive": "true", "propagation": "rslave", "required": "true"}
             require(local.get(DEVICE) == spec and expanded.get(DEVICE) == spec, "SHARE_DEVICE_MISMATCH")
             found.add(uuid)
         for devices in (local, expanded):
@@ -67,6 +67,7 @@ def trusted_dir(path, mode):
 def check_mounts(text, generations):
     expected = {str(VIEWS / uuid) for uuid in generations}
     found = set()
+    seen = set()
     for line in text.splitlines():
         fields = line.split()
         if len(fields) < 7:
@@ -74,12 +75,16 @@ def check_mounts(text, generations):
         target = fields[4]
         if not target.startswith(str(VIEWS) + "/"):
             continue
-        require(target in expected and target not in found, "UNEXPECTED_SHARE_MOUNT")
+        require(any(target == root or target.startswith(root + "/") for root in expected)
+                and target not in seen, "UNEXPECTED_SHARE_MOUNT")
         require({"ro", "nosuid", "nodev"} <= set(fields[5].split(",")), "SHARE_MOUNT_FLAGS_MISMATCH")
         optional = fields[6:fields.index("-")]
-        require(not any(x.startswith(("shared:", "master:", "propagate_from:")) for x in optional),
-                "SHARE_MOUNT_NOT_PRIVATE")
-        found.add(target)
+        require(any(x.startswith("shared:") for x in optional)
+                and not any(x.startswith(("master:", "propagate_from:")) for x in optional),
+                "SHARE_MOUNT_PROPAGATION_UNVERIFIED")
+        seen.add(target)
+        if target in expected:
+            found.add(target)
     require(found == expected, "SHARE_MOUNT_INVENTORY_MISMATCH")
 
 

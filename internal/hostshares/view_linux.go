@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 
 	"github.com/vanishs/boxweave/internal/hostlayout"
 	"golang.org/x/sys/unix"
@@ -246,43 +245,12 @@ func (v View) check(d directories) (int, bool, error) {
 	return fd, true, nil
 }
 
-// A private, nonrecursive view must not expose a mounted descendant.
-// This also detects stacked view mounts; fixed UUID paths need no escaping.
+// Verify each published mount, including descendants, rather than only
+// the root mount. The operator input is not a propagation peer.
 func (v View) mountInfo(mount uint64) error {
-	raw, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return err
-	}
-	want := v.Published()
-	count := 0
-	for _, line := range strings.Split(string(raw), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 7 {
-			continue
-		}
-		if strings.HasPrefix(fields[4], want+"/") {
-			return errors.New("SHARES_VIEW_SUBMOUNT")
-		}
-		if fields[4] != want {
-			continue
-		}
-		count++
-		if fields[0] != fmt.Sprint(mount) {
-			return errors.New("SHARES_VIEW_MOUNT_CHANGED")
-		}
-		for _, f := range fields[6:] {
-			if f == "-" {
-				break
-			}
-			if strings.HasPrefix(f, "shared:") || strings.HasPrefix(f, "master:") || strings.HasPrefix(f, "propagate_from:") {
-				return errors.New("SHARES_VIEW_NOT_PRIVATE")
-			}
-		}
-	}
-	if count != 1 {
-		return errors.New("SHARES_VIEW_MOUNT_UNVERIFIED")
-	}
-	return nil
+	raw, err := mountSnapshot()
+	if err != nil { return err }
+	return verifyShareMounts(raw,v.Published(),mount,true)
 }
 
 // Prepare makes fixed root-owned generation directories. Existing input
@@ -303,10 +271,9 @@ func (v View) Prepare() error {
 	return err
 }
 
-// Publish clones a single mount, applies flags to the detached tree and
-// atomically attaches it. Ordinary file edits are live; existing and future
-// source submounts are not recursively propagated. No bind-then-remount
-// writable exposure and no fallback to arbitrary recursive source paths.
+// Publish creates a readonly root with an independent shared peer group.
+// Descendants are separately cloned readonly before one-way publication.
+// No writable input mount is itself connected to the guest's peer group.
 func (v View) Publish() error {
 	d, err := v.open(false)
 	if err != nil {
@@ -321,8 +288,8 @@ func (v View) Publish() error {
 	// attempting an ordinary unmount. Keeping the new mount fd open
 	// can itself make a rollback busy.
 	if mounted {
-		unix.Close(target)
-		return nil
+		defer unix.Close(target)
+		return v.syncChildren(d,target,map[string]identity{},false)
 	}
 	tree, err := cloneReadonlyMount(d.source, false)
 	if err != nil {
@@ -335,22 +302,23 @@ func (v View) Publish() error {
 		unix.Close(tree)
 		return fmt.Errorf("SHARES_PUBLISH: %w", err)
 	}
-	// A shared destination parent can assign a new peer group when
-	// the already read-only detached mount is attached. Remove that
-	// propagation relationship before handing the view to Incus.
+	// Isolate the new root from its destination's inherited peer group
+	// before making a dedicated one-way publication group.
 	err = unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Propagation: unix.MS_PRIVATE})
+	if err == nil {
+		err = unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Propagation: unix.MS_SHARED})
+	}
 	unix.Close(tree)
 	if err != nil {
-		return errors.Join(fmt.Errorf("SHARES_PRIVATE_PUBLICATION: %w", err), unix.Unmount(v.Published(), 0))
+		return errors.Join(fmt.Errorf("SHARES_SHARED_PUBLICATION: %w", err), unix.Unmount(v.Published(), 0))
 	}
 	fd, ok, err := v.check(d)
-	if fd >= 0 {
-		unix.Close(fd)
-	}
 	if err != nil || !ok {
+		if fd >= 0 { unix.Close(fd) }
 		return errors.Join(errors.New("SHARES_POST_PUBLISH_UNVERIFIED"), err, unix.Unmount(v.Published(), 0))
 	}
-	return nil
+	defer unix.Close(fd)
+	return v.syncChildren(d,fd,map[string]identity{},false)
 }
 
 // Verify checks a live mount rather than a directory's mere existence.
@@ -361,16 +329,10 @@ func (v View) Verify() error {
 	}
 	defer d.close()
 	fd, ok, err := v.check(d)
-	if fd >= 0 {
-		unix.Close(fd)
-	}
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errors.New("SHARES_VIEW_NOT_PUBLISHED")
-	}
-	return nil
+	if err != nil { return err }
+	defer unix.Close(fd)
+	if !ok { return errors.New("SHARES_VIEW_NOT_PUBLISHED") }
+	return v.verifyCurrentChildren(d,fd)
 }
 
 // Device returns the only candidate disk definition, after actual mount
@@ -384,8 +346,8 @@ func (v View) Device() (map[string]string, error) {
 }
 
 // Withdraw is called only after verified native detach or Box deletion.
-// It never lazily detaches a busy view, deletes operator files or follows
-// a descendant mount. Empty-view absence is idempotent.
+// Remove only verified readonly publication mounts, deepest first. Never
+// lazily detach a busy view or touch operator input data.
 func (v View) Withdraw() error {
 	d, err := v.open(false)
 	if err != nil {
@@ -393,12 +355,13 @@ func (v View) Withdraw() error {
 	}
 	defer d.close()
 	fd, ok, err := v.check(d)
-	if fd >= 0 {
-		unix.Close(fd)
-	}
 	if err != nil || !ok {
+		if fd >= 0 { unix.Close(fd) }
 		return err
 	}
+	err = v.syncChildren(d,fd,map[string]identity{},true)
+	unix.Close(fd)
+	if err != nil { return err }
 	if err = unix.Unmount(v.Published(), 0); err != nil {
 		return err
 	}

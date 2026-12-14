@@ -74,8 +74,8 @@ func TestP4OfflineCreateConfiguration(t *testing.T) {
 		{"shares_quarantine_refused", peerscope.QuarantineACL, true, nil, false},
 		{"inherited_share_refused", acl, true, func(i *api.Instance) { delete(i.Devices, hostshares.DeviceName) }, false},
 		{"wrong_generation_refused", acl, true, func(i *api.Instance) { i.Config["volatile.uuid.generation"] = "other" }, false},
-		{"write_flag_refused", acl, true, func(i *api.Instance) { i.ExpandedDevices[hostshares.DeviceName]["readonly"] = "false" }, false},
-		{"recursive_flag_refused", acl, true, func(i *api.Instance) { i.ExpandedDevices[hostshares.DeviceName]["recursive"] = "true" }, false},
+		{"write_flag_refused", acl, true, func(i *api.Instance) { i.ExpandedDevices[hostshares.DeviceName]["readonly"] = "true" }, false},
+		{"recursive_flag_refused", acl, true, func(i *api.Instance) { i.ExpandedDevices[hostshares.DeviceName]["recursive"] = "false" }, false},
 		{"foreign_device_refused", acl, true, func(i *api.Instance) {
 			i.ExpandedDevices["extra"] = map[string]string{"type": "disk", "path": "/mnt/other", "source": "/synthetic/unapproved"}
 		}, false},
