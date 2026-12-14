@@ -81,8 +81,13 @@ func trustedJournalFD(fd int) error {
 }
 
 func openJournalEntry(dir int,name string,flags uint64)(int,error){
+	// openat2 rejects O_NONBLOCK combined with O_PATH. O_PATH itself
+	// performs no data open; ordinary reads use NONBLOCK for safety.
+	if flags&unix.O_PATH == 0 {
+		flags |= unix.O_NONBLOCK
+	}
 	fd,err:=unix.Openat2(dir,name,&unix.OpenHow{
-		Flags:flags|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK,
+		Flags:flags|unix.O_CLOEXEC|unix.O_NOFOLLOW,
 		Resolve:safeResolve|unix.RESOLVE_NO_XDEV,
 	})
 	if err!=nil {return -1,err}
