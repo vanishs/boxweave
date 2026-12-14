@@ -12,7 +12,7 @@ Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## P0 — upstream and current-tree investigation
 
-Source review completed at starting commit; native experiments pending.
+Source review completed at starting commit; Incus 7.7 native experiments recorded below. Product implementation and installed-candidate acceptance remain pending.
 
 - [Incus proxy documentation](https://linuxcontainers.org/incus/docs/main/reference/devices_proxy/) (upstream document blob `9fac78f8b21308cd4f4b88632527937ced818cb5`) lists TCP/TCP, UDP/UDP, Unix/Unix and mixed TCP/Unix, UDP/Unix, TCP/UDP in both protocol orders for non-NAT containers. VM support is NAT only; not in product scope. Native support does not prove equivalent stream/datagram or application semantics.
 - [Incus proxy implementation](https://github.com/lxc/incus/blob/main/internal/server/device/proxy.go) (blob `e2c3bd42cf37c7fa3cc3f3717aaf7c6a44c8ed86`) supports hotplug, bind side, pathname listener uid/gid/mode and process security uid/gid. Abstract sockets do not accept pathname permissions.
@@ -20,7 +20,35 @@ Source review completed at starting commit; native experiments pending.
 - BW [native adapter](../../internal/native/forward.go), [MCP tools](../../internal/control/forward_tools.go), [state](../../internal/state/network_forward.go), [recovery](../../internal/state/network_recovery.go), [retired history](../../internal/state/network_scoped_retired_forward.go) and [recovery observer](../../internal/recovery/service.go) encode a single protocol and numeric ports. Schema 9 is exact-fingerprinted and inherits the TCP/UDP constraints/index from schema v8. Existing instance-local device ownership, ETag, original-bound admission/finalization, UNKNOWN and scoped cleanup are reusable.
 - [Security](../design/SECURITY.md) forbids arbitrary Host Unix binds. Layout v2 Host Shares is an independent operator-controlled inbound publication; do not repurpose it as a caller-writable listener namespace.
 
-P0 remaining: identify installed Incus version and SDK pin; in a disposable restricted Project verify every intended pair including pathname/abstract target behavior, bidirectional payload, UDP message boundaries, one-hop and two-hop SCM_RIGHTS, credential/UID mapping, AppArmor, listener permissions, conflicts, start/stop/delete and no foreign effects. Record unsupported combinations explicitly; do not weaken Project restrictions to get a pass. Choose a dedicated managed Host pathname root (short enough for sockaddr_un, no guest-controlled parent or symlinks) and trusted exposure policy. Decide whether to offer TCP/UDP cross-protocol pairs in addition to the previously discussed seven pairs, based on tests and scope; not an automatic product expansion.
+### P0 native findings (2026-12-14)
+
+- SDK pin: BW `go.mod` uses Incus v7.7.0. Native host and client observed 7.7; Zabbly package `1:7.7-ubuntu24.04-202612061645`. Upstream source blobs above also match tag v7.7.0.
+- Authorized existing lab `pr293-recursive-fresh-lab` (L0-owned UUID `de771cf7-0569-4948-80f0-32c619059a30`); only new disposable local Projects/instances were mutated. The lab's own visible AppArmor label was unconfined relative to its namespace; ordinary child label was `incus-pr296-p0-native_endpoint-fixture_</var/lib/incus> (enforce)`, UID map `0 1000000 999000000`.
+- Original native probe [script](../../scripts/pr296_endpoint_native_probe.py), commit `1d89f10fd2f3d28a3f545ddf9e727b6b94ad3acd`, blob `e6750b251425a0eefd15fa503d983887366d2fc7`; external Exec `b1aad60f7b00f04a25d897fa98db8085`. The wrapper exited 1 at cleanup because native Unix listener pathnames remained. Do not report this entire original as PASS. Individual payload and lifecycle results were emitted before that exception. Two earlier preparation failures (local image copy required listening server; split image metadata/rootfs order) are retained as original operations `2a178fdf33abe3a1193677670fdcff6a` and `6abaa7433b96a244ad561f6dba67a31d`. Local export/import resolved them without exposing a daemon endpoint.
+- Native follow-up [script](../../scripts/pr296_endpoint_native_followup.py), original Exec `1a6446b640cceb4f74d5a5cd5aab8c6e` (exit 1 at nested image unpack AppArmor policy load). It independently confirmed six stale socket pathnames were not listening and removed only those exact disposable socket inodes. An intentionally colliding regular file in a private test directory was replaced by Incus at listener creation; independent sentinel preserved. Listener UID 1001/GID 990/mode 0660 permitted the boxweave host user and denied nobody (EACCES). The before/after foreign project and instance identity inventory matched. The independent L2 daemon was successfully installed and initialized, but default L3 image unpack failed AppArmor policy admin (exit 243); no outer protection was modified.
+
+| Host listen | Box connect | Native 7.7 observation |
+| --- | --- | --- |
+| TCP | TCP | Bidirectional short payload PASS |
+| UDP | UDP | Bidirectional payload and two datagram boundaries PASS |
+| Unix stream | Unix stream | Bidirectional payload and bidirectional memfd SCM_RIGHTS PASS; pathname and abstract target PASS |
+| TCP | Unix stream | Bidirectional short payload PASS |
+| Unix stream | TCP | Bidirectional short payload PASS |
+| Unix stream | UDP | Bidirectional short payload PASS; no general framing guarantee |
+| TCP | UDP | Bidirectional short payload PASS; no general framing guarantee |
+| UDP | Unix stream | Native rejects at device start: Proxying from udp to non-udp protocol is not supported |
+| UDP | TCP | Same native rejection |
+
+The source's UDP listener branch explicitly handles UDP/UDP only. Host Unix listener mode 0660 and root UID/GID were observed in the first probe. The server saw peer credentials (0,0,0) in its namespace, not the original Host client PID. Native stop/delete/remove left stale pathname nodes; start recreated the listener. These findings establish primitive behavior, not BW candidate security or full application compatibility.
+
+### P0 design decisions for implementation
+
+- Keep the existing fixed direction `bind=host`, non-NAT, exact owned instance proxy. Model independent typed `listen` and `connect` endpoints rather than a shared protocol. Include the seven proven combinations above; reject UDP listener to non-UDP connect before admission, with an explicit native capability error. For stream-to-datagram conversion document that generic message boundaries are not preserved. No new reverse/Box-to-Box API. Preserve existing guest loopback defaults; no arbitrary target IP.
+- Unix means SOCK_STREAM; no promise of Unix datagrams or seqpacket. Allow absolute guest pathname, and a bounded explicit guest abstract name subject to native proof; validate length, no embedded NUL, and canonical components. Host Unix listener must be a generated pathname under a dedicated managed directory, not an arbitrary requested absolute path or abstract listener. Proposed fixed layout v2 root `/var/lib/boxweave/endpoints/<forward_id>.sock` (short enough for Linux sockaddr_un). Return exact usable path in verified receipt/list. A later outer layer can connect to the path as an ordinary guest target.
+- Installer must create/check dedicated directory under the existing root-owned immutable layout root. Only the trusted controller and root may write it, never a guest or arbitrary host client. Candidate default listener owner is service UID/GID with 0660; directory traversal/access policy must be verified against actual local operator use and nesting. If broader Host client access is required, expose only an explicit trusted Host policy, not arbitrary uid/gid/mode or a caller-controlled directory. Verify exact native spec, directory identity and listener inode; refuse existing foreign entries, symlinks, mounts, ambiguous native state or unexpected type. Do not blindly unlink on an uncertain operation. Native absent device plus exact original stale listener identity and proof that no live listener remains are required before scoped cleanup. Persist evidence for recovery/Doctor; preserve current TCP/UDP conflict and exposure rules. No new daemon. Use current layout v2, not Host Shares.
+- FD passing is native for Unix/Unix only. It can transfer access to resources beyond the socket itself; authentication and granted descriptor authority remain application/Host operator concerns. Do not advertise transparent peer credentials, cross-machine FD support or full Wayland/D-Bus support. One-hop and repeated-layer SCM_RIGHTS are acceptance cases, not extra features.
+
+The documented inherited-enforce nested configuration is the next targeted native test: a newly created inner Project with explicit lowlevel permission for the existing exact unchanged profile option, inner daemon-only INCUS_SECURITY_APPARMOR=false and proof of the ancestor's enforced label. This is a conditional supported lab topology, not a change to existing Project restrictions or a claim of independent per-layer AppArmor policy isolation. See [historical inherited-enforce record](../history/verification/S25_BH019_INCUS76_INHERITED_ENFORCE_RECURSIVE_L5_2026-11-14.md). Current nested probe original `da3334613400b487d8ad3bd95c5aa10d` is pending evidence; do not count it as PASS.
 
 ## Implementation and acceptance
 
@@ -52,4 +80,4 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 
 ## Evidence log
 
-- P0 source inventory recorded; no native experiments, code implementation or CI changes yet. Next: run P0 using a disposable lab and finalize endpoint/path policy.
+- P0 source and one-hop native investigation recorded; nested probe pending final evidence. No runtime code or CI gates changed. P1 remains not started.
