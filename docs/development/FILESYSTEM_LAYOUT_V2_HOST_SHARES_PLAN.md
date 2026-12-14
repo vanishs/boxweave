@@ -2,9 +2,9 @@
 
 ## Current delivery status
 
-As of the P4.7 acceptance head `dd041b1`, P1 and P2 are accepted,
-P3 is cancelled by the owner, and P4.1–P4.7 are accepted at their
-recorded scopes. P4.8 is next; P4.9, remaining P5 integration and P6
+P1 and P2 are accepted, P3 is cancelled by the owner, and P4.1–P4.8
+are accepted at their recorded scopes. The P4.8 installed retirement
+proof is recorded below. P4.9 is next; remaining P5 integration and P6
 whole-PR delivery are open. Earlier checkpoints below are historical
 and do not reopen passed work. See the [execution retrospective](../history/development/PR293_EXECUTION_RETROSPECTIVE.md)
 for the owner-guided recovery and workflow changes.
@@ -18,7 +18,7 @@ for the owner-guided recovery and workflow changes.
 | P4.5 | **Accepted:** active same-layout Forward, exact published v1.6.0 historical default Shares Forward, representative real policy interruption/resume, and new Box default sharing. |
 | P4.6 | **Accepted:** installed Create/Start/Stop/Restart/Delete, stopped-input synchronization, same-name generation isolation, retained operator data and representative concurrent admission. |
 | P4.7 | **Accepted:** installed root-only Snapshot/Backup/Restore/Clone/Image/Artifact and independent Volume compatibility; no inherited Shares authorization. |
-| P4.8 | Active Shares maintenance/uninstall, safe withdrawal and retained input. |
+| P4.8 | **Accepted:** reviewed normal full retirement with active Shares, safe withdrawal, exact Host input/source retention and read-only purge exclusion. Unsupported exceptional offline live-share states remain refused. |
 | P4.9 | Whole feature code, diagnostics and user/developer docs alignment. |
 | P5.1–P5.3 | Integrated feature, maintenance/recovery, fresh install and ordinary regressions. |
 | P6 | Whole PR review and exact-head CI/merge preparation. |
@@ -1552,3 +1552,15 @@ Same retained P4.6 L1, exact installed `eb67524`, Incus 7.7 dir. Existing root-o
 - Independent final observation `2fe0ecf99b300edd53cfacd24cc94120` exit 0: exact build, all three BW services active, eight instances with seven exact registered Shares generations, both sealed archive witnesses PASS, SQLite integrity ok, zero unsettled originals, previous P4.5 data markers and P4.6 retired input source files intact. Evidence in `/root/pr293-p467-evidence`; no manual native policy/device changes. Product code unchanged since tested candidate, only test and documentation changes. Representative installed archive/volume matrix on amd64 Incus 7.7 dir, not every compressor, backend, or arbitrary archive. Raw native backup metadata can contain device definitions; the portable root import does not reapply those definitions. The marker test proves exclusion of these synthetic external files, not a general guarantee about explicit copying of shared files into the guest root. No new public capability or release/whole-PR CI signoff.
 
 **P4.6 and P4.7 accepted.** No outstanding tasks within their agreed scope. P4.8 uninstall with active Shares and retained operator source data is next; P4.9 final review remains.
+
+
+### P4.8 final installed retirement acceptance
+
+Reused the independent P4.5 historical-interruption L1 `pr293-p45-interrupt-fresh-lab` / `b5f97b76-b0a9-4d13-bfce-8ef127ee8342`; the main P4.6/P4.7 lab and its resources were not changed. Exact installed `eb67524` (1.6.8-dev.pr293shares, SHA-256 `78a48d1147ab9fb992ea2795f83413854635398400d723af5ca0fd93bd58709d`), Incus 7.7 dir. Source audit found the existing reviewed normal drain uses ordinary durable Stop/Delete originals and the existing Root generation retirement, then requires empty published views before final native retirement. No product source modification or manual native/mount cleanup was needed.
+
+- Initial independent identity/inventory `48ad4e1946b8c42dd934e68877a390e1` exit 0: two running exact L2 generations, old `4e7969f1-fd79-423e-90c9-820ff97a54b3`, new `12894e6d-4981-4fd5-8835-9be04b090372`, new root and child published readonly/shared (mount IDs 20479, 21305), all four services active. Read-only normal plan `bb194a7d1dea4294fb181b8fdd8bbdde` and final plan `da31e489e7910ac2c6f5ba667ebb6de8` both exit 0, identical review and snapshot, ready=true, two owned Boxes, four steps, zero blockers. Tracked probe `scripts/host_shares_retirement_check.py` prepared at `9237d7c0`; checkout `b5610d1d0c05c50f72b3dd10e4cba633` verified exact source delta and script hash `edc97bf1dd91c616bc73bf8ae9ab80d80ba9813f02f22669f88b52a1547d778b`. Independent preparation `ea588f37d1761f1256cae2699f1c851a` exit 0 recorded ordinary input, bound file and external source device/inode/digest, source mount ID/flags, supplemental migration receipt, original preparation and Incus PID in `/root/pr293-p48-retirement-evidence/before.json`.
+- Reviewed supported local normal full uninstall original `34c68dbfe74e157a07863f7db7986cf9` actual guest exit 0, outcome COMPLETE, private archive `/var/lib/boxweave/retired/retired-03xlg50p`. Used exact Host/review/snapshot approval; no alternative effect route, no forced withdrawal, no deletion outside the reviewed two owned test Boxes. Both instances were retired as required by the existing full-uninstall contract, not kept running. Host source files and bind inputs are independent of Box lifetime.
+- Corrected test-only verifier to read the actual durable uninstall audit at `84b2f86e`; exact delivered verifier SHA-256 `5fa99e6ec6be90ccb35ca6df6b403e323d835a617b30c622c31b496f1f1ba3db`, checkout `616d2f499bc179a0fde3eda5ba9d50b7` exit 0. Independent postflight `58eff31f18bc46f6f4c79345bea54bb8` exit 0 PASS: view directory empty, input mount identity and all operator file device/inode/digests unchanged, supplemental receipt unchanged, exact original Project/Profile restored, Incus PID unchanged, owned services inactive and binary/state/scoped directory absent, archived original preimage digest matches, SQLite and drain receipt present.
+- Independent read-only purge preview and repeated postflight `2664422b76104acf4952417d7f2a313e` exit 0: 61 reviewed file/directory paths, none within Shares or the external source, no purge fence created, all input and retirement witnesses unchanged. No purge executed; evidence remains available. The existing purge path validation independently restricts removal to reviewed retirement artifacts, not arbitrary Host directories.
+
+P4.8 accepted at the agreed normal maintenance/uninstall scope. Existing exceptional offline archive admission still requires empty published views; unsupported live-share state is intentionally refused rather than bypassing original ownership/UNKNOWN or mount identity checks. This is not a claim of exceptional offline active-share acceptance, exhaustive retirement interruption coverage, purge execution, or reinstall over retained nonempty input. The existing fresh namespace admission requires a clean input namespace; retained operator data must not be erased to satisfy it. Actual reinstall/other recovery integration remains subject to the applicable P5 contract. No outer Host change or full CI/release signoff. P4.9 next.
