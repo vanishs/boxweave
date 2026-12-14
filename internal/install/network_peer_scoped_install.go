@@ -70,6 +70,12 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 			// no-grant initial policy is strictly more restrictive than any
 			// valid current policy for this exact scope.
 			fmt.Fprintln(os.Stderr, "SCOPED_GUARD_POLICY_UNAVAILABLE:", err)
+			// A degraded boot must not autostart an Incus guest on an
+			// unmounted writable Shares placeholder. The network fallback
+			// alone cannot independently establish the Shares lineage.
+			if e := hostshares.ViewsEmpty(); e != nil {
+				return errors.Join(errors.New("SHARES_DEGRADED_BOOT_REQUIRES_VERIFIED_VIEWS"), e)
+			}
 			return scopedGuardDegradedBoot(ctx, initial)
 		}
 		if err := nativePeerFreshGuardRestorePlan(ctx, current); err != nil {
