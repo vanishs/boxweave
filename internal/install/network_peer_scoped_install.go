@@ -93,7 +93,7 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 		if err := nativePeerFreshGuardRestorePlan(ctx, current); err != nil {
 			return err
 		}
-		return hostshares.RestoreViews(shareLineageObserver(ctx, r), pre.defaultShares())
+		return hostshares.RestoreViews(ctx, shareLineageObserver(ctx, r), pre.defaultShares())
 	}, func() error {
 		if err := CheckScopedGuardDegraded(); err != nil {
 			return err

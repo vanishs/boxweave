@@ -1,6 +1,7 @@
 package hostshares
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -356,6 +357,10 @@ func requiredViews(root string, authorize func([]string) error) ([]string, error
 }
 
 func restoreViews(root string, authorize func([]string) error, required bool) error {
+	return restoreViewsContext(context.Background(), root, authorize, required)
+}
+
+func restoreViewsContext(ctx context.Context, root string, authorize func([]string) error, required bool) error {
 	names, err := checkedViews(root, authorize)
 	if err != nil {
 		return err
@@ -368,7 +373,16 @@ func restoreViews(root string, authorize func([]string) error, required bool) er
 		if err != nil {
 			return err
 		}
-		if err = v.Publish(); err != nil {
+		if err = v.publish(ctx, func() error {
+			again, e := checkedViews(root, authorize)
+			if e != nil {
+				return e
+			}
+			if again == nil || !slices.Equal(names, again) {
+				return errors.New("SHARES_BOOT_VIEW_INVENTORY_CHANGED")
+			}
+			return nil
+		}); err != nil {
 			return fmt.Errorf("SHARES_BOOT_VIEW_UNVERIFIED: %w", err)
 		}
 	}
@@ -377,8 +391,8 @@ func restoreViews(root string, authorize func([]string) error, required bool) er
 
 // RestoreViews restores an authorized registered inventory before native
 // autostart. Only a recorded managed-only installation may lack a namespace.
-func RestoreViews(authorize func([]string) error, required bool) error {
-	return restoreViews(hostlayout.V2SharesDir, authorize, required)
+func RestoreViews(ctx context.Context, authorize func([]string) error, required bool) error {
+	return restoreViewsContext(ctx, hostlayout.V2SharesDir, authorize, required)
 }
 
 // A lifecycle service restart is not a native cold boot. Never create

@@ -3,12 +3,14 @@
 package hostshares
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"github.com/vanishs/boxweave/internal/hostlayout"
 	"golang.org/x/sys/unix"
@@ -122,7 +124,43 @@ func (d directories) close() {
 	}
 }
 
-func (v View) open(create bool) (d directories, err error) {
+// Ordinary lifecycle and watcher calls remain nonblocking. Only boot may
+// wait briefly for the existing serialization lock before any mount effect.
+func lockViewRoot(ctx context.Context, fd int) (bool, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+	}
+	err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
+	if ctx == nil || !errors.Is(err, unix.EWOULDBLOCK) {
+		return false, err
+	}
+	wait, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	tick := time.NewTicker(25 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-wait.Done():
+			return true, errors.Join(errors.New("SHARES_BOOT_LOCK_BUSY"), wait.Err())
+		case <-tick.C:
+			if err := wait.Err(); err != nil {
+				return true, err
+			}
+			err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
+			if !errors.Is(err, unix.EWOULDBLOCK) {
+				return true, err
+			}
+		}
+	}
+}
+
+func (v View) open(create bool) (directories, error) {
+	return v.openWithBootWait(create, nil, nil)
+}
+
+func (v View) openWithBootWait(create bool, ctx context.Context, reauthorize func() error) (d directories, err error) {
 	d = directories{-1, -1, -1, -1}
 	if os.Geteuid() != 0 || !uuidPattern.MatchString(v.uuid) || v.root == "" {
 		return d, errors.New("SHARES_LOCAL_ROOT_AND_UUID_REQUIRED")
@@ -166,8 +204,16 @@ func (v View) open(create bool) (d directories, err error) {
 	}
 	// One serialized view mutation or observation at a time. Native
 	// lifecycle integration additionally holds its own coordination gates.
-	if err = unix.Flock(d.root, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	waited, err := lockViewRoot(ctx, d.root)
+	if err != nil {
 		return d, err
+	}
+	// A competing lifecycle effect might have changed the authorized
+	// generation set. Recheck it under the lock before proceeding.
+	if waited && reauthorize != nil {
+		if err = reauthorize(); err != nil {
+			return d, err
+		}
 	}
 	if d.inputs, err = get(d.root, "input", 0700); err != nil {
 		return d, err
@@ -301,7 +347,12 @@ func (v View) Prepare() error {
 // Descendants are separately cloned readonly before one-way publication.
 // No writable input mount is itself connected to the guest's peer group.
 func (v View) Publish() error {
-	d, err := v.open(false)
+	return v.publish(nil, nil)
+}
+
+// Never retry Publish itself: only a pre-effect lock acquisition can wait.
+func (v View) publish(ctx context.Context, reauthorize func() error) error {
+	d, err := v.openWithBootWait(false, ctx, reauthorize)
 	if err != nil {
 		return err
 	}

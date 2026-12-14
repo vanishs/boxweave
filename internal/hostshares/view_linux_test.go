@@ -1,10 +1,14 @@
 package hostshares
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/vanishs/boxweave/internal/hostlayout"
 )
@@ -138,4 +142,55 @@ func TestPrepareRejectsSourceSubstitution(t *testing.T) {
 	if err = v.Publish(); err == nil {
 		t.Fatal("published source symlink")
 	}
+}
+
+// A real independent flock contends with the boot path, without requiring
+// mount privileges or dispatching any mount effects in this test.
+func TestBootViewLockContention(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned fixture")
+	}
+	v, err := newView(filepath.Join(t.TempDir(), "shares"), testUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = v.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	held, err := unix.Open(v.root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(held)
+	if err = unix.Flock(held, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = v.open(false); !errors.Is(err, unix.EWOULDBLOCK) {
+		t.Fatal("ordinary observation did not defer", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Millisecond)
+	defer cancel()
+	called := false
+	if _, err = v.openWithBootWait(false, ctx, func() error { called = true; return nil }); !errors.Is(err, context.DeadlineExceeded) || called {
+		t.Fatal("timed out boot acquired authority", err, called)
+	}
+	done := make(chan error, 1)
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		done <- unix.Flock(held, unix.LOCK_UN)
+	}()
+	denied := errors.New("lineage changed during wait")
+	// The callback runs under the acquired lock; a refusal must close it
+	// and return before opening or touching a generation.
+	if _, err = v.openWithBootWait(false, context.Background(), func() error { called = true; return denied }); !errors.Is(err, denied) || !called {
+		t.Fatal("boot failed to reauthorize after contention", err, called)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+	d, err := v.open(false)
+	if err != nil {
+		t.Fatal("lock leaked after refusal", err)
+	}
+	d.close()
 }

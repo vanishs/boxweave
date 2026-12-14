@@ -17,9 +17,11 @@ for the owner-guided recovery and workflow changes.
 | P4.5 | **Accepted:** active same-layout Forward, exact published v1.6.0 historical default Shares Forward, representative real policy interruption/resume, and new Box default sharing. |
 | P4.6 | **Accepted:** installed Create/Start/Stop/Restart/Delete, stopped-input synchronization, same-name generation isolation, retained operator data and representative concurrent admission. |
 | P4.7 | **Accepted:** installed root-only Snapshot/Backup/Restore/Clone/Image/Artifact and independent Volume compatibility; no inherited Shares authorization. |
-| P4.8 | **Accepted:** reviewed normal full retirement with active Shares, safe withdrawal, exact Host input/source retention and read-only purge exclusion. Unsupported exceptional offline live-share states remain refused. |
+| P4.8 | **Accepted:** reviewed normal full retirement with active Shares, safe withdrawal, exact Host input/source retention and read-only purge exclusion. Unsupported exceptional offline live-share states were refused at P4; P5.2 adds the bounded exact archive path. |
 | P4.9 | **Accepted:** policy/namespace and boot review, convergence diagnostics, removal of obsolete opt-in projection, user/security documentation, exact source/native regression and installed same-layout Forward/postflight. |
-| P5.1–P5.3 | Integrated feature, maintenance/recovery, fresh install and ordinary regressions. |
+| P5.1 | **Accepted:** authenticated installed MCP matrix, 19 cases / 607 calls and temporary credential revocation. |
+| P5.2 | Integrated cold boot, offline planning, normal and exceptional retirement, retained-input reinstall and reviewed UNKNOWN continuation passed at 706354a; boot-lock contention hardening recorded below, exact-candidate verification required. |
+| P5.3 | Independent clean fresh install and ordinary regressions; open. |
 | P6 | Whole PR review and exact-head CI/merge preparation. |
 
 The earlier live activation interception remains a historical
@@ -1656,3 +1658,43 @@ remain unchanged. No release or physical-host certification is claimed.
 - Exceptional archive correction: require both Controller and Root lifecycle inactive for default Shares exceptional archive, retain strict SQLite and original native/ledger/claim evidence, derive exact view ownership from Create receipts, withdraw only after independently proved native instance absence and before durable step verification. Resume verifies the pending withdrawal without repeating native Delete; foreign or unverified views refuse. Add original fixture marker and pending-view refusal coverage.
 - Fresh reinstall correction: allow only trusted retained UUID input directories with empty published views; do not traverse operator data or adopt prior generations/journals. Schema-2 fresh preimage is authoritative independently of a retained historical layout supplement. Historical layout Forward keeps its original strict namespace proof. Existing input and child journals prevent UUID reuse.
 - Source checks 288bc63fbf0cab95c6bda9c6c83a6396: 9 Python tests, hostshares and install packages passed; combined invocation timed out before state/cmd results. Exact candidate installed exceptional and reinstall tests still required.
+
+
+### P5.2 — integrated retirement and boot-lock contention
+
+Exact head 706354a7ec0f08586cbd1a3a3110e076dc991a8b, hosted run
+49239653099: offline-settled 151483208038, offline-original 151483208053,
+ordinary retirement 151483208348, Stop missing-ACK 151483209713 and
+mapped scoped 151483209151 all completed successfully. The original
+exceptional archive preserved UNKNOWN, refused foreign inventory, resumed
+the original prefix, withdrew the publication only after native absence,
+and preserved operator input through purge and reinstall. Stop-ACK
+verified reviewed local closure without replay and fresh authorized work.
+Schema evolution, installed Forward and quality gate also passed
+(49239653318, 49239653081, 49239653118). This is not a final P6 gate claim.
+
+Independent nested reinstall on clean-offline lab 70d40341:
+exact candidate SHA-256 2e99c56d51d34b6a511bacbf0cac003e766e94494bf1729a9b028cc70898cfa8;
+purge 2da78ef1e0edb4136c367147aa4ae3eb, fresh review
+aee9bb70d2746e9d1cf434cb29b523aa, apply
+fd504dceb0be71b35b3fc49279c0de94, authenticated new generation isolation
+4ae9aa63eeb2582de6c2c767eda05822 all guest exit 0. The old source inode
+and content were retained, old generation not republished, new generation
+9f4ef959-63b3-4389-a382-675bb303ce22 started with empty Shares;
+temporary MCP lease revoked. All four services active.
+
+Prior mapped scoped job 151476227962 failed at live Guard boot recheck
+with SHARES_BOOT_VIEW_UNVERIFIED: resource temporarily unavailable.
+The new exact-head lane passed, but the nonblocking root flock was a
+real race with the background observer. Deterministic installed baseline
+probe 472438f43e495584ba1c949dfe984b20 on 706354a reproduced one
+EAGAIN on the root flock and exit 1 while preserving running Box UUID,
+PID, devices and view mount identity. Fix: only boot may wait at
+pre-effect lock acquisition, bounded by context and three seconds per
+contended acquisition; reauthorize the complete inventory under the
+lock after waiting. Ordinary operations remain nonblocking. Never
+retry a dispatched publication or weaken a mount/lineage refusal.
+Source regression 742010ec6c83716089a9807eea86c334 guest exit 0:
+10 repeated real flock contention tests and complete hostshares/install
+packages passed, including cancellation and reauthorization refusal.
+Exact new installed contention comparison and head CI remain separate.
