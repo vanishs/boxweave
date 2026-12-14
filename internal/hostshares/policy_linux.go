@@ -155,6 +155,73 @@ func VerifyFreshNamespaceOrAbsent() error {
 	return VerifyFreshNamespace()
 }
 
+// VerifyFreshNamespacePrefix is a read-only observation of a possibly
+// interrupted empty namespace preparation. No existing path is adopted if
+// it is mounted, symbolic, incorrectly owned, or nonempty. Only the two
+// fixed empty directory entries are allowed before the native policy write.
+func VerifyFreshNamespacePrefix() error {
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("SHARES_LOCAL_ROOT_REQUIRED")
+	}
+	parent, err := unix.Openat2(unix.AT_FDCWD, hostlayout.V2Root, &unix.OpenHow{
+		Flags: unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
+	})
+	if err != nil {
+		return err
+	}
+	defer unix.Close(parent)
+	if err = modeCheck(parent, 0755); err != nil {
+		return err
+	}
+	fd, err := openDirectory(parent, "shares", false)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), "shares-fresh-prefix")
+	defer f.Close()
+	if err = modeCheck(fd, 0755); err != nil {
+		return err
+	}
+	names, err := f.Readdirnames(3)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if len(names) > 2 {
+		return errors.New("SHARES_FRESH_PREFIX_CONFLICT")
+	}
+	for _, name := range names {
+		var mode uint32
+		switch name {
+		case "input":
+			mode = 0700
+		case "views":
+			mode = 0755
+		default:
+			return errors.New("SHARES_FRESH_PREFIX_CONFLICT")
+		}
+		child, err := openDirectory(fd, name, false)
+		if err != nil {
+			return err
+		}
+		err = modeCheck(child, mode)
+		if err == nil {
+			err = emptyDirectory(child)
+		}
+		unix.Close(child)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Called after the original fresh preparation record is durable. Empty
 // partial directory creation is resumable; no data is removed or imported.
 func PrepareFreshNamespace() error {
