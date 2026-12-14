@@ -307,6 +307,12 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 		return zero, err
 	}
 	_, pr, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, p.Intent.Name)
+	if err == nil {
+		pre, e := scopedForwardPreimageRead(r)
+		if e != nil || (pre.Schema == 2 && !hostshares.Enabled(pr.Config)) {
+			return zero, errors.New("SHARES_DEFAULT_POLICY_UNVERIFIED")
+		}
+	}
 	if err != nil {
 		return zero, err
 	}

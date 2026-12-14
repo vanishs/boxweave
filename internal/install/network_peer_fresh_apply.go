@@ -12,7 +12,7 @@ type NativePeerFreshGuardReview struct {
 	Mode, HostSHA256, Project, Bridge, NativeSHA256, GuardSHA256, ReviewSHA256 string
 	IPv4CIDR, IPv6CIDR                                                         string
 	IncusVersion, StoragePool, StorageDriver                                   string
-	SharesDefault string `json:",omitempty"`
+	SharesDefault                                                              string `json:",omitempty"`
 }
 
 func nativePeerFreshGuardReviewFrom(host string, e nativePeerFreshEvidence) NativePeerFreshGuardReview {

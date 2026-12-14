@@ -17,9 +17,12 @@ state, managed Volumes and source data across install/upgrade/retirement.
 Do not retroactively rewrite existing Create receipts, infer ownership
 from paths, or silently replace overlapping guest mounts.
 
-This is the target contract, not current implementation evidence. The
-candidate still has the prior managed-only installation policy, and its
-automatic installation/Forward policy transition is NOT_IMPLEMENTED.
+The fresh-install source now records the fixed default Shares contract in
+its reviewed original, prepares and verifies an empty fixed namespace, and
+requires the exact native postimage. Historical preparation stages remain
+unchanged; this is not a live conversion of an installed managed Project.
+The automatic Forward transition from v1.6.0 and active-Shares maintenance
+remain NOT_IMPLEMENTED. No installed acceptance is claimed.
 The previous intercepted live activation is not retried by another route.
 The earlier opt-in descriptions below are historical implementation
 evidence, not the owner's new target. Same-layout maintenance with active
@@ -45,8 +48,8 @@ transport or an operator relay to retry the intercepted policy change.
 
 | Stage | Required deliverable | Current status |
 | --- | --- | --- |
-| P4.1 | Review the default capability boundary; preserve the trusted Host publication contract, fixed generation scope, no caller Host path, and the distinction between Project and per-Box isolation. | Blocked: automatic native authority transition is not implemented or independently accepted. |
-| P4.2 | Fresh install initializes only the reviewed default Shares namespace and verifies exact resulting native policy before serving. | Depends on P4.1. |
+| P4.1 | Review the default capability boundary; preserve the trusted Host publication contract, fixed generation scope, no caller Host path, and the distinction between Project and per-Box isolation. | Fresh source contract bound to original review; historical live transition and installed acceptance remain open. |
+| P4.2 | Fresh install initializes only the reviewed default Shares namespace and verifies exact resulting native policy before serving. | Source implemented; compile-only delivery, installed acceptance NOT_RUN. |
 | P4.3 | Integrate the accepted v1.6.0 forward route, exact source/target review, restart-safe transition and continuity. | Depends on P4.1–P4.2; no automatic transition implemented. |
 | P4.4 | Preserve existing Boxes, power, UUID, Volume data and original receipts; handle collisions without masking existing paths. | Partial: read-only native mount-conflict observation added; no retrofit or transition. |
 | P4.5 | Complete lifecycle, boot and interrupted-original reconciliation, retaining source files. | Partial: prior lifecycle code and bidirectional receipt inventory; full interruption design remains open. |
@@ -54,6 +57,17 @@ transport or an operator relay to retry the intercepted policy change.
 | P4.7 | Verify archive/restore/clone/import metadata and new generation behavior, never import Host authorization. | Partial existing integration; exact candidate acceptance open. |
 | P4.8 | Remove superseded opt-in planning and align user documentation with implemented default contract. | Open until implementation; historical evidence preserved. |
 | P4.9 | Review the complete code and regression evidence, then P5 real installed acceptance. | Open. |
+
+### Fresh-install source delivery (compile-only scope)
+
+The default is confined to a new reviewed, empty dedicated installation.
+The versioned fresh review and protected preimage distinguish the default
+from older records. Recovery must match the original contract; it must not
+reconstruct a new policy from current source defaults. Initial publication
+requires root-owned empty input and view directories. Existing Boxes are
+not retrofitted, existing operator data is not adopted or deleted, and
+active-Shares maintenance still refuses unsupported states. The owner
+requested code development and compilation only, not installed tests.
 
 The native mount collision check is now shared by existing Shares shape
 verification and the read-only status of historical managed-only Boxes.

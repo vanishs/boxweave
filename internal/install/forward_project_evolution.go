@@ -48,6 +48,14 @@ func (e *ForwardProjectEvolution) valid() bool {
 }
 
 func planForwardProjectEvolution(pre scopedRetirementPreimage, actual api.ProjectPut, bridge string) (*ForwardProjectEvolution, error) {
+	if pre.Schema == 2 {
+		// Fresh default Shares must not be silently converted to the historical
+		// managed-only preparation policy. This is an unchanged-policy route.
+		if !scopedProjectScopeMatches(actual.Config, bridge) || !reflect.DeepEqual(actual, pre.installedProject()) {
+			return nil, errors.New("UPGRADE_SHARES_PROJECT_CHANGED")
+		}
+		return nil, nil
+	}
 	settings, drift, unsafe := projectPolicySettings(actual.Config, bridge)
 	if unsafe {
 		return nil, errors.New("UPGRADE_PROJECT_SCOPE_CHANGED")

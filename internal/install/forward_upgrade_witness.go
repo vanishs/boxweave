@@ -405,12 +405,15 @@ func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.Maintenanc
 		return zero, errors.New("UPGRADE_NATIVE_CLIENT_UNVERIFIED")
 	}
 	c = c.UseProject("default")
-	afterProject := nativePrepareProject(pre.BeforeProject)
+	afterProject := pre.installedProject()
 	historical := false
 	_, observedProject, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if layout == hostlayout.LayoutV2 {
-		if observedProject != nil && hostshares.Enabled(observedProject.Config) {
+		if observedProject != nil && hostshares.Enabled(observedProject.Config) && pre.Schema != 2 {
 			return zero, errors.New("UPGRADE_SHARES_REQUIRE_WITHDRAWAL")
+		}
+		if pre.Schema == 2 && (observedProject == nil || !reflect.DeepEqual(observedProject.Writable(), afterProject)) {
+			return zero, errors.New("UPGRADE_SHARES_PROJECT_CHANGED")
 		}
 		if e := hostshares.ViewsEmpty(); e != nil {
 			return zero, e

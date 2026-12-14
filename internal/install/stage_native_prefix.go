@@ -11,8 +11,8 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
-	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/hostshares"
+	"github.com/vanishs/boxweave/internal/peerscope"
 )
 
 type stageNativePrefix struct {
@@ -226,6 +226,10 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 		s.Pre, err = scopedPreimageReadValidated(r, scopedRetirementPreimageValid)
 		if err != nil || !reflect.DeepEqual(nw.Writable(), s.Pre.Bridge) {
 			return refuse("STAGE_NATIVE_PREIMAGE_UNVERIFIED")
+		}
+		intent, _, e := readFreshStageIntent(local, r)
+		if e != nil || (s.Pre.Schema == 2) != (intent.NativeReview.SharesDefault == freshSharesDefaultContract) {
+			return refuse("STAGE_SHARES_ORIGINAL_CONTRACT_MISMATCH")
 		}
 		if aclPresent {
 			if acl == nil || at == "" || acl.Project != "default" || !reflect.DeepEqual(acl.Writable(), s.Pre.Quarantine.NetworkACLPut) {

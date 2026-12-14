@@ -176,9 +176,12 @@ func nativePeerFreshQuarantineSetup(ctx context.Context, sharesDefault string) e
 		return err
 	}
 	for i := 0; i < 2; i++ {
-		_, _, currentBridge, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+		_, currentProject, currentBridge, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 		if err != nil {
 			return err
+		}
+		if !reflect.DeepEqual(currentProject.Writable(), preimage.AfterProject) {
+			return errors.New("SHARES_FRESH_PROJECT_POSTSTATE_UNVERIFIED")
 		}
 		owned, _, err := nativeScopedInstances(c, r.Project, currentBridge)
 		if err != nil || len(owned) != 0 || nativePeerBridgeConsumersOwned(currentBridge.UsedBy, r.Project, nil) != nil {
