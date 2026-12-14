@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"encoding/json"
 	"errors"
 	"os"
@@ -108,6 +109,11 @@ func stageRecoveryNativeWithGuard(ctx context.Context, project string, pendingQu
 	pre, err := scopedPreimageReadValidated(r, scopedRetirementPreimageValid)
 	if err != nil {
 		return "", errors.New("STAGE_NATIVE_PREIMAGE_UNVERIFIED")
+	}
+	if pre.Schema == 2 {
+		if err = hostshares.VerifyFreshNamespace(); err != nil {
+			return "", errors.New("STAGE_SHARES_NAMESPACE_UNVERIFIED")
+		}
 	}
 	// No later root lifecycle history is eligible. The five original files
 	// describe the original empty installation, never a reconstructed one.

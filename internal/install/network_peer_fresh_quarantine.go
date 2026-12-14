@@ -95,7 +95,10 @@ func nativePeerFreshQuarantineReadPolicy(ctx context.Context, c incus.InstanceSe
 	return pf, pr, nw, nil
 }
 
-func nativePeerFreshQuarantineSetup(ctx context.Context) error {
+func nativePeerFreshQuarantineSetup(ctx context.Context, sharesDefault string) error {
+	if sharesDefault != freshSharesDefaultContract {
+		return errors.New("SHARES_FRESH_REVIEW_CONTRACT_UNVERIFIED")
+	}
 	r, plan, err := nativePeerFreshVerifiedPlan()
 	if err != nil {
 		return err
@@ -152,18 +155,21 @@ func nativePeerFreshQuarantineSetup(ctx context.Context) error {
 		return errors.New("quarantine original drifted; preserve UNKNOWN")
 	}
 	preimage := scopedRetirementPreimage{
-		Schema: 1, Origin: r,
+		Schema: 2, Origin: r,
 		BeforeProject: pr.Writable(), BeforeProfile: pf.Writable(),
-		AfterProject: nativePrepareProject(pr.Writable()), AfterProfile: desired,
+		AfterProject: freshSharesProject(pr.Writable()), AfterProfile: desired,
 		Bridge: nw.Writable(), Quarantine: acl,
 	}
 	if err = scopedRetirementPreimageWrite(d, preimage); err != nil {
 		return err
 	}
+	if err = hostshares.PrepareFreshNamespace(); err != nil {
+		return err
+	}
 	if err = c.CreateNetworkACL(acl); err != nil {
 		return err
 	}
-	if err = own.UpdateProject(r.Project, nativePrepareProject(pr.Writable()), pt); err != nil {
+	if err = own.UpdateProject(r.Project, preimage.AfterProject, pt); err != nil {
 		return err
 	}
 	if err = own.UpdateProfile("default", desired, ft); err != nil {

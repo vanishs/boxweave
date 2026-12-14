@@ -29,6 +29,9 @@ func NativeScopedFreshReview(ctx context.Context) (NativePeerFreshGuardReview, e
 	if err := scopedFreshEffectiveAbsent(); err != nil {
 		return NativePeerFreshGuardReview{}, err
 	}
+	if err := hostshares.VerifyFreshNamespaceOrAbsent(); err != nil {
+		return NativePeerFreshGuardReview{}, err
+	}
 	if err := verifyScopedPrerequisiteExecutables(); err != nil {
 		return NativePeerFreshGuardReview{}, err
 	}
@@ -122,7 +125,7 @@ func scopedFreshPrepare(p Plan, m Manifest, build BuildIdentity) error {
 	}); err != nil {
 		return err
 	}
-	return nativePeerFreshQuarantineSetup(ctx)
+	return nativePeerFreshQuarantineSetup(ctx, r.SharesDefault)
 }
 func scopedWriteExclusive(path, body string) error {
 	parent := filepath.Dir(path)

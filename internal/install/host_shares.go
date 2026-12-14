@@ -12,8 +12,23 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-// The opt-in pair is a root-native operator decision, not a change to the
-// immutable installation or Forward preparation stages.
+// The fresh-install Shares contract is versioned separately from historical
+// preparation. Existing managed installations are never switched by this helper.
+const freshSharesDefaultContract = "fixed-generation-readonly-v1"
+
+func freshSharesProjectPolicy() projectPreparationPolicy {
+	p := currentProjectPreparationPolicy()
+	p.capabilities[hostshares.DiskPolicyKey] = "allow"
+	p.capabilities[hostshares.DiskPathsKey] = hostshares.ViewPrefix
+	return p
+}
+
+func freshSharesProject(p api.ProjectPut) api.ProjectPut {
+	return freshSharesProjectPolicy().prepare(p)
+}
+
+// Observe only the exact supported policy, retaining historical managed-only
+// configuration. No runtime repair opts a historical installation in.
 func operationalProjectPolicy(config api.ConfigMap) projectPreparationPolicy {
 	p := currentProjectPreparationPolicy()
 	if hostshares.Enabled(config) {
@@ -27,8 +42,9 @@ func operationalProject(p api.ProjectPut) api.ProjectPut {
 }
 
 // The existing Root service is the only normal caller that creates views.
-// The native Project is explicitly opted in by the local administrator;
-// no MCP request can set the policy or supply a Host pathname.
+// A new installation records its default policy in its original fresh review.
+// Historical managed-only installations remain distinct; no MCP request can
+// set policy or supply a Host pathname.
 func initializeHostShares(ctx context.Context, r nativePeerFreshJournalRecord) error {
 	project := r.Project
 	c, err := prepareClient(ctx)
@@ -39,10 +55,16 @@ func initializeHostShares(ctx context.Context, r nativePeerFreshJournalRecord) e
 	if err != nil || p == nil || tag == "" || p.Name != project {
 		return errors.New("SHARES_PROJECT_UNVERIFIED")
 	}
+	pre, err := scopedForwardPreimageRead(r)
+	if err != nil {
+		return err
+	}
+	if pre.Schema == 2 && !hostshares.Enabled(p.Config) {
+		return errors.New("SHARES_DEFAULT_POLICY_MISSING")
+	}
 	if hostshares.Enabled(p.Config) {
-		if err = hostshares.PrepareNamespace(); err != nil {
-			return err
-		}
+		// A lifecycle restart observes the existing namespace; it cannot
+		// recreate missing publication state on a running installation.
 		return hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r))
 	}
 	// Existing managed-only installations do not create a Shares tree.

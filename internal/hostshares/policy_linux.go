@@ -20,10 +20,10 @@ const ViewPrefix = hostlayout.V2SharesDir + "/views"
 const DiskPolicyKey = "restricted.devices.disk"
 const DiskPathsKey = "restricted.devices.disk.paths"
 
-// Enabled recognizes ONLY the explicit operator-set native policy. The
-// installer, Project repair and guest API never opt in on the operator's
-// behalf. All published contents, including pathname Unix sockets, are
-// intentionally authorized by the Host operator, not filtered by BW.
+// Enabled recognizes only the exact root-controlled view policy. All
+// published contents, including pathname Unix sockets, are intentionally
+// authorized by the Host operator, not filtered by BW. No caller path is
+// accepted here.
 func Enabled(config map[string]string) bool {
 	return config["restricted"] == "true" && config[DiskPolicyKey] == "allow" && config[DiskPathsKey] == ViewPrefix
 }
@@ -104,6 +104,64 @@ func PrepareNamespace() error {
 		unix.Close(fd)
 	}
 	return err
+}
+
+// VerifyFreshNamespace observes an empty root-controlled namespace without
+// adopting mounted paths or prior generation data. It is used only before
+// any Box is created in a reviewed fresh installation.
+func VerifyFreshNamespace() error {
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("SHARES_LOCAL_ROOT_REQUIRED")
+	}
+	v, err := namespace(hostlayout.V2SharesDir, false)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(v)
+	if err = emptyDirectory(v); err != nil {
+		return err
+	}
+	root, err := unix.Openat2(unix.AT_FDCWD, hostlayout.V2SharesDir, &unix.OpenHow{
+		Flags: unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
+	})
+	if err != nil {
+		return err
+	}
+	defer unix.Close(root)
+	if err = modeCheck(root, 0755); err != nil {
+		return err
+	}
+	i, err := openDirectory(root, "input", false)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(i)
+	if err = modeCheck(i, 0700); err != nil {
+		return err
+	}
+	return emptyDirectory(i)
+}
+
+func VerifyFreshNamespaceOrAbsent() error {
+	if _, err := os.Lstat(hostlayout.V2SharesDir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return VerifyFreshNamespace()
+}
+
+// Called after the original fresh preparation record is durable. Empty
+// partial directory creation is resumable; no data is removed or imported.
+func PrepareFreshNamespace() error {
+	if err := PrepareNamespace(); err != nil {
+		return err
+	}
+	return VerifyFreshNamespace()
 }
 
 func VerifyNamespace() error {

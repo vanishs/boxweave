@@ -31,7 +31,14 @@ type scopedRetirementPreimage struct {
 }
 
 func scopedRetirementPreimageValid(p scopedRetirementPreimage, r nativePeerFreshJournalRecord) bool {
-	return scopedPreimageValidWithProject(p, r, reflect.DeepEqual(p.AfterProject, nativePrepareProject(p.BeforeProject)))
+	switch p.Schema {
+	case 1:
+		return scopedPreimageValidWithProject(p, r, reflect.DeepEqual(p.AfterProject, nativePrepareProject(p.BeforeProject)))
+	case 2:
+		return scopedPreimageValidWithProject(p, r, reflect.DeepEqual(p.AfterProject, freshSharesProject(p.BeforeProject)))
+	default:
+		return false
+	}
 }
 
 func scopedPreimageValidWithProject(p scopedRetirementPreimage, r nativePeerFreshJournalRecord, projectValid bool) bool {
@@ -40,7 +47,7 @@ func scopedPreimageValidWithProject(p scopedRetirementPreimage, r nativePeerFres
 	want := nativePrepareProfile(target, p.BeforeProfile)
 	want.Devices["eth0"]["security.acls.default.egress.action"] = "reject"
 	acl, err := nativePeerFreshQuarantinePolicy(r, &api.Network{Name: r.Bridge, Type: "bridge", Managed: true, Status: "Created", NetworkPut: p.Bridge})
-	return p.Schema == 1 && p.Origin == r && nativePeerFreshJournalRecordValid(r) &&
+	return (p.Schema == 1 || p.Schema == 2) && p.Origin == r && nativePeerFreshJournalRecordValid(r) &&
 		p.BeforeProject.Config["restricted"] == "true" && p.BeforeProject.Config["features.networks"] == "false" &&
 		p.BeforeProject.Config["restricted.networks.access"] == r.Bridge &&
 		safePrereqName.MatchString(target.Pool) &&
@@ -74,6 +81,15 @@ func scopedRetirementPreimageWrite(d *os.File, p scopedRetirementPreimage) error
 		return ce
 	}
 	return d.Sync()
+}
+
+// The installation's original policy, not an observed drifted policy, selects
+// the installed endpoint for retirement and ordinary maintenance.
+func (p scopedRetirementPreimage) installedProject() api.ProjectPut {
+	if p.Schema == 2 {
+		return freshSharesProject(p.BeforeProject)
+	}
+	return nativePrepareProject(p.BeforeProject)
 }
 
 func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
@@ -125,7 +141,10 @@ func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
 }
 
 func scopedHistoricalPreimageValid(p scopedRetirementPreimage, original nativePeerFreshJournalRecord) bool {
-	return scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
+	if p.Schema == 2 {
+		return scopedRetirementPreimageValid(p, original)
+	}
+	return p.Schema == 1 && scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
 }
 func scopedForwardPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
 	return scopedForwardPreimageReadAt(nativePeerFreshJournalDir, r)

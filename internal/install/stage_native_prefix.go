@@ -12,6 +12,7 @@ import (
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/peerscope"
+	"github.com/vanishs/boxweave/internal/hostshares"
 )
 
 type stageNativePrefix struct {
@@ -239,6 +240,11 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 		if err != nil {
 			return s, err
 		}
+		if s.Pre.Schema == 2 && aclPresent {
+			if err = hostshares.VerifyFreshNamespace(); err != nil {
+				return refuse("STAGE_SHARES_NAMESPACE_UNVERIFIED")
+			}
+		}
 		if s.Step == "quarantine_receipt" {
 			// Use the existing full postimage observer and receipt settlement.
 			s.Digest, err = stageRecoveryNativeWithGuard(ctx, project, true, !present)
@@ -270,6 +276,14 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 			desired := nativePrepareProfile(target, pf.Writable())
 			desired.Devices["eth0"]["security.acls.default.egress.action"] = "reject"
 			s.Pre = scopedRetirementPreimage{Schema: 1, Origin: origin, BeforeProject: pr.Writable(), BeforeProfile: pf.Writable(), AfterProject: nativePrepareProject(pr.Writable()), AfterProfile: desired, Bridge: nw.Writable(), Quarantine: a}
+			intent, _, e := readFreshStageIntent(local, r)
+			if e != nil {
+				return refuse("STAGE_ORIGINAL_INSTALL_INTENT_UNVERIFIED")
+			}
+			if intent.NativeReview.SharesDefault == freshSharesDefaultContract {
+				s.Pre.Schema = 2
+				s.Pre.AfterProject = freshSharesProject(pr.Writable())
+			}
 			if !scopedRetirementPreimageValid(s.Pre, r) {
 				return refuse("STAGE_NATIVE_PREIMAGE_UNVERIFIED")
 			}
@@ -322,6 +336,11 @@ func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) 
 		}
 		e = stageRecoveryPublishMode(filepath.Join(nativePeerFreshJournalDir, scopedRetirementPreimageName), append(data, '\n'), 0600)
 	case "native_quarantine_acl":
+		if s.Pre.Schema == 2 {
+			if e = hostshares.PrepareFreshNamespace(); e != nil {
+				return r, e
+			}
+		}
 		e = s.Client.CreateNetworkACL(s.Pre.Quarantine)
 	case "native_project":
 		e = s.Client.UseProject(p.Project).UpdateProject(p.Project, s.Pre.AfterProject, s.ProjectTag)

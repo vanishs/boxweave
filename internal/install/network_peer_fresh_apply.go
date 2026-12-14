@@ -12,12 +12,13 @@ type NativePeerFreshGuardReview struct {
 	Mode, HostSHA256, Project, Bridge, NativeSHA256, GuardSHA256, ReviewSHA256 string
 	IPv4CIDR, IPv6CIDR                                                         string
 	IncusVersion, StoragePool, StorageDriver                                   string
+	SharesDefault string `json:",omitempty"`
 }
 
 func nativePeerFreshGuardReviewFrom(host string, e nativePeerFreshEvidence) NativePeerFreshGuardReview {
 	r := NativePeerFreshGuardReview{Mode: nativePeerFreshMode, HostSHA256: host, Project: e.Project, Bridge: e.Bridge,
 		NativeSHA256: e.NativeSHA256, GuardSHA256: e.Guard.DigestSHA256, IPv4CIDR: e.IPv4CIDR, IPv6CIDR: e.IPv6CIDR,
-		IncusVersion: e.IncusVersion, StoragePool: e.StoragePool, StorageDriver: e.StorageDriver}
+		IncusVersion: e.IncusVersion, StoragePool: e.StoragePool, StorageDriver: e.StorageDriver, SharesDefault: freshSharesDefaultContract}
 	r.ReviewSHA256 = nativePrepareStateDigest("fresh-guard-review-v2", r)
 	return r
 }

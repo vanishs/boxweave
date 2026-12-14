@@ -340,7 +340,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	// Preserve the original receipt in the retirement digest. The installed
 	// Project may have been brought to the exact current policy by an
 	// intervening compatible upgrade/repair.
-	installedProject := nativePrepareProject(p.BeforeProject)
+	installedProject := p.installedProject()
 	if (!profileBefore && !reflect.DeepEqual(pf.Writable(), p.AfterProfile)) ||
 		(!projectBefore && !reflect.DeepEqual(pr.Writable(), installedProject)) {
 		return zero, errors.New("SCOPED_RETIREMENT_CONFIG_DRIFT")
