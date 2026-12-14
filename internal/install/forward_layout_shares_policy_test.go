@@ -96,3 +96,58 @@ func TestLayoutSharesDefaultEndpoints(t *testing.T) {
 		t.Fatal("immutable original changed")
 	}
 }
+
+func TestLayoutSharesDefaultReviewBinding(t *testing.T) {
+	pre := historicalSharesPolicyFixture(t)
+	source, target, err := layoutSharesDefaultEndpoints(pre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := planLayoutSharesDefault(pre, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := testForwardLayoutReceipt(t)
+	if r.Review.Project != pre.Origin.Project {
+		// Rebuild the old review digest after selecting the fixture's
+		// project, just as the legacy reader would do.
+		r.Review.Project = pre.Origin.Project
+		r.SourceManifest.Project = pre.Origin.Project
+		p := forwardLayoutPlan(pre.Origin.Project)
+		r.Review.UnitSHA256 = diagnosticHash([]byte(forwardLegacyUnit(p)))
+		r.SourceManifest.UnitSHA256 = r.Review.UnitSHA256
+		old := r.Review
+		old.Schema, old.LayoutUpgrade = 1, nil
+		old.Target.Build.FilesystemLayout = 0
+		r.Review.LayoutUpgrade = &ForwardLayoutReview{LegacyReviewSHA256: forwardReviewDigest(old), TargetUnitSHA256: deliveryUnitSHA(p)}
+		r.Review.ReviewSHA256 = forwardReviewDigest(r.Review)
+	}
+	if err = validateForwardReceipt(r); err != nil {
+		t.Fatal("legacy receipt no longer valid", err)
+	}
+	oldDigest := r.Review.ReviewSHA256
+	layout := *r.Review.LayoutUpgrade
+	layout.SharesDefault = e
+	r.Review.LayoutUpgrade = &layout
+	r.Review.ReviewSHA256 = forwardReviewDigest(r.Review)
+	if oldDigest == r.Review.ReviewSHA256 || validateForwardReceipt(r) != nil ||
+		validateLayoutSharesDefaultReview(r.Review, pre) != nil {
+		t.Fatal("supplement not bound to exact original")
+	}
+	raw, _ := json.Marshal(pre)
+	pre.layoutSharesApplied = true
+	after, _ := json.Marshal(pre)
+	if string(raw) != string(after) || !pre.defaultShares() || !reflect.DeepEqual(pre.installedProject(), target) {
+		t.Fatal("effective policy changed immutable record")
+	}
+	if err = validateLayoutSharesDefaultReview(r.Review, pre); err != nil {
+		t.Fatal("applied review did not retain original", err)
+	}
+	bad := *e
+	bad.TargetSHA256 = strings.Repeat("a", 64)
+	layout.SharesDefault = &bad
+	r.Review.ReviewSHA256 = forwardReviewDigest(r.Review)
+	if validateLayoutSharesDefaultReview(r.Review, pre) == nil {
+		t.Fatal("wrong target accepted as installed proof")
+	}
+}
