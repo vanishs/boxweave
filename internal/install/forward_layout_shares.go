@@ -200,7 +200,7 @@ func layoutSharesDefaultObservation(pre scopedRetirementPreimage, e *ForwardLayo
 		if pre.layoutSharesApplied {
 			return api.ProjectPut{}, errors.New("UPGRADE_SHARES_DEFAULT_POLICY_MISSING")
 		}
-		err = hostshares.VerifyFreshNamespaceOrAbsent()
+		err = hostshares.VerifyFreshNamespacePrefix()
 	} else {
 		err = hostshares.VerifyFreshNamespace()
 		if err == nil && required == "target" && !pre.layoutSharesApplied {
