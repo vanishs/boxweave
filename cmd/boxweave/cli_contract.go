@@ -19,6 +19,7 @@ const (
 
 var cliCommands = map[string]cliCommand{
 	"serve":                                {"service", ledgerFlags + " listen scoped-peer-fresh"},
+	"shares-status":                        {"operator", "project"},
 	"status":                               {"operator", ledgerFlags},
 	"artifact-export-local":                {"operator", "project artifact-id size sha256 output-dir approve-export"},
 	"doctor":                               {"operator", ledgerFlags + " service-user maintenance summary"},

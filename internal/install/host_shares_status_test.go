@@ -1,0 +1,55 @@
+package install
+
+import (
+	"testing"
+
+	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
+	"github.com/vanishs/boxweave/internal/state"
+)
+
+func TestSharesStatusInventory(t *testing.T) {
+	const project = "user-1001"
+	const uuid = "514d1696-1b4d-430a-9100-1ef00808398a"
+	l := state.NativeNetworkLedger{Project: project, Boxes: []state.NativeNetworkBox{{Name: "fixture", UUID: uuid, Incarnation: uuid, OriginalID: "create", OriginalCount: 1, OriginalState: "SUCCEEDED", OriginalProof: true}}}
+	i := api.Instance{Name: "fixture", Project: project}
+	i.Config = api.ConfigMap{"volatile.uuid": uuid, "user.boxweave.create_operation": "create"}
+	managed := api.ConfigMap{"restricted": "true", hostshares.DiskPolicyKey: "managed"}
+	shares := api.ConfigMap{"restricted": "true", hostshares.DiskPolicyKey: "allow", hostshares.DiskPathsKey: hostshares.ViewPrefix}
+	check := func(conf api.ConfigMap, ledger state.NativeNetworkLedger, inst api.Instance) (HostSharesStatus, error) {
+		return sharesStatusInventory(project, conf, ledger, []api.Instance{inst})
+	}
+	got, e := check(managed, l, i)
+	if e != nil || got.Policy != "managed" || got.ManagedBoxes != 1 || got.ActivationSupported || got.ExistingBoxesRetrofitted || got.ActivationState != "ENABLE_WORKFLOW_UNAVAILABLE" {
+		t.Fatalf("managed observation: %+v %v", got, e)
+	}
+	got, e = check(shares, l, i)
+	if e != nil || got.ManagedBoxes != 1 || got.ActivationState != "ALREADY_ENABLED" || got.ActivationSupported {
+		t.Fatalf("non-retrofit observation: %+v %v", got, e)
+	}
+	v, e := hostshares.ForBox(uuid)
+	if e != nil {
+		t.Fatal(e)
+	}
+	i.Devices = api.DevicesMap{hostshares.DeviceName: v.Spec()}
+	i.ExpandedDevices = api.DevicesMap{hostshares.DeviceName: v.Spec()}
+	got, e = check(shares, l, i)
+	if e != nil || len(got.SharedGenerations) != 1 || got.SharedGenerations[0] != uuid || got.ManagedBoxes != 0 {
+		t.Fatalf("shared observation: %+v %v", got, e)
+	}
+	if _, e = check(managed, l, i); e == nil {
+		t.Fatal("managed accepted shares device")
+	}
+	if _, e = check(api.ConfigMap{"restricted": "true", hostshares.DiskPolicyKey: "allow"}, l, i); e == nil {
+		t.Fatal("unrestricted path grant accepted")
+	}
+	i.Project = "user-1002"
+	if _, e = check(shares, l, i); e == nil {
+		t.Fatal("foreign instance accepted")
+	}
+	i.Project = project
+	l.OrphanBindings = 1
+	if _, e = check(shares, l, i); e == nil {
+		t.Fatal("orphan ledger accepted")
+	}
+}

@@ -7,6 +7,15 @@ acceptance is BLOCKED, not PASS. P5 ordinary upgrade and default-policy
 lifecycle passed at the recorded candidate; Shares-specific P5 remains
 open. P6 remains open.
 
+## Administrator entry gap
+
+The root-local read-only `shares-status` command independently verifies the
+installed Project, owned instance inventory and actual published views. It
+reports managed versus shared generations without implying retrofitting.
+The command does not change native policy, create a mount, or provide an
+apply transaction. A supported and separately reviewed administrator
+enable/withdraw transaction and positive installed acceptance remain open.
+
 ## Active scope — owner decision (updated 2026-12-13 PT)
 
 The goal is a practical, one-time filesystem forward migration rehearsal,

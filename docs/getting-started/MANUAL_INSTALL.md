@@ -421,6 +421,15 @@ The original SQLite and native identities are preserved by the accepted
 forward route. Filesystem migration is not a generic schema upgrade or
 rollback promise; see the [Layout v2 acceptance record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
 
+The root-local read-only `boxweave shares-status -project PROJECT` command
+observes the exact installed scope, owned inventory and published views.
+It reports whether the policy is managed or already enabled, whether
+existing Boxes have a share, and the unsettled-operation count. It
+accepts no path or approval override and performs no activation.
+`activation_supported: false` means there is no supported enable
+transaction; `ENABLE_WORKFLOW_UNAVAILABLE` is not an approval or a
+ready-to-apply verdict. Existing managed Boxes are not retrofitted.
+
 The Layout v2 Host Shares development candidate uses explicit trusted
 operator publication (policy A). It remains disabled by default, with
 managed-only native disk policy. Positive installed opt-in acceptance

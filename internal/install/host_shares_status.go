@@ -1,0 +1,146 @@
+package install
+
+import (
+	"context"
+	"errors"
+	"os"
+	"reflect"
+	"slices"
+
+	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/hostshares"
+	"github.com/vanishs/boxweave/internal/state"
+)
+
+// HostSharesStatus is an observation, not an activation review or approval.
+// In particular a verified managed policy does not authorize changing it.
+type HostSharesStatus struct {
+	Project                  string   `json:"project"`
+	Policy                   string   `json:"policy"`
+	ManagedBoxes             int      `json:"managed_boxes"`
+	SharedGenerations        []string `json:"shared_generations"`
+	Unsettled                int      `json:"unsettled"`
+	ActivationSupported      bool     `json:"activation_supported"`
+	ExistingBoxesRetrofitted bool     `json:"existing_boxes_retrofitted"`
+	ActivationState          string   `json:"activation_state"`
+}
+
+func sharesStatusInventory(project string, config api.ConfigMap, ledger state.NativeNetworkLedger, instances []api.Instance) (HostSharesStatus, error) {
+	out := HostSharesStatus{Project: project, Policy: "managed", SharedGenerations: []string{}, Unsettled: ledger.Unsettled, ActivationState: "ENABLE_WORKFLOW_UNAVAILABLE"}
+	if !hostshares.PolicySupported(config) {
+		return HostSharesStatus{}, errors.New("SHARES_POLICY_UNSUPPORTED")
+	}
+	if hostshares.Enabled(config) {
+		out.Policy = "shares"
+		out.ActivationState = "ALREADY_ENABLED"
+	}
+	if ledger.Project != project || ledger.OrphanBindings != 0 || ledger.OrphanFences != 0 || len(ledger.Boxes) != len(instances) {
+		return HostSharesStatus{}, errors.New("SHARES_INVENTORY_UNVERIFIED")
+	}
+	owned := map[string]state.NativeNetworkBox{}
+	for _, b := range ledger.Boxes {
+		if _, ok := owned[b.Name]; ok || b.UUID == "" || b.Incarnation != b.UUID || b.OriginalCount != 1 || !b.OriginalProof || b.OriginalState != "SUCCEEDED" {
+			return HostSharesStatus{}, errors.New("SHARES_INVENTORY_UNVERIFIED")
+		}
+		owned[b.Name] = b
+	}
+	for _, i := range instances {
+		b, ok := owned[i.Name]
+		if !ok || i.Project != project || i.Config["volatile.uuid"] != b.UUID || i.Config["user.boxweave.create_operation"] != b.OriginalID {
+			return HostSharesStatus{}, errors.New("SHARES_INVENTORY_UNVERIFIED")
+		}
+		delete(owned, i.Name)
+		has, e := hostshares.InstanceShape(&i)
+		if e != nil {
+			return HostSharesStatus{}, e
+		}
+		if has {
+			if out.Policy != "shares" {
+				return HostSharesStatus{}, errors.New("SHARES_DEVICE_WITHOUT_POLICY")
+			}
+			out.SharedGenerations = append(out.SharedGenerations, b.UUID)
+		} else {
+			out.ManagedBoxes++
+		}
+	}
+	slices.Sort(out.SharedGenerations)
+	return out, nil
+}
+
+// NativeHostSharesStatus observes the exact installed root scope. It does
+// not create the namespace, edit the Project, or issue any native operation.
+func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStatus, error) {
+	if os.Geteuid() != 0 || !state.SafeDiagnosticProject(project) {
+		return HostSharesStatus{}, errors.New("SHARES_LOCAL_ROOT_AND_EXACT_PROJECT_REQUIRED")
+	}
+	if e := hostlayout.RequireV2Root(); e != nil {
+		return HostSharesStatus{}, e
+	}
+	if e := CheckScopedRetirementFence(); e != nil {
+		return HostSharesStatus{}, e
+	}
+	r, _, e := nativePeerFreshVerifiedPlan()
+	if e != nil || r.Project != project {
+		return HostSharesStatus{}, errors.New("SHARES_PROJECT_UNVERIFIED")
+	}
+	c, e := prepareClient(ctx)
+	if e != nil {
+		return HostSharesStatus{}, e
+	}
+	c = c.UseProject("default")
+	_, p, nw, e := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	if e != nil {
+		return HostSharesStatus{}, e
+	}
+	db, e := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+	if e != nil {
+		return HostSharesStatus{}, e
+	}
+	defer db.Close()
+	observe := func() (HostSharesStatus, error) {
+		l, e := db.ReadNativeNetworkLedger(ctx, project)
+		if e != nil {
+			return HostSharesStatus{}, e
+		}
+		instances, _, e := nativeScopedInstances(c, project, nw)
+		if e != nil {
+			return HostSharesStatus{}, e
+		}
+		out, e := sharesStatusInventory(project, p.Config, l, instances)
+		if e != nil {
+			return HostSharesStatus{}, e
+		}
+		if e = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", ""); e != nil {
+			return HostSharesStatus{}, e
+		}
+		if len(out.SharedGenerations) == 0 {
+			if e = hostshares.ViewsEmpty(); e != nil {
+				return HostSharesStatus{}, e
+			}
+		} else {
+			if e = hostshares.VerifyRegisteredViews(func(names []string) error {
+				if !slices.Equal(names, out.SharedGenerations) {
+					return errors.New("SHARES_VIEW_INVENTORY_MISMATCH")
+				}
+				return verifyShareLineage(r, l, names, nativeScopedCreateReceipt)
+			}); e != nil {
+				return HostSharesStatus{}, e
+			}
+		}
+		return out, nil
+	}
+	first, e := observe()
+	if e != nil {
+		return HostSharesStatus{}, e
+	}
+	_, again, _, e := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	if e != nil || !reflect.DeepEqual(p.Writable(), again.Writable()) {
+		return HostSharesStatus{}, errors.New("SHARES_PROJECT_CHANGED")
+	}
+	second, e := observe()
+	if e != nil || !reflect.DeepEqual(first, second) {
+		return HostSharesStatus{}, errors.New("SHARES_INVENTORY_CHANGED")
+	}
+	return second, nil
+}

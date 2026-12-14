@@ -535,6 +535,15 @@ func run() error {
 		}
 		return nil
 	}
+	if command == "shares-status" {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		r, err := install.NativeHostSharesStatus(ctx, *project)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(r)
+	}
 	if command == "install-protection-plan" || command == "install-protection-apply" {
 		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V2StateDir,
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
