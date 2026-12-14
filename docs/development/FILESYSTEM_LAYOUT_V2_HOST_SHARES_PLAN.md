@@ -1421,7 +1421,7 @@ Baseline `556cf3e`, retained `pr293-recursive-fresh-lab` / `pr293-recursive-chil
 
 | Stage | Remaining work |
 | --- | --- |
-| P4.1 | Multiple directories, nested directory mounts, dynamic withdrawal/rebind and regular-file bind mounts. Preserve ordinary Host bind workflow and readonly views. |
+| P4.1 | **Accepted:** multiple directories, nested directory mounts, dynamic withdrawal/rebind and regular-file bind mounts; native and installed evidence below. |
 | P4.2 | Bounded synchronization, per-generation isolation and concurrent operations. |
 | P4.3 | Recursive readonly and one-way propagation verification, path and device conflicts, generation isolation. |
 | P4.4 | Durable identity and interrupted publication/withdrawal, service and Host restart recovery. |
@@ -1434,3 +1434,13 @@ Baseline `556cf3e`, retained `pr293-recursive-fresh-lab` / `pr293-recursive-chil
 | P6 | Whole PR review and exact-head CI/merge preparation. |
 
 P4.1 source adds regular-file mount entries using pinned O_PATH descriptors and no-symlink/beneath resolution, rejecting type mismatches and special-file mountpoints. Directory and file trees retain the same detached readonly publication and exact generation contract. Native reconciler test uses only disposable temporary mounts; installed file-mount acceptance is distinct. Do not manually replace the running controller to skip the existing active-view Forward check.
+
+
+### P4.1 acceptance — completed
+
+- Existing successful L1 `pr293-recursive-fresh-lab` / `de771cf7-0569-4948-80f0-32c619059a30`, L2 `pr293-recursive-child` / `c5e82109-7c25-4e28-8fbb-0630221bad0c`, installed `556cf3e`: installed directory check `486e569f934ac611a77439644063f283` exit 0, multiple directories, nested bind, live edit, readonly, withdraw/rebind PASS; original marker unchanged. Single-file check explicitly NOT_RUN on that build.
+- Source `e7de283`, formatted candidate `3987386`: native mount reconciliation and entry-kind tests `580d82c3cd77ff41a630ad16e6e257ed` exit 0. Exact candidate build and focused regression `6dcccf6dbbd50fb7c6419f3167deb765` exit 0; Go hostshares native fixtures and selected install tests passed; native/cmd packages compiled with no matching selected tests; 10 Python observer/marker tests passed. Binary SHA-256 `90361d5154c58cadcfa45efc29dc18e02d41eca97f8a08a8cc769af901a8ec8b`.
+- To preserve the retained successful labs and the active-view Forward refusal, fresh independent L1 `pr293-p41-file-fresh-lab` / `96ac55c8-e0fc-4e2a-9935-22e4fba90f00` used Incus 7.7 and dir storage. Reviewed fresh install plan `e54b2df1e0dc324ac1efdc15caf0f409`, apply `6bae780fba4f127157229ef93cec4dc3` exit 0. Installed binary `3987386`, version `1.6.4-dev.pr293shares`. Authenticated BW Create `ce1938aa780c94b92360066917f48e8c`, readiness `5cba0210d0abd99e0cbeb9abf12910be`, outer original `52f69d9e7a7f552b41bf721cae501320` exit 0, temporary credential revoked. Retained L2 `pr293-p41-file-child` / `7c2b80b2-b572-49e2-8114-20c07896c632`.
+- Installed regular-file acceptance `1114f318fb1fa6e6dd91da0cd95c59a4` exit 0: single-file bind, live edit, readonly, withdrawal, rebind, source retained all PASS. No direct native-device change or L2 restart. Reusable installed checks are `scripts/host_shares_directory_check.py` and `scripts/host_shares_file_check.py`; synthetic files removed on success. No existing lab upgraded or deleted.
+
+P4.1 accepted at this defined scope. Stacked mounts remain unsupported, special-file mountpoints rejected; concurrency, per-generation fault isolation, durable mount identity and recovery, full lifecycle and active-view upgrade remain P4.2–P4.9. No full CI or release signoff is claimed. P4.2 is next.
