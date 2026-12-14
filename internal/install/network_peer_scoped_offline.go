@@ -24,6 +24,7 @@ type ScopedOfflineTarget struct {
 	ACL            string `json:"acl"`
 	InstanceSHA256 string `json:"instance_sha256"`
 	ACLSHA256      string `json:"acl_sha256"`
+	Shares         bool   `json:"shares,omitempty"`
 }
 
 // ScopedOfflineReview is read-only. It cannot be used as a normal retirement
@@ -102,7 +103,7 @@ func scopedOfflinePrefix(states []int) (int, error) {
 	return prefix, nil
 }
 
-func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, approved []ScopedOfflineTarget) ([]ScopedOfflineTarget, int, error) {
+func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, shared map[string]bool, approved []ScopedOfflineTarget) ([]ScopedOfflineTarget, int, error) {
 	fail := func(e error) ([]ScopedOfflineTarget, int, error) { return nil, 0, e }
 	owned, all, e := nativeScopedInstances(c, r.Project, nw)
 	if e != nil || len(owned) > len(l.Current) {
@@ -145,7 +146,7 @@ func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r n
 			if i.Config["volatile.uuid"] != b.UUID || i.Config["user.boxweave.create_operation"] != b.OriginalID {
 				return fail(errors.New("scoped offline original instance mismatch"))
 			}
-			proof, e := scopedOfflineTarget(ctx, c, r, nw, l, b, &i)
+			proof, e := scopedOfflineTarget(ctx, c, r, nw, l, b, &i, shared[b.UUID])
 			if e != nil {
 				return fail(e)
 			}
@@ -162,7 +163,7 @@ func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r n
 			return fail(errors.New("scoped offline initial owner absent"))
 		}
 		a := approved[n]
-		if a.UUID != b.UUID || a.Name != b.Name || a.ACL != b.ACL {
+		if a.UUID != b.UUID || a.Name != b.Name || a.ACL != b.ACL || a.Shares != shared[b.UUID] {
 			return fail(errors.New("scoped offline approved identity differs"))
 		}
 		v, tag, e := c.GetNetworkACL(b.ACL)
@@ -188,9 +189,16 @@ func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r n
 	return out, prefix, nil
 }
 
-func scopedOfflineTarget(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, b state.NativeNetworkBox, i *api.Instance) (ScopedOfflineTarget, error) {
+func scopedOfflineTarget(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, b state.NativeNetworkBox, i *api.Instance, shares bool) (ScopedOfflineTarget, error) {
 	var zero ScopedOfflineTarget
 	if e := ctx.Err(); e != nil {
+		return zero, e
+	}
+	has, e := hostshares.InstanceShape(i)
+	if e != nil || has != shares {
+		return zero, errors.New("SHARES_OFFLINE_INSTANCE_LINEAGE_UNVERIFIED")
+	}
+	if e = hostshares.VerifyInstance(i); e != nil {
 		return zero, e
 	}
 	for _, dev := range i.ExpandedDevices {
@@ -214,7 +222,29 @@ func scopedOfflineTarget(ctx context.Context, c incus.InstanceServer, r nativePe
 	if e != nil || a == nil || tag == "" || a.Project != "default" || !reflect.DeepEqual(a.Writable(), want.NetworkACLPut) || len(a.UsedBy) != 1 || !nativePeerGuardOwnedURL(a.UsedBy[0], "instances", b.Name, r.Project) {
 		return zero, errors.New("scoped offline ACL preimage drift")
 	}
-	return ScopedOfflineTarget{b.UUID, b.Name, b.ACL, nativePrepareStateDigest(i.Writable(), i.ExpandedConfig, i.ExpandedDevices), nativePrepareStateDigest(a.Writable())}, nil
+	return ScopedOfflineTarget{UUID: b.UUID, Name: b.Name, ACL: b.ACL, InstanceSHA256: nativePrepareStateDigest(i.Writable(), i.ExpandedConfig, i.ExpandedDevices), ACLSHA256: nativePrepareStateDigest(a.Writable()), Shares: shares}, nil
+}
+
+// Only the single native instance just observed absent can have an
+// unfinished view withdrawal. Earlier pairs must have no published view.
+func scopedOfflineShareSets(targets []ScopedOfflineTarget, prefix int) ([]string, string, error) {
+	if prefix < 0 || prefix > 2*len(targets) {
+		return nil, "", errors.New("offline share prefix bound invalid")
+	}
+	live := []string{}
+	pending := ""
+	for i, t := range targets {
+		if !t.Shares {
+			continue
+		}
+		switch {
+		case prefix <= 2*i:
+			live = append(live, t.UUID)
+		case prefix == 2*i+1:
+			pending = t.UUID
+		}
+	}
+	return live, pending, nil
 }
 
 type scopedOfflineObservation struct {
@@ -238,6 +268,14 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 	if e != nil {
 		return zero, e
 	}
+	// Unlike advisory normal drain, exceptional archive binds the exact
+	// source DB/WAL/SHM bytes before any effect. Stop the independent
+	// Shares reader as well, without stopping Incus or its Guard.
+	if pre.defaultShares() {
+		if e = scopedRetirementInactive(ctx, scopedLifecycleUnitName); e != nil {
+			return zero, errors.New("SHARES_EXCEPTIONAL_OFFLINE_REQUIRES_LIFECYCLE_STOPPED")
+		}
+	}
 	guard, last, e := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 	if e != nil || len(last.Active) != 0 {
 		return zero, errors.New("scoped offline terminal guard unverified")
@@ -252,6 +290,13 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 	receipts, e := scopedRetirementReceiptSet(r, l.Inventory, l.Current)
 	if e != nil {
 		return zero, e
+	}
+	shared := map[string]bool{}
+	for i, b := range l.Current {
+		shared[b.UUID] = receipts[i].Shares
+		if receipts[i].Shares && !pre.defaultShares() {
+			return zero, errors.New("SHARES_OFFLINE_POLICY_UNVERIFIED")
+		}
 	}
 	c, e := prepareClient(ctx)
 	if e != nil {
@@ -285,11 +330,18 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 	if approved != nil {
 		expected = approved.Targets
 	}
-	targets, prefix, e := scopedOfflineNativeTargets(ctx, c, r, nw, l, expected)
+	targets, prefix, e := scopedOfflineNativeTargets(ctx, c, r, nw, l, shared, expected)
 	if e != nil {
 		return zero, e
 	}
-	if e = scopedOfflineStopped(ctx, approved != nil); e != nil {
+	live, pending, e := scopedOfflineShareSets(targets, prefix)
+	if e != nil {
+		return zero, e
+	}
+	if e = hostshares.VerifyOfflineRetirementViews(live, pending, pre.defaultShares()); e != nil {
+		return zero, e
+	}
+	if e = scopedOfflineStopped(ctx, approved != nil || pre.defaultShares()); e != nil {
 		return zero, e
 	}
 	review := ScopedOfflineReview{Project: project, LedgerSHA256: l.LedgerSHA256, Originals: l.Originals, Targets: targets, Table: guard.Table, Retired: len(l.Inventory.Retired)}
@@ -301,9 +353,6 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 }
 
 func NativeScopedOfflineArchiveReview(ctx context.Context, project string) (ScopedOfflineReview, error) {
-	if err := hostshares.ViewsEmpty(); err != nil {
-		return ScopedOfflineReview{}, err
-	}
 	a, e := scopedOfflineReviewRead(ctx, project, nil)
 	if e != nil {
 		return a.Review, e

@@ -29,7 +29,7 @@ func NativeScopedFreshReview(ctx context.Context) (NativePeerFreshGuardReview, e
 	if err := scopedFreshEffectiveAbsent(); err != nil {
 		return NativePeerFreshGuardReview{}, err
 	}
-	if err := hostshares.VerifyFreshNamespaceOrAbsent(); err != nil {
+	if err := hostshares.VerifyFreshInstallNamespaceOrAbsent(); err != nil {
 		return NativePeerFreshGuardReview{}, err
 	}
 	if err := verifyScopedPrerequisiteExecutables(); err != nil {

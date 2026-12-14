@@ -1868,6 +1868,16 @@ def scoped_offline_review(plan):
     raw, code = command([str(BINARY), "native-scoped-offline-review", "-project", plan["project"]],
                         acceptable=(0, 1), timeout=140)
     if code:
+        # The exceptional route seals raw source bytes, unlike normal
+        # drain review. A default Shares installation may require both
+        # controller and lifecycle inactive; surface that operator action
+        # without changing either service in a read-only plan.
+        policy, _ = command(["incus", "project", "get", plan["project"],
+                             "restricted.devices.disk.paths"], timeout=25)
+        if policy == LAYOUT_V2_SHARES_DIR + "/views":
+            active = scoped_properties(SCOPED_LIFECYCLE_UNIT.name, "ActiveState", "MainPID")
+            if active != {"ActiveState": "inactive", "MainPID": "0"}:
+                raise UninstallError("SHARES_EXCEPTIONAL_OFFLINE_REQUIRES_LIFECYCLE_STOPPED")
         raise UninstallError("SCOPED_OFFLINE_ARCHIVE_PROOF_UNVERIFIED")
     proof = json.loads(raw)
     if (not isinstance(proof, dict) or proof.get("project") != plan["project"] or
@@ -1883,6 +1893,8 @@ def scoped_offline_review(plan):
     expected = [(b["uuid"], b["name"], "Stopped") for b in targets]
     if sorted(actual) != sorted(expected) or len({b["uuid"] for b in targets}) != len(targets):
         raise UninstallError("SCOPED_OFFLINE_NATIVE_SCOPE_DRIFT")
+    if any("shares" in b and b["shares"] is not True for b in targets):
+        raise UninstallError("SCOPED_OFFLINE_SHARES_PROOF_UNVERIFIED")
     owners = {b["uuid"] for b in targets}
     ids = {x["id"] for x in originals}
     sql = plan["sqlite"]

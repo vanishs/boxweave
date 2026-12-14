@@ -96,17 +96,31 @@ func PrepareNamespace() error {
 	return err
 }
 
-// VerifyFreshNamespace observes an empty root-controlled namespace without
-// adopting mounted paths or prior generation data. It is used only before
-// any Box is created in a reviewed fresh installation.
+// VerifyFreshNamespace is the strict empty namespace proof for the
+// historical layout Forward route. Fresh reinstall uses the distinct
+// retained-input proof below; neither route adopts old generations.
 func VerifyFreshNamespace() error {
 	if err := hostlayout.RequireV2Root(); err != nil {
 		return err
 	}
+	return verifyFreshNamespaceAt(hostlayout.V2SharesDir, false)
+}
+
+// VerifyFreshInstallNamespace permits only inactive retained operator input
+// under the existing private root. Published views must be entirely empty.
+// Old generation content is opaque, not traversed, deleted or re-enrolled.
+func VerifyFreshInstallNamespace() error {
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
+	}
+	return verifyFreshNamespaceAt(hostlayout.V2SharesDir, true)
+}
+
+func verifyFreshNamespaceAt(path string, retained bool) error {
 	if os.Geteuid() != 0 {
 		return errors.New("SHARES_LOCAL_ROOT_REQUIRED")
 	}
-	v, err := namespace(hostlayout.V2SharesDir, false)
+	v, err := namespace(path, false)
 	if err != nil {
 		return err
 	}
@@ -114,7 +128,7 @@ func VerifyFreshNamespace() error {
 	if err = emptyDirectory(v); err != nil {
 		return err
 	}
-	root, err := unix.Openat2(unix.AT_FDCWD, hostlayout.V2SharesDir, &unix.OpenHow{
+	root, err := unix.Openat2(unix.AT_FDCWD, path, &unix.OpenHow{
 		Flags:   unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC,
 		Resolve: unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
 	})
@@ -133,16 +147,53 @@ func VerifyFreshNamespace() error {
 	if err = modeCheck(i, 0700); err != nil {
 		return err
 	}
+	if retained {
+		return verifyRetainedInputs(path, i)
+	}
 	return emptyDirectory(i)
 }
 
-func VerifyFreshNamespaceOrAbsent() error {
+func verifyRetainedInputs(root string, fd int) error {
+	dup, err := unix.Dup(fd)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(dup), "shares-retained-input")
+	defer f.Close()
+	// Retired generations can outnumber the live Box limit. Iterate
+	// without retaining a full historical inventory in memory.
+	for {
+		names, readErr := f.Readdirnames(128)
+		for _, name := range names {
+			if _, err := newView(root, name); err != nil {
+				return err
+			}
+			child, err := openDirectory(fd, name, false)
+			if err != nil {
+				return err
+			}
+			err = modeCheck(child, inputMode)
+			unix.Close(child)
+			if err != nil {
+				return err
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+}
+
+func VerifyFreshInstallNamespaceOrAbsent() error {
 	if _, err := os.Lstat(hostlayout.V2SharesDir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	return VerifyFreshNamespace()
+	return VerifyFreshInstallNamespace()
 }
 
 // VerifyFreshNamespacePrefix is a read-only observation of a possibly
@@ -219,6 +270,15 @@ func PrepareFreshNamespace() error {
 		return err
 	}
 	return VerifyFreshNamespace()
+}
+
+// The fresh native preparation intent can resume with existing retired
+// input. It never changes or publishes those generations.
+func PrepareFreshInstallNamespace() error {
+	if err := PrepareNamespace(); err != nil {
+		return err
+	}
+	return VerifyFreshInstallNamespace()
 }
 
 func VerifyNamespace() error {
@@ -356,6 +416,83 @@ func RecoverRegisteredViews(authorize func([]string) error) error {
 		if err = v.reconcileChildren(map[string]identity{}); err != nil {
 			return fmt.Errorf("SHARES_STARTUP_RECONCILE: %w", err)
 		}
+	}
+	return nil
+}
+
+// VerifyOfflineRetirementViews accepts only the exact still-owned published
+// generations plus, after proven native absence, one pending withdrawal.
+// The latter may already be absent or an exact unmounted placeholder after
+// interruption. No mount is changed here; RetireGeneration performs the
+// existing checked withdrawal only under the archive-bound instance intent.
+func VerifyOfflineRetirementViews(live []string, pending string, required bool) error {
+	return verifyOfflineRetirementViewsAt(hostlayout.V2SharesDir, live, pending, required)
+}
+
+func verifyOfflineRetirementViewsAt(root string, live []string, pending string, required bool) error {
+	want := map[string]bool{}
+	for _, name := range live {
+		if _, err := newView(root, name); err != nil || want[name] {
+			return errors.New("SHARES_OFFLINE_LINEAGE_UNVERIFIED")
+		}
+		want[name] = true
+	}
+	if pending != "" {
+		if _, err := newView(root, pending); err != nil || want[pending] {
+			return errors.New("SHARES_OFFLINE_LINEAGE_UNVERIFIED")
+		}
+	}
+	names, err := checkedViews(root, func(names []string) error {
+		seen := map[string]bool{}
+		for _, name := range names {
+			if (!want[name] && name != pending) || seen[name] {
+				return errors.New("SHARES_OFFLINE_VIEW_INVENTORY_MISMATCH")
+			}
+			seen[name] = true
+		}
+		for name := range want {
+			if !seen[name] {
+				return errors.New("SHARES_OFFLINE_VIEW_INVENTORY_MISMATCH")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if names == nil {
+		if required || len(live) != 0 || pending != "" {
+			return errors.New("SHARES_NAMESPACE_MISSING")
+		}
+		return nil
+	}
+	for _, name := range names {
+		v, err := newView(root, name)
+		if err != nil {
+			return err
+		}
+		if name != pending {
+			if err = v.verify(true); err != nil {
+				return err
+			}
+			continue
+		}
+		d, err := v.open(false)
+		if err != nil {
+			return err
+		}
+		fd, _, err := v.check(d)
+		if fd >= 0 {
+			unix.Close(fd)
+		}
+		d.close()
+		if err != nil {
+			return err
+		}
+	}
+	again, err := registeredViews(root)
+	if err != nil || again == nil || !slices.Equal(names, again) {
+		return errors.New("SHARES_OFFLINE_VIEW_INVENTORY_CHANGED")
 	}
 	return nil
 }

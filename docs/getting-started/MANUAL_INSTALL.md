@@ -277,6 +277,19 @@ reviewed owned resources and archives the original evidence; it is not
 non-destructive controller-only removal. Follow its separate plan and
 approval, not a force-unlock or an ordinary fresh installation.
 
+With default Host Shares enabled, an exceptional offline archive additionally
+requires the scoped Root lifecycle service to be stopped before the final
+read-only review. This preserves exact original SQLite file fingerprints
+while archiving. Stop only the Controller and its lifecycle service through
+their normal service lifecycle; leave Incus and its guard running. Review
+the exact stopped scope again before approval. The ordinary settled offline
+drain plan does not require stopping the lifecycle service merely to freeze
+SQLite's transient SHM index. Under exceptional archive approval, the
+owned view is withdrawn only after exact native absence is proved; an
+interrupted withdrawal resumes verification without replaying native Delete.
+Operator-owned input directories are retained.
+
+
 Interactive retirement reviews default to a compact summary; use the same read-only plan with `--details` for the full exact JSON, or `--summary` for compact redirected output. Redirected output retains full JSON by default. Review the exact plan and enter the displayed confirmation only if you intend to retire this controller. The controller and its scoped Root lifecycle service stop, original evidence is archived privately, the original native Project/Profile is restored, the owned quarantine ACL and exact guard are removed, and the owned controller files are retired. Incus, its bridge and unrelated native resources are retained. Never delete the original journal or bypass the guard manually.
 
 On v1.2.0 and matching later builds containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. The snapshot check alone is not approval or an access token. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.

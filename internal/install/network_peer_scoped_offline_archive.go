@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/hostshares"
 )
 
 type scopedOfflineArchivedFile struct {
@@ -272,6 +273,20 @@ func scopedOfflineNext(completed int, pending bool, observed, total int) (string
 	return "DISPATCH", nil
 }
 
+// The native prefix alone does not prove that a recorded completed
+// instance step withdrew its publication. Never advance an ACL step or
+// accept a completed receipt if that generation's view remains.
+func scopedOfflineVerifiedShares(review ScopedOfflineReview, completed int) error {
+	for i, target := range review.Targets {
+		if target.Shares && completed >= 2*i+1 {
+			if err := hostshares.VerifyRetired(target.UUID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 type ScopedOfflineProgress struct {
 	ReviewSHA256 string `json:"review_sha256"`
 	Completed    int    `json:"completed"`
@@ -310,6 +325,9 @@ func NativeScopedOfflineArchiveProgress(ctx context.Context, project, digest str
 	if e != nil {
 		return zero, e
 	}
+	if e = scopedOfflineVerifiedShares(review, completed); e != nil {
+		return zero, e
+	}
 	next, e := scopedOfflineNext(completed, pending, prefix, 2*len(review.Targets))
 	if e != nil {
 		return zero, e
@@ -331,6 +349,9 @@ func NativeScopedOfflineArchiveStep(ctx context.Context, project, digest string,
 	}
 	completed, pending, e := scopedOfflineJournal(archive, review)
 	if e != nil {
+		return zero, e
+	}
+	if e = scopedOfflineVerifiedShares(review, completed); e != nil {
 		return zero, e
 	}
 	total := 2 * len(review.Targets)
@@ -384,6 +405,23 @@ func NativeScopedOfflineArchiveStep(ctx context.Context, project, digest string,
 	again, path, observed, e := scopedOfflineObserveArchive(ctx, project, digest)
 	if e != nil || path != archive || observed != completed+1 || !reflect.DeepEqual(review, again) {
 		return zero, errors.New("offline native absence not independently verified")
+	}
+	// The original INSTANCE intent and independent absence are durable
+	// prerequisites. The existing generation retirement checks every mount;
+	// a crash during/after withdrawal resumes via VERIFY_ONLY, never
+	// reissues the native Delete or removes operator input.
+	if completed%2 == 0 && review.Targets[completed/2].Shares {
+		target := review.Targets[completed/2]
+		if e = hostshares.RetireGeneration(target.UUID); e != nil {
+			return zero, e
+		}
+		if e = hostshares.VerifyRetired(target.UUID); e != nil {
+			return zero, e
+		}
+		again, path, observed, e = scopedOfflineObserveArchive(ctx, project, digest)
+		if e != nil || path != archive || observed != completed+1 || !reflect.DeepEqual(review, again) {
+			return zero, errors.New("offline native proof changed after Shares withdrawal")
+		}
 	}
 	if e = scopedOfflineReceiptWrite(archive, scopedOfflineReceipt(review, completed, "VERIFIED", "")); e != nil {
 		return zero, e

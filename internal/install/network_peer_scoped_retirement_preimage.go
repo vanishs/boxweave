@@ -161,7 +161,10 @@ func scopedForwardPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirement
 
 func scopedForwardPreimageReadAt(dir string, r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
 	pre, err := scopedPreimageReadValidatedAt(dir, r, scopedHistoricalPreimageValid)
-	if err != nil || dir != hostlayout.V2ScopedDir {
+	if err != nil || dir != hostlayout.V2ScopedDir || pre.Schema == 2 {
+		// Schema 2 fresh installs carry their own immutable default policy.
+		// A retained supplement from a retired historical installation
+		// is evidence only, never the authority for the new controller.
 		return pre, err
 	}
 	record, err := readLayoutSharesDefaultReview(pre)

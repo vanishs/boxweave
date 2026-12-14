@@ -90,11 +90,16 @@ Managed Volumes remain available at disjoint guest paths.
 Reviewed normal full uninstall retires owned Boxes, withdraws verified
 views and restores the original native configuration while retaining Host
 inputs and sources, Incus and the private retirement archive. The separate
-purge review excludes Shares and external sources. Unsupported exceptional
-offline live-share states are refused. A fresh installation requires a
-clean namespace; it does not silently adopt prior inputs. Preserve retained
-data and use the matching [reviewed maintenance procedure](MANUAL_INSTALL.md)
-rather than recursively deleting the Shares tree to satisfy a check.
+purge review excludes Shares and external sources. The separately reviewed
+exceptional offline archive of an eligible stopped owned original requires
+the Controller and Root lifecycle service stopped, exact archive continuity
+and native absence before withdrawing a view. Unsupported or unverified
+states still refuse. Fresh reinstall requires no published views; trusted
+retained UUID input directories remain opaque operator data, not new Box
+identities or automatically republished shares. New Create refuses old
+generation paths or journals. Preserve retained data and use the matching
+[reviewed maintenance procedure](MANUAL_INSTALL.md) rather than recursively
+deleting the Shares tree to satisfy a check.
 
 [Development evidence](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md#current-delivery-status)
 records the actual installed nested acceptance and its scope.

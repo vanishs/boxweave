@@ -45,6 +45,19 @@ func newView(root, uuid string) (View, error) {
 func (v View) Input() string     { return filepath.Join(v.root, "input", v.uuid) }
 func (v View) Published() string { return filepath.Join(v.root, "views", v.uuid) }
 
+// RequireFresh refuses reuse of any generation-local input, view or child
+// journal, including a retired generation whose input was removed by its
+// operator. No historical pathname or receipt is adopted by a new Create.
+func (v View) RequireFresh() error {
+	record := filepath.Join(v.root, "records", v.uuid+".json")
+	for _, path := range []string{v.Input(), v.Published(), record, record + ".tmp"} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("SHARES_CREATE_GENERATION_CONFLICT")
+		}
+	}
+	return nil
+}
+
 const safeResolve = unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS | unix.RESOLVE_BENEATH
 
 func openDirectory(parent int, name string, crossMount bool) (int, error) {

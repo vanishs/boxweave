@@ -3,7 +3,6 @@ package install
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 
 	incus "github.com/lxc/incus/v7/client"
@@ -95,11 +94,9 @@ func prepareCreateShare(c incus.InstanceServer, project string, p scopedCreateNa
 	if err != nil {
 		return nil, err
 	}
-	// A new original may not adopt an existing generation input/view.
-	for _, path := range []string{v.Input(), v.Published()} {
-		if _, e := os.Lstat(path); !errors.Is(e, os.ErrNotExist) {
-			return nil, errors.New("SHARES_CREATE_GENERATION_CONFLICT")
-		}
+	// A new original may not adopt an existing generation or record.
+	if err = v.RequireFresh(); err != nil {
+		return nil, err
 	}
 	if err = v.Prepare(); err != nil {
 		return nil, err

@@ -24,6 +24,28 @@ func TestP2OfflineNativePrefix(t *testing.T) {
 	}
 }
 
+func TestOfflineSharesPrefix(t *testing.T) {
+	targets := []ScopedOfflineTarget{{UUID: "a", Shares: true}, {UUID: "b"}, {UUID: "c", Shares: true}}
+	for _, tc := range []struct {
+		prefix  int
+		live    string
+		pending string
+	}{
+		{0, "a,c", ""}, {1, "c", "a"}, {2, "c", ""},
+		{3, "c", ""}, {4, "c", ""}, {5, "", "c"}, {6, "", ""},
+	} {
+		live, pending, err := scopedOfflineShareSets(targets, tc.prefix)
+		if err != nil || strings.Join(live, ",") != tc.live || pending != tc.pending {
+			t.Fatalf("%+v: %v %s %v", tc, live, pending, err)
+		}
+	}
+	for _, prefix := range []int{-1, 7} {
+		if _, _, err := scopedOfflineShareSets(targets, prefix); err == nil {
+			t.Fatal("invalid prefix accepted", prefix)
+		}
+	}
+}
+
 func TestP2OfflineNeverReplayPending(t *testing.T) {
 	for _, tc := range []struct {
 		c    int

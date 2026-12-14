@@ -111,7 +111,7 @@ func stageRecoveryNativeWithGuard(ctx context.Context, project string, pendingQu
 		return "", errors.New("STAGE_NATIVE_PREIMAGE_UNVERIFIED")
 	}
 	if pre.Schema == 2 {
-		if err = hostshares.VerifyFreshNamespace(); err != nil {
+		if err = hostshares.VerifyFreshInstallNamespace(); err != nil {
 			return "", errors.New("STAGE_SHARES_NAMESPACE_UNVERIFIED")
 		}
 	}

@@ -168,8 +168,32 @@ def interrupt_cleanup(project):
     raise AssertionError("post-native cleanup interruption not reached")
 
 
+def quiesce_shared_archive_reader(project):
+    """Exceptional archive, unlike ordinary drain planning, seals all source bytes."""
+    policy = run("incus", "project", "get", project, "restricted.devices.disk.paths")
+    if policy != u.LAYOUT_V2_SHARES_DIR + "/views":
+        return False
+    denied = subprocess.run([str(u.BINARY), "native-scoped-offline-review", "-project", project],
+                            capture_output=True, text=True, timeout=140)
+    assert denied.returncode != 0 and "SHARES_EXCEPTIONAL_OFFLINE_REQUIRES_LIFECYCLE_STOPPED" in denied.stderr, denied.stderr
+    run("systemctl", "stop", u.SCOPED_LIFECYCLE_UNIT.name)
+    u.scoped_inactive(u.SCOPED_LIFECYCLE_UNIT.name)
+    print("P52_EXCEPTIONAL_ACTIVE_SHARES_READER_REFUSED=PASS", flush=True)
+    return True
+
+
 def exceptional(project, receipt, digest, work, box):
     original = stage_original(project, work / "p2-offline-original.test", box)
+    shared = quiesce_shared_archive_reader(project)
+    marker = None
+    marker_proof = None
+    if shared:
+        generation = Path(u.LAYOUT_V2_SHARES_DIR) / "input" / box
+        marker = generation / "p52-exceptional-retained.txt"
+        with marker.open("x") as f:
+            f.write("operator-owned Shares input\n")
+        marker_proof = u.file_fingerprint(marker)
+        assert (Path(u.LAYOUT_V2_SHARES_DIR) / "views" / box).is_dir()
     db = u.STATE / "ledger.sqlite"
     before = u.cold_sqlite_files(db)
     witness = cold_original(db, original)
@@ -181,6 +205,7 @@ def exceptional(project, receipt, digest, work, box):
     assert p.returncode == 0 and reviewed and reviewed["ready"], (p.stderr, reviewed)
     assert [x["id"] for x in reviewed["offline_archive"]["originals"]] == [original]
     assert [t["uuid"] for t in reviewed["offline_archive"]["targets"]] == [box]
+    assert bool(reviewed["offline_archive"]["targets"][0].get("shares")) == shared
     unchanged(before)
     print("P2_R3_SCOPED_OFFLINE_EXACT_UNKNOWN_REVIEW=PASS", flush=True)
     # Exact disposable sentinel, not an operator resource.
@@ -220,6 +245,10 @@ def exceptional(project, receipt, digest, work, box):
     archive = Path(record["archive"])
     assert record["phase"] == "ARCHIVED" and u.SCOPED_FENCE.exists()
     assert not native_names()
+    if shared:
+        assert not os.path.lexists(Path(u.LAYOUT_V2_SHARES_DIR) / "views" / box)
+        assert u.file_fingerprint(marker) == marker_proof
+        print("P52_EXCEPTIONAL_WITHDRAW_AFTER_NATIVE_ABSENCE=PASS", flush=True)
     assert cold_original(db, original) == witness
     assert u.cold_sqlite_files(db) == before
     p, resume = plan(project, "--offline-resume-plan")
@@ -262,6 +291,10 @@ def exceptional(project, receipt, digest, work, box):
     run("incus", "network", "acl", "delete", "p2-r3-foreign", "--project", "default")
     run("incus", "project", "delete", "p2-r3-foreign")
     second_install(project, receipt, str(work / "candidate-a"), digest, (box,), incus_pid)
+    if shared:
+        assert u.file_fingerprint(marker) == marker_proof
+        assert not os.path.lexists(Path(u.LAYOUT_V2_SHARES_DIR) / "views" / box)
+        print("P52_EXCEPTIONAL_INPUT_RETAINED_THROUGH_REINSTALL=PASS", flush=True)
 
 
 def decline(project, receipt, digest):
@@ -509,6 +542,7 @@ def missing_ack(project, receipt, digest):
     assert not any(os.path.lexists(p) for p in (u.AUDIT, u.SCOPED_DRAIN, u.SCOPED_FENCE, u.RETIRED))
     print("P2_R3_SCOPED_NORMAL_DRAIN_MISSING_ACK_REFUSED=PASS", flush=True)
     run("systemctl", "stop", u.UNIT.name)
+    quiesce_shared_archive_reader(project)
     db = u.STATE / "ledger.sqlite"
     before = u.cold_sqlite_files(db)
     with u.cold_sqlite_copy(db) as copied:

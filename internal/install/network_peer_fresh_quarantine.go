@@ -163,7 +163,7 @@ func nativePeerFreshQuarantineSetup(ctx context.Context, sharesDefault string) e
 	if err = scopedRetirementPreimageWrite(d, preimage); err != nil {
 		return err
 	}
-	if err = hostshares.PrepareFreshNamespace(); err != nil {
+	if err = hostshares.PrepareFreshInstallNamespace(); err != nil {
 		return err
 	}
 	if err = c.CreateNetworkACL(acl); err != nil {

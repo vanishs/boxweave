@@ -245,7 +245,7 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 			return s, err
 		}
 		if s.Pre.Schema == 2 && aclPresent {
-			if err = hostshares.VerifyFreshNamespace(); err != nil {
+			if err = hostshares.VerifyFreshInstallNamespace(); err != nil {
 				return refuse("STAGE_SHARES_NAMESPACE_UNVERIFIED")
 			}
 		}
@@ -341,7 +341,7 @@ func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) 
 		e = stageRecoveryPublishMode(filepath.Join(nativePeerFreshJournalDir, scopedRetirementPreimageName), append(data, '\n'), 0600)
 	case "native_quarantine_acl":
 		if s.Pre.Schema == 2 {
-			if e = hostshares.PrepareFreshNamespace(); e != nil {
+			if e = hostshares.PrepareFreshInstallNamespace(); e != nil {
 				return r, e
 			}
 		}

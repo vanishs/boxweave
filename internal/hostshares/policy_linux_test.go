@@ -161,6 +161,92 @@ func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
 	}
 }
 
+func TestFreshReinstallRetainedInputs(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned fixture")
+	}
+	root := filepath.Join(t.TempDir(), "shares")
+	v, err := newView(root, testUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = v.RequireFresh(); err != nil {
+		t.Fatal(err)
+	}
+	if err = v.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if err = verifyFreshNamespaceAt(root, true); err == nil {
+		t.Fatal("registered view accepted")
+	}
+	marker := filepath.Join(v.Input(), "marker")
+	if err = os.WriteFile(marker, []byte("operator"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink("marker", filepath.Join(v.Input(), "opaque-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err = v.Retire(); err != nil {
+		t.Fatal(err)
+	}
+	if err = verifyFreshNamespaceAt(root, false); err == nil {
+		t.Fatal("historical strict empty proof accepted retained input")
+	}
+	if err = verifyFreshNamespaceAt(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = v.RequireFresh(); err == nil {
+		t.Fatal("retired input can be adopted")
+	}
+	if b, err := os.ReadFile(marker); err != nil || string(b) != "operator" {
+		t.Fatal("retained data changed", err)
+	}
+	bad := filepath.Join(root, "input", "bad")
+	if err = os.WriteFile(bad, []byte("unexpected"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = verifyFreshNamespaceAt(root, true); err == nil {
+		t.Fatal("foreign input entry accepted")
+	}
+	if err = os.Remove(bad); err != nil {
+		t.Fatal(err)
+	}
+	other, err := newView(root, "12345678-1234-1234-1234-123456789013")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(v.Input(), other.Input()); err != nil {
+		t.Fatal(err)
+	}
+	if err = verifyFreshNamespaceAt(root, true); err == nil {
+		t.Fatal("generation symlink accepted")
+	}
+	if err = os.Remove(other.Input()); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(v.Input(), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err = verifyFreshNamespaceAt(root, true); err == nil {
+		t.Fatal("untrusted retained generation accepted")
+	}
+	if err = os.Chmod(v.Input(), inputMode); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(filepath.Join(root, "records"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "records", other.uuid+".json"), []byte("retained"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = other.RequireFresh(); err == nil {
+		t.Fatal("retained journal adopted")
+	}
+	if err = verifyFreshNamespaceAt(root, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRestoreRequiresLineageBeforeMount(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("root-owned fixture")
@@ -202,5 +288,43 @@ func TestRequiredBootNamespace(t *testing.T) {
 	}
 	if _, err := requiredViews(root, nil); err == nil || err.Error() != "SHARES_NAMESPACE_MISSING" {
 		t.Fatal("missing running default namespace accepted", err)
+	}
+}
+
+func TestOfflineRetirementPendingView(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned fixture")
+	}
+	root := filepath.Join(t.TempDir(), "shares")
+	v, err := newView(root, testUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyOfflineRetirementViewsAt(root, nil, "", true); err == nil {
+		t.Fatal("required namespace missing")
+	}
+	if err := v.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyOfflineRetirementViewsAt(root, []string{testUUID}, "", true); err == nil {
+		t.Fatal("unmounted live view accepted")
+	}
+	if err := verifyOfflineRetirementViewsAt(root, nil, "", true); err == nil {
+		t.Fatal("unowned view accepted")
+	}
+	if err := verifyOfflineRetirementViewsAt(root, nil, testUUID, true); err != nil {
+		t.Fatal("exact pending placeholder rejected", err)
+	}
+	if err := v.Retire(); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyOfflineRetirementViewsAt(root, nil, testUUID, true); err != nil {
+		t.Fatal("already withdrawn pending view rejected", err)
+	}
+	if err := os.Symlink(v.Input(), v.Published()); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyOfflineRetirementViewsAt(root, nil, testUUID, true); err == nil {
+		t.Fatal("pending symlink accepted")
 	}
 }
