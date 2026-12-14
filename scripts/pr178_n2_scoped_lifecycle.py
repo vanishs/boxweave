@@ -11,7 +11,7 @@ from n2_installed_lifecycle import op, token
 from pr188_h4a_installed import busy
 from pr188_h4b_installed import live_check
 
-DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
+DB = "file:/var/lib/boxweave/state/ledger.sqlite?mode=ro"
 
 
 def incus(*args):

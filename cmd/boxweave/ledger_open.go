@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
-const installedLedgerPath = "/var/lib/boxweave/ledger.sqlite"
+const installedLedgerPath = hostlayout.V2Ledger
 
 // Keep historical explicit disposable -db initialization, but never
 // initialize state from inventory/revocation or a normal installed serve.
@@ -56,8 +57,16 @@ func missingLedgerError(err error) error {
 }
 
 func openCommandLedger(command, path, project, socket string) (*state.Store, error) {
+	if path == hostlayout.V1Ledger {
+		return nil, errors.New("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
+	}
+	if path == installedLedgerPath {
+		if err := hostlayout.RequireV2Root(); err != nil {
+			return nil, err
+		}
+	}
 	return openCommandLedgerAt(command, path, path == installedLedgerPath, func() bool {
-		m, err := install.ReadManifest(install.Plan{User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", Project: project, Socket: socket})
+		m, err := install.ReadManifest(install.Plan{User: "boxweave", StateDir: hostlayout.V2StateDir, BinaryPath: "/usr/local/bin/boxweave", Project: project, Socket: socket})
 		return err == nil && m.PendingFreshActivation()
 	})
 }

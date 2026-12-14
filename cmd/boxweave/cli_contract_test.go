@@ -13,7 +13,7 @@ func TestP3R1CommandContract(t *testing.T) {
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })
 	// Help must not dispatch any retained command or private worker.
-	if len(cliCommands) != 54 {
+	if len(cliCommands) != 55 {
 		t.Fatalf("active generic command inventory: %d", len(cliCommands))
 	}
 	for command := range cliCommands {
@@ -36,6 +36,9 @@ func TestP3R1CommandContract(t *testing.T) {
 		{[]string{"not-a-boxweave-command", "--help"}, "unsupported command"},
 		{[]string{"upgrade", "--help"}, "legacy installation mutation unsupported"},
 		{[]string{"upgrade-plan", "-approve-local"}, "flag provided but not defined"},
+		{[]string{"shares-status", "-approve-local"}, "flag provided but not defined"},
+		{[]string{"shares-status", "-db", db}, "flag provided but not defined"},
+		{[]string{"shares-status", "-project", "default"}, "SHARES_LOCAL_ROOT_AND_EXACT_PROJECT_REQUIRED"},
 		{[]string{"install-protection-plan", "-approve-local"}, "flag provided but not defined"},
 		{[]string{"install-protection-plan", "-protection-review-sha256", strings.Repeat("a", 64)}, "flag provided but not defined"},
 		{[]string{"install-protection-apply", "-source-binary", db}, "flag provided but not defined"},

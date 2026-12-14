@@ -8,6 +8,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
 )
 
 func TestP1GuestFileSessionState(t *testing.T) {
@@ -170,4 +171,56 @@ func (s *p1StoppedScopeFixture) GetStoragePool(name string) (*api.StoragePool, s
 		return nil, "", ErrUnverified
 	}
 	return s.pool, "", nil
+}
+
+func TestStoppedGuestFileDefaultSharesShape(t *testing.T) {
+	const uuid = "69d1144e-eff2-4dec-8c60-e01dfe4a0447"
+	v, err := hostshares.ForBox(uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := func() *api.Instance {
+		i := &api.Instance{Status: "Stopped", StatusCode: api.Stopped, Type: "container"}
+		i.Config = api.ConfigMap{"volatile.uuid": uuid}
+		i.ExpandedConfig = api.ConfigMap{}
+		i.Devices = api.DevicesMap{hostshares.DeviceName: v.Spec()}
+		i.ExpandedDevices = api.DevicesMap{
+			"root":                {"type": "disk", "path": "/", "pool": "default"},
+			"eth0":                {"type": "nic", "network": "lab"},
+			hostshares.DeviceName: v.Spec(),
+		}
+		return i
+	}
+	i := fixture()
+	got, err := selectGuestFileSessionState(i, true)
+	if err != nil || !got.shares || got.pool != "default" {
+		t.Fatalf("exact Shares shape not eligible: %+v %v", got, err)
+	}
+	changed := got
+	changed.shares = false
+	if got.matches(changed) {
+		t.Fatal("Shares membership changed during session")
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*api.Instance)
+	}{
+		{"foreign-generation", func(i *api.Instance) { i.Config["volatile.uuid"] = "afea835b-0924-4d20-9114-b3aa21e12d45" }},
+		{"local-drift", func(i *api.Instance) { i.Devices[hostshares.DeviceName]["source"] = "/foreign" }},
+		{"effective-drift", func(i *api.Instance) { i.ExpandedDevices[hostshares.DeviceName]["propagation"] = "rshared" }},
+		{"missing-local", func(i *api.Instance) { delete(i.Devices, hostshares.DeviceName) }},
+		{"missing-effective", func(i *api.Instance) { delete(i.ExpandedDevices, hostshares.DeviceName) }},
+		{"extra-disk", func(i *api.Instance) {
+			i.ExpandedDevices["data"] = map[string]string{"type": "disk", "path": "/data", "pool": "default"}
+		}},
+		{"missing-root", func(i *api.Instance) { delete(i.ExpandedDevices, "root") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := fixture()
+			tc.mutate(i)
+			if _, err := selectGuestFileSessionState(i, true); !errors.Is(err, ErrNativeUnsupported) {
+				t.Fatalf("invalid stopped configuration admitted: %v", err)
+			}
+		})
+	}
 }

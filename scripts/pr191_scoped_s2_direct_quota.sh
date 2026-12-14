@@ -20,7 +20,7 @@ quota_mcp() {
 s2_quota_native() {
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     BW_S2_QUOTA_SCOPED=1 BW_S2_QUOTA_PROJECT="$project" \
     BW_S2_QUOTA_SOCKET=/var/lib/incus/unix.socket.user BW_S2_QUOTA_UUID="$quota_uuid" \
     "$work/s2-native-guest-quota" "$1"

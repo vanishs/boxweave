@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vanishs/boxweave/internal/control"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
@@ -180,7 +181,7 @@ func spawnScopedDrain(ctx context.Context, q scopedDrainRequest, uid, gid int) e
 	cmd := exec.CommandContext(ctx, "/proc/self/exe", "scoped-drain-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: recoveryGroups(uint32(gid), uint32(ig))}}
 	cmd.ExtraFiles = []*os.File{child}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "LANG=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V2HomeDir, "XDG_CONFIG_HOME=" + hostlayout.V2HomeConfig, "LANG=C"}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if e = cmd.Start(); e != nil {

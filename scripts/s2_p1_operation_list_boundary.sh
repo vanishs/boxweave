@@ -33,7 +33,7 @@ actor() {
    GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
    BW_S2_INSTALLED_SCOPED_AUTH="${BW_S2_INSTALLED_SCOPED_AUTH:-0}" \
    BW_S2_TEST_UID="$(id -u boxweave)" \
-   HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$@"
+   HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$@"
 }
 # A historical fixed line can silently move into Tool registration when new
 # helpers are added. Require the exact post-query return and its error guard;
@@ -147,7 +147,7 @@ run_case() {
  case "$mode" in revoke|expire) ;; *) exit 93 ;; esac
  lab="$work/p1-list-boundary-$mode"
  db="$lab/ledger.sqlite"
- if test -n "$scoped_flag"; then db=/var/lib/boxweave/ledger.sqlite; fi
+ if test -n "$scoped_flag"; then db=/var/lib/boxweave/state/ledger.sqlite; fi
  log="$work/p1-list-debugger-$mode.redacted.log"
  results="$work/p1-list-boundary-$mode-results.txt"
  gdb_script="$work/p1-list-boundary-$mode.gdb"

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // Receipt v2 distinguishes boot epochs from durable native structure. The
@@ -14,6 +16,7 @@ const forwardReceiptSchema = 2
 const forwardMigrationReceiptSchema = 3
 
 type ForwardUpgradeReceipt struct {
+	LayoutMove *forwardLayoutSequence `json:"layout_move,omitempty"`
 	// Derived by status only, never part of the persisted original receipt.
 	CandidateState string                `json:"staged_candidate,omitempty"`
 	RecoveryHint   string                `json:"recovery_hint,omitempty"`
@@ -33,6 +36,10 @@ func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
 	m.BuildCommit = r.Review.Target.Build.Commit
 	m.BinarySHA256 = r.Review.Target.SHA256
 	m.UnitSHA256 = targetDeliveryUnitSHA(r.Review)
+	if r.Review.LayoutUpgrade != nil {
+		m.StateDir = hostlayout.V2StateDir
+		m.UnitSHA256 = r.Review.LayoutUpgrade.TargetUnitSHA256
+	}
 	m.RestartRequired = false
 	m.ForwardBaseline = r.Review.Target.Build.ForwardBaseline
 	m.StateSchema = r.Review.Target.Build.StateSchema
@@ -45,6 +52,9 @@ func forwardManifestBytes(m Manifest) ([]byte, error) {
 }
 
 func validateForwardReceipt(r ForwardUpgradeReceipt) error {
+	if r.Review.LayoutUpgrade != nil || r.LayoutMove != nil || r.Schema == forwardLayoutReceiptSchema {
+		return validateForwardLayoutReceipt(r)
+	}
 	transition, err := forwardUpgradeTransition(r.Review.Source, r.Review.Target)
 	route, routeErr := forwardSchemaRouteFor(r.Review.Source, r.Review.Target)
 	if r.CandidateState != "" || r.RecoveryHint != "" || err != nil || routeErr != nil || !slices.Equal(route, r.Review.SchemaRoute) || (transition != "FORWARD" && transition != "DOWNGRADE") || r.Schema != forwardReceiptSchemaFor(route, r.Review.ProjectEvolution != nil) || r.Review.Schema != forwardReviewSchemaFor(route, r.Review.ProjectEvolution != nil) ||
@@ -57,7 +67,7 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		r.SourceManifest.Project != r.Review.Project || r.SourceManifest.Version != r.Review.Source.Build.Version ||
 		r.SourceManifest.BuildCommit != r.Review.Source.Build.Commit || r.SourceManifest.BinarySHA256 != r.Review.Source.SHA256 ||
 		r.SourceManifest.UnitSHA256 != r.Review.UnitSHA256 || r.SourceManifest.RestartRequired ||
-		r.SourceManifest.ServiceUser != "boxweave" || r.SourceManifest.StateDir != "/var/lib/boxweave" ||
+		r.SourceManifest.ServiceUser != "boxweave" || r.SourceManifest.StateDir != hostlayout.V2StateDir ||
 		r.SourceManifest.BinaryPath != "/usr/local/bin/boxweave" || r.SourceManifest.Socket != "/var/lib/incus/unix.socket.user" ||
 		!forwardReceiptPhaseValid(r.Phase, len(route) != 0 || r.Review.ProjectEvolution != nil) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
@@ -105,7 +115,21 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 }
 
 func readForwardReceipt() (ForwardUpgradeReceipt, error) {
-	return readForwardReceiptPath(forwardFencePath)
+	if forwardLayoutOriginalPresent() {
+		if _, err := os.Lstat(forwardFencePath); !errors.Is(err, os.ErrNotExist) {
+			return ForwardUpgradeReceipt{}, errForwardBusy
+		}
+		r, err := readForwardReceiptPath(hostlayout.V1ForwardFence)
+		if err != nil || r.Schema != forwardLayoutReceiptSchema {
+			return ForwardUpgradeReceipt{}, errors.New("UPGRADE_LAYOUT_ORIGINAL_UNVERIFIED")
+		}
+		return r, nil
+	}
+	r, err := readForwardReceiptPath(forwardFencePath)
+	if err == nil && r.Schema == forwardLayoutReceiptSchema {
+		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_LAYOUT_RECEIPT_PATH_UNVERIFIED")
+	}
+	return r, err
 }
 
 func readForwardReceiptPath(path string) (ForwardUpgradeReceipt, error) {
@@ -126,6 +150,9 @@ func readForwardReceiptPath(path string) (ForwardUpgradeReceipt, error) {
 // A root-owned, service-readable intent contains only digests and install
 // identity, not credentials. Sync file before publication and parent after.
 func writeForwardReceipt(r ForwardUpgradeReceipt) error {
+	if r.Schema == forwardLayoutReceiptSchema || r.Review.LayoutUpgrade != nil || r.LayoutMove != nil {
+		return errors.New("UPGRADE_LAYOUT_RECEIPT_PATH_UNVERIFIED")
+	}
 	if len(r.Review.SchemaRoute) != 0 && !forwardSchemaCoordinatorIntegrated {
 		return errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
 	}

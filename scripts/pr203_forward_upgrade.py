@@ -24,9 +24,9 @@ from n2_installed_lifecycle import op, pid, token
 from pr188_scoped_roundtrip import BIN, FORWARD, HTTP, guest, http_status
 from pr178_n2_scoped_lifecycle import binding
 
-FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
+FENCE = Path("/var/lib/boxweave/upgrade/boxweave-forward-upgrade-v1.json")
 GATE = Path("/run/lock/boxweave-forward-v1.lock")
-STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
+STAGED = Path("/var/lib/boxweave/upgrade/boxweave-forward-candidate-v1")
 
 
 def run(*args):
@@ -333,7 +333,7 @@ def main(project, source, first, candidate, target_sha):
             assert observed["review"]["review_sha256"] == review
             assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == target_sha
             assert hashlib.sha256(STAGED.read_bytes()).hexdigest() == target_sha
-            manifest = json.loads(Path("/var/lib/boxweave/install-manifest.json").read_text())
+            manifest = json.loads(Path("/var/lib/boxweave/state/install-manifest.json").read_text())
             assert manifest["binary_sha256"] == target_sha
             assert manifest["version"] == reviewed["target"]["build"]["version"]
             assert "UPGRADE_ACTIVATION_STARTED" in cli("upgrade-cancel-before-activation", project,

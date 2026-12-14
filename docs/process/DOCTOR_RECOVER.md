@@ -2,6 +2,15 @@
 
 This is the operator guide for current recovery. Use the installed build's help and manifest to determine available capabilities, and the [MCP recovery contract](../design/MCP_TOOL_CONTRACTS.md#operation_recover--reviewed-recovery-pr-211-and-213) for supported remote modes. PR #177 introduced the historical Doctor/Recover implementation; D0–D5 passed exact-head CI and merged on 2026-11-24. See [current status](../STATUS.md).
 
+## Host Shares observation (Layout v2)
+
+Root Doctor includes `shares_observation` and the verified `shares` status
+when available. A restricted observer cannot attest private input/mount
+lineage. An unverified observation does not authorize repair; inspect
+`sudo boxweave shares-status -project PROJECT` and the Root lifecycle
+journal. See [Host Shares](../getting-started/HOST_SHARES.md) for the
+fixed paths, synchronization and retention contract.
+
 ## Choose the recovery path
 
 Start with `host_status` and the original Operation in MCP when the controller is available. Use local `boxweave build-info` and `boxweave doctor --summary` when diagnosing the installation itself; `doctor --maintenance --summary` adds lifecycle observations. Doctor is read-only. Its `diagnostic.issues` may include historical failures that are not active blockers. A healthy local MCP observation alone is not an authenticated remote-client test.

@@ -95,6 +95,7 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | File access | Browse, search and read files; create files and directories; use native transfer or guest tools for larger work. |
 | Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
 | Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
+| Host Shares (Layout v2) | Trusted Host operators can publish selected files or mounted directories into a new Box's read-only `/mnt/shares`; no arbitrary Host path is accepted from MCP. [Guide](docs/getting-started/HOST_SHARES.md). |
 | Connectivity | Control guest internet access, grant specific directional peer access, or map an owned guest service to an authorized host TCP/UDP port. |
 | GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices or run nested container workloads. Verify the actual workload. |
 | Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |

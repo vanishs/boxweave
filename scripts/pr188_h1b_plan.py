@@ -46,7 +46,7 @@ def main():
         base += ["--observer-binary", args.observer, "--observer-sha256", digest(args.observer)]
     before = snapshot(args.project)
     assert (before[1] == "0") == (args.phase == "offline-empty")
-    cold_db = digest("/var/lib/boxweave/ledger.sqlite") if args.phase == "offline-empty" else None
+    cold_db = digest("/var/lib/boxweave/state/ledger.sqlite") if args.phase == "offline-empty" else None
     p, rc = read_plan(base, "--maintenance-plan", "retain")
     again, again_rc = read_plan(base, "--maintenance-plan", "retain")
     assert p == again and rc == again_rc, "stable preview changed"
@@ -83,7 +83,7 @@ def main():
     assert stale["recheck"] == "STALE_PREVIEW" and stale_rc == 2
     assert before == snapshot(args.project), "preview changed installed files, native or controller PID"
     if cold_db:
-        assert cold_db == digest("/var/lib/boxweave/ledger.sqlite")
+        assert cold_db == digest("/var/lib/boxweave/state/ledger.sqlite")
     # No execution authority can be obtained from a preview digest.
     result = subprocess.run(base + ["--apply", "--confirm-preview-sha256", p["preview_sha256"]],
                             capture_output=True, text=True, timeout=10)
@@ -127,7 +127,7 @@ def negative(args, base, original, confirm, before):
         assert r.returncode == 1 and "requires local root" in r.stderr
     print("PR188_H1B_UNTRUSTED_OBSERVER_NONROOT=PASS", flush=True)
     if args.phase == "offline-empty":
-        marker = Path("/var/lib/boxweave/pr188-h1b-unknown-fixture")
+        marker = Path("/var/lib/boxweave/state/pr188-h1b-unknown-fixture")
         assert not os.path.lexists(marker)
         marker.symlink_to("/dev/null")
         try:

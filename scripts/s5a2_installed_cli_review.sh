@@ -15,7 +15,7 @@ test "$socket" = /var/lib/incus/unix.socket.user
 sudo test -f "$work/ledger/s5a2-cli-prebind.sqlite"
 sudo test -f "$work/ledger/s5a2-cli-expected.json"
 # The original HTTP Controller has exited. Never adopt another installation.
-for path in /var/lib/boxweave /usr/local/bin/boxweave /etc/systemd/system/boxweave.service; do
+for path in /var/lib/boxweave/state /usr/local/bin/boxweave /etc/systemd/system/boxweave.service; do
   if sudo test -e "$path" || sudo test -L "$path"; then exit 92; fi
 done
 digest="$(sha256sum "$work/boxweave" | cut -d' ' -f1)"
@@ -29,7 +29,7 @@ import json,sys
 v=json.load(open(sys.argv[1]))
 assert v["binary_sha256"]==sys.argv[2] and not v["service_active"],v
 PY
-sudo install -o boxweave -g incus -m 0600 "$work/ledger/s5a2-cli-prebind.sqlite" /var/lib/boxweave/ledger.sqlite
+sudo install -o boxweave -g incus -m 0600 "$work/ledger/s5a2-cli-prebind.sqlite" /var/lib/boxweave/state/ledger.sqlite
 op="$(sudo python3 - "$work/ledger/s5a2-cli-expected.json" <<'PY'
 import json,re,sys
 v=json.load(open(sys.argv[1]))
@@ -39,13 +39,13 @@ print(op)
 PY
 )"
 recover() {
- sudo /usr/local/bin/boxweave recover -db /var/lib/boxweave/ledger.sqlite \
+ sudo /usr/local/bin/boxweave recover -db /var/lib/boxweave/state/ledger.sqlite \
    -project "$project" -incus-socket "$socket" -service-user boxweave \
    -operation "$op" -reviewer s5a2-ci-reviewer "$@"
 }
 if recover -action diagnose > "$work/s5a2-cli-no-approval.txt" 2>&1; then exit 93; fi
 if sudo runuser -u boxweave -- /usr/local/bin/boxweave recover \
-   -db /var/lib/boxweave/ledger.sqlite -project "$project" -incus-socket "$socket" \
+   -db /var/lib/boxweave/state/ledger.sqlite -project "$project" -incus-socket "$socket" \
    -service-user boxweave -operation "$op" -reviewer s5a2-ci-reviewer \
    -action diagnose -approve-local > "$work/s5a2-cli-nonroot.txt" 2>&1; then exit 94; fi
 recover -action diagnose -approve-local > "$work/s5a2-cli-diagnose.json"
@@ -75,7 +75,7 @@ assert rr["operation"]["operation_id"]==rid and rr["operation"]["duplicate"] is 
 assert first["diagnosis"]["original_state"]=="UNKNOWN"
 assert first["diagnosis"]["claim_protection"]=="RETAINED"
 assert not first["native_retried"] and not replay["native_retried"]
-with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as cl, sqlite3.connect("file:"+source+"?mode=ro",uri=True) as orig:
+with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as cl, sqlite3.connect("file:"+source+"?mode=ro",uri=True) as orig:
     for db in (cl,orig):
         row=db.execute("SELECT state,box_uuid,native_operation_id FROM operations WHERE id=?",(op,)).fetchone()
         assert row==("UNKNOWN",e["observed_native_uuid"],e["original_native_operation_id"]),row

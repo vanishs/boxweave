@@ -128,11 +128,11 @@ echo S25_INNER_PINNED_INCUS_DAEMON=PASS
 uid="$(id -u boxweave)"
 project="user-$uid"
 runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   incus project list --format csv >/dev/null
 test "$(incus project get "$project" restricted)" = true
 if runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   incus project show default >/dev/null 2>&1; then
  echo S25_FAIL_FOREIGN_INNER_PROJECT_VISIBLE >&2
  exit 51
@@ -161,14 +161,14 @@ candidate=/usr/local/bin/boxweave-s25-candidate
  sh /root/pr191_s25_scoped_setup.sh install "$candidate" "$binary_sha" "$project" /root
 for name in admin1 admin2 peer; do
  runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   /usr/local/bin/boxweave token-create > "/root/s25-$name.secret"
  chmod 0600 "/root/s25-$name.secret"
 done
 # Doctor is observation-only. Explicit token creation initializes the ledger;
 # activate the exact staged service before checking installed readiness.
 runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   /usr/local/bin/boxweave doctor -project "$project" > /root/s25-doctor.json || {
  python3 - <<'S25_INNER_DOCTOR_FAILURE'
 import json

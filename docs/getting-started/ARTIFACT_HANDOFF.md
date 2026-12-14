@@ -74,7 +74,7 @@ existing nonroot BoxWeave service identity. It requires the exact
 installed binary and current manifest, the reviewed Project/Artifact ID,
 size and SHA-256 (file or exported volume_backup on matching builds, up to
 128 MiB), explicit local approval, and the existing fixed private
-delivery directory /var/lib/boxweave-delivery owned by that identity
+delivery directory /var/lib/boxweave/delivery owned by that identity
 (mode 0700). Normal installation and supported forward upgrade provision
 this directory by default, verifying rather than replacing an existing
 compatible directory. The command does not create it, change ownership or

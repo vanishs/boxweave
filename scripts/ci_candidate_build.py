@@ -26,7 +26,8 @@ def require(condition, message):
 def smoke(binary, version, source, temp_root):
     actual = json.loads(subprocess.check_output([str(binary), "build-info"]))
     require(isinstance(actual, dict) and actual.get("artifact_host_delivery") is True
-            and actual == {"version": version, "commit": source,
+            and type(actual.get("filesystem_layout")) is int
+            and actual == {"filesystem_layout": 2, "version": version, "commit": source,
                            "forward_baseline": "scoped-v2-schema9-unknown-forward-v1", "state_schema": 9,
                            "artifact_host_delivery": True},
             "candidate build-info mismatch")

@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 type nativeExistingInventory struct {
@@ -180,8 +183,18 @@ func nativeServiceActorReady() error {
 	// HOME/XDG settings. runuser alone can inherit an operator/CI runner
 	// environment: the same actor then appears to have no confined Project.
 	// Use the accepted S2 native environment, not inherited root/runner values.
-	if u.HomeDir != "/home/boxweave" {
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
+	}
+	if u.HomeDir != hostlayout.V2HomeDir {
 		return errors.New("unexpected boxweave home directory")
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return err
+	}
+	if present, err := inspectDeliveryDirectory(hostlayout.V2HomeDir, uid, gid); err != nil || !present {
+		return errors.New("LAYOUT_SERVICE_HOME_UNVERIFIED")
 	}
 	out, err = exec.Command("runuser", confinedProjectListArgs(u.HomeDir)...).Output()
 	if err != nil || !exactConfinedProjectJSON(out, own) {
@@ -207,12 +220,25 @@ func nativeProvisionDigest(version, mode string, v nativeExistingInventory) (str
 // Creates only the reviewed per-user confined Project; never restarts another
 // daemon or grants 'incus-admin' to the runtime actor.
 func nativePrepareServiceAccount() error {
+	if u, e := user.Lookup("boxweave"); e == nil && u.HomeDir != hostlayout.V2HomeDir {
+		return errors.New("LAYOUT_LEGACY_HOME_REQUIRES_MIGRATION")
+	} else if e != nil {
+		if _, ok := e.(user.UnknownUserError); !ok {
+			return e
+		}
+	}
+	if err := hostlayout.PrepareV2Root(); err != nil {
+		return err
+	}
 	if _, err := user.Lookup("boxweave"); err != nil {
 		if _, ok := err.(user.UnknownUserError); !ok {
 			return err
 		}
-		if err = runLocal("useradd", "--create-home", "--gid", "incus",
+		if err = runLocal("useradd", "--create-home", "--home-dir", hostlayout.V2HomeDir, "--gid", "incus",
 			"--shell", "/usr/sbin/nologin", "boxweave"); err != nil {
+			return err
+		}
+		if err = os.Chmod(hostlayout.V2HomeDir, 0700); err != nil {
 			return err
 		}
 	}

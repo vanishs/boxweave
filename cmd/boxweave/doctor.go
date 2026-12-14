@@ -17,6 +17,7 @@ import (
 
 	"github.com/vanishs/boxweave/internal/control"
 	"github.com/vanishs/boxweave/internal/diagnostic"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
@@ -30,7 +31,7 @@ func resolveDoctorScope(a doctorArgs) (doctorArgs, error) {
 	if a.Project != "" {
 		return a, nil
 	}
-	if a.DB != "/var/lib/boxweave/ledger.sqlite" || a.Socket != "/var/lib/incus/unix.socket.user" || a.ServiceUser != "boxweave" {
+	if a.DB != hostlayout.V2Ledger || a.Socket != "/var/lib/incus/unix.socket.user" || a.ServiceUser != "boxweave" {
 		return a, errors.New("explicit -project required for nonstandard diagnostic inputs")
 	}
 	u, e := user.Lookup("boxweave")
@@ -48,7 +49,7 @@ func resolveDoctorScope(a doctorArgs) (doctorArgs, error) {
 }
 
 func doctorInstallPlan(a doctorArgs) install.Plan {
-	return install.Plan{User: a.ServiceUser, StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service", Project: a.Project, Socket: a.Socket, Version: version}
+	return install.Plan{User: a.ServiceUser, StateDir: hostlayout.V2StateDir, BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service", Project: a.Project, Socket: a.Socket, Version: version}
 }
 
 // Private nonroot read-only worker; no privilege escalation, credentials,
@@ -77,7 +78,7 @@ func doctorNativeWorker() error {
 	defer cancel()
 	r := native.Reader{Project: p.Project, Socket: p.Socket}
 	st := doctorNativeActive(ctx, r)
-	snap, e := state.OpenDiagnosticSnapshot(ctx, "/var/lib/boxweave/ledger.sqlite")
+	snap, e := state.OpenDiagnosticSnapshot(ctx, hostlayout.V2Ledger)
 	var l *state.DiagnosticLedger
 	if e == nil {
 		defer snap.Close()
@@ -95,7 +96,7 @@ func doctorNative(ctx context.Context, a doctorArgs, identity install.Diagnostic
 	unavailable := func(code string) diagnostic.NativeObservation {
 		return diagnostic.ReadNativeObservation(ctx, r, native.Status{Project: a.Project, ErrorClass: code}, nil, nil)
 	}
-	if !doctorScopedIdentity(identity) || a.DB != "/var/lib/boxweave/ledger.sqlite" || a.ServiceUser != "boxweave" || a.Socket != "/var/lib/incus/unix.socket.user" {
+	if !doctorScopedIdentity(identity) || a.DB != hostlayout.V2Ledger || a.ServiceUser != "boxweave" || a.Socket != "/var/lib/incus/unix.socket.user" {
 		return unavailable("RESTRICTED_DIAGNOSTIC_ACTOR_UNVERIFIED")
 	}
 	p := doctorInstallPlan(a)
@@ -113,7 +114,7 @@ func doctorNative(ctx context.Context, a doctorArgs, identity install.Diagnostic
 	}
 	cmd := exec.CommandContext(ctx, "/proc/self/exe", "doctor-native-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: recoveryGroups(uint32(gid), uint32(ig))}}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "LANG=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V2HomeDir, "XDG_CONFIG_HOME=" + hostlayout.V2HomeConfig, "LANG=C"}
 	b, e := cmd.Output()
 	var out diagnostic.NativeObservation
 	if e != nil || len(b) > 262144 || json.Unmarshal(b, &out) != nil || out.Status.Project != a.Project {
@@ -375,6 +376,26 @@ func collectDoctor(ctx context.Context, a doctorArgs) (control.HostStatus, diagn
 			report.AddRoutedIssue("project", "CURRENT_PROJECT_POLICY_DRIFT", "project", "CONFIRMED", route)
 		} else if policy.State == "UNVERIFIED" {
 			report.AddRoutedIssue("project", policy.Reason, "project", "UNVERIFIED", "INSPECT_ROOT_EVIDENCE")
+		}
+	}
+	// Shares is a separate root-local observation, not a repair or a
+	// precondition for the restricted service's compatibility preflight.
+	if doctorScopedIdentity(report.Installation) {
+		if os.Geteuid() != 0 {
+			report.SharesObservation = &diagnostic.Source{State: "NOT_CHECKED", Reason: "LOCAL_ROOT_OBSERVATION_REQUIRED"}
+		} else if report.Installation.Mode == "SCOPED_V2" {
+			sc, cancel := context.WithTimeout(ctx, 5*time.Second)
+			shares, err := install.NativeHostSharesStatus(sc, a.Project)
+			cancel()
+			if err != nil {
+				report.SharesObservation = &diagnostic.Source{State: "UNVERIFIED", Reason: "SHARES_STATUS_UNVERIFIED"}
+				report.AddRoutedIssue("shares", "SHARES_STATUS_UNVERIFIED", "shares", "UNVERIFIED", "INSPECT_ROOT_EVIDENCE")
+			} else {
+				report.SharesObservation = &diagnostic.Source{State: "OBSERVED", Reason: "EXACT_GENERATIONS_AND_PUBLICATION", EpochNS: time.Now().UnixNano()}
+				report.Shares = &shares
+			}
+		} else {
+			report.SharesObservation = &diagnostic.Source{State: "UNVERIFIED", Reason: "INSTALLATION_SCOPE_UNVERIFIED"}
 		}
 	}
 	report.MCP = doctorMCP(ctx, report.Installation)

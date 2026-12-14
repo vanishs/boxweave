@@ -13,9 +13,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#define WAL "/var/lib/boxweave/ledger.sqlite-wal"
-#define ARM "/var/lib/boxweave/p1b-wal-cut-arm"
-#define WITNESS "/var/lib/boxweave/p1b-wal-cut-witness"
+#define WAL "/var/lib/boxweave/state/ledger.sqlite-wal"
+#define ARM "/var/lib/boxweave/state/p1b-wal-cut-arm"
+#define WITNESS "/var/lib/boxweave/state/p1b-wal-cut-witness"
 
 static uint32_t be32(const unsigned char *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |

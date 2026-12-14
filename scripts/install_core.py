@@ -18,6 +18,64 @@ import time
 import urllib.parse
 import urllib.request
 
+# Fixed filesystem layout constants; checked against internal/hostlayout/paths.go.
+LAYOUT_V1_STATE_DIR = "/var/lib/boxweave"
+LAYOUT_V2_STATE_DIR = "/var/lib/boxweave/state"
+LAYOUT_V1_LEDGER = "/var/lib/boxweave/ledger.sqlite"
+LAYOUT_V2_LEDGER = "/var/lib/boxweave/state/ledger.sqlite"
+LAYOUT_V1_HOME_DIR = "/home/boxweave"
+LAYOUT_V2_HOME_DIR = "/var/lib/boxweave/home"
+LAYOUT_V1_HOME_CONFIG = "/home/boxweave/.config"
+LAYOUT_V2_HOME_CONFIG = "/var/lib/boxweave/home/.config"
+LAYOUT_V1_DELIVERY_DIR = "/var/lib/boxweave-delivery"
+LAYOUT_V2_DELIVERY_DIR = "/var/lib/boxweave/delivery"
+LAYOUT_V1_SCOPED_DIR = "/var/lib/boxweave-scoped-peer-v2"
+LAYOUT_V2_SCOPED_DIR = "/var/lib/boxweave/scoped"
+LAYOUT_V1_BACKUP_DIR = "/var/lib/boxweave-installer-backup"
+LAYOUT_V2_BACKUP_DIR = "/var/lib/boxweave/installer-backup"
+LAYOUT_V1_FORWARD_FENCE = "/var/lib/boxweave-forward-upgrade-v1.json"
+LAYOUT_V2_FORWARD_FENCE = "/var/lib/boxweave/upgrade/boxweave-forward-upgrade-v1.json"
+LAYOUT_V1_FORWARD_CANDIDATE = "/var/lib/boxweave-forward-candidate-v1"
+LAYOUT_V2_FORWARD_CANDIDATE = "/var/lib/boxweave/upgrade/boxweave-forward-candidate-v1"
+LAYOUT_V1_DOWNGRADE_SOURCE = "/var/lib/boxweave-forward-downgrade-source-v1"
+LAYOUT_V2_DOWNGRADE_SOURCE = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-source-v1"
+LAYOUT_V1_DOWNGRADE_HANDOFF = "/var/lib/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V2_DOWNGRADE_HANDOFF = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V1_NATIVE_MIGRATION = "/var/lib/boxweave-native-migration"
+LAYOUT_V2_NATIVE_MIGRATION = "/var/lib/boxweave/maintenance/native-migration"
+LAYOUT_V1_NATIVE_PREREQ = "/var/lib/boxweave-native-prereq-v1.json"
+LAYOUT_V2_NATIVE_PREREQ = "/var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET = "/var/lib/boxweave-native-scriptlet-v1.json"
+LAYOUT_V2_NATIVE_SCRIPTLET = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V2_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V1_NATIVE_PEER_GUARD = "/var/lib/boxweave-native-peer-guard-v1"
+LAYOUT_V2_NATIVE_PEER_GUARD = "/var/lib/boxweave/maintenance/boxweave-native-peer-guard-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave-native-peer-conntrack-v1"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V1_SCOPED_DRAIN = "/var/lib/boxweave-scoped-drain-v1.json"
+LAYOUT_V2_SCOPED_DRAIN = "/var/lib/boxweave/maintenance/boxweave-scoped-drain-v1.json"
+LAYOUT_V1_DRAIN_CANCELLATIONS = "/var/lib/boxweave-drain-cancellations-v1"
+LAYOUT_V2_DRAIN_CANCELLATIONS = "/var/lib/boxweave/maintenance/boxweave-drain-cancellations-v1"
+LAYOUT_V1_SCOPED_RETIREMENT = "/var/lib/boxweave-scoped-retirement-v1.json"
+LAYOUT_V2_SCOPED_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-scoped-retirement-v1.json"
+LAYOUT_V1_OFFLINE_RETIREMENT = "/var/lib/boxweave-offline-retirement-v1.json"
+LAYOUT_V2_OFFLINE_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-offline-retirement-v1.json"
+LAYOUT_V1_PURGE_FENCE = "/var/lib/boxweave-purge-v1.json"
+LAYOUT_V2_PURGE_FENCE = "/var/lib/boxweave/maintenance/boxweave-purge-v1.json"
+LAYOUT_V1_UNINSTALL_AUDIT = "/var/lib/boxweave-uninstall-v1-audit.json"
+LAYOUT_V2_UNINSTALL_AUDIT = "/var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json"
+LAYOUT_V1_RETIRED_DIR = "/var/lib/boxweave-retired"
+LAYOUT_V2_RETIRED_DIR = "/var/lib/boxweave/retired"
+LAYOUT_V2_ROOT = "/var/lib/boxweave"
+LAYOUT_V2_SHARES_DIR = "/var/lib/boxweave/shares"
+LAYOUT_V2_MAINTENANCE_DIR = "/var/lib/boxweave/maintenance"
+LAYOUT_V2_UPGRADE_DIR = "/var/lib/boxweave/upgrade"
+
 REPOSITORY = "vanishs/boxweave"
 API = "https://api.github.com/repos/" + REPOSITORY
 POINTER_URL = "https://raw.githubusercontent.com/" + REPOSITORY + "/v1/V1_PUBLISHED_RELEASE"
@@ -27,15 +85,15 @@ COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 MAX_BINARY = 100 * 1024 * 1024
 MAX_METADATA = 1 * 1024 * 1024
-STATE_DIR = Path("/var/lib/boxweave")
+STATE_DIR = Path(LAYOUT_V2_STATE_DIR)
 INSTALLED_BINARY = Path("/usr/local/bin/boxweave")
 INSTALLED_UNIT = Path("/etc/systemd/system/boxweave.service")
-BACKUP_DIR = Path("/var/lib/boxweave-installer-backup")
+BACKUP_DIR = Path(LAYOUT_V2_BACKUP_DIR)
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
-FORWARD_RECEIPT = Path("/var/lib/boxweave-forward-upgrade-v1.json")
-FORWARD_STAGED = Path("/var/lib/boxweave-forward-candidate-v1")
-DOWNGRADE_COORDINATOR = Path("/var/lib/boxweave-forward-downgrade-source-v1")
-DOWNGRADE_HANDOFF = Path("/var/lib/boxweave-forward-downgrade-handoff-v1.json")
+FORWARD_RECEIPT = Path(LAYOUT_V2_FORWARD_FENCE)
+FORWARD_STAGED = Path(LAYOUT_V2_FORWARD_CANDIDATE)
+DOWNGRADE_COORDINATOR = Path(LAYOUT_V2_DOWNGRADE_SOURCE)
+DOWNGRADE_HANDOFF = Path(LAYOUT_V2_DOWNGRADE_HANDOFF)
 # Go remains the migration authority; explicit reverse edges bind the
 # exact unmodified old-reader compatibility adapter.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
@@ -55,10 +113,10 @@ FORWARD_SCHEMA_ROUTES[((CURRENT_FORWARD_BASELINE, 9), (FORWARD_BASELINE, 8))] = 
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
 SCOPED_PATHS = (
-    Path("/var/lib/boxweave-purge-v1.json"),
-    Path("/var/lib/boxweave-scoped-retirement-v1.json"),
-    Path("/var/lib/boxweave-scoped-drain-v1.json"),
-    Path("/var/lib/boxweave-scoped-peer-v2"),
+    Path(LAYOUT_V2_PURGE_FENCE),
+    Path(LAYOUT_V2_SCOPED_RETIREMENT),
+    Path(LAYOUT_V2_SCOPED_DRAIN),
+    Path(LAYOUT_V2_SCOPED_DIR),
     Path("/etc/systemd/system/boxweave-scoped-guard.service"),
     Path("/etc/systemd/system/boxweave-scoped-lifecycle.service"),
     Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf"),
@@ -211,7 +269,7 @@ def command_json(command):
 def service_command(args, binary, command, *extra):
     return ["runuser", "-u", args.service_user, "--", "env",
             "-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
-            "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config",
+            "HOME=" + LAYOUT_V2_HOME_DIR, "XDG_CONFIG_HOME=" + LAYOUT_V2_HOME_CONFIG,
             str(binary), command, *extra]
 
 
@@ -557,11 +615,48 @@ def root_binary_sha(path):
     return digest(data)
 
 
-def installation_mode(args):
+def require_layout_v2():
+    for path, mode in ((LAYOUT_V2_ROOT, 0o755), (LAYOUT_V2_MAINTENANCE_DIR, 0o711),
+                       (LAYOUT_V2_UPGRADE_DIR, 0o711)):
+        p = Path(path)
+        info = p.lstat()
+        if (p.resolve() != p or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != 0 or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != mode):
+            raise InstallError("LAYOUT_DIRECTORY_CONFLICT: " + path)
+    if pwd.getpwnam("boxweave").pw_dir != LAYOUT_V2_HOME_DIR:
+        raise InstallError("LAYOUT_LEGACY_HOME_REQUIRES_MIGRATION")
+    for path in (LAYOUT_V1_LEDGER, LAYOUT_V1_STATE_DIR + "/install-manifest.json",
+                 LAYOUT_V1_SCOPED_DIR, LAYOUT_V1_FORWARD_FENCE, LAYOUT_V1_FORWARD_CANDIDATE,
+                 LAYOUT_V1_DOWNGRADE_SOURCE, LAYOUT_V1_SCOPED_DRAIN,
+                 LAYOUT_V1_OFFLINE_RETIREMENT, LAYOUT_V1_SCOPED_RETIREMENT, LAYOUT_V1_PURGE_FENCE):
+        if path_present(Path(path)):
+            raise InstallError("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED: " + path)
+
+
+def legacy_layout_source():
+    """Recognize only the pinned published v1.6.0 installation.
+
+    Go repeats the full review. A missing layout field is not authority
+    to reinterpret any other old installation as this source.
+    """
+    path = Path(LAYOUT_V1_STATE_DIR) / "install-manifest.json"
+    if not path_present(path):
+        return False
+    expected = {
+        "x86_64": "b000e39dd1e06520576c2ab0b78784fdccc4629c09bb4d7b7fa289b9a1e2a8c8",
+        "aarch64": "0853871dffd0889b96df146f1a5a1432b3df18467b2c543b91ae8ea29a1dc108",
+    }.get(platform.machine())
+    if (not expected or root_binary_sha(INSTALLED_BINARY) != expected
+            or path_present(STATE_DIR / "install-manifest.json")):
+        raise InstallError("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
+    return True
+
+
+def installation_mode(args, legacy=False):
     if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR):
         raise InstallError("FORWARD_UPGRADE_IN_PROGRESS_OR_STAGE_PRESENT: "
                            "preserve original evidence; use --upgrade-status and review --upgrade-resume")
-    if path_present(STATE_DIR / "install-manifest.json"):
+    if legacy or path_present(STATE_DIR / "install-manifest.json"):
         if args.fresh or args.scoped_peer_fresh or args.scoped_fresh_review_sha256:
             raise InstallError("existing installation; fresh-only request refused")
         return "upgrade"
@@ -603,6 +698,15 @@ def valid_downgrade_target(target):
             and forward_build_schema(build) == (FORWARD_BASELINE, 8))
 
 
+def valid_layout_shares_default(value):
+    return (isinstance(value, dict)
+            and set(value) == {"contract", "original_sha256", "source_sha256", "target_sha256"}
+            and value["contract"] == "fixed-generation-readonly-v1"
+            and all(isinstance(value[k], str) and SHA_RE.fullmatch(value[k])
+                    for k in ("original_sha256", "source_sha256", "target_sha256"))
+            and value["source_sha256"] != value["target_sha256"])
+
+
 def valid_forward_review_schema(review):
     try:
         source = forward_build_schema(review["source"]["build"])
@@ -611,6 +715,34 @@ def valid_forward_review_schema(review):
         if source is None or target is None or review.get("baseline") != source[0]:
             return False
         project = review.get("project_evolution")
+        if review.get("layout_upgrade") is not None:
+            layout = review["layout_upgrade"]
+            old = review["source"]
+            new = review["target"]
+            expected = {
+                "x86_64": "b000e39dd1e06520576c2ab0b78784fdccc4629c09bb4d7b7fa289b9a1e2a8c8",
+                "aarch64": "0853871dffd0889b96df146f1a5a1432b3df18467b2c543b91ae8ea29a1dc108",
+            }.get(platform.machine())
+            return (review.get("schema") == 3 and source == target == (CURRENT_FORWARD_BASELINE, 9)
+                    and project is None and route == [] and review.get("transition") == "FORWARD"
+                    and old.get("sha256") == expected and expected is not None
+                    and old["build"].get("version") == "1.6.0"
+                    and old["build"].get("commit") == "7c9efce62d0a153e3ed16b9da7690a15cb56316c"
+                    and old["build"].get("filesystem_layout", 0) == 0
+                    and new["build"].get("filesystem_layout") == 2
+                    and old["build"].get("artifact_host_delivery") is True
+                    and new["build"].get("artifact_host_delivery") is True
+                    and not old["build"].get("unknown_lab_enabled")
+                    and not new["build"].get("unknown_lab_enabled")
+                    and isinstance(layout, dict)
+                    and set(layout) in ({"legacy_review_sha256", "target_unit_sha256"},
+                                        {"legacy_review_sha256", "target_unit_sha256", "shares_default"})
+                    and all(SHA_RE.fullmatch(str(layout[k])) for k in ("legacy_review_sha256", "target_unit_sha256"))
+                    and ("shares_default" not in layout or valid_layout_shares_default(layout["shares_default"]))
+                    and review.get("pending_originals") == 0
+                    and not any(review.get(key) for key in ("delivery_unit_sha256", "retained_create_id",
+                        "retained_create_sha256", "retained_update_id", "retained_update_sha256",
+                        "retained_local", "persistent_blockers")))
         down = source[1] > target[1]
         direction = "DOWNGRADE" if down else "FORWARD"
         if down and (not valid_downgrade_target(review["target"]) or project is not None
@@ -662,15 +794,16 @@ def valid_forward_review_schema(review):
         return False
 
 
-def compatible_manifest(args, uid):
-    manifest, _ = private_json(STATE_DIR / "install-manifest.json", uid)
+def compatible_manifest(args, uid, legacy=False):
+    state_dir = Path(LAYOUT_V1_STATE_DIR) if legacy else STATE_DIR
+    manifest, _ = private_json(state_dir / "install-manifest.json", uid)
     if (manifest.get("schema") != 2 or manifest.get("scoped_peer_mode") != "SCOPED_PEER_FRESH_V2"
             or forward_manifest_schema(manifest) is None
             or manifest.get("native_project") != args.project
             or manifest.get("service_user") != "boxweave"
             or manifest.get("native_socket") != RESTRICTED_SOCKET
             or manifest.get("binary_path") != str(INSTALLED_BINARY)
-            or manifest.get("state_dir") != str(STATE_DIR)
+            or manifest.get("state_dir") != str(state_dir)
             or manifest.get("restart_required") is not False
             or not SHA_RE.fullmatch(str(manifest.get("binary_sha256", "")))):
         raise InstallError("UPGRADE_UNSUPPORTED_OR_INCOMPLETE_INSTALLATION: preserve original; inspect install-status")
@@ -737,6 +870,7 @@ def upgrade_postflight(args, receipt, review):
             or receipt.get("review", {}).get("target") != review["target"]
             or receipt.get("review", {}).get("schema_route", []) != review.get("schema_route", [])
             or receipt.get("review", {}).get("project_evolution") != review.get("project_evolution")
+            or receipt.get("review", {}).get("layout_upgrade") != review.get("layout_upgrade")
             or receipt.get("review", {}).get("project") != args.project):
         raise InstallError("UPGRADE_PHASE_UNVERIFIED: inspect --upgrade-status; do not retry blindly")
     if (receipt["phase"] == "EXACT_NOOP") != (review["transition"] == "EXACT_NOOP"):
@@ -744,7 +878,8 @@ def upgrade_postflight(args, receipt, review):
     target = review["target"]
     build = target["build"]
     try:
-        if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR):
+        if (path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR)
+                or path_present(Path(LAYOUT_V1_FORWARD_FENCE)) or path_present(Path(LAYOUT_V1_FORWARD_CANDIDATE))):
             raise InstallError("original upgrade finalization still present")
         if root_binary_sha(INSTALLED_BINARY) != target["sha256"]:
             raise InstallError("installed digest mismatch")
@@ -911,7 +1046,47 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
         upgrade_postflight(args, receipt, review)
 
 
+def original_layout_upgrade(args, host_digest):
+    receipt_path = Path(LAYOUT_V1_FORWARD_FENCE)
+    candidate = Path(LAYOUT_V1_FORWARD_CANDIDATE)
+    if path_present(FORWARD_RECEIPT) or path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR):
+        raise InstallError("UPGRADE_LAYOUT_ORIGINAL_CONFLICT")
+    original, _ = private_json(receipt_path, 0, mode=0o644)
+    review = original.get("review", {})
+    if (original.get("schema") != 4 or not valid_forward_review_schema(review)
+            or not review.get("layout_upgrade") or review.get("project") != args.project
+            or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
+            or original.get("phase") not in ("DRAINING", "SEALED", "MIGRATING", "ACTIVATING", "STARTING", "COMPLETE")):
+        raise InstallError("UPGRADE_LAYOUT_ORIGINAL_UNVERIFIED")
+    target = review["target"]["sha256"]
+    installed_sha = root_binary_sha(INSTALLED_BINARY)
+    if installed_sha not in (review["source"]["sha256"], target):
+        raise InstallError("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
+    if path_present(candidate):
+        if root_binary_sha(candidate) != target:
+            raise InstallError("UPGRADE_LAYOUT_ORIGINAL_CANDIDATE_UNVERIFIED")
+        coordinator = candidate
+    elif installed_sha == target and original.get("phase") == "COMPLETE":
+        coordinator = INSTALLED_BINARY
+    else:
+        raise InstallError("UPGRADE_LAYOUT_ORIGINAL_CANDIDATE_MISSING: use exact original CLI recovery")
+    status = upgrade_command(coordinator, args, "upgrade-status")
+    if (status.get("schema") != original["schema"] or status.get("review") != review
+            or status.get("phase") != original["phase"] or status.get("layout_move") != original.get("layout_move")):
+        raise InstallError("UPGRADE_LAYOUT_ORIGINAL_CHANGED")
+    if args.upgrade_status:
+        return
+    if (review["review_sha256"] != args.upgrade_review_sha256
+            or args.confirm_host_sha256 != host_digest or current_host_digest() != host_digest):
+        raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+    receipt = upgrade_command(coordinator, args, "upgrade-resume",
+                              "-upgrade-review-sha256", review["review_sha256"], "-approve-local")
+    upgrade_postflight(args, receipt, review)
+
+
 def original_upgrade(args, host_digest):
+    if path_present(Path(LAYOUT_V1_FORWARD_FENCE)):
+        return original_layout_upgrade(args, host_digest)
     # No release lookup, restaging or candidate download in recovery mode.
     installed_sha = root_binary_sha(INSTALLED_BINARY)
     print("host_machine_id_sha256=" + host_digest, flush=True)
@@ -1073,7 +1248,7 @@ def main():
 
     if os.geteuid() != 0:
         raise InstallError("local root required for native review")
-    if os.path.lexists("/var/lib/boxweave-offline-retirement-v1.json"):
+    if os.path.lexists(LAYOUT_V2_OFFLINE_RETIREMENT):
         raise InstallError("OFFLINE_RETIREMENT_IN_PROGRESS: preserve original local retirement receipt")
     if platform.system() != "Linux":
         raise InstallError("Linux required")
@@ -1097,28 +1272,47 @@ def main():
     except KeyError as exc:
         raise InstallError("INSTALL_MISSING_SERVICE_IDENTITY: prepare the dedicated restricted Incus user "
                            "using the installation guide; no installation changes") from exc
+    legacy_original = path_present(Path(LAYOUT_V1_FORWARD_FENCE))
+    legacy = False
+    if legacy_original:
+        if not (args.upgrade_status or args.upgrade_resume):
+            raise InstallError("FORWARD_UPGRADE_IN_PROGRESS: use --upgrade-status and --upgrade-resume")
+    else:
+        legacy = legacy_layout_source()
+        if legacy:
+            if args.fresh or getattr(args, "downgrade", False):
+                raise InstallError("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
+            if pwd.getpwnam("boxweave").pw_dir != LAYOUT_V1_HOME_DIR:
+                raise InstallError("UPGRADE_LAYOUT_LEGACY_HOME_UNVERIFIED")
+        else:
+            require_layout_v2()
     args.project = args.project or ("user-" + str(uid))
     if uid == 0 or args.project != "user-" + str(uid):
         raise InstallError("exact dedicated restricted identity/Project required")
     host_digest = current_host_digest()
-    previous = Path("/var/lib/boxweave-uninstall-v1-audit.json")
+    previous = Path(LAYOUT_V1_UNINSTALL_AUDIT if legacy or legacy_original else LAYOUT_V2_UNINSTALL_AUDIT)
     if path_present(previous):
         audit, _ = private_json(previous, 0)
         if audit.get("status") != "COMPLETE":
             raise InstallError("UNINSTALL_AUDIT_STARTED_OR_UNVERIFIED: preserve original audit; inspect matching uninstall --resume-plan")
     if args.upgrade_status or args.upgrade_resume:
+        if legacy and args.upgrade_status:
+            status = upgrade_command(INSTALLED_BINARY, args, "upgrade-status")
+            if status.get("phase") != "IDLE":
+                raise InstallError("UPGRADE_LAYOUT_LEGACY_ORIGINAL_UNVERIFIED")
+            return
         if args.upgrade_resume and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
                                     or args.confirm_host_sha256 != host_digest):
             raise InstallError("upgrade resume requires exact host and original review digests")
         return original_upgrade(args, host_digest)
-    operation = installation_mode(args)
+    operation = installation_mode(args, legacy=legacy)
     if operation == "upgrade":
         if args.public_origin or args.scoped_peer_fresh or args.scoped_fresh_review_sha256:
             raise InstallError("fresh/OAuth options are not supported during upgrade")
         if args.apply and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
                            or args.confirm_host_sha256 != host_digest):
             raise InstallError("upgrade apply requires exact host and upgrade review digests")
-        manifest = compatible_manifest(args, uid)
+        manifest = compatible_manifest(args, uid, legacy=legacy)
     else:
         if args.apply and (not SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or "")
                            or args.confirm_host_sha256 != host_digest):
@@ -1170,6 +1364,8 @@ def main():
             candidate = Path(folder) / "boxweave"
             candidate.write_bytes(binary)
             candidate.chmod(0o700)
+            if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
+                raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
             review = scoped_review(candidate, args.project)
             if current_host_digest() != host_digest:
                 raise InstallError("Host changed during scoped review")
@@ -1185,7 +1381,7 @@ def main():
     user = pwd.getpwnam(args.service_user)
     if user.pw_uid == 0:
         raise InstallError("service identity must be non-root")
-    if any(os.path.lexists(path) for path in ("/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service", "/var/lib/boxweave")):
+    if any(os.path.lexists(path) for path in ("/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service", LAYOUT_V2_STATE_DIR)):
         raise InstallError("existing installation detected: refuse adoption/co-installation")
     # The downloaded executable is public but Go installer verifies it under
     # the restricted service account. Use an accessible temporary directory.
@@ -1194,6 +1390,8 @@ def main():
         candidate = Path(folder) / "boxweave"
         candidate.write_bytes(binary)
         candidate.chmod(0o755)
+        if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
+            raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
         scoped = scoped_review(candidate, args.project)
         scoped_sha = scoped["ReviewSHA256"]
         print_scoped_review(scoped)

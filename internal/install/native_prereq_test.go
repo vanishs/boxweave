@@ -100,9 +100,9 @@ func TestPrereqDigestBindsNativeIdentity(t *testing.T) {
 }
 
 func TestConfinedProjectInvocationIgnoresOperatorIncusConfig(t *testing.T) {
-	args := confinedProjectListArgs("/home/boxweave")
+	args := confinedProjectListArgs("/var/lib/boxweave/home")
 	want := []string{"-u", "boxweave", "--", "env", "-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
-		"HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "incus", "project", "list", "--format", "json"}
+		"HOME=/var/lib/boxweave/home", "XDG_CONFIG_HOME=/var/lib/boxweave/home/.config", "incus", "project", "list", "--format", "json"}
 	if len(args) != len(want) {
 		t.Fatalf("unexpected restricted native invocation %v", args)
 	}

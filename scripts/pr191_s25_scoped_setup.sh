@@ -37,12 +37,13 @@ action="$1"; candidate="$2"; digest="$3"; target="$4"; work="$5"
 case "$candidate" in /usr/local/bin/boxweave-s25-candidate) ;; *) exit 88 ;; esac
 case "$work" in /root|/tmp/bw-v1-s25-lab.*/private) ;; *) exit 88 ;; esac
 test "$(sha256sum "$candidate" | cut -d' ' -f1)" = "$digest"
-test ! -e /var/lib/boxweave
+test ! -e /var/lib/boxweave/state
 test ! -e /usr/local/bin/boxweave
-test ! -e /var/lib/boxweave-scoped-peer-v2
-test ! -e /var/lib/boxweave-native-prereq-v1.json
+test ! -e /var/lib/boxweave/scoped
+test ! -e /var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json
 case "$action" in
  bootstrap)
+   test ! -e /var/lib/boxweave
    test ! -e /var/lib/incus
    ! id boxweave >/dev/null 2>&1
    "$candidate" native-plan -incus-package-version "$target" > "$work/s25-scoped-native-plan.json"
@@ -79,8 +80,8 @@ CHECK
      echo P1B_S25_STALE_REVIEW_WRONG_REFUSAL >&2; exit 89
    }
    test ! -e /usr/local/bin/boxweave
-   test ! -e /var/lib/boxweave
-   test ! -e /var/lib/boxweave-scoped-peer-v2
+   test ! -e /var/lib/boxweave/state
+   test ! -e /var/lib/boxweave/scoped
    echo "P1B_S25_SCOPED_STALE_REVIEW_REFUSED=${BW_S25_SETUP_LAYER}:PASS"
    echo "P1B_S25_SCOPED_INSTALL_PHASE=${BW_S25_SETUP_LAYER}:apply"
    sh "$wrapper" --apply --scoped-peer-fresh --project "$project" --local-binary "$candidate" --sha256 "$digest" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$review" > "$work/s25-scoped-install.log"

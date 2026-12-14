@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io"
 	"maps"
 	"net/http"
@@ -22,6 +23,8 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 func forwardLedger(ctx context.Context, p Plan, cold bool, review ForwardUpgradeReview) (state.MaintenanceLedger, string, error) {
@@ -365,6 +368,20 @@ func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.Maintenan
 	return forwardNativeObservedProject(ctx, p, l, advisePreparation, version, nil, "target")
 }
 func forwardNativeObservedProject(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string) (ForwardNativeWitness, error) {
+	return forwardNativeObservedLayout(ctx, p, l, advisePreparation, version, evolution, required, hostlayout.LayoutV2)
+}
+
+// This is a read-only path adapter. Layout selection comes from the exact
+// original build and phase, never from an arbitrary guest or CLI path.
+func forwardNativeObservedLayout(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string, layout int) (ForwardNativeWitness, error) {
+	return forwardNativeObservedLayoutWithShares(ctx, p, l, advisePreparation, version, evolution, nil, required, layout)
+}
+
+func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, layoutShares *ForwardLayoutSharesDefault, required string, layout int) (ForwardNativeWitness, error) {
+	dir, err := forwardLayoutObservationDir(p, layout)
+	if err != nil {
+		return ForwardNativeWitness{}, err
+	}
 	var zero ForwardNativeWitness
 	boot, err := forwardBootEpoch()
 	if err != nil {
@@ -376,14 +393,14 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 		incus["MainPID"] == "" || guard["ActiveEnterTimestampMonotonic"] == "" {
 		return zero, errors.New("UPGRADE_NATIVE_OR_GUARD_INACTIVE")
 	}
-	r, _, err := nativePeerFreshVerifiedPlan()
-	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceipt(r) != nil {
+	r, _, err := nativePeerFreshVerifiedPlanAt(dir)
+	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceiptAt(dir, r) != nil {
 		return zero, errors.New("UPGRADE_NATIVE_ROOT_SCOPE_UNVERIFIED")
 	}
-	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
+	if _, err = nativePeerFreshGuardCurrentAt(ctx, dir, r.Project, r.Bridge); err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_GUARD_UNVERIFIED")
 	}
-	pre, err := scopedForwardPreimageRead(r)
+	pre, err := scopedForwardPreimageReadAt(dir, r)
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_RECORDED_PREIMAGE_UNVERIFIED")
 	}
@@ -392,10 +409,50 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 		return zero, errors.New("UPGRADE_NATIVE_CLIENT_UNVERIFIED")
 	}
 	c = c.UseProject("default")
-	afterProject := nativePrepareProject(pre.BeforeProject)
+	afterProject := pre.installedProject()
 	historical := false
-	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	var shares hostshares.Continuity
+	_, observedProject, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	if layoutShares == nil && layout == hostlayout.LayoutV2 {
+		if observedProject != nil && hostshares.Enabled(observedProject.Config) && !pre.defaultShares() {
+			return zero, errors.New("UPGRADE_SHARES_REQUIRE_WITHDRAWAL")
+		}
+		if pre.defaultShares() && (observedProject == nil || !reflect.DeepEqual(observedProject.Writable(), afterProject)) {
+			return zero, errors.New("UPGRADE_SHARES_PROJECT_CHANGED")
+		}
+		if pre.defaultShares() {
+			// The exact default Shares policy is recorded in the fresh
+			// preparation or completed historical migration. Do not detach
+			// active views or rewrite native devices during Forward.
+			var e error
+			shares, e = hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+			if e != nil {
+				return zero, e
+			}
+		} else if e := hostshares.ViewsEmpty(); e != nil {
+			return zero, e
+		}
+	}
 	var projectTarget *api.ProjectPut
+	if layoutShares != nil {
+		if evolution != nil {
+			return zero, errors.New("UPGRADE_SHARES_TRANSITION_INVALID")
+		}
+		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
+		if e != nil || pr == nil || pr.Name != p.Project || tag == "" {
+			return zero, errors.New("UPGRADE_SHARES_HISTORICAL_PROJECT_UNVERIFIED")
+		}
+		actual := pr.Writable()
+		target, e := layoutSharesDefaultObservation(pre, layoutShares, actual, required, layout)
+		if e != nil {
+			return zero, e
+		}
+		pf, _, bridge, e := nativePeerFreshQuarantineReadPolicy(ctx, c, r, "", &actual)
+		if e != nil || !reflect.DeepEqual(pf.Writable(), pre.AfterProfile) || !reflect.DeepEqual(bridge.Writable(), pre.Bridge) {
+			return zero, errors.New("UPGRADE_SHARES_PROJECT_TOPOLOGY_UNVERIFIED")
+		}
+		nw, err, afterProject, projectTarget = bridge, nil, actual, &target
+	}
 	if evolution != nil {
 		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
 		if e != nil || pr == nil || pr.Name != p.Project || tag == "" {
@@ -412,7 +469,7 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 		}
 		nw, err, afterProject, projectTarget = bridge, nil, actual, &target
 	}
-	if err != nil && evolution == nil && advisePreparation && len(forwardBlockingOriginals(l)) == 0 {
+	if err != nil && evolution == nil && layoutShares == nil && advisePreparation && len(forwardBlockingOriginals(l)) == 0 {
 		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
 		if e == nil && pr != nil && tag != "" && historicalProjectDefaultsOnly(pre, pr.Writable(), r.Bridge) {
 			actual := pr.Writable()
@@ -430,7 +487,7 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 	if err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_NETWORK_LEDGER_UNVERIFIED")
 	}
-	err = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", "")
+	err = nativeScopedLifecycleInventoryAt(ctx, dir, c, db, r, nw, "", "", "")
 	ce := db.Close()
 	if err != nil || ce != nil {
 		return zero, errors.New("UPGRADE_NATIVE_LIFECYCLE_INVENTORY_UNVERIFIED")
@@ -441,7 +498,7 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 	i.forwardProjectTarget = projectTarget
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q
-	n := ObserveMaintenanceNative(ctx, p, i, &l)
+	n := observeMaintenanceNative(ctx, p, i, &l, layout)
 	if err := forwardNativeObservationError(n, len(l.Boxes)); err != nil {
 		return zero, err
 	}
@@ -464,13 +521,24 @@ func forwardNativeObservedProject(ctx context.Context, p Plan, l state.Maintenan
 		return zero, errors.New("UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED")
 	}
 	runtimeSHA := n.Evidence.SHA256
-	if evolution != nil {
+	if projectTarget != nil {
 		if !validRetirementReviewSHA(n.forwardRuntimeSHA256) {
 			return zero, errors.New("UPGRADE_PROJECT_CONTINUITY_UNVERIFIED")
 		}
 		runtimeSHA = n.forwardRuntimeSHA256
 	}
-	return ForwardNativeWitness{BootSHA256: boot, StructureSHA256: n.forwardStructureSHA256,
+	structureSHA := n.forwardStructureSHA256
+	if layoutShares == nil && layout == hostlayout.LayoutV2 && pre.defaultShares() {
+		again, e := hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+		if e != nil || again != shares {
+			return zero, errors.New("UPGRADE_SHARES_CONTINUITY_CHANGED")
+		}
+		if shares.Count != 0 {
+			structureSHA = nativePrepareStateDigest("forward-shares-structure-v1", structureSHA, shares.StructureSHA256)
+			runtimeSHA = nativePrepareStateDigest("forward-shares-runtime-v1", runtimeSHA, shares.RuntimeSHA256)
+		}
+	}
+	return ForwardNativeWitness{BootSHA256: boot, StructureSHA256: structureSHA,
 		RuntimeSHA256: nativePrepareStateDigest("forward-native-v2", runtimeSHA, incus["MainPID"],
 			guard["ActiveEnterTimestampMonotonic"], pids), BootPowerMatches: n.forwardBootPowerMatches}, nil
 }
@@ -483,12 +551,50 @@ func forwardFiles(ctx context.Context, p Plan) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return forwardFilesAt(ctx, []forwardFileRoot{
+		{path: p.StateDir, witnessPath: p.StateDir, uid: uint32(uid), state: true},
+		{path: nativePeerFreshJournalDir, witnessPath: nativePeerFreshJournalDir, uid: 0},
+	})
+}
+
+// A layout transition changes the physical path, not the approved inode
+// or the source witness label. Never derive that label from the target
+// tree, or compute a new seal after the rename.
+type forwardFileRoot struct {
+	path, witnessPath string
+	uid               uint32
+	state             bool
+}
+
+func forwardLayoutFileRoots(observed, sealed int, uid uint32) ([]forwardFileRoot, error) {
+	paths := func(layout int) (string, string, error) {
+		switch layout {
+		case hostlayout.LayoutV1:
+			return hostlayout.V1StateDir, hostlayout.V1ScopedDir, nil
+		case hostlayout.LayoutV2:
+			return hostlayout.V2StateDir, hostlayout.V2ScopedDir, nil
+		default:
+			return "", "", errors.New("UPGRADE_FILESYSTEM_LAYOUT_UNVERIFIED")
+		}
+	}
+	statePath, scopedPath, err := paths(observed)
+	if err != nil {
+		return nil, err
+	}
+	stateLabel, scopedLabel, err := paths(sealed)
+	if err != nil {
+		return nil, err
+	}
+	return []forwardFileRoot{
+		{path: statePath, witnessPath: stateLabel, uid: uid, state: true},
+		{path: scopedPath, witnessPath: scopedLabel, uid: 0},
+	}, nil
+}
+
+func forwardFilesAt(ctx context.Context, roots []forwardFileRoot) (string, error) {
 	h := sha256.New()
-	for _, root := range []struct {
-		path string
-		uid  uint32
-	}{{p.StateDir, uint32(uid)}, {nativePeerFreshJournalDir, 0}} {
-		err = filepath.WalkDir(root.path, func(path string, entry os.DirEntry, e error) error {
+	for _, root := range roots {
+		err := filepath.WalkDir(root.path, func(path string, entry os.DirEntry, e error) error {
 			if e != nil {
 				return e
 			}
@@ -499,7 +605,7 @@ func forwardFiles(ctx context.Context, p Plan) (string, error) {
 			if e != nil {
 				return e
 			}
-			if root.path == p.StateDir && (rel == "install-manifest.json" || rel == "ledger.sqlite-wal" ||
+			if root.state && (rel == "install-manifest.json" || rel == "ledger.sqlite-wal" ||
 				rel == "ledger.sqlite-shm" || rel == "ledger.sqlite.serve.lock") {
 				return nil
 			}
@@ -512,8 +618,8 @@ func forwardFiles(ctx context.Context, p Plan) (string, error) {
 				!info.IsDir() && (!info.Mode().IsRegular() || st.Nlink != 1) {
 				return errors.New("UPGRADE_EXTERNAL_STATE_UNVERIFIED")
 			}
-			fmt.Fprintf(h, "%s\x00%s\x00%d/%d/%d/%d/%d\n", root.path, rel, st.Dev, st.Ino, st.Uid, st.Gid, st.Mode)
-			if info.IsDir() || root.path == p.StateDir && rel == "ledger.sqlite" {
+			fmt.Fprintf(h, "%s\x00%s\x00%d/%d/%d/%d/%d\n", root.witnessPath, rel, st.Dev, st.Ino, st.Uid, st.Gid, st.Mode)
+			if info.IsDir() || root.state && rel == "ledger.sqlite" {
 				return nil
 			}
 			fd, e := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)

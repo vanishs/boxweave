@@ -17,7 +17,7 @@ class CandidateBuildTests(unittest.TestCase):
     def test_private_sqlite_oracle(self):
         for case in ("ok", "identity", "baseline", "build-schema",
                      "delivery-missing", "delivery-disabled", "delivery-integer", "delivery-string",
-                     "unknown-field", "ready", "schema", "missing", "retired", "operation", "status"):
+                     "layout-missing", "layout-old", "layout-float", "layout-string", "unknown-field", "ready", "schema", "missing", "retired", "operation", "status"):
             with self.subTest(case=case), TemporaryDirectory() as temp:
                 root = Path(temp)
                 binary = root / "fixture"
@@ -26,7 +26,7 @@ class CandidateBuildTests(unittest.TestCase):
                 def output(args):
                     self.assertEqual(args[0], str(binary))
                     if args[1] == "build-info":
-                        info = {"version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
+                        info = {"filesystem_layout": 2, "version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
                                 "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema9-unknown-forward-v1",
                                 "state_schema": 7 if case == "build-schema" else 9,
                                 "artifact_host_delivery": True}
@@ -38,6 +38,14 @@ class CandidateBuildTests(unittest.TestCase):
                             info["artifact_host_delivery"] = 1
                         elif case == "delivery-string":
                             info["artifact_host_delivery"] = "true"
+                        elif case == "layout-missing":
+                            del info["filesystem_layout"]
+                        elif case == "layout-old":
+                            info["filesystem_layout"] = 1
+                        elif case == "layout-float":
+                            info["filesystem_layout"] = 2.0
+                        elif case == "layout-string":
+                            info["filesystem_layout"] = "2"
                         elif case == "unknown-field":
                             info["unexpected"] = True
                         return json.dumps(info).encode()
@@ -69,7 +77,7 @@ class CandidateBuildTests(unittest.TestCase):
 
     def test_lab_marker_refused_before_candidate_sqlite_smoke(self):
         # A dedicated synthetic fixture binary is never a release candidate.
-        info = {"version": VERSION, "commit": SOURCE,
+        info = {"filesystem_layout": 2, "version": VERSION, "commit": SOURCE,
                 "forward_baseline": "scoped-v2-schema9-unknown-forward-v1",
                 "state_schema": 9, "artifact_host_delivery": True}
         for marker in (True, False, 1, "true"):

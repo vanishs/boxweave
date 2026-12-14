@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"net/http"
 	"regexp"
 	"slices"
@@ -126,6 +127,9 @@ func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, public
 	}
 	if inst.Status != "Stopped" || inst.Type != "container" {
 		return "", ErrNativeUnsupported
+	}
+	if err = hostshares.VerifyInstance(inst); err != nil {
+		return "", fmt.Errorf("Host Shares preflight: %v: %w", err, ErrNativeUnsupported)
 	}
 	if _, ok := observedGPU(inst); !ok {
 		return "", ErrGPUDrift

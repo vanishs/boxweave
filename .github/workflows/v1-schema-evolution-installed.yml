@@ -31,78 +31,8 @@ jobs:
         env:
           BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
         run: python3 scripts/ci_change_scope.py --native-specialty
-  upgrade_120:
-    needs: impact-scope
-    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      RUNNER_ENVIRONMENT: github-hosted
-      SCHEMA_SOURCE: 1.2.0
-      SCHEMA_HEAD: ${{ github.event.pull_request.head.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Verify real installed schema evolution on independent VM
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
-          grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
-  upgrade_110:
-    needs: impact-scope
-    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      RUNNER_ENVIRONMENT: github-hosted
-      SCHEMA_SOURCE: 1.1.0
-      SCHEMA_HEAD: ${{ github.event.pull_request.head.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Verify real installed schema evolution on independent VM
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
-          grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
-  upgrade_100:
-    needs: impact-scope
-    if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      RUNNER_ENVIRONMENT: github-hosted
-      SCHEMA_SOURCE: 1.0.0
-      SCHEMA_HEAD: ${{ github.event.pull_request.head.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Verify real installed schema evolution on independent VM
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
-          grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+  # Historical Layout v1 releases are outside this recurring installed proof.
+  # Retain the actual same-layout regression on Layout v2.
   baseline:
     needs: impact-scope
     if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -111,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: ['1.3.2', 'fresh-v9']
+        source: ['fresh-v9']
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: ${{ matrix.source }}
@@ -131,7 +61,3 @@ jobs:
           set -euo pipefail
           sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
-          if test "$SCHEMA_SOURCE" = 1.3.2; then
-            grep -Fxq "P19_INSTALLED_NATIVE_METADATA=PASS $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
-            grep -Fq "E3A_INSTALLED_REAL_COORDINATOR_CUT" "$RUNNER_TEMP/schema-evolution.log"
-          fi

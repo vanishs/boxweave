@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"os"
 	"path/filepath"
 
@@ -27,6 +29,7 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
+	LayoutUpgrade      *ForwardLayoutReview             `json:"layout_upgrade,omitempty"`
 	ProjectEvolution   *ForwardProjectEvolution         `json:"project_evolution,omitempty"`
 	SchemaRoute        []state.ForwardSchemaStep        `json:"schema_route,omitempty"`
 	Schema             int                              `json:"schema"`
@@ -155,6 +158,11 @@ func writeForwardCandidate(path string, raw []byte) error {
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
+	if r.LayoutUpgrade != nil {
+		layout := r.LayoutUpgrade
+		r.LayoutUpgrade = nil
+		return nativePrepareStateDigest("boxweave-forward-review-layout-v1", forwardReviewDigest(r), layout)
+	}
 	if r.ProjectEvolution != nil {
 		e := r.ProjectEvolution
 		r.ProjectEvolution = nil
@@ -202,6 +210,9 @@ func forwardReviewDigest(r ForwardUpgradeReview) string {
 // independently fence/verify every state writer and in-flight native effect.
 func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, error) {
 	var r ForwardUpgradeReview
+	if forwardLegacyInstallationPresent() {
+		return reviewForwardLayoutUpgrade(ctx, p)
+	}
 	if os.Geteuid() != 0 || !fixedMaintenancePlan(p, filepath.Join(p.StateDir, "ledger.sqlite")) ||
 		state.SchemaVersion != ForwardStateSchema {
 		return r, errors.New("UPGRADE_ROOT_FIXED_SCOPE_REQUIRED")
@@ -237,6 +248,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	target, err := forwardCandidate(p)
 	if err != nil {
 		return r, err
+	}
+	if source.FilesystemLayout != hostlayout.LayoutV2 || target.Build.FilesystemLayout != hostlayout.LayoutV2 {
+		return r, errors.New("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
 	}
 	// Do not enroll a candidate before the current binary, ordinary
 	// readers and installer agree on its active schema/lineage.
@@ -401,6 +415,13 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if r.Transition != "EXACT_NOOP" {
 		if _, err := forwardFiles(ctx, p); err != nil {
 			r.Blockers = append(r.Blockers, "UPGRADE_EXTERNAL_STATE_UNVERIFIED")
+		}
+		// Active Shares continuity is a Forward-only extension. Do not
+		// send an older target a native publication contract it cannot prove.
+		if r.Transition == "DOWNGRADE" {
+			if e := hostshares.ViewsEmpty(); e != nil {
+				r.Blockers = append(r.Blockers, e.Error())
+			}
 		}
 		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)

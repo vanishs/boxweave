@@ -18,6 +18,7 @@ BoxWeave offers a self-hosted infrastructure layer for these tasks. The client s
 | Image and clone | Ways to reuse a prepared root environment without rebuilding every dependency from scratch. |
 | Root snapshot / backup | Root-filesystem preservation and recovery mechanisms, with different portability and restore semantics. |
 | Independent volume | Storage with a lifecycle separate from a Box; useful for data that should survive replacement of a root environment. |
+| Host Shares (Layout v2) | [Trusted operator publication](../getting-started/HOST_SHARES.md) of selected Host data to a new Box's read-only share; not arbitrary Host access or a persistent guest volume. |
 | Artifact | An independently sealed portable object for supported image, backup or file transfer. |
 | Operation | Durable receipt for a requested effect; contains status/evidence and, for guest Exec, bounded retained output. |
 | Peer / Forward | Explicit directional private connectivity between owned Boxes, or native TCP/UDP forwarding from a host bind to a guest service. |

@@ -68,13 +68,16 @@ test -z "$(sudo incus list --all-projects --format csv -c n)"
 
 . scripts/s2_ext4_quota_pool_lab.sh
 
-sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
+sudo mkdir -m 0755 /var/lib/boxweave
+sudo mkdir -m 0711 /var/lib/boxweave/maintenance /var/lib/boxweave/upgrade
+sudo useradd --create-home --home-dir /var/lib/boxweave/home --gid incus --shell /usr/sbin/nologin boxweave
+sudo chmod 0700 /var/lib/boxweave/home
 uid="$(id -u boxweave)"
 project="user-$uid"
-test "$(sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config id -nG)" = incus
-echo "S2_NATIVE_SERVICE_INCUS_XDG_CONFIG=/home/boxweave/.config"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project list --format csv
-if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project show default > "$work/foreign-project-denied.txt" 2>&1; then
+test "$(sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config id -nG)" = incus
+echo "S2_NATIVE_SERVICE_INCUS_XDG_CONFIG=/var/lib/boxweave/home/.config"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus project list --format csv
+if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus project show default > "$work/foreign-project-denied.txt" 2>&1; then
   echo "S2_NATIVE_FAIL: nonroot BoxWeave service can inspect the foreign default Project" >&2
   exit 90
 fi
@@ -129,7 +132,7 @@ sudo incus image alias list --project "$project"
 echo "S2_NATIVE_IMAGE_LIST_ADMIN"
 sudo incus image list --project "$project"
 echo "S2_NATIVE_IMAGE_ALIAS_LIST_RESTRICTED"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus image alias list --format csv
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus image alias list --format csv
 if ! sudo incus image info boxweave-ubuntu-24.04 --project "$project"; then
   echo "S2_NATIVE_IMAGE_ALIAS_NOT_VISIBLE_IN_OWNED_PROJECT" >&2
   exit 86
@@ -179,7 +182,7 @@ db="$work/ledger/ledger.sqlite"
 socket=/var/lib/incus/unix.socket.user
 
 # Initialize this disposable ledger explicitly, not as a side effect of Doctor.
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" status -db "$db" -incus-socket "$socket" -project "$project" > /dev/null
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" status -db "$db" -incus-socket "$socket" -project "$project" > /dev/null
 
 # Negative control: the same real Incus daemon may accept a NIC with
 # ingress default allow. Our own doctor MUST fail closed before native
@@ -187,7 +190,7 @@ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_
 # This is a one-use VM/profile only, never a shared daemon modification.
 sudo incus profile device set default eth0 --project "$project" \
   security.acls.default.ingress.action=allow
-if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" doctor -db "$db" \
+if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" doctor -db "$db" \
   -incus-socket "$socket" -project "$project" > "$work/unsafe-preflight.json"; then
   echo "S2_NATIVE_FAIL: unsafe ingress accepted as ready" >&2
   exit 89
@@ -205,7 +208,7 @@ sudo incus profile device set default eth0 --project "$project" \
 
 # No native instance mutation until this real non-root OS + Project +
 # selected block pool + default NIC preflight is actually ready.
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" doctor -db "$db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" doctor -db "$db" \
   -incus-socket "$socket" -project "$project" > "$work/preflight.json"
 python3 - "$work/preflight.json" <<'PY'
 import json, sys
@@ -230,7 +233,7 @@ sudo mount -t ext4 -o nodev,nosuid "$noquota_loop" "$work/noquota-mounted"
 sudo mkdir -m 0755 "$work/noquota-mounted/native-pool"
 sudo incus storage create bw-s2-noquota-pool dir source="$work/noquota-mounted/native-pool"
 sudo incus profile device set default root pool=bw-s2-noquota-pool --project "$project"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" doctor -db "$db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" doctor -db "$db" \
   -incus-socket "$socket" -project "$project" > "$work/noquota-doctor.json"
 python3 - "$work/noquota-doctor.json" <<'PYTEST'
 import json,sys
@@ -248,15 +251,15 @@ sudo incus storage delete bw-s2-noquota-pool
 sudo umount "$work/noquota-mounted"
 sudo losetup -d "$noquota_loop"
 
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" token-create -db "$db" > "$work/admin.secret"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" token-create -db "$db" > "$work/peer.secret"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" token-create -db "$db" > "$work/admin2.secret"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" token-create -db "$db" -ttl 1s > "$work/expired-peer.secret"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" token-create -db "$db" > "$work/revoked-peer.secret"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" token-create -db "$db" > "$work/admin.secret"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" token-create -db "$db" > "$work/peer.secret"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" token-create -db "$db" > "$work/admin2.secret"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" token-create -db "$db" -ttl 1s > "$work/expired-peer.secret"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" token-create -db "$db" > "$work/revoked-peer.secret"
 chmod 0600 "$work/admin.secret" "$work/peer.secret" "$work/admin2.secret" "$work/expired-peer.secret" "$work/revoked-peer.secret"
 revoked_peer_id="$(sed -n 's/^id=\([^ ]*\).*/\1/p' "$work/revoked-peer.secret")"
 echo "$revoked_peer_id" | grep -Eq '^[0-9a-f]{32}$'
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" token-revoke -db "$db" -id "$revoked_peer_id" > "$work/revoked-peer-result.txt"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" token-revoke -db "$db" -id "$revoked_peer_id" > "$work/revoked-peer-result.txt"
 admin="$(sed -n 's/^token=//p' "$work/admin.secret")"
 peer="$(sed -n 's/^token=//p' "$work/peer.secret")"
 admin2="$(sed -n 's/^token=//p' "$work/admin2.secret")"
@@ -269,7 +272,7 @@ echo "$admin_id" | grep -Eq '^[0-9a-f]{32}$'
 echo "$admin2_id" | grep -Eq '^[0-9a-f]{32}$'
 test "$admin_id" != "$admin2_id"
 
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$db" \
   -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18650 > "$work/service.redacted.log" 2>&1 &
 service_pid=$!
@@ -289,7 +292,7 @@ if [ "${S5A2_RECOVERY_NATIVE_ONLY:-}" = true ]; then
   CGO_ENABLED=1 go build -trimpath -o "$work/s5a2-recovery-probe" ./scripts/s5a2_recovery_probe.go
   chmod 0755 "$work/s5a2-recovery-probe"
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted S5A2_RECOVERY_NATIVE_ONLY=true \
     S5A2_DB="$db" S5A2_TOKEN="$admin" "$work/s5a2-recovery-probe"
   # Stop only the exact process spawned by this one-use fixture before the
@@ -314,13 +317,13 @@ fi
 # A second serve on the identical SQLite must be rejected BEFORE it may
 # run Recover() on the original controller's still-live operations.
 # Read-only local status must still be available from a separate process.
-if timeout --signal=TERM 8s sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$db" \
+if timeout --signal=TERM 8s sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$db" \
   -incus-socket "$socket" -project "$project" -listen 127.0.0.1:18655 > "$work/duplicate-serve.refusal" 2>&1; then
   echo "S2_NATIVE_FAIL: second serve acquired already-owned SQLite" >&2
   exit 98
 fi
 grep -Fq "serve already active for this database" "$work/duplicate-serve.refusal"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" status -db "$db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" status -db "$db" \
   -incus-socket "$socket" -project "$project" > "$work/concurrent-status.json"
 test -s "$work/concurrent-status.json"
 test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18650/mcp)" = 401
@@ -385,8 +388,8 @@ foreign_uuid="$(sudo incus config get "$foreign_name" volatile.uuid --project "$
 echo "$foreign_uuid" | grep -Eq '^[0-9a-f-]{36}$'
 test "$(sudo incus list "$foreign_name" --project "$foreign_project" --format csv -c n)" = "$foreign_name"
 if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-    -u XDG_CONFIG_HOME HOME=/home/boxweave \
-    XDG_CONFIG_HOME=/home/boxweave/.config \
+    -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home \
+    XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     incus info "$foreign_name" --project "$foreign_project" \
     > "$work/foreign-project-native-denied.txt" 2>&1; then
   echo "S2_NATIVE_FAIL: restricted service accessed foreign Project instance" >&2
@@ -611,8 +614,8 @@ if [ "${S4_A_RAW_WITNESS:-}" = true ]; then
   # the read-only event stream preserves the original final metadata digest.
   # Only the one-use restricted service user and its own Project are used.
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-    -u XDG_CONFIG_HOME HOME=/home/boxweave \
-    XDG_CONFIG_HOME=/home/boxweave/.config \
+    -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home \
+    XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
     "$work/s4-native-event-tap" -socket "$socket" -project "$project" \
     -output "$work/ledger/s4-native-events.jsonl" \
@@ -644,8 +647,8 @@ if [ "${S4_A_RAW_WITNESS:-}" = true ]; then
     esac
     digest="$(printf %s "$key" | sha256sum | cut -d ' ' -f 1)"
     sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-      -u XDG_CONFIG_HOME HOME=/home/boxweave \
-      XDG_CONFIG_HOME=/home/boxweave/.config \
+      -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home \
+      XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
       python3 "$work/s4-raw-operation-witness.py" \
       --db "$db" --key-digest "$digest" --timeout-seconds 120 \
       --events-jsonl "$work/ledger/s4-native-events.jsonl" \
@@ -819,8 +822,8 @@ while sudo pgrep -u boxweave -f "^$work/boxweave serve" >/dev/null; do
 done
 echo "BH018_INSTALLED_NORMAL_RESTART_OLD_SERVICE_EXITED=PASS"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-  -u XDG_CONFIG_HOME HOME=/home/boxweave \
-  XDG_CONFIG_HOME=/home/boxweave/.config \
+  -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home \
+  XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/boxweave" serve -db "$db" -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18650 > "$work/bh018-restarted-service.redacted.log" 2>&1 &
 service_pid=$!
@@ -968,8 +971,8 @@ if [ "${S4_A_RAW_WITNESS:-}" = true ]; then
   # records the original Delete even if Incus expires its object immediately.
   digest="$(printf %s s2-bh018-atomic-native-delete-001 | sha256sum | cut -d' ' -f1)"
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-    -u XDG_CONFIG_HOME HOME=/home/boxweave \
-    XDG_CONFIG_HOME=/home/boxweave/.config \
+    -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home \
+    XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     python3 "$work/s4-raw-operation-witness.py" \
     --db "$db" --key-digest "$digest" --timeout-seconds 20 \
     --events-jsonl "$work/ledger/s4-native-events.jsonl" > "$work/s4-raw-delete.json"
@@ -1015,7 +1018,7 @@ S4_DELETE_CHECK
   for exit_case in 126 127; do
     digest="$(printf %s "s2-bh018-independent-readback-${exit_case}-001" | sha256sum | cut -d' ' -f1)"
     sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR \
-      -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+      -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
       python3 "$work/s4-raw-operation-witness.py" \
       --db "$db" --key-digest "$digest" --timeout-seconds 20 \
       --events-jsonl "$work/ledger/s4-native-events.jsonl" > "$work/s5a1-raw-readback-$exit_case.json"
@@ -1076,7 +1079,7 @@ test -s "$crash_state"
 # The first server now has an ACTUAL in-flight guest Exec with a persisted
 # native operation ID. Try a second serve on its SAME SQLite while it runs.
 # The second process must fail BEFORE startup Recover can rewrite that work.
-if timeout --signal=TERM 8s sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$db" \
+if timeout --signal=TERM 8s sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$db" \
   -incus-socket "$socket" -project "$project" -listen 127.0.0.1:18655 > "$work/inflight-duplicate-serve.refusal" 2>&1; then
   echo "S2_NATIVE_FAIL: concurrent serve adopted live original guest Exec" >&2
   exit 99
@@ -1105,7 +1108,7 @@ echo "S2_NATIVE_EXACT_SERVICE_PROCESS_KILLED=PASS"
 
 # Reopen THE SAME journal. The host's native Incus daemon is not restarted,
 # touched, or reconciled by a privileged repair.
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$db" \
   -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18650 > "$work/restarted-service.redacted.log" 2>&1 &
 service_pid=$!
@@ -1181,7 +1184,7 @@ test -z "$(sudo incus list --all-projects --format csv -c n)"
 sudo pkill -TERM -u boxweave -f "^$work/boxweave serve" || :
 wait "$service_pid" 2>/dev/null || :
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
   BW_S2_FSYNC_DB_WAL="$db-wal" BW_S2_FSYNC_ARM_FILE="$cut_arm" \
   BW_S2_FSYNC_WITNESS_FILE="$cut_witness" BW_S2_FSYNC_CUT_MODE=before \
@@ -1223,7 +1226,7 @@ wait "$service_pid" 2>/dev/null || :
 sudo rm -f -- "$cut_arm"
 echo 'BH018_INSTALLED_SERVICE_KILLED_DURING_REAL_EXEC_SQLITE_WAL_COMMIT=PASS'
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/boxweave" serve -db "$db" -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18650 > "$work/bh018-service-cut-restarted.redacted.log" 2>&1 &
 service_pid=$!
@@ -1313,7 +1316,7 @@ test -z "$(sudo incus list --all-projects --format csv -c n)"
 sudo pkill -TERM -u boxweave -f "^$work/boxweave serve" || :
 wait "$service_pid" 2>/dev/null || :
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
   BW_S2_FSYNC_DB_WAL="$db-wal" BW_S2_FSYNC_ARM_FILE="$cut_arm" \
   BW_S2_FSYNC_WITNESS_FILE="$cut_witness" BW_S2_FSYNC_CUT_MODE=after \
@@ -1355,7 +1358,7 @@ wait "$service_pid" 2>/dev/null || :
 sudo rm -f -- "$cut_arm"
 echo 'BH018_INSTALLED_SERVICE_KILLED_AFTER_REAL_EXEC_SQLITE_WAL_SYNC=PASS'
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/boxweave" serve -db "$db" -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18650 > "$work/bh018-service-after-cut-restarted.redacted.log" 2>&1 &
 service_pid=$!
@@ -1499,7 +1502,7 @@ for case in foreign corrupt legacy ambiguous versioned_foreign; do
     versioned_foreign) f="$versioned_foreign_db" ;;
   esac
   before="$(sudo sha256sum "$f" | cut -d' ' -f1)"
-  if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" doctor -db "$f" \
+  if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" doctor -db "$f" \
       -incus-socket "$socket" -project "$project" > "$work/sqlite-$case.stderr" 2>&1; then
     echo "S2_NATIVE_FAIL: adopted unauthorized $case SQLite layout" >&2
     exit 94
@@ -1538,12 +1541,12 @@ until sudo test -S "$ack_proxy" || [ "$attempt" -ge 30 ]; do
 done
 sudo test -S "$ack_proxy"
 [ "${S4_A_RAW_WITNESS:-}" != true ] || echo "S4_A_NATIVE_STAGE=ACK_LOSS_PROXY_SOCKET_READY"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" token-create -db "$ack_db" > "$work/ack-admin.secret"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" token-create -db "$ack_db" > "$work/ack-admin.secret"
 [ "${S4_A_RAW_WITNESS:-}" != true ] || echo "S4_A_NATIVE_STAGE=ACK_LOSS_ONE_USE_CREDENTIAL_READY"
 chmod 0600 "$work/ack-admin.secret"
 ack_admin="$(sed -n 's/^token=//p' "$work/ack-admin.secret")"
 test -n "$ack_admin"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$ack_db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$ack_db" \
   -incus-socket "$ack_proxy" -project "$project" \
   -listen 127.0.0.1:18652 > "$work/ack-service.redacted.log" 2>&1 &
 service_pid=$!
@@ -1652,7 +1655,7 @@ fi
 [ "${S4_A_RAW_WITNESS:-}" != true ] || echo "S4_A_NATIVE_STAGE=ACK_LOSS_REOPEN_SAME_UNKNOWN_START"
 sudo pkill -TERM -u boxweave -f "^$work/boxweave serve" || :
 wait "$service_pid" 2>/dev/null || :
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$ack_db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$ack_db" \
   -incus-socket "$ack_proxy" -project "$project" \
   -listen 127.0.0.1:18652 > "$work/ack-restarted-service.redacted.log" 2>&1 &
 service_pid=$!
@@ -1812,7 +1815,7 @@ sudo chmod 0600 "$ack_copy/ledger.sqlite"
 echo "S4_A_NATIVE_STAGE=ACK_LOSS_SQLITE_COPY_READY"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
   GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/s2-unknown-create-bind-probe" "$ack_copy/ack-original.json" \
   "$ack_copy/ledger.sqlite" "$project" "$ack_uuid"
 echo "S4_A_NATIVE_STAGE=ACK_LOSS_SQLITE_COPY_STAGED_RECOVERY_PASS"
@@ -1923,7 +1926,7 @@ echo "S2_NATIVE_UPDATE_ACCEPTED_LOST_ACK_REAL_NATIVE_READBACK=PASS"
 # generate another native PUT for this name.
 sudo pkill -TERM -u boxweave -f "^$work/boxweave serve" || :
 wait "$service_pid" 2>/dev/null || :
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$ack_db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$ack_db" \
   -incus-socket "$ack_proxy" -project "$project" \
   -listen 127.0.0.1:18652 > "$work/update-ack-restarted-service.redacted.log" 2>&1 &
 service_pid=$!
@@ -1987,7 +1990,7 @@ echo "S2_NATIVE_UPDATE_RECEIVED_ACK_LOST_POSTREAD_NATIVE_EFFECT_CONFIRMED=PASS"
 
 sudo pkill -TERM -u boxweave -f "^$work/boxweave serve" || :
 wait "$service_pid" 2>/dev/null || :
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$work/boxweave" serve -db "$ack_db" \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$work/boxweave" serve -db "$ack_db" \
   -incus-socket "$ack_proxy" -project "$project" \
   -listen 127.0.0.1:18652 > "$work/postread-restarted-service.redacted.log" 2>&1 &
 service_pid=$!
@@ -2026,7 +2029,7 @@ quota_uuid=""
 s2_quota_native() {
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     BW_S2_QUOTA_PROJECT="$project" BW_S2_QUOTA_SOCKET="$socket" \
     BW_S2_QUOTA_UUID="$quota_uuid" "$work/s2-native-guest-quota" "$1"
 }
@@ -2049,12 +2052,12 @@ wait "$service_pid" 2>/dev/null || :
 mkdir -m 0700 "$work/mcp-quota-ledger"
 sudo chown boxweave:incus "$work/mcp-quota-ledger"
 mcp_quota_db="$work/mcp-quota-ledger/ledger.sqlite"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/boxweave" token-create -db "$mcp_quota_db" > "$work/mcp-quota-admin.secret"
 chmod 0600 "$work/mcp-quota-admin.secret"
 mcp_quota_token="$(sed -n 's/^token=//p' "$work/mcp-quota-admin.secret")"
 test -n "$mcp_quota_token"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/boxweave" serve -db "$mcp_quota_db" -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18656 > "$work/mcp-quota-server.redacted.log" 2>&1 &
 service_pid=$!
@@ -2102,7 +2105,7 @@ wait "$service_pid" 2>/dev/null || :
 s2_gc_nonroot() {
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     BW_S2_GC_DB="$mcp_quota_db" BW_S2_GC_TOKEN="$mcp_quota_token" \
     BW_S2_GC_PROJECT="$project" BW_S2_GC_UUID="$mcp_quota_uuid" \
     BW_S2_GC_OPERATION="$retention_op" BW_S2_GC_NATIVE="$retention_native" \
@@ -2117,7 +2120,7 @@ for stream in stdout stderr; do
 done
 echo "S2_GC_INDEPENDENT_PHYSICAL_TWO_NATIVE_LOGS_REMOVED=PASS"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/boxweave" serve -db "$mcp_quota_db" -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18656 > "$work/mcp-retention-restart.redacted.log" 2>&1 &
 service_pid=$!
@@ -2182,7 +2185,7 @@ sh scripts/s2_exec_gc_installed_review.sh "$work" "$mcp_quota_db" "$project" "$s
 s2_gc_nonroot release-test-fixture > "$work/s2-gc-loss-reviewed.txt"
 grep -Fqx "S2_GC_DISPOSABLE_LEDGER_REVIEW_RELEASE_NO_NATIVE_RETRY=PASS" "$work/s2-gc-loss-reviewed.txt"
 sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
   "$work/boxweave" serve -db "$mcp_quota_db" -incus-socket "$socket" -project "$project" \
   -listen 127.0.0.1:18656 > "$work/mcp-gc-loss-restart.redacted.log" 2>&1 &
 service_pid=$!
@@ -2222,7 +2225,7 @@ for phase in before after; do
   fsync_arm="$fsync_dir/arm"
   fsync_witness="$fsync_dir/sync-triggered"
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     "$work/boxweave" token-create -db "$fsync_db" \
     > "$work/fsync-$phase-admin.secret"
   chmod 0600 "$work/fsync-$phase-admin.secret"
@@ -2231,7 +2234,7 @@ for phase in before after; do
   s2_fsync() {
     sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
       GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-      HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+      HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
       BW_S2_FSYNC_DB="$fsync_db" BW_S2_FSYNC_TOKEN="$fsync_token" \
       BW_S2_FSYNC_PROJECT="$project" BW_S2_FSYNC_ARM_FILE="$fsync_arm" \
       "$work/s2-sqlite-fsync-probe" "$1"
@@ -2243,7 +2246,7 @@ for phase in before after; do
   set +e
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     BW_S2_FSYNC_DB="$fsync_db" BW_S2_FSYNC_DB_WAL="$fsync_db-wal" \
     BW_S2_FSYNC_TOKEN="$fsync_token" BW_S2_FSYNC_PROJECT="$project" \
     BW_S2_FSYNC_ARM_FILE="$fsync_arm" BW_S2_FSYNC_WITNESS_FILE="$fsync_witness" \

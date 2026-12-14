@@ -11,6 +11,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"github.com/vanishs/boxweave/internal/peerscope"
 )
 
@@ -226,6 +227,10 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 		if err != nil || !reflect.DeepEqual(nw.Writable(), s.Pre.Bridge) {
 			return refuse("STAGE_NATIVE_PREIMAGE_UNVERIFIED")
 		}
+		intent, _, e := readFreshStageIntent(local, r)
+		if e != nil || (s.Pre.Schema == 2) != (intent.NativeReview.SharesDefault == freshSharesDefaultContract) {
+			return refuse("STAGE_SHARES_ORIGINAL_CONTRACT_MISMATCH")
+		}
 		if aclPresent {
 			if acl == nil || at == "" || acl.Project != "default" || !reflect.DeepEqual(acl.Writable(), s.Pre.Quarantine.NetworkACLPut) {
 				return refuse("STAGE_NATIVE_ACL_DRIFT")
@@ -238,6 +243,11 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 		s.Step, err = stageQuarantineNext(s.Pre, pr.Writable(), pf.Writable(), aclPresent)
 		if err != nil {
 			return s, err
+		}
+		if s.Pre.Schema == 2 && aclPresent {
+			if err = hostshares.VerifyFreshInstallNamespace(); err != nil {
+				return refuse("STAGE_SHARES_NAMESPACE_UNVERIFIED")
+			}
 		}
 		if s.Step == "quarantine_receipt" {
 			// Use the existing full postimage observer and receipt settlement.
@@ -270,6 +280,14 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 			desired := nativePrepareProfile(target, pf.Writable())
 			desired.Devices["eth0"]["security.acls.default.egress.action"] = "reject"
 			s.Pre = scopedRetirementPreimage{Schema: 1, Origin: origin, BeforeProject: pr.Writable(), BeforeProfile: pf.Writable(), AfterProject: nativePrepareProject(pr.Writable()), AfterProfile: desired, Bridge: nw.Writable(), Quarantine: a}
+			intent, _, e := readFreshStageIntent(local, r)
+			if e != nil {
+				return refuse("STAGE_ORIGINAL_INSTALL_INTENT_UNVERIFIED")
+			}
+			if intent.NativeReview.SharesDefault == freshSharesDefaultContract {
+				s.Pre.Schema = 2
+				s.Pre.AfterProject = freshSharesProject(pr.Writable())
+			}
 			if !scopedRetirementPreimageValid(s.Pre, r) {
 				return refuse("STAGE_NATIVE_PREIMAGE_UNVERIFIED")
 			}
@@ -322,6 +340,11 @@ func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) 
 		}
 		e = stageRecoveryPublishMode(filepath.Join(nativePeerFreshJournalDir, scopedRetirementPreimageName), append(data, '\n'), 0600)
 	case "native_quarantine_acl":
+		if s.Pre.Schema == 2 {
+			if e = hostshares.PrepareFreshInstallNamespace(); e != nil {
+				return r, e
+			}
+		}
 		e = s.Client.CreateNetworkACL(s.Pre.Quarantine)
 	case "native_project":
 		e = s.Client.UseProject(p.Project).UpdateProject(p.Project, s.Pre.AfterProject, s.ProjectTag)

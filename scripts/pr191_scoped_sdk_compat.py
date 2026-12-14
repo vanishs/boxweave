@@ -244,11 +244,11 @@ def main(project, receipt, candidate_sha, probe, current_probe, special_probe, o
         os.fchmod(log.fileno(), 0o600)
         subprocess.run(["runuser", "-u", "boxweave", "--", "env",
                         "-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR",
-                        "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config",
+                        "HOME=/var/lib/boxweave/home", "XDG_CONFIG_HOME=/var/lib/boxweave/home/.config",
                         "INCUS_SOCKET=/var/lib/incus/unix.socket.user",
                         "GITHUB_ACTIONS=true", "RUNNER_ENVIRONMENT=github-hosted",
                         "BW_S4_SCOPED_OAUTH=1", oauth_probe,
-                        "-db", "/var/lib/boxweave/ledger.sqlite", "-project", project,
+                        "-db", "/var/lib/boxweave/state/ledger.sqlite", "-project", project,
                         "-box-id", checkpoint["box_id"],
                         "-endpoint", "http://127.0.0.1:18650/mcp"],
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=390)

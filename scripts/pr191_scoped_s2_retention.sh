@@ -19,7 +19,7 @@ sudo systemctl is-active --quiet boxweave.service boxweave-scoped-lifecycle.serv
 work="$(mktemp -d -p /tmp bw-v1-s2-ghci.XXXXXX)"
 chmod 0711 "$work"
 umask 077
-db=/var/lib/boxweave/ledger.sqlite
+db=/var/lib/boxweave/state/ledger.sqlite
 socket=/var/lib/incus/unix.socket.user
 name=bw-s2-mcp-quota-110i
 # Original independent SQLite test uses only a new, separate filesystem
@@ -42,7 +42,7 @@ test "$(sudo incus list --all-projects -c n -f csv)" = "$name"
 spool="/var/lib/incus/containers/${project}_$name/exec-output"
 original=""; native=""
 gc() {
-  sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config \
+  sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config \
     GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted BW_S2_INSTALLED_SCOPED_GC=1 BW_S2_GC_INSTALLED_WORK="$work" \
     BW_S2_GC_DB="$db" BW_S2_GC_TOKEN="$secret" BW_S2_GC_PROJECT="$project" BW_S2_GC_UUID="$uuid" \
     BW_S2_GC_OPERATION="$original" BW_S2_GC_NATIVE="$native" BW_S2_GC_SOCKET="$socket" "$n2/s2-exec-gc-probe" "$1"

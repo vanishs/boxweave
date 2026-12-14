@@ -18,35 +18,93 @@ import sys
 import tempfile
 import time
 
-STATE = Path("/var/lib/boxweave")
+# Fixed filesystem layout constants; checked against internal/hostlayout/paths.go.
+LAYOUT_V1_STATE_DIR = "/var/lib/boxweave"
+LAYOUT_V2_STATE_DIR = "/var/lib/boxweave/state"
+LAYOUT_V1_LEDGER = "/var/lib/boxweave/ledger.sqlite"
+LAYOUT_V2_LEDGER = "/var/lib/boxweave/state/ledger.sqlite"
+LAYOUT_V1_HOME_DIR = "/home/boxweave"
+LAYOUT_V2_HOME_DIR = "/var/lib/boxweave/home"
+LAYOUT_V1_HOME_CONFIG = "/home/boxweave/.config"
+LAYOUT_V2_HOME_CONFIG = "/var/lib/boxweave/home/.config"
+LAYOUT_V1_DELIVERY_DIR = "/var/lib/boxweave-delivery"
+LAYOUT_V2_DELIVERY_DIR = "/var/lib/boxweave/delivery"
+LAYOUT_V1_SCOPED_DIR = "/var/lib/boxweave-scoped-peer-v2"
+LAYOUT_V2_SCOPED_DIR = "/var/lib/boxweave/scoped"
+LAYOUT_V1_BACKUP_DIR = "/var/lib/boxweave-installer-backup"
+LAYOUT_V2_BACKUP_DIR = "/var/lib/boxweave/installer-backup"
+LAYOUT_V1_FORWARD_FENCE = "/var/lib/boxweave-forward-upgrade-v1.json"
+LAYOUT_V2_FORWARD_FENCE = "/var/lib/boxweave/upgrade/boxweave-forward-upgrade-v1.json"
+LAYOUT_V1_FORWARD_CANDIDATE = "/var/lib/boxweave-forward-candidate-v1"
+LAYOUT_V2_FORWARD_CANDIDATE = "/var/lib/boxweave/upgrade/boxweave-forward-candidate-v1"
+LAYOUT_V1_DOWNGRADE_SOURCE = "/var/lib/boxweave-forward-downgrade-source-v1"
+LAYOUT_V2_DOWNGRADE_SOURCE = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-source-v1"
+LAYOUT_V1_DOWNGRADE_HANDOFF = "/var/lib/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V2_DOWNGRADE_HANDOFF = "/var/lib/boxweave/upgrade/boxweave-forward-downgrade-handoff-v1.json"
+LAYOUT_V1_NATIVE_MIGRATION = "/var/lib/boxweave-native-migration"
+LAYOUT_V2_NATIVE_MIGRATION = "/var/lib/boxweave/maintenance/native-migration"
+LAYOUT_V1_NATIVE_PREREQ = "/var/lib/boxweave-native-prereq-v1.json"
+LAYOUT_V2_NATIVE_PREREQ = "/var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET = "/var/lib/boxweave-native-scriptlet-v1.json"
+LAYOUT_V2_NATIVE_SCRIPTLET = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.json"
+LAYOUT_V1_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V2_NATIVE_SCRIPTLET_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.lock"
+LAYOUT_V1_NATIVE_PEER_GUARD = "/var/lib/boxweave-native-peer-guard-v1"
+LAYOUT_V2_NATIVE_PEER_GUARD = "/var/lib/boxweave/maintenance/boxweave-native-peer-guard-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave-native-peer-conntrack-v1"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.json"
+LAYOUT_V1_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1.lock"
+LAYOUT_V1_SCOPED_DRAIN = "/var/lib/boxweave-scoped-drain-v1.json"
+LAYOUT_V2_SCOPED_DRAIN = "/var/lib/boxweave/maintenance/boxweave-scoped-drain-v1.json"
+LAYOUT_V1_DRAIN_CANCELLATIONS = "/var/lib/boxweave-drain-cancellations-v1"
+LAYOUT_V2_DRAIN_CANCELLATIONS = "/var/lib/boxweave/maintenance/boxweave-drain-cancellations-v1"
+LAYOUT_V1_SCOPED_RETIREMENT = "/var/lib/boxweave-scoped-retirement-v1.json"
+LAYOUT_V2_SCOPED_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-scoped-retirement-v1.json"
+LAYOUT_V1_OFFLINE_RETIREMENT = "/var/lib/boxweave-offline-retirement-v1.json"
+LAYOUT_V2_OFFLINE_RETIREMENT = "/var/lib/boxweave/maintenance/boxweave-offline-retirement-v1.json"
+LAYOUT_V1_PURGE_FENCE = "/var/lib/boxweave-purge-v1.json"
+LAYOUT_V2_PURGE_FENCE = "/var/lib/boxweave/maintenance/boxweave-purge-v1.json"
+LAYOUT_V1_UNINSTALL_AUDIT = "/var/lib/boxweave-uninstall-v1-audit.json"
+LAYOUT_V2_UNINSTALL_AUDIT = "/var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json"
+LAYOUT_V1_RETIRED_DIR = "/var/lib/boxweave-retired"
+LAYOUT_V2_RETIRED_DIR = "/var/lib/boxweave/retired"
+LAYOUT_V2_ROOT = "/var/lib/boxweave"
+LAYOUT_V2_SHARES_DIR = "/var/lib/boxweave/shares"
+LAYOUT_V2_MAINTENANCE_DIR = "/var/lib/boxweave/maintenance"
+LAYOUT_V2_UPGRADE_DIR = "/var/lib/boxweave/upgrade"
+
+STATE = Path(LAYOUT_V2_STATE_DIR)
 UNIT = Path("/etc/systemd/system/boxweave.service")
 CONTROLLER_PROTECTION = Path("/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf")
 CONTROLLER_PROTECTION_BODY = b"# Managed by BoxWeave: preserve controller service protection.\n[Service]\nNoNewPrivileges=yes\n"
 BINARY = Path("/usr/local/bin/boxweave")
-NATIVE = Path("/var/lib/boxweave-native-prereq-v1.json")
-SCRIPTLET = Path("/var/lib/boxweave-native-scriptlet-v1.json")
+NATIVE = Path(LAYOUT_V2_NATIVE_PREREQ)
+SCRIPTLET = Path(LAYOUT_V2_NATIVE_SCRIPTLET)
 ROOT_UNIT = Path("/etc/systemd/system/boxweave-native-peer-root.service")
 RETIREMENT_UNIT = Path("/etc/systemd/system/boxweave-ipv4-retirement.service")
 RETIREMENT_SOCKET = Path("/run/boxweave-ipv4-retirement.sock")
-AUDIT = Path("/var/lib/boxweave-uninstall-v1-audit.json")
-BACKUP = Path("/var/lib/boxweave-installer-backup")
-RETIRED = Path("/var/lib/boxweave-retired")
-SCOPED_JOURNAL = Path("/var/lib/boxweave-scoped-peer-v2")
+AUDIT = Path(LAYOUT_V2_UNINSTALL_AUDIT)
+BACKUP = Path(LAYOUT_V2_BACKUP_DIR)
+RETIRED = Path(LAYOUT_V2_RETIRED_DIR)
+SCOPED_JOURNAL = Path(LAYOUT_V2_SCOPED_DIR)
 SCOPED_GUARD_UNIT = Path("/etc/systemd/system/boxweave-scoped-guard.service")
 SCOPED_LIFECYCLE_UNIT = Path("/etc/systemd/system/boxweave-scoped-lifecycle.service")
 SCOPED_INCUS_DROPIN = Path("/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf")
 SCOPED_SOCKET = Path("/run/boxweave-scoped-lifecycle.sock")
-SCOPED_DRAIN = Path("/var/lib/boxweave-scoped-drain-v1.json")
-SCOPED_DRAIN_CANCELLATIONS = Path("/var/lib/boxweave-drain-cancellations-v1")
-SCOPED_FENCE = Path("/var/lib/boxweave-scoped-retirement-v1.json")
-PURGE_FENCE = Path("/var/lib/boxweave-purge-v1.json")
+SCOPED_DRAIN = Path(LAYOUT_V2_SCOPED_DRAIN)
+SCOPED_DRAIN_CANCELLATIONS = Path(LAYOUT_V2_DRAIN_CANCELLATIONS)
+SCOPED_FENCE = Path(LAYOUT_V2_SCOPED_RETIREMENT)
+PURGE_FENCE = Path(LAYOUT_V2_PURGE_FENCE)
 # A purge receipt contains one fingerprint for every reviewed archive entry.
 # Keep its byte budget separate from the much smaller ordinary manifests.
 PURGE_RECEIPT_CAP = 64 * 1024 * 1024
 SCOPED_LOCK = Path("/run/lock/boxweave-scoped-retirement.lock")
 MAINTENANCE_LOCK = Path("/run/lock/boxweave-v1-maintenance.lock")
-FORWARD_UPGRADE_FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
-DOWNGRADE_SOURCE_COORDINATOR = Path("/var/lib/boxweave-forward-downgrade-source-v1")
+FORWARD_UPGRADE_FENCE = Path(LAYOUT_V2_FORWARD_FENCE)
+DOWNGRADE_SOURCE_COORDINATOR = Path(LAYOUT_V2_DOWNGRADE_SOURCE)
 VALID_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}\Z")
 VALID_UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\Z")
 VALID_SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -123,7 +181,25 @@ def require_root_owned(path):
         raise UninstallError("installer-owned root path has foreign owner: " + str(path))
 
 
+def require_layout_v2_root():
+    for raw, mode in ((LAYOUT_V2_ROOT, 0o755), (LAYOUT_V2_MAINTENANCE_DIR, 0o711),
+                      (LAYOUT_V2_UPGRADE_DIR, 0o711)):
+        path = Path(raw)
+        info = path.lstat()
+        if (path.resolve() != path or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != 0 or info.st_gid != 0 or stat.S_IMODE(info.st_mode) != mode):
+            raise UninstallError("LAYOUT_DIRECTORY_CONFLICT: " + raw)
+    for raw in (LAYOUT_V1_LEDGER, LAYOUT_V1_STATE_DIR + "/install-manifest.json",
+                LAYOUT_V1_SCOPED_DIR, LAYOUT_V1_FORWARD_FENCE, LAYOUT_V1_DOWNGRADE_SOURCE,
+                LAYOUT_V1_SCOPED_DRAIN, LAYOUT_V1_OFFLINE_RETIREMENT,
+                LAYOUT_V1_SCOPED_RETIREMENT, LAYOUT_V1_PURGE_FENCE):
+        if os.path.lexists(raw):
+            raise UninstallError("LEGACY_LAYOUT_OR_TRANSITION_PRESENT: use the matching original artifact")
+
+
 def validate_state_dir(path, service_uid):
+    if path == Path(LAYOUT_V2_STATE_DIR):
+        require_layout_v2_root()
     info = checked_file(path, "dir")
     if info is None:
         raise UninstallError("verified controller state directory missing")
@@ -229,7 +305,11 @@ def retirement_capture_budget():
     return min(RETIREMENT_CAPTURE_MAX, max(0, fs.f_bavail * fs.f_frsize // 4))
 
 
-def cold_sqlite_files(dbpath, max_bytes=None):
+def cold_sqlite_files(dbpath, max_bytes=None, *, volatile_shm=False):
+    # A stopped Controller does not imply stopped Root readers. For an
+    # advisory drain plan only, SHM is a rebuildable SQLite index; validate
+    # any existing file's safety but exclude its mutable bytes from the
+    # durable data comparison. Archive callers retain the strict default.
     if max_bytes is None:
         max_bytes = retirement_capture_budget()
     dbpath = Path(dbpath)
@@ -249,17 +329,19 @@ def cold_sqlite_files(dbpath, max_bytes=None):
             if (info.st_nlink != 1 or info.st_uid != owner.st_uid or
                     info.st_dev != owner.st_dev or info.st_mode & 0o077):
                 raise UninstallError("OFFLINE_SQLITE_SOURCE_IDENTITY_OR_BOUND_UNVERIFIED")
+        if suffix == "-shm" and volatile_shm:
+            continue
         files[suffix] = file_fingerprint(path)
     return files
 
 
 @contextmanager
-def cold_sqlite_copy(dbpath):
+def cold_sqlite_copy(dbpath, *, volatile_shm=False):
     # Same SQLite Unix VFS cold exclusive DB range as diagnostic_snapshot.go.
     # Never open SQLite on the source, truncate its WAL, or discard evidence.
     dbpath = Path(dbpath)
     budget = retirement_capture_budget()
-    before = cold_sqlite_files(dbpath, budget)
+    before = cold_sqlite_files(dbpath, budget, volatile_shm=volatile_shm)
     if before[""] is None or before["-journal"] is not None:
         raise UninstallError("OFFLINE_SQLITE_ROLLBACK_JOURNAL_OR_DB_UNVERIFIED")
     owner = dbpath.parent.lstat()
@@ -322,16 +404,16 @@ def cold_sqlite_copy(dbpath):
     finally:
         for fd in fds.values():
             os.close(fd)
-    if cold_sqlite_files(dbpath, budget) != before:
+    if cold_sqlite_files(dbpath, budget, volatile_shm=volatile_shm) != before:
         raise UninstallError("OFFLINE_SQLITE_EPOCH_CHANGED")
 
 
-def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False):
+def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_shm=False):
     """A read-only snapshot; never import a v4/v5 DB into a new controller."""
     if checked_file(dbpath, "file") is None:
         raise UninstallError("no readable controller SQLite evidence")
     if cold:
-        with cold_sqlite_copy(dbpath) as copy:
+        with cold_sqlite_copy(dbpath, volatile_shm=volatile_shm) as copy:
             conn = sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True, timeout=5)
             try:
                 if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
@@ -1190,8 +1272,8 @@ def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, o
         if installer_backup:
             actions.insert(1, "archive exact verified prior installer backup before retiring original")
     if scope in ("controller", "full"):
-        actions += ["unlink only recognized files from /var/lib/boxweave",
-                    "rmdir empty /var/lib/boxweave"]
+        actions += ["unlink only recognized files from /var/lib/boxweave/state",
+                    "rmdir empty /var/lib/boxweave/state"]
     return {**inputs, "review_sha256": review, "actions": actions,
             "ready": not blockers, "retained": [
                 "Incus daemon/global default storage pool/all other Projects",
@@ -1786,6 +1868,16 @@ def scoped_offline_review(plan):
     raw, code = command([str(BINARY), "native-scoped-offline-review", "-project", plan["project"]],
                         acceptable=(0, 1), timeout=140)
     if code:
+        # The exceptional route seals raw source bytes, unlike normal
+        # drain review. A default Shares installation may require both
+        # controller and lifecycle inactive; surface that operator action
+        # without changing either service in a read-only plan.
+        policy, _ = command(["incus", "project", "get", plan["project"],
+                             "restricted.devices.disk.paths"], timeout=25)
+        if policy == LAYOUT_V2_SHARES_DIR + "/views":
+            active = scoped_properties(SCOPED_LIFECYCLE_UNIT.name, "ActiveState", "MainPID")
+            if active != {"ActiveState": "inactive", "MainPID": "0"}:
+                raise UninstallError("SHARES_EXCEPTIONAL_OFFLINE_REQUIRES_LIFECYCLE_STOPPED")
         raise UninstallError("SCOPED_OFFLINE_ARCHIVE_PROOF_UNVERIFIED")
     proof = json.loads(raw)
     if (not isinstance(proof, dict) or proof.get("project") != plan["project"] or
@@ -1801,6 +1893,8 @@ def scoped_offline_review(plan):
     expected = [(b["uuid"], b["name"], "Stopped") for b in targets]
     if sorted(actual) != sorted(expected) or len({b["uuid"] for b in targets}) != len(targets):
         raise UninstallError("SCOPED_OFFLINE_NATIVE_SCOPE_DRIFT")
+    if any("shares" in b and b["shares"] is not True for b in targets):
+        raise UninstallError("SCOPED_OFFLINE_SHARES_PROOF_UNVERIFIED")
     owners = {b["uuid"] for b in targets}
     ids = {x["id"] for x in originals}
     sql = plan["sqlite"]
@@ -2691,10 +2785,10 @@ def purge_absent(allow_completed_offline_fence=False):
                  RETIREMENT_UNIT, RETIREMENT_SOCKET, SCOPED_FENCE, SCOPED_JOURNAL,
                  SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET, CONTROLLER_PROTECTION,
                  Path("/run/boxweave-native-peer-root.sock"),
-                 Path("/var/lib/boxweave-native-peer-guard-v1"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.json"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.lock"),
+                 Path(LAYOUT_V2_NATIVE_PEER_GUARD),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK),
                  Path("/etc/systemd/system/boxweave.service.d")):
         if os.path.lexists(path):
             raise UninstallError("PURGE_ACTIVE_OR_UNREVIEWED_RESIDUE: " + str(path))
@@ -3324,7 +3418,7 @@ def maintenance_local_inventory(project, uid):
              "legacy_root_unit": ROOT_UNIT, "legacy_retirement_unit": RETIREMENT_UNIT,
              "scoped_guard_unit": SCOPED_GUARD_UNIT, "scoped_lifecycle_unit": SCOPED_LIFECYCLE_UNIT,
              "scoped_incus_dropin": SCOPED_INCUS_DROPIN, "controller_protection": CONTROLLER_PROTECTION,
-             "legacy_root_operations": Path("/var/lib/boxweave-native-peer-conntrack-v1")}
+             "legacy_root_operations": Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR)}
     mounted = sorted(k for k, p in roots.items() if maintenance_under_mount(p, points))
     out["mounted_artifacts"] = mounted
     def observe(key, fn):
@@ -3852,7 +3946,12 @@ def scoped_drain_capture(project, active, observer=None, observer_sha=None, allo
             db = STATE / "ledger.sqlite"
             cold = not active and (offline_entry or not any(
                 os.path.lexists(str(db) + x) for x in ("-wal", "-shm", "-journal")))
-            sql = inspect_sqlite(db, guided=True, cold=cold, scoped=True)
+            # This is an advisory drain observation, not an archive. The
+            # Root lifecycle service must remain available and may rebuild
+            # SHM while the Controller is stopped. Preserve the cold DB/WAL
+            # lock, source identities and integrity check; never copy SHM.
+            sql = inspect_sqlite(db, guided=True, cold=cold, scoped=True,
+                                 volatile_shm=bool(cold and offline_entry))
             blockers.extend(scoped_drain_sql_blockers(sql, scope))
             exec_archive = inspect_exec_archive(uid)
             # Exact static installed contract and original scope are still
@@ -4351,7 +4450,7 @@ def scoped_drain_approve(project, snapshot, resume=False, offline=False, approva
 # no uncertain network effects and a stopped controller. Other modes and
 # network originals retain typed blockers and cannot use the normal drain.
 OFFLINE_MODE = "LEGACY_OFFLINE_RETIREMENT_V1"
-OFFLINE_FENCE = Path("/var/lib/boxweave-offline-retirement-v1.json")
+OFFLINE_FENCE = Path(LAYOUT_V2_OFFLINE_RETIREMENT)
 
 
 def offline_scope_blockers(report, preview):
@@ -4464,10 +4563,10 @@ def offline_inactive(project, plan, require_disabled=False):
         if require_disabled and props["UnitFileState"] != "disabled":
             raise UninstallError("OFFLINE_HELPER_AUTOSTART_NOT_FENCED")
     for path in (ROOT_UNIT, Path("/run/boxweave-native-peer-root.sock"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.json"),
-                 Path("/var/lib/boxweave-native-peer-conntrack-v1.lock"),
-                 Path("/var/lib/boxweave-native-peer-guard-v1")):
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_JOURNAL),
+                 Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK),
+                 Path(LAYOUT_V2_NATIVE_PEER_GUARD)):
         if os.path.lexists(path):
             raise UninstallError("OFFLINE_LEGACY_ROOT_ORIGINAL_REQUIRES_PROOF")
     root = scoped_properties(ROOT_UNIT.name, "LoadState", "ActiveState", "MainPID")
@@ -4677,8 +4776,8 @@ def offline_cleanup_inventory(record):
     plan = record["offline_plan"]
     refuse_scoped_retirement()
     if any(os.path.lexists(x) for x in (ROOT_UNIT, RETIREMENT_SOCKET, BACKUP, SCRIPTLET,
-                  Path("/run/boxweave-native-peer-root.sock"), Path("/var/lib/boxweave-native-peer-conntrack-v1"),
-                  Path("/var/lib/boxweave-native-peer-conntrack-v1.lock"))):
+                  Path("/run/boxweave-native-peer-root.sock"), Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_DIR),
+                  Path(LAYOUT_V2_NATIVE_PEER_CONNTRACK_LOCK))):
         raise UninstallError("OFFLINE_RESUME_UNREVIEWED_ARTIFACT")
     points = maintenance_mounts()
     for path in (STATE, UNIT, BINARY, RETIREMENT_UNIT, NATIVE):
@@ -4938,7 +5037,10 @@ def main(argv=None):
                 args.purge_plan or args.purge)):
             parser.error("snapshot check requires a valid SHA256, explicit Project and exact supported retirement/purge action")
     def check_forward():
-        if (os.path.lexists(FORWARD_UPGRADE_FENCE) or os.path.lexists(DOWNGRADE_SOURCE_COORDINATOR)):
+        if STATE == Path(LAYOUT_V2_STATE_DIR) and os.geteuid() == 0 and any((args.scoped, args.offline_plan, args.offline_full, args.offline_resume_plan, args.offline_resume, args.maintenance_plan, args.maintenance_recheck, args.purge, args.purge_plan)):
+            require_layout_v2_root()
+        if (os.path.lexists(FORWARD_UPGRADE_FENCE) or os.path.lexists(DOWNGRADE_SOURCE_COORDINATOR)
+                or os.path.lexists(LAYOUT_V1_FORWARD_FENCE) or os.path.lexists(LAYOUT_V1_DOWNGRADE_SOURCE)):
             raise UninstallError("FORWARD_UPGRADE_IN_PROGRESS: review the original upgrade receipt")
 
     if args.cancel_drain_plan or args.cancel_drain or args.cancel_drain_status:

@@ -11,9 +11,11 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const nativeMigrationDir = "/var/lib/boxweave-native-migration"
+const nativeMigrationDir = hostlayout.V2NativeMigration
 
 type NativeMigrationPlan struct {
 	Mode       string   `json:"mode"`

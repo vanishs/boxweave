@@ -20,7 +20,7 @@ class LXCEmptyRetirementTests(unittest.TestCase):
             check.assert_not_called()
 
     def test_exact_unit_body_drift_refused_before_effect(self):
-        with patch.object(u,"lxc_retirement_policy",return_value={"sha256":"known"}),patch.object(u,"file_fingerprint",return_value={"sha256":"changed"}),patch.object(u,"scoped_effective_reviews") as read:
+        with patch.object(u,"controller_protection_fingerprint",return_value=None), patch.object(u,"lxc_retirement_policy",return_value={"sha256":"known"}),patch.object(u,"file_fingerprint",return_value={"sha256":"changed"}),patch.object(u,"scoped_effective_reviews") as read:
             plan={"unit":{"sha256":"old"},"scoped_effective_reviews":{u.UNIT.name:{"sha256":"known"}}}
             with self.assertRaisesRegex(u.UninstallError,"UNIT_BODY_DRIFT"):
                 u.scoped_verify_effective_reviews(plan)

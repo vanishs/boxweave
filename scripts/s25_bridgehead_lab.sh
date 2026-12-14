@@ -105,9 +105,9 @@ echo "S25_LAB_INCUS_APT=$pkg"
 echo "S25_LAB_NATIVE_INCUS_INITIALIZED=PASS"
 uid="$(id -u boxweave)"
 project="user-$uid"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project list --format csv >/dev/null
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus project list --format csv >/dev/null
 test "$(sudo incus project get "$project" restricted)" = true
-if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus project show default >/dev/null 2>&1; then
+if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus project show default >/dev/null 2>&1; then
  echo S25_FAIL_FOREIGN_PROJECT_ACCESS >&2; exit 83
 fi
 echo S25_LAB_FOREIGN_NATIVE_PROJECT_DENIED=PASS
@@ -186,7 +186,7 @@ echo S25_LAB_NATIVE_PREREQ_EIGHT_CHECKS=PASS
 sudo /usr/local/bin/boxweave-s25-candidate install-stage -project "$project" -source-binary /usr/local/bin/boxweave-s25-candidate -expect-sha256 "$binary_sha" -approve-stage > "$work/private/stage.json"
 fi
 for name in admin1 admin2 admin3 peer; do
- sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config /usr/local/bin/boxweave token-create > "$work/private/$name.secret"
+ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config /usr/local/bin/boxweave token-create > "$work/private/$name.secret"
  chmod 0600 "$work/private/$name.secret"
 done
 if [ "${P1B_S25_SCOPED:-0}" = 0 ]; then
@@ -194,7 +194,7 @@ if [ "${P1B_S25_SCOPED:-0}" = 0 ]; then
 fi
 # Doctor is observation-only. Explicit token creation initializes the ledger;
 # activate the exact staged service before checking installed readiness.
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config /usr/local/bin/boxweave doctor -project "$project" > "$proof/doctor.json" || {
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config /usr/local/bin/boxweave doctor -project "$project" > "$proof/doctor.json" || {
  python3 - "$proof/doctor.json" <<'S25_DOCTOR_FAILURE'
 import json,sys
 s=json.load(open(sys.argv[1]))
@@ -325,7 +325,7 @@ import json, sqlite3, sys
 before=json.load(open(sys.argv[1])); after=json.load(open(sys.argv[2]))
 for k in ("box_uuid","setup_op","fail_op","native_setup_op","native_fail_op","initial_git_commit"):
  assert before[k]==after[k], k
-with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
  rows=[]
  for k in ("setup","fail","fix","pass"):
   row=db.execute("select actor_id,layer,box_uuid,native_operation_id,state from operations where id=?",(after[k+"_op"],)).fetchone()
@@ -478,7 +478,7 @@ if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
 fi
 export BW_S25_URL=http://127.0.0.1:18650/mcp
 export BW_S25_PROJECT="$project"
-export BW_S25_OUTER_DB=/var/lib/boxweave/ledger.sqlite
+export BW_S25_OUTER_DB=/var/lib/boxweave/state/ledger.sqlite
 export BW_S25_ADMIN1_FILE="$work/private/admin1.secret"
 export BW_S25_ADMIN2_FILE="$work/private/admin2.secret"
 export BW_S25_ADMIN3_FILE="$work/private/admin3.secret"
@@ -512,7 +512,7 @@ python3 scripts/s25_independent_verifier.py agents
 python3 scripts/s25_independent_verifier.py r12-lost-reply
 admin3_id="$(sed -n 's/^id=\([0-9a-f]*\) .*/\1/p' "$work/private/admin3.secret")"
 test -n "$admin3_id"
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config /usr/local/bin/boxweave token-revoke -id "$admin3_id" >/dev/null
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config /usr/local/bin/boxweave token-revoke -id "$admin3_id" >/dev/null
 python3 - "$work/private/admin3.secret" <<'S25_R12_REVOKED_ADMIN'
 import urllib.error,urllib.request,sys
 credential=next(x[6:].strip() for x in open(sys.argv[1]) if x.startswith("token="))
@@ -584,7 +584,7 @@ echo S25_R2_SIGKILL_ORIGINAL_TWO_AGENT_SQLITE_AND_NATIVE_NO_REPLAY=PASS
 # HTTP bearer is tested by a separate process but never logged/exported.
 peer_id="$(sed -n 's/^id=\([0-9a-f]*\) .*/\1/p' "$work/private/peer.secret")"
 test "$peer_id" != ""
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config  /usr/local/bin/boxweave token-revoke -id "$peer_id" >/dev/null
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config  /usr/local/bin/boxweave token-revoke -id "$peer_id" >/dev/null
 python3 - "$work/private/peer.secret" <<'S25_REVOKED_HTTP'
 import sys,urllib.request,urllib.error
 token=next(x[6:].strip() for x in open(sys.argv[1]) if x.startswith("token="))
@@ -598,7 +598,7 @@ else:
   raise AssertionError("revoked bearer unexpectedly returned HTTP "+str(res.status))
 print("S25_REVOKED_PEER_TOKEN_HTTP_DENIED=PASS")
 S25_REVOKED_HTTP
-sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME  HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config  /usr/local/bin/boxweave token-create > "$work/private/peer.rotated"
+sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME  HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config  /usr/local/bin/boxweave token-create > "$work/private/peer.rotated"
 chmod 0600 "$work/private/peer.rotated"
 export BW_S25_PEER_FILE="$work/private/peer.rotated"
 "$work/staging/s25-lab-agent" rotated-peer
@@ -747,7 +747,7 @@ if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
  echo S25_ALL_BH_AND_TC_FORMAL_SIGNOFF=NOT_YET
  exit 0
 fi
-test ! -e /var/lib/boxweave-installer-backup
+test ! -e /var/lib/boxweave/installer-backup
 if sudo /usr/local/bin/boxweave rollback -project "$project" -approve-local > "$work/private/unbacked-rollback.json" 2>&1; then
  echo S25_R2_FAIL_UNBACKED_ROLLBACK_ACCEPTED >&2; exit 95
 fi
@@ -765,7 +765,7 @@ sudo /usr/local/bin/boxweave upgrade -project "$project" \
   -expect-sha256 "$canary_sha" -approve-local > "$work/private/upgraded.json"
 test "$(sha256sum /usr/local/bin/boxweave | awk '{print $1}')" = "$canary_sha"
 sudo systemctl is-active --quiet boxweave.service
-sudo test -d /var/lib/boxweave-installer-backup
+sudo test -d /var/lib/boxweave/installer-backup
 echo S25_R2_EXACT_SOURCE_CANARY_UPGRADE_WITH_LEDGER_BACKUP=PASS
 sudo systemctl stop boxweave.service
 test "$(sudo systemctl is-active boxweave.service)" = inactive

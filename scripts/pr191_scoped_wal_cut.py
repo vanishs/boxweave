@@ -32,8 +32,8 @@ BIN = Path("/usr/local/bin/boxweave")
 LIB = Path("/usr/local/lib/boxweave-p1b-wal-cut.so")
 DROP = Path("/etc/systemd/system/boxweave.service.d")
 CONF = DROP / "90-pr191-one-use-wal-cut.conf"
-ARM = Path("/var/lib/boxweave/p1b-wal-cut-arm")
-WITNESS = Path("/var/lib/boxweave/p1b-wal-cut-witness")
+ARM = Path("/var/lib/boxweave/state/p1b-wal-cut-arm")
+WITNESS = Path("/var/lib/boxweave/state/p1b-wal-cut-witness")
 NAME = "p1b-wal-original"
 WORK = "p1b/installed-wal-cut"
 TABLE = "p1b_test_wal_marker"
@@ -63,7 +63,7 @@ def marker_setup(action, nonce, work=WORK):
     state = "VERIFYING" if action == "box_update" else "SUCCEEDED"
     assert work == ("lab/p0-native-sqlite" if action == "box_update" else WORK)
     script = """import sqlite3, sys
-db = sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=rw', uri=True, timeout=10)
+db = sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=rw', uri=True, timeout=10)
 action, detail, work, nonce, state = sys.argv[1:]
 assert state in ("VERIFYING", "SUCCEEDED")
 assert db.execute('PRAGMA journal_mode').fetchone() == ('wal',)
@@ -292,7 +292,7 @@ def main(project, receipt, candidate_sha, case):
         # A sync is not the WAL-index publication. Independently rebuild the
         # index from copied bytes to distinguish durable data from live visibility.
         # No installed ledger writes, no recovery of the copy.
-        with cold_ledger_rows(Path("/var/lib/boxweave/ledger.sqlite")) as cold:
+        with cold_ledger_rows(Path("/var/lib/boxweave/state/ledger.sqlite")) as cold:
             assert cold("PRAGMA integrity_check") == [("ok",)]
             durable = cold("SELECT id,tracking_id,state,native_operation_id FROM operations WHERE work_ref=? AND action=?", (WORK, action))
             assert len(durable) == 1 and durable[0][:2] == original[0][:2] and durable[0][3] == native_id
@@ -310,7 +310,7 @@ def main(project, receipt, candidate_sha, case):
     # the exact test-owned objects before starting the original clean unit.
     ARM.unlink()
     script = """import sqlite3, sys
-db = sqlite3.connect('file:/var/lib/boxweave/ledger.sqlite?mode=rw', uri=True, timeout=10)
+db = sqlite3.connect('file:/var/lib/boxweave/state/ledger.sqlite?mode=rw', uri=True, timeout=10)
 nonce, oid, state = sys.argv[1:]
 assert db.execute('SELECT nonce,original FROM p1b_test_wal_marker').fetchall() == ([(nonce, oid)] if state == 'SUCCEEDED' else [])
 with db:

@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/user"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"github.com/vanishs/boxweave/internal/state"
 )
 
@@ -69,6 +71,10 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return err
 	}
+	sharesEnabled, err := initializeHostShares(ctx, r)
+	if err != nil {
+		return err
+	}
 	u, err := user.Lookup("boxweave")
 	if err != nil {
 		return err
@@ -111,7 +117,41 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	if err = os.Chmod(scopedLifecycleSocket, 0660); err != nil {
 		return err
 	}
+	// Share reconciliation must not race the sequential Root Create/Delete
+	// and repair handlers. The watcher yields rather than waiting for them;
+	// the cross-process namespace flock remains unchanged.
+	var lifecycleSerial sync.Mutex
+	enterWatch := func() (func(), error) {
+		if !lifecycleSerial.TryLock() {
+			return nil, nil
+		}
+		if err := refuseScopedRetirementInProgress(); err != nil {
+			lifecycleSerial.Unlock()
+			return nil, err
+		}
+		if err := CheckScopedDrainFence(); err != nil {
+			lifecycleSerial.Unlock()
+			return nil, err
+		}
+		release, err := AcquireForwardRequest()
+		if err != nil {
+			lifecycleSerial.Unlock()
+			return nil, err
+		}
+		return func() { release(); lifecycleSerial.Unlock() }, nil
+	}
+	if sharesEnabled {
+		watchCtx, cancelWatch := context.WithCancel(ctx)
+		watchDone := make(chan struct{})
+		go func() {
+			defer close(watchDone)
+			hostshares.WatchViews(watchCtx, shareLineageObserver(watchCtx, r), enterWatch)
+		}()
+		defer func() { cancelWatch(); <-watchDone }()
+	}
 	return nativePeerRootServeListener(ctx, ln, uint32(uid), func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
+		lifecycleSerial.Lock()
+		defer lifecycleSerial.Unlock()
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
 		}

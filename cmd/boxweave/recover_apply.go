@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vanishs/boxweave/internal/diagnostic"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/recovery"
@@ -67,7 +68,7 @@ func validReviewedEnvelope(q reviewedApplyRequest) bool {
 	return state.ValidateReviewedRecoveryRequest(reviewedRequest(q)) == nil
 }
 func fixedRecoveryArgs(project string) doctorArgs {
-	return doctorArgs{DB: "/var/lib/boxweave/ledger.sqlite", Socket: "/var/lib/incus/unix.socket.user", Project: project, ServiceUser: "boxweave"}
+	return doctorArgs{DB: hostlayout.V2Ledger, Socket: "/var/lib/incus/unix.socket.user", Project: project, ServiceUser: "boxweave"}
 }
 
 // Validate explicit local intent before reading any plan input. These checks
@@ -217,7 +218,7 @@ func spawnReviewedApply(ctx context.Context, q reviewedApplyRequest, uid, gid in
 	cmd := exec.CommandContext(ctx, "/proc/self/exe", "recover-apply-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: recoveryGroups(uint32(gid), uint32(ig))}}
 	cmd.ExtraFiles = []*os.File{child}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "LANG=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V2HomeDir, "XDG_CONFIG_HOME=" + hostlayout.V2HomeConfig, "LANG=C"}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if e = cmd.Start(); e != nil {

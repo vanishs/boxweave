@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 type Plan struct {
@@ -81,7 +83,7 @@ func safe(p Plan) error {
 			return errors.New("absolute clean install path required")
 		}
 	}
-	if p.StateDir != "/var/lib/boxweave" || p.BinaryPath != "/usr/local/bin/boxweave" || p.UnitPath != "/etc/systemd/system/boxweave.service" {
+	if p.StateDir != hostlayout.V2StateDir || p.BinaryPath != "/usr/local/bin/boxweave" || p.UnitPath != "/etc/systemd/system/boxweave.service" {
 		return errors.New("nonstandard install target requires a separate approved installer design")
 	}
 	return nil
@@ -149,6 +151,11 @@ func sha(path string) (string, error) {
 func manifestPath(p Plan) string { return filepath.Join(p.StateDir, "install-manifest.json") }
 func ReadManifest(p Plan) (Manifest, error) {
 	var m Manifest
+	if p.StateDir == hostlayout.V2StateDir {
+		if err := hostlayout.RequireV2Root(); err != nil {
+			return m, err
+		}
+	}
 	st, err := os.Lstat(manifestPath(p))
 	if err != nil {
 		return m, err
@@ -201,7 +208,7 @@ func Status(p Plan) (Manifest, error) {
 	}
 	if m.BuildCommit != "" {
 		build, err := verifiedSourceBuild(p, p.BinaryPath)
-		if err != nil || build.Version != m.Version || build.Commit != m.BuildCommit || (m.ForwardBaseline != "" && !forwardManifestSchemaMatches(m, build)) {
+		if err != nil || build.Version != m.Version || build.Commit != m.BuildCommit || build.FilesystemLayout != hostlayout.LayoutV2 || (m.ForwardBaseline != "" && !forwardManifestSchemaMatches(m, build)) {
 			return m, errors.New("installed executable version/commit mismatch")
 		}
 	}
@@ -317,6 +324,9 @@ func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(st
 		return Manifest{}, err
 	}
 	build := candidate.Build
+	if build.FilesystemLayout != hostlayout.LayoutV2 {
+		return Manifest{}, errors.New("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
+	}
 	for _, path := range []string{p.UnitPath, p.BinaryPath, p.StateDir} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			return Manifest{}, fmt.Errorf("fresh install requires absent target: %s", path)
@@ -347,13 +357,7 @@ func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(st
 			return m, err
 		}
 	}
-	if err = os.MkdirAll(p.StateDir, 0700); err != nil {
-		return Manifest{}, err
-	}
-	if err = os.Chmod(p.StateDir, 0700); err != nil {
-		return Manifest{}, err
-	}
-	if err = os.Chown(p.StateDir, uid, gid); err != nil {
+	if err = stageRecoverDirectory(p.StateDir, uid, gid, 0700); err != nil {
 		return Manifest{}, err
 	}
 	if err = atomicWrite(p.BinaryPath, src, 0755); err != nil {

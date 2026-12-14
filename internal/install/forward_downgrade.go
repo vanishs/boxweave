@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"runtime"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // The old binary cannot negotiate a reverse reader contract or understand
@@ -35,8 +37,8 @@ func forwardCoordinatorDigest(from, to ForwardUpgradeIdentity) string {
 }
 
 const (
-	forwardDowngradeSourcePath  = "/var/lib/boxweave-forward-downgrade-source-v1"
-	forwardDowngradeHandoffPath = "/var/lib/boxweave-forward-downgrade-handoff-v1.json"
+	forwardDowngradeSourcePath  = hostlayout.V2DowngradeSource
+	forwardDowngradeHandoffPath = hostlayout.V2DowngradeHandoff
 )
 
 // The old reader must not see the v9-aware admission fence. Atomically

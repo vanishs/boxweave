@@ -113,6 +113,49 @@ sys.stdin.readline()
             finally:
                 child.communicate("\n", timeout=10)
 
+    def test_advisory_cold_copy_distinguishes_index_from_durable_bytes(self):
+        import os
+        import sqlite3
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "ledger.sqlite"
+            code = """import os,sqlite3,sys
+os.umask(0o077)
+c=sqlite3.connect(sys.argv[1])
+c.execute('pragma journal_mode=wal')
+c.execute('pragma wal_autocheckpoint=0')
+c.execute('create table original(state text)')
+c.execute("insert into original values('UNKNOWN')")
+c.commit()
+os._exit(0)
+"""
+            subprocess.run([sys.executable, "-c", code, str(db)], check=True)
+            strict = u.cold_sqlite_files(db)
+            durable = u.cold_sqlite_files(db, volatile_shm=True)
+            shm = Path(str(db) + "-shm")
+            # Simulate an index refresh without changing either durable file.
+            # A copied snapshot must rebuild its own index from DB and WAL.
+            raw = shm.read_bytes()
+            shm.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+            self.assertNotEqual(u.cold_sqlite_files(db), strict)
+            self.assertEqual(u.cold_sqlite_files(db, volatile_shm=True), durable)
+            with u.cold_sqlite_copy(db, volatile_shm=True) as copy:
+                with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)) as conn:
+                    self.assertEqual(conn.execute("pragma quick_check").fetchall(), [("ok",)])
+                    self.assertEqual(conn.execute("select state from original").fetchall(), [("UNKNOWN",)])
+            self.assertEqual(u.cold_sqlite_files(db, volatile_shm=True), durable)
+            shm.chmod(0o644)
+            with self.assertRaises(u.UninstallError):
+                u.cold_sqlite_files(db, volatile_shm=True)
+            shm.chmod(0o600)
+            wal = Path(str(db) + "-wal")
+            wal.write_bytes(wal.read_bytes() + b"x")
+            self.assertNotEqual(u.cold_sqlite_files(db, volatile_shm=True), durable)
+
     def test_pr255_large_retirement_copy_and_budget_refusal(self):
         import sqlite3
         import tempfile

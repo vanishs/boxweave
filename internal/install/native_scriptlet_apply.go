@@ -17,11 +17,13 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const nativeScriptletJournalPath = "/var/lib/boxweave-native-scriptlet-v1.json"
+const nativeScriptletJournalPath = hostlayout.V2NativeScriptlet
 
-const nativeScriptletLockPath = "/var/lib/boxweave-native-scriptlet-v1.lock"
+const nativeScriptletLockPath = hostlayout.V2NativeScriptletLock
 
 // Serializes root-only global permission routing. No MCP or nonroot caller
 // has access to the lock or to the Incus root socket.

@@ -14,6 +14,7 @@ type ScopedLifecycleRecord struct {
 	Kind, Status, OriginalID, NativeID, HostSHA256, GuardSHA256, Project, Name, UUID, PlanSHA256 string
 	Binding                                                                                      VerifiedCreateBinding
 	Start, Internet, BootAutostart                                                               bool
+	Shares                                                                                       bool `json:",omitempty"`
 }
 
 // A recovery witness is separately selected, read-only Root evidence bound

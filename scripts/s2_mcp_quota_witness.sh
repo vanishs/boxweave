@@ -9,7 +9,7 @@ test "$(stat -c '%u' "$work")" = "$(id -u)"
 
 test "$project" = "user-$(id -u boxweave)"
 case "$mcp_quota_db" in
-  "$work/mcp-quota-ledger/ledger.sqlite"|/var/lib/boxweave/ledger.sqlite) ;;
+  "$work/mcp-quota-ledger/ledger.sqlite"|/var/lib/boxweave/state/ledger.sqlite) ;;
   *) exit 88 ;;
 esac
 test -z "$(sudo incus list --all-projects --format csv -c n)"

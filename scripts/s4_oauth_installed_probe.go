@@ -119,7 +119,7 @@ func main() {
 		os.Getenv("RUNNER_ENVIRONMENT") == "github-hosted", "NOT_DISPOSABLE_RUNNER")
 	if os.Getenv("BW_S4_SCOPED_OAUTH") == "1" {
 		must(os.Geteuid() != 0 && *project == fmt.Sprintf("user-%d", os.Geteuid()) &&
-			*db == "/var/lib/boxweave/ledger.sqlite" && *endpoint == "http://127.0.0.1:18650/mcp" &&
+			*db == "/var/lib/boxweave/state/ledger.sqlite" && *endpoint == "http://127.0.0.1:18650/mcp" &&
 			os.Getenv("INCUS_SOCKET") == "/var/lib/incus/unix.socket.user", "SCOPED_EXACT_TARGET_REQUIRED")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)

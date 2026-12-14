@@ -33,7 +33,7 @@ from pr191_scoped_lifecycle_recovery import ROOT, rows
 from unknown_test_evidence import system_unknown_events
 
 BIN = Path("/usr/local/bin/boxweave")
-DB = "/var/lib/boxweave/ledger.sqlite"
+DB = "/var/lib/boxweave/state/ledger.sqlite"
 SOCKET = "/var/lib/incus/unix.socket.user"
 FIXTURES = {
     "etag": "bw-s2-etag-native-110e",
@@ -73,7 +73,7 @@ def wait_port(port, ready, child=None):
 def restricted(*args):
     return ["runuser", "-u", "boxweave", "--", "env", "-u", "INCUS_CONF",
             "-u", "INCUS_CONFIG_DIR", "-u", "XDG_CONFIG_HOME",
-            "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config",
+            "HOME=/var/lib/boxweave/home", "XDG_CONFIG_HOME=/var/lib/boxweave/home/.config",
             "GITHUB_ACTIONS=true", "RUNNER_ENVIRONMENT=github-hosted", *args]
 
 

@@ -18,7 +18,7 @@ test "$probe" = "$n2_work/s2-native-sdk-probe"
 test "$seed" = "$n2_work/s2-queued-cancel-seed"
 test "$(sha256sum "$n2_work/candidate-a" | cut -d' ' -f1)" = "$candidate_sha"
 test "$(git rev-parse HEAD)" = "${N2_EXACT_HEAD:?}"
-db=/var/lib/boxweave/ledger.sqlite
+db=/var/lib/boxweave/state/ledger.sqlite
 s2_stage_started="$(date +%s)"
 runtime="$(sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_s2_native.py "$project" "$candidate_sha" before)"
 sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr191_scoped_schema_refusal.py "$project" "$candidate_sha"
@@ -216,7 +216,7 @@ sudo incus init --empty "$foreign_name" --project "$foreign_project"
 foreign_uuid="$(sudo incus config get "$foreign_name" volatile.uuid --project "$foreign_project")"
 printf '%s\n' "$foreign_uuid" | grep -Eq '^[0-9a-f-]{36}$'
 sudo incus config show "$foreign_name" --project "$foreign_project" > "$work/foreign-before"
-if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config incus info "$foreign_name" --project "$foreign_project" > "$work/foreign-denied" 2>&1; then
+if sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config incus info "$foreign_name" --project "$foreign_project" > "$work/foreign-denied" 2>&1; then
   echo "Restricted service unexpectedly accessed the isolated foreign fixture" >&2
   exit 1
 fi

@@ -8,17 +8,21 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 const forwardGatePath = "/run/lock/boxweave-forward-v1.lock"
-const forwardFencePath = "/var/lib/boxweave-forward-upgrade-v1.json"
-const forwardCandidatePath = "/var/lib/boxweave-forward-candidate-v1"
+const forwardFencePath = hostlayout.V2ForwardFence
+const forwardCandidatePath = hostlayout.V2ForwardCandidate
 
 var errForwardBusy = errors.New("FORWARD_UPGRADE_IN_PROGRESS: review upgrade-status and resume exact original")
 
 func CheckForwardFence() error {
-	if _, err := os.Lstat(forwardFencePath); !errors.Is(err, os.ErrNotExist) {
-		return errForwardBusy
+	for _, path := range []string{hostlayout.V1ForwardFence, forwardFencePath} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return errForwardBusy
+		}
 	}
 	return nil
 }
@@ -191,7 +195,7 @@ func CheckForwardStartingServe(db, project, socket, listener string) error {
 		return nil
 	}
 	r, err := readForwardReceipt()
-	if err != nil || !ForwardStarting() || db != "/var/lib/boxweave/ledger.sqlite" ||
+	if err != nil || !ForwardStarting() || db != hostlayout.V2Ledger ||
 		project != r.Review.Project || socket != "/var/lib/incus/unix.socket.user" ||
 		listener != "127.0.0.1:18650" {
 		return errForwardBusy

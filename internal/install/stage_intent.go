@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,9 +35,10 @@ func freshStageIntentMatches(i freshStageIntent, origin nativePeerFreshJournalRe
 		r.Mode == origin.Mode && r.HostSHA256 == origin.HostSHA256 && r.Project == origin.Project &&
 		r.Bridge == origin.Bridge && r.NativeSHA256 == origin.NativeSHA256 && r.GuardSHA256 == origin.GuardSHA256 &&
 		r.IPv4CIDR == origin.IPv4CIDR && r.IPv6CIDR == origin.IPv6CIDR &&
+		(r.SharesDefault == "" || r.SharesDefault == freshSharesDefaultContract) &&
 		digest == nativePrepareStateDigest("fresh-guard-review-v2", r) &&
 		stageRecoveryManifestValid(i.Manifest, p) && i.Build.Version == i.Manifest.Version &&
-		i.Build.Commit == i.Manifest.BuildCommit && i.Build.ForwardBaseline == ForwardBaseline && i.Build.StateSchema == ForwardStateSchema && forwardManifestSchemaMatches(i.Manifest, i.Build)
+		i.Build.Commit == i.Manifest.BuildCommit && i.Build.FilesystemLayout == hostlayout.StateLayout(p.StateDir) && i.Build.ForwardBaseline == ForwardBaseline && i.Build.StateSchema == ForwardStateSchema && forwardManifestSchemaMatches(i.Manifest, i.Build)
 }
 func writeFreshStageIntent(d *os.File, origin nativePeerFreshJournalRecord, r NativePeerFreshGuardReview, m Manifest, b BuildIdentity) error {
 	i := freshStageIntent{1, origin, r, m, b}

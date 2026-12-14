@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/networklimits"
 	"github.com/vanishs/boxweave/internal/state"
@@ -73,7 +75,7 @@ type MaintenanceInstallation struct {
 
 func me(s, r string) MaintenanceEvidence { return MaintenanceEvidence{State: s, Reason: r} }
 func fixedMaintenancePlan(p Plan, db string) bool {
-	return p.User == "boxweave" && p.StateDir == "/var/lib/boxweave" && p.BinaryPath == "/usr/local/bin/boxweave" && p.UnitPath == "/etc/systemd/system/boxweave.service" && p.Socket == "/var/lib/incus/unix.socket.user" && db == "/var/lib/boxweave/ledger.sqlite"
+	return p.User == "boxweave" && p.StateDir == hostlayout.V2StateDir && p.BinaryPath == "/usr/local/bin/boxweave" && p.UnitPath == "/etc/systemd/system/boxweave.service" && p.Socket == "/var/lib/incus/unix.socket.user" && db == hostlayout.V2Ledger
 }
 
 // Inspect only the fixed known entries, never enumerate by prefix to infer
@@ -237,7 +239,7 @@ func ObserveMaintenanceInstallation(ctx context.Context, p Plan, db, selfSHA, co
 		{"legacy_root_socket", nativePeerRootSocketPath, 0, unix.S_IFSOCK, 0}, {"legacy_retirement_socket", nativeRetirementSocketPath, 0, unix.S_IFSOCK, 0},
 		{"legacy_root_operations", nativePeerConntrackOperationsDir, 0, unix.S_IFDIR, 0700}, {"legacy_root_lock", nativePeerConntrackLockPath, 0, unix.S_IFREG, 0600}, {"legacy_root_journal", nativePeerConntrackJournalPath, 0, unix.S_IFREG, 0600},
 		{"scoped_root_journal", nativePeerFreshJournalDir, 0, unix.S_IFDIR, 0700}, {"scoped_guard_unit", scopedGuardUnitPath, 0, unix.S_IFREG, 0644}, {"scoped_lifecycle_unit", scopedLifecycleUnitPath, 0, unix.S_IFREG, 0644}, {"scoped_incus_dropin", scopedIncusDropIn, 0, unix.S_IFREG, 0644}, {"scoped_lifecycle_socket", scopedLifecycleSocket, 0, unix.S_IFSOCK, 0},
-		{"retirement_fence", scopedRetirementFence, 0, unix.S_IFREG, 0600}, {"purge_fence", retirementPurgeFence, 0, unix.S_IFREG, 0600}, {"retirement_archive_root", "/var/lib/boxweave-retired", 0, unix.S_IFDIR, 0700}, {"retirement_audit", "/var/lib/boxweave-uninstall-v1-audit.json", 0, unix.S_IFREG, 0600}, {"installer_backup", "/var/lib/boxweave-installer-backup", 0, unix.S_IFDIR, 0700},
+		{"retirement_fence", scopedRetirementFence, 0, unix.S_IFREG, 0600}, {"purge_fence", retirementPurgeFence, 0, unix.S_IFREG, 0600}, {"retirement_archive_root", hostlayout.V2RetiredDir, 0, unix.S_IFDIR, 0700}, {"retirement_audit", hostlayout.V2UninstallAudit, 0, unix.S_IFREG, 0600}, {"installer_backup", hostlayout.V2BackupDir, 0, unix.S_IFDIR, 0700},
 	} {
 		ev := maintenanceArtifact(a.path, a.uid, a.kind, a.perm)
 		if ev.State == "PRESENT" && a.kind == unix.S_IFREG && a.uid == 0 && a.id != "controller_binary" {
@@ -253,7 +255,7 @@ func ObserveMaintenanceInstallation(ctx context.Context, p Plan, db, selfSHA, co
 	o.Directories = []MaintenanceDirectory{
 		maintenanceDirectory("legacy_root_operations", nativePeerConntrackOperationsDir, nil),
 		maintenanceDirectory("scoped_root_journal", nativePeerFreshJournalDir, nil),
-		maintenanceDirectory("retirement_archive_root", "/var/lib/boxweave-retired", nil),
+		maintenanceDirectory("retirement_archive_root", hostlayout.V2RetiredDir, nil),
 		maintenanceDirectory("legacy_closed_journals", "/var/lib", regexp.MustCompile(`^boxweave-native-prereq-v1[.]json[.]closed[.][0-9a-f]{16}[.][0-9]{2}$`)),
 	}
 	for _, u := range []struct{ name, path string }{
@@ -342,7 +344,7 @@ func ObserveMaintenanceInstallation(ctx context.Context, p Plan, db, selfSHA, co
 		b, _ := json.Marshal(pre)
 		o.Preimage = MaintenanceEvidence{State: "OBSERVED", Reason: "RECORDED_SCOPED_PREIMAGE", SHA256: diagnosticHash(b)}
 		o.bridge, o.acl = r.Bridge, pre.Quarantine.Name
-		o.beforeProject, o.afterProject = pre.BeforeProject, nativePrepareProject(pre.BeforeProject)
+		o.beforeProject, o.afterProject = pre.BeforeProject, pre.installedProject()
 		o.beforeProfile, o.afterProfile = pre.BeforeProfile, pre.AfterProfile
 		o.bridgePut = &pre.Bridge
 		acl := pre.Quarantine.NetworkACLPut
@@ -387,12 +389,34 @@ func maintenanceConfig(actual, before, after any) string {
 	return "DRIFT"
 }
 
+// maintenanceProjectConfig uses the recorded endpoint; a live disk grant
+// never changes the expected policy. Verify the fixed namespace only for
+// an exact matching Shares endpoint.
+func maintenanceProjectConfig(actual api.ProjectPut, i MaintenanceInstallation, layout int, verifyNamespace func() error) string {
+	result := maintenanceConfig(actual, i.beforeProject, i.afterProject)
+	if layout == hostlayout.LayoutV2 && i.Mode == "SCOPED_V2" &&
+		hostshares.Enabled(i.afterProject.Config) && result == "AFTER" &&
+		verifyNamespace() != nil {
+		return "UNVERIFIED"
+	}
+	return result
+}
+
 // Native identity observation is independent of controller runtime and
 // network preflight. Do not connect if Incus is inactive (socket activation).
 // Only the exact dedicated Project is queried, plus its pinned bridge/ACLs.
 func ObserveMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstallation, ledger *state.MaintenanceLedger) MaintenanceNative {
+	return observeMaintenanceNative(ctx, p, i, ledger, hostlayout.LayoutV2)
+}
+
+// The legacy path is permitted only inside the reviewed Forward observer;
+// public maintenance continues to require the installed v2 identity.
+func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstallation, ledger *state.MaintenanceLedger, layout int) MaintenanceNative {
 	zero := MaintenanceNative{OwnershipComparison: "UNVERIFIED", Evidence: me("UNVERIFIED", "NATIVE_SCOPE_OR_SOURCE_UNVERIFIED")}
-	if os.Geteuid() != 0 || i.Adapter == "UNSUPPORTED" || i.Mode == "UNVERIFIED" || !fixedMaintenancePlan(p, "/var/lib/boxweave/ledger.sqlite") {
+	if os.Geteuid() != 0 || i.Adapter == "UNSUPPORTED" || i.Mode == "UNVERIFIED" {
+		return zero
+	}
+	if _, err := forwardLayoutObservationDir(p, layout); err != nil {
 		return zero
 	}
 	l := state.MaintenanceLedger{Project: p.Project}
@@ -479,7 +503,9 @@ func ObserveMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 			return o, "", errors.New("native profile unavailable")
 		}
 		if i.Preimage.State == "OBSERVED" {
-			o.ProjectConfig = maintenanceConfig(pr.Writable(), i.beforeProject, i.afterProject)
+			// The expected endpoint comes from the immutable preimage and
+			// verified supplemental Forward receipt, not today's live grant.
+			o.ProjectConfig = maintenanceProjectConfig(pr.Writable(), i, layout, hostshares.VerifyNamespace)
 			o.ProfileConfig = maintenanceConfig(pf.Writable(), i.beforeProfile, i.afterProfile)
 		}
 		acls := map[string]api.NetworkACL{}

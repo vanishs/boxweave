@@ -4,14 +4,19 @@ import (
 	"context"
 	"errors"
 	"os"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const ScopedDrainFence = "/var/lib/boxweave-scoped-drain-v1.json"
+const ScopedDrainFence = hostlayout.V2ScopedDrain
 
 // Drain differs from the final retirement fence: the exact scoped Root
 // lifecycle/guard must remain available until the approved owned operations
 // have settled. No new public Controller or other maintenance can start.
 func CheckScopedDrainFence() error {
+	if _, e := os.Lstat(hostlayout.V1ScopedDrain); !errors.Is(e, os.ErrNotExist) {
+		return errors.New("SCOPED_DRAIN_IN_PROGRESS: preserve approved original and review scoped resume")
+	}
 	if _, e := os.Lstat(ScopedDrainFence); !errors.Is(e, os.ErrNotExist) {
 		return errors.New("SCOPED_DRAIN_IN_PROGRESS: preserve approved original and review scoped resume")
 	}
@@ -42,9 +47,12 @@ func CheckScopedDrainControllerInactive(ctx context.Context) error {
 	return scopedRetirementInactive(ctx, "boxweave.service")
 }
 
-const OfflineRetirementFence = "/var/lib/boxweave-offline-retirement-v1.json"
+const OfflineRetirementFence = hostlayout.V2OfflineRetirement
 
 func CheckOfflineRetirementFence() error {
+	if _, e := os.Lstat(hostlayout.V1OfflineRetirement); !errors.Is(e, os.ErrNotExist) {
+		return errors.New("OFFLINE_RETIREMENT_IN_PROGRESS: preserve original local retirement receipt")
+	}
 	if _, e := os.Lstat(OfflineRetirementFence); !errors.Is(e, os.ErrNotExist) {
 		return errors.New("OFFLINE_RETIREMENT_IN_PROGRESS: preserve original local retirement receipt")
 	}

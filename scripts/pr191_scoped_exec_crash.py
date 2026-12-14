@@ -23,7 +23,7 @@ from pr191_scoped_lifecycle_recovery import rows
 
 CTL = "boxweave.service"
 BIN = Path("/usr/local/bin/boxweave")
-DB = "/var/lib/boxweave/ledger.sqlite"
+DB = "/var/lib/boxweave/state/ledger.sqlite"
 NAME = "bw-s2-crash-110b"
 
 

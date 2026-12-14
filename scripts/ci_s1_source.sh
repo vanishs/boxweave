@@ -17,6 +17,8 @@ case "${1:-}" in
     ;;
   smoke)
     test "$(id -u)" -ne 0
+    # S1 is a clean, uninstalled source probe, not an installed-controller test.
+    test ! -e /var/lib/boxweave && test ! -L /var/lib/boxweave
     "$go_cmd" build -o "$tmp/boxweave" ./cmd/boxweave
     "$tmp/boxweave" status -db "$tmp/ledger.sqlite" -project no-project -incus-socket /nonexistent > "$tmp/status.json"
     grep -q '"ready": false' "$tmp/status.json"
@@ -29,8 +31,15 @@ case "${1:-}" in
     if timeout 10s "$tmp/boxweave" serve -db "$tmp/ledger.sqlite" -project no-project -incus-socket /nonexistent -listen 127.0.0.1:18650 > "$tmp/serve.log" 2>&1; then
       echo "FAIL: uninstalled controller unexpectedly started" >&2
       exit 1
+    else
+      rc=$?
     fi
-    grep -Fq 'scoped installation journal missing' "$tmp/serve.log"
+    # Reject the actual missing-layout gate, not a timeout or arbitrary failure.
+    if [ "$rc" -ne 1 ] || ! grep -Fq 'LAYOUT_DIRECTORY_MISSING' "$tmp/serve.log"; then
+      cat "$tmp/serve.log" >&2
+      echo "FAIL: unexpected uninstalled startup refusal (exit $rc)" >&2
+      exit 1
+    fi
     echo S1_STANDALONE_SCOPED_STARTUP_REFUSAL=PASS
     ;;
   *)

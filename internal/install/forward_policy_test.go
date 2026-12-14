@@ -6,7 +6,7 @@ import (
 )
 
 func TestFreshInstallForwardPolicyAndManagementBind(t *testing.T) {
-	p := Plan{User: "boxweave", BinaryPath: "/usr/local/bin/boxweave", StateDir: "/var/lib/boxweave", Socket: "/var/lib/incus/unix.socket.user", Project: "user-1001"}
+	p := Plan{User: "boxweave", BinaryPath: "/usr/local/bin/boxweave", StateDir: "/var/lib/boxweave/state", Socket: "/var/lib/incus/unix.socket.user", Project: "user-1001"}
 	got := unit(p)
 	if strings.Count(got, "\nEnvironment=BOXWEAVE_FORWARD_EXTERNAL_ALLOW=all\n") != 1 {
 		t.Fatal("fresh unit must explicitly delegate only Forward address/port selection")

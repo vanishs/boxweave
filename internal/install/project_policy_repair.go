@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -313,7 +314,20 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 			return
 		}
 	}
-	settings, drift, unsafe := projectPolicySettings(pr.Config, r.Bridge)
+	if p.SourceBinary == "" && hostshares.Enabled(pr.Config) && hostshares.VerifyNamespace() != nil {
+		out.review.Reason = "SHARES_NAMESPACE_UNVERIFIED"
+		return
+	}
+	policy := currentProjectPreparationPolicy()
+	if p.SourceBinary == "" {
+		pre, e := scopedForwardPreimageRead(r)
+		if e != nil || pre.defaultShares() != hostshares.Enabled(pr.Config) {
+			out.review.Reason = "SHARES_DEFAULT_POLICY_UNVERIFIED"
+			return
+		}
+		policy = operationalProjectPolicy(pr.Config)
+	}
+	settings, drift, unsafe := projectPolicySettingsFor(pr.Config, r.Bridge, policy)
 	out.review.Settings = settings
 	if !drift {
 		out.review.State = "MATCH"
@@ -393,7 +407,7 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 		out.review.Reason = "PROJECT_REPAIR_LEDGER_OR_NATIVE_CHANGED"
 		return
 	}
-	out.client, out.before, out.after, out.tag = own, before, nativePrepareProject(before), tag
+	out.client, out.before, out.after, out.tag = own, before, policy.prepare(before), tag
 	m, err := Status(p)
 	if err != nil {
 		out.client = nil

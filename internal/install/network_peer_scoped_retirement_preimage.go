@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"golang.org/x/sys/unix"
 )
@@ -28,10 +29,21 @@ type scopedRetirementPreimage struct {
 	AfterProfile  api.ProfilePut
 	Bridge        api.NetworkPut
 	Quarantine    api.NetworkACLsPost
+
+	// Derived from the independently validated supplemental Forward
+	// review; never serialized into the immutable original preimage.
+	layoutSharesApplied bool
 }
 
 func scopedRetirementPreimageValid(p scopedRetirementPreimage, r nativePeerFreshJournalRecord) bool {
-	return scopedPreimageValidWithProject(p, r, reflect.DeepEqual(p.AfterProject, nativePrepareProject(p.BeforeProject)))
+	switch p.Schema {
+	case 1:
+		return scopedPreimageValidWithProject(p, r, reflect.DeepEqual(p.AfterProject, nativePrepareProject(p.BeforeProject)))
+	case 2:
+		return scopedPreimageValidWithProject(p, r, reflect.DeepEqual(p.AfterProject, freshSharesProject(p.BeforeProject)))
+	default:
+		return false
+	}
 }
 
 func scopedPreimageValidWithProject(p scopedRetirementPreimage, r nativePeerFreshJournalRecord, projectValid bool) bool {
@@ -40,7 +52,7 @@ func scopedPreimageValidWithProject(p scopedRetirementPreimage, r nativePeerFres
 	want := nativePrepareProfile(target, p.BeforeProfile)
 	want.Devices["eth0"]["security.acls.default.egress.action"] = "reject"
 	acl, err := nativePeerFreshQuarantinePolicy(r, &api.Network{Name: r.Bridge, Type: "bridge", Managed: true, Status: "Created", NetworkPut: p.Bridge})
-	return p.Schema == 1 && p.Origin == r && nativePeerFreshJournalRecordValid(r) &&
+	return (p.Schema == 1 || p.Schema == 2) && p.Origin == r && nativePeerFreshJournalRecordValid(r) &&
 		p.BeforeProject.Config["restricted"] == "true" && p.BeforeProject.Config["features.networks"] == "false" &&
 		p.BeforeProject.Config["restricted.networks.access"] == r.Bridge &&
 		safePrereqName.MatchString(target.Pool) &&
@@ -74,6 +86,19 @@ func scopedRetirementPreimageWrite(d *os.File, p scopedRetirementPreimage) error
 		return ce
 	}
 	return d.Sync()
+}
+
+// The installation's original policy, not an observed drifted policy, selects
+// the installed endpoint for retirement and ordinary maintenance.
+func (p scopedRetirementPreimage) defaultShares() bool {
+	return p.Schema == 2 || p.layoutSharesApplied
+}
+
+func (p scopedRetirementPreimage) installedProject() api.ProjectPut {
+	if p.defaultShares() {
+		return freshSharesProject(p.BeforeProject)
+	}
+	return nativePrepareProject(p.BeforeProject)
 }
 
 func scopedRetirementPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
@@ -125,15 +150,38 @@ func forwardRecordedProjectValid(before, after api.ProjectPut) bool {
 }
 
 func scopedHistoricalPreimageValid(p scopedRetirementPreimage, original nativePeerFreshJournalRecord) bool {
-	return scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
+	if p.Schema == 2 {
+		return scopedRetirementPreimageValid(p, original)
+	}
+	return p.Schema == 1 && scopedPreimageValidWithProject(p, original, forwardRecordedProjectValid(p.BeforeProject, p.AfterProject))
 }
 func scopedForwardPreimageRead(r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
-	return scopedPreimageReadValidated(r, scopedHistoricalPreimageValid)
+	return scopedForwardPreimageReadAt(nativePeerFreshJournalDir, r)
+}
+
+func scopedForwardPreimageReadAt(dir string, r nativePeerFreshJournalRecord) (scopedRetirementPreimage, error) {
+	pre, err := scopedPreimageReadValidatedAt(dir, r, scopedHistoricalPreimageValid)
+	if err != nil || dir != hostlayout.V2ScopedDir || pre.Schema == 2 {
+		// Schema 2 fresh installs carry their own immutable default policy.
+		// A retained supplement from a retired historical installation
+		// is evidence only, never the authority for the new controller.
+		return pre, err
+	}
+	record, err := readLayoutSharesDefaultReview(pre)
+	if err != nil {
+		return pre, err
+	}
+	pre.layoutSharesApplied = record != nil
+	return pre, nil
 }
 
 func scopedPreimageReadValidated(r nativePeerFreshJournalRecord, valid func(scopedRetirementPreimage, nativePeerFreshJournalRecord) bool) (scopedRetirementPreimage, error) {
+	return scopedPreimageReadValidatedAt(nativePeerFreshJournalDir, r, valid)
+}
+
+func scopedPreimageReadValidatedAt(dir string, r nativePeerFreshJournalRecord, valid func(scopedRetirementPreimage, nativePeerFreshJournalRecord) bool) (scopedRetirementPreimage, error) {
 	var p scopedRetirementPreimage
-	d, err := nativePeerFreshJournalOpenAt(nativePeerFreshJournalDir, 0)
+	d, err := nativePeerFreshJournalOpenAt(dir, 0)
 	if err != nil {
 		return p, err
 	}

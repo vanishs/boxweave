@@ -39,7 +39,7 @@ if [ -x "$bw" ]; then
     else say NATIVE_PREREQ UNAVAILABLE; fi
   else say PYTHON3 UNAVAILABLE; fi
 else say BINARY_SHA256 MISSING; fi
-say INSTALLER_BACKUP_DIR "$(ok test -d /var/lib/boxweave-installer-backup)"
+say INSTALLER_BACKUP_DIR "$(ok test -d /var/lib/boxweave/installer-backup)"
 say CPU_CORES "$(nproc 2>/dev/null || printf '?')"
 say MEMORY_AVAILABLE_KIB "$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo)"
 for path in / /var/lib/boxweave /var/lib/incus; do

@@ -13,7 +13,7 @@ test "$socket" = /var/lib/incus/unix.socket.user
 test -z "$(sudo incus list --all-projects --format csv -c n)"
 sudo test -f "$work/ledger/ack.sqlite"
 sudo test -f /usr/local/bin/boxweave
-sudo test -f /var/lib/boxweave/install-manifest.json
+sudo test -f /var/lib/boxweave/state/install-manifest.json
 original="$(sudo python3 - "$work/ack-original.json" "$work/ledger/ack.sqlite" "$project" <<'PY'
 import json,sqlite3,sys
 checkpoint,db,project=sys.argv[1:]
@@ -32,7 +32,7 @@ PY
 # The accepted native Create has already been independently observed as an
 # original UUID and cleaned ONLY by the earlier one-use CI administrator.
 # Clone original UNKNOWN controller receipt, never mutate its source SQLite.
-sudo python3 - "$work/ledger/ack.sqlite" /var/lib/boxweave/ledger.sqlite "$original" <<'PY'
+sudo python3 - "$work/ledger/ack.sqlite" /var/lib/boxweave/state/ledger.sqlite "$original" <<'PY'
 import sqlite3,sys
 src,dst,op=sys.argv[1:]
 with sqlite3.connect(f"file:{src}?mode=ro",uri=True) as original:
@@ -41,11 +41,11 @@ with sqlite3.connect(f"file:{src}?mode=ro",uri=True) as original:
     with sqlite3.connect(dst) as cloned:
         original.backup(cloned)
 PY
-sudo chown boxweave:incus /var/lib/boxweave/ledger.sqlite
-sudo chmod 0600 /var/lib/boxweave/ledger.sqlite
+sudo chown boxweave:incus /var/lib/boxweave/state/ledger.sqlite
+sudo chmod 0600 /var/lib/boxweave/state/ledger.sqlite
 recover_create() {
   sudo /usr/local/bin/boxweave recover \
-    -db /var/lib/boxweave/ledger.sqlite -incus-socket "$socket" \
+    -db /var/lib/boxweave/state/ledger.sqlite -incus-socket "$socket" \
     -project "$project" -service-user boxweave \
     -operation "$original" -reviewer ci-unbound-create -approve-local "$@"
 }
@@ -64,7 +64,7 @@ if recover_create -action release -challenge 00000000000000000000000000000000000
   echo "S2_P0_FAIL: unknown Create was released/adopted without identity proof" >&2
   exit 95
 fi
-sudo python3 - /var/lib/boxweave/ledger.sqlite "$work/ledger/ack.sqlite" "$original" <<'PY'
+sudo python3 - /var/lib/boxweave/state/ledger.sqlite "$work/ledger/ack.sqlite" "$original" <<'PY'
 import sqlite3,sys
 clone,original,op=sys.argv[1:]
 for path in (clone,original):

@@ -15,8 +15,8 @@ from n2_installed_lifecycle import op, token, tty_run
 from unknown_test_evidence import system_unknown_events
 
 BIN = "/usr/local/bin/boxweave"
-DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
-ROOT = Path("/var/lib/boxweave-scoped-peer-v2")
+DB = "file:/var/lib/boxweave/state/ledger.sqlite?mode=ro"
+ROOT = Path("/var/lib/boxweave/scoped")
 
 
 def command(*args, ok=True):
@@ -308,7 +308,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
             replay = cli(project, *args)
             assert replay["operation"]["operation_id"] == result["operation"]["operation_id"] and replay["operation"]["duplicate"], replay
             assert command("systemctl", "show", "-p", "MainPID", "--value", "boxweave.service").stdout.strip() == "0"
-            ledger = Path("/var/lib/boxweave/ledger.sqlite")
+            ledger = Path("/var/lib/boxweave/state/ledger.sqlite")
             owner = ledger.parent.stat().st_uid
             for path in [ledger, Path(str(ledger) + "-wal"), Path(str(ledger) + "-shm"), Path(str(ledger) + ".serve.lock")]:
                 if path.exists():
@@ -429,7 +429,7 @@ def scenario(c, project, suffix, absent, remote_apply=False, offline=False, loca
 def automatic_exec(c, project, box):
     # Fail only the original's final commit, not the later independent
     # UNKNOWN settlement. The real worker must recover exactly one effect.
-    with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+    with sqlite3.connect("/var/lib/boxweave/state/ledger.sqlite", timeout=30) as db:
         db.execute("CREATE TRIGGER pr211_auto_exec_fault BEFORE UPDATE OF state ON operations "
                    "WHEN OLD.action='box_exec' AND OLD.work_ref='pr211-auto-exec' "
                    "AND OLD.state='VERIFYING' AND NEW.state='SUCCEEDED' "
@@ -452,7 +452,7 @@ def automatic_exec(c, project, box):
         assert output["text"] == "pr211-auto-output" and output["exit_code"] == 0, output
         print("PR211_AUTOMATIC_EXEC_NO_REPLAY=PASS", oid, flush=True)
     finally:
-        with sqlite3.connect("/var/lib/boxweave/ledger.sqlite", timeout=30) as db:
+        with sqlite3.connect("/var/lib/boxweave/state/ledger.sqlite", timeout=30) as db:
             db.execute("DROP TRIGGER pr211_auto_exec_fault")
 
 
@@ -584,7 +584,7 @@ def activate_fault_fixture(c, project, candidate, sha, retain_create=False):
                 assert not refusal["ready"] and refusal["pending_originals"] == 1, refusal
                 assert "UPGRADE_RETAINED_CREATE_NATIVE_PRESENT" in refusal["blockers"], refusal
                 assert not refusal.get("retained_create_id") and not refusal.get("retained_create_sha256")
-                assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
+                assert not Path("/var/lib/boxweave/upgrade/boxweave-forward-upgrade-v1.json").exists()
                 assert upgrade_original_evidence(oid) == saved
                 observed = native(project, name)
                 for key in ("status", "config", "devices"):
@@ -602,7 +602,7 @@ def activate_fault_fixture(c, project, candidate, sha, retain_create=False):
             # A wrong review cannot create a durable fence or change the ledger.
             command(coordinator, "upgrade-apply", *args, "-project", project,
                     "-upgrade-review-sha256", "0"*64, "-approve-local", ok=False)
-            assert not Path("/var/lib/boxweave-forward-upgrade-v1.json").exists()
+            assert not Path("/var/lib/boxweave/upgrade/boxweave-forward-upgrade-v1.json").exists()
             assert upgrade_original_evidence(oid) == saved
             print("PR212_FORWARD_RETAINED_CREATE_REVIEW=PASS", flush=True)
         else:

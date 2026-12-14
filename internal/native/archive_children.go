@@ -2,6 +2,7 @@ package native
 
 import (
 	"context"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io"
 	"net/http"
 	"time"
@@ -69,8 +70,14 @@ func archiveRootOnly(inst *api.Instance) bool {
 	if inst == nil || inst.Type != "container" || inst.Status != "Stopped" || inst.Stateful || !nicPrivate(inst.ExpandedDevices) {
 		return false
 	}
+	if hostshares.VerifyInstance(inst) != nil {
+		return false
+	}
 	roots := 0
-	for _, d := range inst.ExpandedDevices {
+	for name, d := range inst.ExpandedDevices {
+		if name == hostshares.DeviceName {
+			continue
+		}
 		if d["type"] == "disk" {
 			if d["path"] != "/" || d["pool"] == "" || d["source"] != "" {
 				return false

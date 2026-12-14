@@ -15,6 +15,8 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // This policy is part of the approved fresh bootstrap digest. Existing
@@ -257,7 +259,7 @@ func provisionFreshIPv4() (string, error) {
 	}
 	// A re-created native daemon must not resize a previous controller's
 	// network even when the service is currently inactive.
-	for _, path := range []string{"/var/lib/boxweave/ledger.sqlite", "/etc/systemd/system/boxweave.service", nativePrepareJournalPath} {
+	for _, path := range []string{hostlayout.V2Ledger, "/etc/systemd/system/boxweave.service", nativePrepareJournalPath} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			return "", errors.New("fresh IPv4 provisioning refuses existing or unreadable BoxWeave state")
 		}

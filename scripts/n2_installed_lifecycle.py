@@ -19,7 +19,7 @@ from mcp_testkit import LoopbackMCP, token_from_receipt
 
 HELPER = "boxweave-ipv4-retirement.service"
 CTL = "boxweave.service"
-DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
+DB = "file:/var/lib/boxweave/state/ledger.sqlite?mode=ro"
 
 
 def tty_run(argv, prompts, expected_exit=0):

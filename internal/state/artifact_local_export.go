@@ -16,11 +16,13 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-const LocalArtifactDeliveryDirectory = "/var/lib/boxweave-delivery"
+const LocalArtifactDeliveryDirectory = hostlayout.V2DeliveryDir
 
-const localArtifactLedger = "/var/lib/boxweave/ledger.sqlite"
+const localArtifactLedger = hostlayout.V2Ledger
 
 type LocalArtifactReview struct {
 	Project    string

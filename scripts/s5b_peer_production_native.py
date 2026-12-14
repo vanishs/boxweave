@@ -24,7 +24,7 @@ assert re.fullmatch(r"[a-zA-Z0-9_-]+", bridge)
 assert re.fullmatch(r"[a-zA-Z0-9_-]+", acl)
 assert re.fullmatch(r"[0-9a-f]{64}", binary_sha)
 bw = "/usr/local/bin/boxweave"
-db = "/var/lib/boxweave/ledger.sqlite"
+db = "/var/lib/boxweave/state/ledger.sqlite"
 root_unit = "boxweave-native-peer-root.service"
 unit_path = "/etc/systemd/system/" + root_unit
 names = {k: "s5b-prod-peer-" + k for k in "abc"}
@@ -43,8 +43,8 @@ def native(*args):
 def service(*args):
     return run(["sudo", "runuser", "-u", "boxweave", "--",
                 "env", "-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR", "-u", "INCUS_DIR",
-                "-u", "XDG_CONFIG_HOME", "HOME=/home/boxweave",
-                "XDG_CONFIG_HOME=/home/boxweave/.config", bw, *args], timeout=240)
+                "-u", "XDG_CONFIG_HOME", "HOME=/var/lib/boxweave/home",
+                "XDG_CONFIG_HOME=/var/lib/boxweave/home/.config", bw, *args], timeout=240)
 
 def sql(query):
     return run(["sudo", "sqlite3", "-readonly", db, query])
@@ -121,7 +121,7 @@ def root_apply(m, key, allow):
         raise AssertionError("PRS not ready")
     service("native-peer-root-execute", *common)
     wait(m, original)
-    journal = "/var/lib/boxweave-native-peer-conntrack-v1/" + original + ".json"
+    journal = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1/" + original + ".json"
     receipt = json.loads(run(["sudo", "cat", journal]))
     assert receipt["status"] == "COMPLETE_VERIFIED"
     assert sql("select status||':'||desired from peer_grants where source_uuid='"

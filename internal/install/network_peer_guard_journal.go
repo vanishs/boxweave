@@ -14,11 +14,13 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // This path is a proposed, separate Root-only stage journal. It is not
 // installed or exposed by the existing one-original Root Helper.
-const nativePeerGuardRootJournalDir = "/var/lib/boxweave-native-peer-guard-v1"
+const nativePeerGuardRootJournalDir = hostlayout.V2NativePeerGuard
 
 // One exact authenticated original and pair's independently verified
 // ledger, native and kernel pre/post digests, NEVER raw MCP ACL/IP input.

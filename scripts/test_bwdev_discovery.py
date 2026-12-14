@@ -113,6 +113,29 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(query("Box user metadata for another repository")[0]["assets"], [])
         self.assertEqual(query("schema evolution for another repository")[0]["assets"], [])
 
+    def test_installed_retirement_acceptance_navigation(self):
+        # Real phase lookup and variations with explicit development scope.
+        for phrase in ("P4.8 继续完成卸载验收", "BoxWeave 卸载测试",
+                       "嵌套控制器卸载后源数据保留验证",
+                       "PR #293 uninstall acceptance", "BoxWeave retirement verification",
+                       "verify controller uninstall on an independent lab",
+                       "卸载测试环境中的控制器并检查数据保留"):
+            with self.subTest(phrase=phrase):
+                result, code = query(phrase, compact=True)
+                self.assertEqual(code, 0)
+                self.assertEqual([a["id"] for a in result["assets"]],
+                                 ["knowledge.maintenance", "skill.box-development",
+                                  "skill.verification"])
+        for phrase in ("卸载普通软件", "卸载验收 其他项目",
+                       "uninstall acceptance for another repository",
+                       "退休验收", "uninstall a photo editor"):
+            with self.subTest(phrase=phrase):
+                # An unrelated query may have ordinary lexical hits, but
+                # must not activate the installed-maintenance route.
+                self.assertNotIn("knowledge.maintenance", context.route_scores(phrase))
+                self.assertNotIn("skill.bdh-optimize",
+                                 [a["id"] for a in query(phrase)[0]["assets"]])
+
     def test_compact_keeps_order_and_paths(self):
         full = query("CI failure")[0]
         compact = query("CI failure", compact=True)[0]

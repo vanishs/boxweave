@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"net/http"
@@ -51,9 +52,14 @@ func nativePeerFreshQuarantineReadPolicy(ctx context.Context, c incus.InstanceSe
 	}
 	pr, _, err := own.GetProject(r.Project)
 	if err != nil || pr == nil || pr.Name != r.Project || !scopedProjectScopeMatches(pr.Config, r.Bridge) ||
-		(reviewed == nil && !reflect.DeepEqual(pr.Writable(), nativePrepareProject(pr.Writable()))) ||
+		(reviewed == nil && !reflect.DeepEqual(pr.Writable(), operationalProject(pr.Writable()))) ||
 		(reviewed != nil && !reflect.DeepEqual(pr.Writable(), *reviewed)) {
 		return nil, nil, nil, errors.New("scoped restricted project changed")
+	}
+	if hostshares.Enabled(pr.Config) {
+		if err = hostshares.VerifyNamespace(); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	pf, _, err := own.GetProfile("default")
 	u, ue := user.Lookup("boxweave")
@@ -89,7 +95,10 @@ func nativePeerFreshQuarantineReadPolicy(ctx context.Context, c incus.InstanceSe
 	return pf, pr, nw, nil
 }
 
-func nativePeerFreshQuarantineSetup(ctx context.Context) error {
+func nativePeerFreshQuarantineSetup(ctx context.Context, sharesDefault string) error {
+	if sharesDefault != freshSharesDefaultContract {
+		return errors.New("SHARES_FRESH_REVIEW_CONTRACT_UNVERIFIED")
+	}
 	r, plan, err := nativePeerFreshVerifiedPlan()
 	if err != nil {
 		return err
@@ -146,27 +155,33 @@ func nativePeerFreshQuarantineSetup(ctx context.Context) error {
 		return errors.New("quarantine original drifted; preserve UNKNOWN")
 	}
 	preimage := scopedRetirementPreimage{
-		Schema: 1, Origin: r,
+		Schema: 2, Origin: r,
 		BeforeProject: pr.Writable(), BeforeProfile: pf.Writable(),
-		AfterProject: nativePrepareProject(pr.Writable()), AfterProfile: desired,
+		AfterProject: freshSharesProject(pr.Writable()), AfterProfile: desired,
 		Bridge: nw.Writable(), Quarantine: acl,
 	}
 	if err = scopedRetirementPreimageWrite(d, preimage); err != nil {
 		return err
 	}
+	if err = hostshares.PrepareFreshInstallNamespace(); err != nil {
+		return err
+	}
 	if err = c.CreateNetworkACL(acl); err != nil {
 		return err
 	}
-	if err = own.UpdateProject(r.Project, nativePrepareProject(pr.Writable()), pt); err != nil {
+	if err = own.UpdateProject(r.Project, preimage.AfterProject, pt); err != nil {
 		return err
 	}
 	if err = own.UpdateProfile("default", desired, ft); err != nil {
 		return err
 	}
 	for i := 0; i < 2; i++ {
-		_, _, currentBridge, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+		_, currentProject, currentBridge, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 		if err != nil {
 			return err
+		}
+		if !reflect.DeepEqual(currentProject.Writable(), preimage.AfterProject) {
+			return errors.New("SHARES_FRESH_PROJECT_POSTSTATE_UNVERIFIED")
 		}
 		owned, _, err := nativeScopedInstances(c, r.Project, currentBridge)
 		if err != nil || len(owned) != 0 || nativePeerBridgeConsumersOwned(currentBridge.UsedBy, r.Project, nil) != nil {
@@ -184,7 +199,11 @@ func nativePeerFreshQuarantineSetup(ctx context.Context) error {
 }
 
 func nativePeerFreshQuarantineReceipt(r nativePeerFreshJournalRecord) error {
-	d, err := nativePeerFreshJournalOpenAt(nativePeerFreshJournalDir, 0)
+	return nativePeerFreshQuarantineReceiptAt(nativePeerFreshJournalDir, r)
+}
+
+func nativePeerFreshQuarantineReceiptAt(dir string, r nativePeerFreshJournalRecord) error {
+	d, err := nativePeerFreshJournalOpenAt(dir, 0)
 	if err != nil {
 		return err
 	}

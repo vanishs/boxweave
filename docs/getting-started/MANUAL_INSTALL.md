@@ -51,11 +51,21 @@ sudo incus list --all-projects
 sudo test -S /var/lib/incus/unix.socket.user
 ```
 
-The BoxWeave service identity must be nonroot and confined to its own Incus per-user Project. If absent, create the dedicated account on an approved host:
+The BoxWeave service identity must be nonroot and confined to its own Incus per-user Project. On a new Layout v2 host, prepare the trusted root and dedicated account below. If the old root or account already exists, do not change its ownership or HOME by hand; use the matching reviewed version transition. The common root is root-owned 0755; maintenance/upgrade directories are root-owned 0711, with private receipts. The service-owned state, HOME and delivery subdirectories are private. The installer creates state and delivery as part of the reviewed fresh setup:
 
 ```sh
 getent group incus
-getent passwd boxweave || sudo useradd --create-home --gid incus --shell /usr/sbin/nologin boxweave
+# For a truly new Layout v2 host only; do not run against a v1 install.
+(
+  set -eu
+  sudo test ! -e /var/lib/boxweave
+  sudo test ! -L /var/lib/boxweave
+  ! getent passwd boxweave
+  sudo mkdir -m 0755 /var/lib/boxweave
+  sudo mkdir -m 0711 /var/lib/boxweave/maintenance /var/lib/boxweave/upgrade
+  sudo useradd --create-home --home-dir /var/lib/boxweave/home --gid incus --shell /usr/sbin/nologin boxweave
+  sudo chmod 0700 /var/lib/boxweave/home
+)
 id boxweave
 PROJECT="user-$(id -u boxweave)"
 sudo runuser -u boxweave -- incus project list
@@ -267,6 +277,19 @@ reviewed owned resources and archives the original evidence; it is not
 non-destructive controller-only removal. Follow its separate plan and
 approval, not a force-unlock or an ordinary fresh installation.
 
+With default Host Shares enabled, an exceptional offline archive additionally
+requires the scoped Root lifecycle service to be stopped before the final
+read-only review. This preserves exact original SQLite file fingerprints
+while archiving. Stop only the Controller and its lifecycle service through
+their normal service lifecycle; leave Incus and its guard running. Review
+the exact stopped scope again before approval. The ordinary settled offline
+drain plan does not require stopping the lifecycle service merely to freeze
+SQLite's transient SHM index. Under exceptional archive approval, the
+owned view is withdrawn only after exact native absence is proved; an
+interrupted withdrawal resumes verification without replaying native Delete.
+Operator-owned input directories are retained.
+
+
 Interactive retirement reviews default to a compact summary; use the same read-only plan with `--details` for the full exact JSON, or `--summary` for compact redirected output. Redirected output retains full JSON by default. Review the exact plan and enter the displayed confirmation only if you intend to retire this controller. The controller and its scoped Root lifecycle service stop, original evidence is archived privately, the original native Project/Profile is restored, the owned quarantine ACL and exact guard are removed, and the owned controller files are retired. Incus, its bridge and unrelated native resources are retained. Never delete the original journal or bypass the guard manually.
 
 On v1.2.0 and matching later builds containing #255, full and resume plans (including offline variants) expose an additive `snapshot_sha256` and `snapshot_action` binding the exact current local review, host and Project. A machine can compare a previously observed digest with the same read-only plan using `--expect-snapshot-sha256` and explicit `--project`; a mismatch refuses and prints the current review. The matching terminal action accepts the same optional freshness check before asking for independent local approval. The snapshot check alone is not approval or an access token. The original immutable review digest and durable receipt are unchanged. Resume requires the current snapshot, not the original plan's digest. Missing terminal is reported as OPERATOR_TERMINAL_REQUIRED, not a failed native retirement. Historical wrappers may not advertise these fields/flag.
@@ -401,6 +424,24 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
+**Filesystem Layout v2 (newer source contract):** the only supported
+cross-layout transition is the reviewed forward migration from the exact
+published v1.6.0 Layout v1 binary to the first compatible Layout v2 release.
+Use the matching target wrapper/binary and exact review; earlier Layout v1
+releases and Layout v2 -> v1 downgrade are refused. Do not manually move
+the SQLite database, switch HOME, or replace the maintenance fence.
+The original SQLite and native identities are preserved by the accepted
+forward route. Filesystem migration is not a generic schema upgrade or
+rollback promise; see the [Layout v2 acceptance record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
+
+For the Layout v2 source contract, Host Shares is available by default for
+new Boxes after a fresh install or the supported exact v1.6.0 Forward.
+The upgrade preserves existing Box devices and does not retrofit them.
+There is no separate enable transaction. See [Host Shares](HOST_SHARES.md)
+for operator publication, read-only behavior, supported mounts, diagnostics,
+and retention across deletion and uninstall. The feature must be used with
+the matching release; the current stable release may not include it yet.
+
 A recovery-capable target can review a narrowly scoped forward upgrade with
 one retained pre-lifecycle UNKNOWN Create, if the original native instance,
 root volume, leases, references and lifecycle/discard journals are independently
@@ -489,36 +530,14 @@ Resume requires the exact original review and protected staged candidate (or the
 
 #### Explicit reviewed schema downgrade
 
-A Schema 9 installation can explicitly review the exact published v1.4.0
-Schema 8 reader (verified release identity and architecture digest). This is
-not a generic older-version compatibility promise. If typed UNKNOWN history,
-closure records, or other history cannot be represented without loss, the
-reverse migration refuses; it never deletes that evidence to enable a downgrade.
-
-Use the verified **installed source release's** updated wrapper, not the old
-target release's wrapper. The source coordinator owns the reverse migration:
-
-```sh
-sudo sh install.sh --downgrade --plan --version v1.4.0
-sudo sh install.sh --downgrade --apply --version v1.4.0 --project "$PROJECT" \
-  --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
-```
-
-Set the project and review variables from that exact downgrade plan. The
-ordinary upgrade flag does not authorize reverse migration. The reverse route
-preserves existing native Project configuration, historical records, claims,
-and credentials. It does not intentionally restart guests or reverse native
-Project policy.
-
-If interrupted, preserve the original staged bytes, receipt, and source
-coordinator. Use the same updated wrapper's `--upgrade-status` and
-`--upgrade-resume` with the original review identity. After the cold target
-is verified, the admission fence is atomically moved to a separate handoff
-record; the exact source coordinator is retained until the old target's
-startup is verified. Resume after that boundary completes startup without
-replaying migration. The historical handoff is not an active fence after
-completion. Do not erase it or start a fresh installation to recover an
-interrupted transaction.
+The existing reviewed SQLite schema downgrade implementation and source
+tests are retained. It is not a filesystem downgrade. The historical
+Schema 9 -> 8 route to exact published v1.4.0 applied to compatible Layout
+v1 installations; consult the matching historical release's documentation
+for that contract. A Layout v2 installation cannot downgrade to that Layout
+v1 reader or to v1.6.0. The current review rejects an incompatible layout
+before staging or mutation. No supported cross-layout reverse path or
+automatic rollback is provided.
 
 #### Advanced local CLI
 
@@ -543,7 +562,7 @@ RC21-to-1.0.0 forward upgrade has passed on the exact accepted isolated amd64 L1
 ### Private Artifact delivery directory
 
 Normal fresh activation and supported forward upgrade provision
-/var/lib/boxweave-delivery, mode 0700 and owned by the dedicated service
+/var/lib/boxweave/delivery, mode 0700 and owned by the dedicated service
 identity. Existing compatible directories and their contents are
 preserved; conflicting ownership, modes or aliases are refused.
 Use the verified target candidate as the forward coordinator (the normal installer wrapper does this). An older installed coordinator may not recognize the target's new migration requirements. A forward review from the exact legacy canonical controller unit includes

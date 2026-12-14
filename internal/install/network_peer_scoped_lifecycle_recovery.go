@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"net/http"
 	"reflect"
 
@@ -81,6 +82,9 @@ func nativeScopedLifecycleRecover(ctx context.Context, db *state.Store, id, acti
 			if _, _, e = c.GetNetworkACL(rec.Binding.ACL); !api.StatusErrorCheck(e, http.StatusNotFound) {
 				return zero, errors.New("scoped Delete ACL absence unverified")
 			}
+			if e = hostshares.VerifyRetired(rec.UUID); e != nil {
+				return zero, e
+			}
 			if e = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", rec.UUID); e != nil {
 				return zero, e
 			}
@@ -133,6 +137,9 @@ func nativeScopedCompletedCreateRead(ctx context.Context, c incus.InstanceServer
 	}
 	if e = nativeScopedCreateShapeCheck(inst, p, rec.Binding.ACL, rec.BootAutostart, rec.Internet, rec.Start); e != nil {
 		return e
+	}
+	if has, err := hostshares.InstanceShape(inst); err != nil || has != rec.Shares {
+		return errors.New("SHARES_CREATE_RECOVERY_UNVERIFIED")
 	}
 	want, e := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: rec.Binding.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: rec.UUID, IPv4: rec.Binding.IPv4, IPv6: rec.Binding.IPv6})
 	if e != nil {

@@ -1,10 +1,13 @@
 package install
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"golang.org/x/sys/unix"
 )
 
@@ -71,5 +74,24 @@ func TestH1AMaintenanceAdapter(t *testing.T) {
 func TestH1AMaintenanceConfigStates(t *testing.T) {
 	if maintenanceConfig("after", "before", "after") != "AFTER" || maintenanceConfig("before", "before", "after") != "BEFORE" || maintenanceConfig("different", "before", "after") != "DRIFT" {
 		t.Fatal("preimage classification")
+	}
+}
+
+func TestMaintenanceSharesExpectedEndpoint(t *testing.T) {
+	before := api.ProjectPut{Config: api.ConfigMap{"restricted": "true", "features.networks": "false", "restricted.networks.access": "incusbr-1001"}}
+	legacy := nativePrepareProject(before)
+	shares := freshSharesProject(before)
+	i := MaintenanceInstallation{Mode: "SCOPED_V2", beforeProject: before, afterProject: legacy}
+	called := false
+	verify := func() error { called = true; return nil }
+	if got := maintenanceProjectConfig(shares, i, hostlayout.LayoutV2, verify); got != "DRIFT" || called {
+		t.Fatal("unrecorded live Shares grant adopted", got, called)
+	}
+	i.afterProject = shares
+	if got := maintenanceProjectConfig(shares, i, hostlayout.LayoutV2, verify); got != "AFTER" || !called {
+		t.Fatal("recorded Shares grant refused", got, called)
+	}
+	if got := maintenanceProjectConfig(shares, i, hostlayout.LayoutV2, func() error { return errors.New("missing namespace") }); got != "UNVERIFIED" {
+		t.Fatal("missing namespace reported verified", got)
 	}
 }

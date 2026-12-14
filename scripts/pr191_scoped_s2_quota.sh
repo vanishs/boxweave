@@ -17,7 +17,7 @@ test "$(sha256sum "$work/candidate-a" | cut -d' ' -f1)" = "$sha"
 test "$(sudo sha256sum /usr/local/bin/boxweave | cut -d' ' -f1)" = "$sha"
 sudo systemctl is-active --quiet boxweave.service boxweave-scoped-lifecycle.service boxweave-scoped-guard.service
 runtime="$(sudo systemctl show boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service incus.service -p ActiveEnterTimestampMonotonic -p MainPID)"
-mcp_quota_db=/var/lib/boxweave/ledger.sqlite
+mcp_quota_db=/var/lib/boxweave/state/ledger.sqlite
 sudo python3 - "$mcp_quota_db" <<'CHECK'
 import sqlite3,sys
 with sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True) as c:

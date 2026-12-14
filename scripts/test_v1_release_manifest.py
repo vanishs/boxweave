@@ -272,13 +272,15 @@ class ReleaseTests(unittest.TestCase):
         def output(argv, **kwargs):
             if argv[:5] == ["runuser", "-u", "boxweave", "--", "env"]:
                 self.assertEqual(argv[5:13], ["-u", "INCUS_CONF", "-u", "INCUS_CONFIG_DIR",
-                                                "-u", "XDG_CONFIG_HOME", "HOME=/home/boxweave",
-                                                "XDG_CONFIG_HOME=/home/boxweave/.config"])
+                                                "-u", "XDG_CONFIG_HOME", "HOME=/var/lib/boxweave/home",
+                                                "XDG_CONFIG_HOME=/var/lib/boxweave/home/.config"])
                 self.assertEqual(argv[13:], [str(fake_path("/usr/local/bin/boxweave")),
                                               "doctor", "-project", target["project"]])
                 action = argv[14]
             else:
                 action = argv[1] if argv[0] != "runuser" else argv[5]
+            if action == "build-info":
+                return json.dumps({"filesystem_layout": 2})
             calls.append(action)
             if action == "native-scoped-fresh-plan":
                 if missing_reader or (reader_drift and calls.count(action) > 1):
@@ -324,7 +326,14 @@ class ReleaseTests(unittest.TestCase):
         ns["SCOPED_PATHS"] = tuple(self.dir / ("scope-" + str(i))
                                    for i, _ in enumerate(ns["SCOPED_PATHS"]))
         ns["STATE_DIR"] = self.dir / "isolated-state"
+        ns["INSTALLED_BINARY"] = fake_path("/usr/local/bin/boxweave")
+        ns["INSTALLED_UNIT"] = fake_path("/etc/systemd/system/boxweave.service")
+        ns["FORWARD_RECEIPT"] = self.dir / "isolated-forward-receipt"
+        ns["FORWARD_STAGED"] = self.dir / "isolated-forward-staged"
+        ns["DOWNGRADE_COORDINATOR"] = self.dir / "isolated-downgrade-source"
+
         ns["retirement_reader_preflight"] = reader_preflight
+        ns["require_layout_v2"] = mock.Mock()
         ns["Path"] = fake_path
         (self.dir / "isolated-machine-id").write_text("fixture-machine")
         ns["current_host_digest"] = lambda: "e" * 64

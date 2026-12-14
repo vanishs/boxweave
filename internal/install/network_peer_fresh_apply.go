@@ -12,12 +12,13 @@ type NativePeerFreshGuardReview struct {
 	Mode, HostSHA256, Project, Bridge, NativeSHA256, GuardSHA256, ReviewSHA256 string
 	IPv4CIDR, IPv6CIDR                                                         string
 	IncusVersion, StoragePool, StorageDriver                                   string
+	SharesDefault                                                              string `json:",omitempty"`
 }
 
 func nativePeerFreshGuardReviewFrom(host string, e nativePeerFreshEvidence) NativePeerFreshGuardReview {
 	r := NativePeerFreshGuardReview{Mode: nativePeerFreshMode, HostSHA256: host, Project: e.Project, Bridge: e.Bridge,
 		NativeSHA256: e.NativeSHA256, GuardSHA256: e.Guard.DigestSHA256, IPv4CIDR: e.IPv4CIDR, IPv6CIDR: e.IPv6CIDR,
-		IncusVersion: e.IncusVersion, StoragePool: e.StoragePool, StorageDriver: e.StorageDriver}
+		IncusVersion: e.IncusVersion, StoragePool: e.StoragePool, StorageDriver: e.StorageDriver, SharesDefault: freshSharesDefaultContract}
 	r.ReviewSHA256 = nativePrepareStateDigest("fresh-guard-review-v2", r)
 	return r
 }
@@ -94,12 +95,16 @@ func nativePeerFreshPlanFromRecord(r nativePeerFreshJournalRecord) (NativePeerGu
 // the no-grant initial policy is supported. A conflicting table is never
 // flushed or adopted.
 func nativePeerFreshVerifiedPlan() (nativePeerFreshJournalRecord, NativePeerGuardPlan, error) {
+	return nativePeerFreshVerifiedPlanAt(nativePeerFreshJournalDir)
+}
+
+func nativePeerFreshVerifiedPlanAt(dir string) (nativePeerFreshJournalRecord, NativePeerGuardPlan, error) {
 	var r nativePeerFreshJournalRecord
 	var p NativePeerGuardPlan
 	if os.Geteuid() != 0 {
 		return r, p, errors.New("fresh guard requires local root")
 	}
-	d, err := nativePeerFreshJournalOpenAt(nativePeerFreshJournalDir, 0)
+	d, err := nativePeerFreshJournalOpenAt(dir, 0)
 	if err != nil {
 		return r, p, err
 	}
@@ -108,7 +113,7 @@ func nativePeerFreshVerifiedPlan() (nativePeerFreshJournalRecord, NativePeerGuar
 	if err != nil {
 		return r, p, err
 	}
-	if err = nativePeerFreshJournalVerifiedAt(nativePeerFreshJournalDir, 0, r); err != nil {
+	if err = nativePeerFreshJournalVerifiedAt(dir, 0, r); err != nil {
 		return r, p, err
 	}
 	h, err := migrationHostDigest()
@@ -145,14 +150,18 @@ func nativePeerFreshGuardRestorePlan(ctx context.Context, p NativePeerGuardPlan)
 }
 
 func nativePeerFreshGuardCurrent(ctx context.Context, project, bridge string) (nativePeerFreshJournalRecord, error) {
-	r, p, err := nativePeerFreshVerifiedPlan()
+	return nativePeerFreshGuardCurrentAt(ctx, nativePeerFreshJournalDir, project, bridge)
+}
+
+func nativePeerFreshGuardCurrentAt(ctx context.Context, dir, project, bridge string) (nativePeerFreshJournalRecord, error) {
+	r, p, err := nativePeerFreshVerifiedPlanAt(dir)
 	if err != nil {
 		return r, err
 	}
 	if r.Project != project || r.Bridge != bridge {
 		return r, errors.New("fresh guard scope changed")
 	}
-	current, _, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, p, "")
+	current, _, err := scopedPeerBootCurrentContext(ctx, dir, 0, r, p, "")
 	if err != nil {
 		return r, err
 	}

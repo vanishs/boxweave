@@ -66,6 +66,9 @@ func Summarize(r Report, uid int) *OperatorSummary {
 			o.Next = append(o.Next, "Inspect controller_protection reason and installed configuration locally; do not overwrite unverified policy.")
 		}
 	}
+	if r.SharesObservation != nil && r.SharesObservation.State == "UNVERIFIED" && uid == 0 {
+		o.Next = append(o.Next, "Inspect sudo boxweave shares-status -project "+r.Scope+" and the Root lifecycle journal. Do not edit native disk devices or remove Host inputs to repair Shares.")
+	}
 	if r.ProjectPolicy != nil && r.ProjectPolicy.Repairable {
 		o.Next = append(o.Next, "Review exact current Project drift: sudo boxweave recover --project-repair --plan; use --guided for explicit approval.")
 	}

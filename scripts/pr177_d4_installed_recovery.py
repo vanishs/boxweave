@@ -23,7 +23,7 @@ from pr188_h4a_installed import busy, unknown
 from pr178_n4_native import guest, SERVER, UDP
 from pr178_n2_scoped_lifecycle import binding
 
-DB = "file:/var/lib/boxweave/ledger.sqlite?mode=ro"
+DB = "file:/var/lib/boxweave/state/ledger.sqlite?mode=ro"
 BIN = "/usr/local/bin/boxweave"
 CTL = "boxweave.service"
 HELPER = "boxweave-scoped-lifecycle.service"
@@ -64,7 +64,7 @@ def db_state(original):
 def journal(original, mode):
     if mode=="LEGACY":
         return []
-    root=Path("/var/lib/boxweave-scoped-peer-v2")/("peer-"+original)
+    root=Path("/var/lib/boxweave/scoped")/("peer-"+original)
     return [(x.name,hashlib.sha256(x.read_bytes()).hexdigest()) for x in sorted(root.iterdir())]
 
 def recheck_original(client, original, state, native_id):

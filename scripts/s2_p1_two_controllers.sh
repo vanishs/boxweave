@@ -24,7 +24,7 @@ test "$peer_project" != "$project"
 
 actor_a() {
   sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
-    HOME=/home/boxweave XDG_CONFIG_HOME=/home/boxweave/.config "$@"
+    HOME=/var/lib/boxweave/home XDG_CONFIG_HOME=/var/lib/boxweave/home/.config "$@"
 }
 actor_b() {
   sudo runuser -u "$peer_user" -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \

@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"syscall"
+
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // VerifyLocalArtifactExportIdentity checks only the fixed installed identity
@@ -13,7 +15,7 @@ import (
 // of authority, and does not access or modify the protected Root journal.
 func VerifyLocalArtifactExportIdentity(project, version, commit string) error {
 	p := Plan{
-		User: "boxweave", StateDir: "/var/lib/boxweave", BinaryPath: "/usr/local/bin/boxweave",
+		User: "boxweave", StateDir: hostlayout.V2StateDir, BinaryPath: "/usr/local/bin/boxweave",
 		UnitPath: "/etc/systemd/system/boxweave.service", Socket: "/var/lib/incus/unix.socket.user",
 		Project: project, Version: version,
 	}

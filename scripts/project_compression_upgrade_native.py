@@ -12,6 +12,7 @@ import sys
 
 from mcp_testkit import LoopbackMCP, token_from_receipt, token_receipt_id
 from n2_installed_lifecycle import op, tty_run
+from layout_v1_rejection import verify_legacy_refusal
 
 assert os.environ.get("GITHUB_ACTIONS") == "true"
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -178,120 +179,27 @@ if mode == "interception-upgrade":
     run("rm", "--", old_target)
     print("PROJECT_HISTORICAL_PUBLISHED_V130_REFUSAL_REPRODUCED=PASS", flush=True)
 
-# The current coordinator (E3c) incorporates the exact Project change in
-# the forward review, then applies it under the original maintenance fence.
-# The old published v1.3.0 refusal above remains an independent historical
-# witness, but the current wrapper must no longer demand offline repair.
-wrapper = ["sudo", "sh", "install.sh", "--upgrade", "--project", project,
-           "--local-binary", candidate, "--sha256", target_sha]
-common = ["-project", project, "-source-binary", candidate, "-expect-sha256", target_sha]
-before_pid = pid("boxweave.service")
-manifest_before = sha("/var/lib/boxweave/install-manifest.json")
-planned = cli(candidate, "upgrade-plan", *common)
-assert planned["ready"] and planned["blockers"] == [] and planned["transition"] == "FORWARD", planned
-assert planned["source"]["sha256"] == stable_sha and planned["target"]["sha256"] == target_sha
-assert planned["owned_boxes"] == len(fixtures) and planned["pending_originals"] == 0
-evolution = planned["project_evolution"]
-defaults = {backup_key: "zstd"}
-if mode == "interception-upgrade":
-    defaults[image_key] = "zstd"
-    defaults[interception_key] = "allow"
-changes = evolution["changes"]
-assert len(changes) == len(defaults)
-assert all(row["repairable"] and not row["present"] and row["actual"] == "" for row in changes)
-assert {row["key"]: row["expected"] for row in changes} == defaults
-assert all(re.fullmatch(r"[a-f0-9]{64}", evolution[key]) for key in ("source_sha256", "target_sha256"))
-assert evolution["source_sha256"] != evolution["target_sha256"]
-review_sha = planned["review_sha256"]
-assert re.fullmatch(r"[a-f0-9]{64}", review_sha)
-preview = subprocess.check_output([*wrapper, "--plan"], text=True, timeout=320)
-assert "upgrade_review_sha256=" + review_sha in preview.splitlines()
-hosts = re.findall(r"(?m)^host_machine_id_sha256=([a-f0-9]{64})$", preview)
-assert len(hosts) == 1
-assert "PLAN_ONLY: no persistent host changes" in preview
-
-
-def unchanged_source():
-    assert native() == old and native_instances() == native_before
-    assert sha(installed) == stable_sha and pid("boxweave.service") == before_pid
-    assert sha("/var/lib/boxweave/install-manifest.json") == manifest_before
-    assert run("systemctl", "is-active", "boxweave.service") == "active"
-
-
-unchanged_source()
-print("PROJECT_HISTORICAL_WRAPPER_PLAN_NO_EFFECT=PASS", flush=True)
-
-# The negative checks exercise the real integrated review, not the
-# superseded separate cold-preparation route. Refuse stale authorization
-# at both wrapper and coordinator boundaries without changing source state.
-stale = subprocess.run([*wrapper, "--apply", "--confirm-host-sha256", hosts[0],
-                        "--upgrade-review-sha256", "0"*64], text=True,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=320, check=False)
-assert stale.returncode != 0 and "UPGRADE_REVIEW_CHANGED_OR_BLOCKED" in stale.stdout, stale.stdout
-unchanged_source()
-stale = subprocess.run(["sudo", candidate, "upgrade-apply", *common,
-                        "-upgrade-review-sha256", "0"*64, "-approve-local"], text=True,
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=320, check=False)
-assert stale.returncode != 0
-unchanged_source()
-print("PROJECT_HISTORICAL_STALE_EVOLUTION_NO_EFFECT=PASS", flush=True)
-
-expected = copy(old)
-expected["project"]["config"].update(defaults)
-target_version = cli(candidate, "build-info")["version"]
-if mode == "interception-upgrade":
-    tty_run([*wrapper, "--interactive"],
-            [(b"to approve this exact plan:", "NO")], expected_exit=1)
-    unchanged_source()
-    print("PROJECT_HISTORICAL_DECLINED_EVOLUTION_SOURCE_UNCHANGED=PASS", flush=True)
-tty_run([*wrapper, "--interactive"],
-        [(b"to approve this exact plan:", "UPGRADE "+project+" TO "+target_version)])
-assert sha(installed) == target_sha and native() == expected
-assert native_instances() == native_before
-print("PROJECT_HISTORICAL_WRAPPER_INTERACTIVE_UPGRADE=PASS", flush=True)
+# Older source releases are outside the new filesystem route. Verify
+# refusal through the real candidate and wrapper without changing native
+# defaults, live identities, the original controller or guest data.
+verify_legacy_refusal(candidate, target_sha, project)
+assert native() == old and native_instances() == native_before and sha(installed) == stable_sha
+assert run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic", "--value") == guard_epoch
+assert pid("incus.service") == incus_pid
 if fixtures:
     with LoopbackMCP(token=actor, allow_mutations=True, timeout=60) as m:
-        target_status = m.host_status()
-        assert target_status["ready"] and target_status["binary_sha256"] == target_sha
+        assert m.host_status()["binary_sha256"] == stable_sha
         for original in originals:
             recovered = m.operation_get(original["operation_id"])
             for field in ("operation_id", "state", "native_operation_id", "box_uuid"):
                 assert recovered.get(field) == original.get(field), field
         assert m.call("box_file_read", dict(mode="text", box_id=running, path=marker_path)).structured["text"] == marker
-    print("PROJECT_HISTORICAL_OWNED_DATA_RECEIPT_AND_CLIENT_CONTINUITY=PASS", flush=True)
-assert run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic", "--value") == guard_epoch
-assert pid("incus.service") == incus_pid
-assert "HEALTHY_OBSERVED" in json.dumps(cli(installed, "doctor", "--summary"))
-assert cli(installed, "recover", "--project-repair", "--plan",
-           "-project", project)["state"] == "MATCH"
-before_pid = pid("boxweave.service")
-manifest_sha = sha("/var/lib/boxweave/install-manifest.json")
-noop = cli(candidate, "upgrade-plan", *common)
-assert noop["ready"] and noop["transition"] == "EXACT_NOOP"
-result = cli(candidate, "upgrade-apply", *common, "-upgrade-review-sha256",
-             noop["review_sha256"], "-approve-local")
-assert result["phase"] == "EXACT_NOOP", result
-assert native() == expected and pid("boxweave.service") == before_pid
-assert sha("/var/lib/boxweave/install-manifest.json") == manifest_sha
-print("PROJECT_COMPRESSION_HISTORICAL_UPGRADE=PASS", flush=True)
-print("PROJECT_INTERCEPTION_HISTORICAL_" + ("DEFAULT" if mode == "interception-upgrade" else "EXPLICIT_BLOCK") + "=PASS", flush=True)
-
-if fixtures:
-    with LoopbackMCP(token=actor, allow_mutations=True, timeout=60) as m:
+        print("PROJECT_HISTORICAL_REFUSAL_OWNED_DATA_CONTINUITY=PASS", flush=True)
         op(m, "box_stop", dict(box_id=running), "historical-clean-stop")
         for name, uuid in fixtures.items():
             op(m, "box_delete", dict(box_id=uuid), name+"-delete")
     run("runuser", "-u", "boxweave", "--", installed, "token-revoke", "-project", project,
         "-id", token_receipt_id(receipt))
     receipt.unlink()
-
-retire = json.loads(run("sh", "uninstall.sh", "--scoped", "--plan", "--project", project))
-assert retire["ready"] and retire["mode"] == "SCOPED_PEER_FRESH_V2", retire
-tty_run(["sudo", "sh", "uninstall.sh", "--scoped", "--full", "--project", project],
-        [(("Type REMOVE SCOPED "+project).encode(), "REMOVE SCOPED "+project)])
-assert native() == before and not Path(installed).exists()
-assert run("systemctl", "is-active", "incus.service") == "active"
 assert run("incus", "list", "--all-projects", "--format", "csv", "-c", "n") == ""
-run("rm", "--", candidate)
-run("rmdir", str(protected))
-print("PROJECT_COMPRESSION_HISTORICAL_RETIREMENT=PASS", flush=True)
+print("PROJECT_HISTORICAL_LAYOUT_REFUSAL=PASS", flush=True)

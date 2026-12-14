@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vanishs/boxweave/internal/diagnostic"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/install"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/recovery"
@@ -61,7 +62,7 @@ func recoverPlanCLI(args []string) error {
 	plan := f.Bool("plan", false, "read-only issue-bound recovery plan")
 	id := f.String("issue", "", "exact current Doctor issue ID")
 	project := f.String("project", "", "exact confined project")
-	db := f.String("db", "/var/lib/boxweave/ledger.sqlite", "protected local SQLite path")
+	db := f.String("db", hostlayout.V2Ledger, "protected local SQLite path")
 	socket := f.String("incus-socket", "/var/lib/incus/unix.socket.user", "restricted Incus socket")
 	service := f.String("service-user", "boxweave", "dedicated service account")
 	if e := f.Parse(args); e != nil {
@@ -144,7 +145,7 @@ func recoverPlanWorker() error {
 	if e = dec.Decode(&extra); e != io.EOF {
 		return state.ErrInvalid
 	}
-	a := doctorArgs{DB: "/var/lib/boxweave/ledger.sqlite", Socket: "/var/lib/incus/unix.socket.user", Project: "user-" + strconv.Itoa(os.Geteuid()), ServiceUser: "boxweave"}
+	a := doctorArgs{DB: hostlayout.V2Ledger, Socket: "/var/lib/incus/unix.socket.user", Project: "user-" + strconv.Itoa(os.Geteuid()), ServiceUser: "boxweave"}
 	uid, _, e := install.ServiceIdentity(doctorInstallPlan(a))
 	if e != nil || uid != os.Geteuid() || q.Project != a.Project || q.Mode != "SCOPED_V2" {
 		return state.ErrInvalid
@@ -161,7 +162,7 @@ func recoverPlanWorker() error {
 func restrictedPlanWitness(ctx context.Context, a doctorArgs, q planWorkerRequest) (recovery.PlanWitness, error) {
 	var out recovery.PlanWitness
 	// A candidate observation never delegates arbitrary DB/socket/project.
-	if a.DB != "/var/lib/boxweave/ledger.sqlite" || a.Socket != "/var/lib/incus/unix.socket.user" || a.ServiceUser != "boxweave" {
+	if a.DB != hostlayout.V2Ledger || a.Socket != "/var/lib/incus/unix.socket.user" || a.ServiceUser != "boxweave" {
 		return out, state.ErrInvalid
 	}
 	if os.Geteuid() != 0 {
@@ -193,7 +194,7 @@ func restrictedPlanWitness(ctx context.Context, a doctorArgs, q planWorkerReques
 	cmd := exec.CommandContext(ctx, "/proc/self/exe", "recover-plan-worker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: recoveryGroups(uint32(gid), uint32(ig))}}
 	cmd.ExtraFiles = []*os.File{child}
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/home/boxweave", "XDG_CONFIG_HOME=/home/boxweave/.config", "LANG=C"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + hostlayout.V2HomeDir, "XDG_CONFIG_HOME=" + hostlayout.V2HomeConfig, "LANG=C"}
 	stdout, e := cmd.StdoutPipe()
 	if e != nil {
 		return out, e

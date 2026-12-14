@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
 )
@@ -17,8 +18,8 @@ import (
 // Its existence is intentionally permanent until a separately reviewed
 // recovery/archive contract exists. Neither MCP nor a service worker can
 // delete, replace, or replay this intent.
-const nativePeerConntrackJournalPath = "/var/lib/boxweave-native-peer-conntrack-v1.json"
-const nativePeerConntrackLockPath = "/var/lib/boxweave-native-peer-conntrack-v1.lock"
+const nativePeerConntrackJournalPath = hostlayout.V2NativePeerConntrackJournal
+const nativePeerConntrackLockPath = hostlayout.V2NativePeerConntrackLock
 
 type NativePeerConntrackJournalReceipt struct {
 	Status                 string `json:"status"`

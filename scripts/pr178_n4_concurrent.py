@@ -36,7 +36,7 @@ def probe(p,tag,want):
     assert p.stdout.readline().strip()==want,(tag,want)
 
 def main(project,receipt):
-    with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+    with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
         ids=dict(db.execute("SELECT name,uuid FROM owned_boxes WHERE state='OWNED' AND name IN ('n4-a','n4-b','n4-c','n4-d')"))
     assert len(ids)==4
     ids={n[-1]:u for n,u in ids.items()}

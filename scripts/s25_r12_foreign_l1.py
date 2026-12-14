@@ -78,7 +78,7 @@ def scoped_pin():
     checkpoint = json.loads(Path("/root/s25-inner-checkpoint.json").read_text())
     uuid, original = checkpoint["uuid"], checkpoint["create_op"]
     assert re.fullmatch(r"[0-9a-f-]{36}", uuid) and re.fullmatch(r"[0-9a-f]{32}", original)
-    with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro", uri=True) as db:
+    with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro", uri=True) as db:
         assert db.execute("SELECT layer,box_uuid,incarnation,state FROM operations WHERE id=? AND action='box_create'",
                           (original,)).fetchall() == [(OWNED_PROJECT,uuid,uuid,"SUCCEEDED")]
         rows = db.execute("SELECT acl,bridge,ipv4,ipv6,state FROM network_bindings WHERE project=? AND box_uuid=? AND incarnation=?",
@@ -167,7 +167,7 @@ def socket_and_scope():
         assert fields[4] not in ("/var/lib/incus", "/var/lib/incus/unix.socket.user",
                                   "/var/lib/incus/unix.socket", "/run/incus", "/run/incus/unix.socket"), line
     assert Path("/var/lib/incus/unix.socket.user").is_socket()
-    assert not Path("/home/boxweave/hgcodex-0cf").exists(), "outer candidate sqlite unexpectedly exposed in child"
+    assert not Path("/var/lib/boxweave/home/hgcodex-0cf").exists(), "outer candidate sqlite unexpectedly exposed in child"
     cmd = run("runuser", "-u", "boxweave", "--", "incus", "project", "show", "default", check=False)
     assert cmd.returncode != 0, "nested nonroot service can read foreign default Project"
     assert "permission" in (cmd.stdout + cmd.stderr).lower()

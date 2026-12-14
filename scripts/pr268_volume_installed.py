@@ -142,7 +142,7 @@ def run(project, receipt, image, attachment, named_zstd):
         rejects(c, "volume_list", mode="files", volume_id="f" * 32, file={"mode": "list", "path": "/"})
         # Native local delivery is a separate durable original; check actual
         # delivered bytes and remove only this test's verified private file.
-        delivery = Path("/var/lib/boxweave-delivery") / (prefix + ".bin")
+        delivery = Path("/var/lib/boxweave/delivery") / (prefix + ".bin")
         assert not delivery.exists() and not delivery.is_symlink()
         mutate(c, "artifact_apply", "delivery", action="export_local", artifact_id=direct,
                size=direct_meta["size"], sha256=direct_meta["sha256"], delivery_filename=delivery.name)

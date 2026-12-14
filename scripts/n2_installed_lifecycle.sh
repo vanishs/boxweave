@@ -17,7 +17,7 @@ grep -q '^ID=ubuntu$' /etc/os-release
 grep -Eq '^VERSION_ID="?24\.04"?$' /etc/os-release
 test ! -e /var/lib/incus
 test ! -e /var/lib/boxweave
-test ! -e /var/lib/boxweave-native-prereq-v1.json
+test ! -e /var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json
 test ! -e /usr/local/bin/boxweave
 test ! -e /etc/systemd/system/boxweave.service
 test ! -e /etc/systemd/system/boxweave-ipv4-retirement.service
@@ -61,7 +61,7 @@ if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   CGO_ENABLED=1 go build -tags boxweave_lab -trimpath -buildvcs=false \
     -ldflags "-X main.version=1.0.0-dev.unknown-lab -X main.commit=$commit -buildid=" \
     -o "$work/candidate-a" ./cmd/boxweave
-  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-v2-schema9-unknown-forward-v1","state_schema":9,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
+  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-v2-schema9-unknown-forward-v1","state_schema":9,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
   python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
   echo PR287_P6_TAGGED_BUILD_ONLY=PASS
@@ -181,9 +181,9 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
       exit 1
     fi
     grep -Fq 'scoped fresh only: legacy installation and upgrade unsupported' "$work/legacy-refusal.log"
-    test ! -e /var/lib/boxweave
-    test ! -e /var/lib/boxweave-native-prereq-v1.json
-    test ! -e /var/lib/boxweave-scoped-peer-v2
+    test ! -e /var/lib/boxweave/state
+    test ! -e /var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json
+    test ! -e /var/lib/boxweave/scoped
     test ! -e /usr/local/bin/boxweave
     sudo incus project show "$project" > "$work/legacy-project-after"
     sudo incus profile show default --project "$project" > "$work/legacy-profile-after"
@@ -196,7 +196,7 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
   sudo sh install.sh --plan --scoped-peer-fresh --local-binary "$work/candidate-a" --sha256 "$first" > "$work/scoped-plan.txt"
   grep -Eq '^scoped_fresh_review_sha256=[a-f0-9]{64}$' "$work/scoped-plan.txt"
   grep -Fxq "project=$project" "$work/scoped-plan.txt"
-  test ! -e /var/lib/boxweave-scoped-peer-v2
+  test ! -e /var/lib/boxweave/scoped
   test ! -e /usr/local/bin/boxweave
   echo INSTALL_SCOPED_READONLY_PLAN=PASS
   host_review="$(sed -n 's/^host_machine_id_sha256=//p' "$work/scoped-plan.txt")"
@@ -207,7 +207,7 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
     exit 1
   fi
   grep -Fq "scoped fresh review digest changed" "$work/scoped-stale.log"
-  test ! -e /var/lib/boxweave-scoped-peer-v2
+  test ! -e /var/lib/boxweave/scoped
   test ! -e /usr/local/bin/boxweave
   echo INSTALL_SCOPED_STALE_PLAN_REFUSED=PASS
   python3 scripts/n2_installed_lifecycle.py tty-install-scoped "$project" "$work/candidate-a" "$first"
@@ -224,7 +224,7 @@ CHECK
     echo "scoped upgrade unexpectedly accepted" >&2
     exit 1
   fi
-  test ! -e /var/lib/boxweave-installer-backup
+  test ! -e /var/lib/boxweave/installer-backup
   if sudo sh uninstall.sh --plan --scope full --project "$project" > "$work/scoped-uninstall.log" 2>&1; then
     echo "scoped uninstall unexpectedly accepted" >&2
     exit 1
@@ -243,7 +243,7 @@ CHECK
   fi
   grep -Fq "existing installation; fresh-only request refused" "$work/scoped-upgrade.log"
   sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service
-  test ! -e /var/lib/boxweave-installer-backup
+  test ! -e /var/lib/boxweave/installer-backup
   echo INSTALL_SCOPED_WRAPPERS_REFUSE_LEGACY=PASS
   echo "N2_STAGE_END=scoped-install elapsed_s=$(($(date +%s)-phase_started))"
   echo PR178_N2_FRESH_ONLY=PASS
@@ -253,8 +253,8 @@ else
   sudo sh install.sh --plan --guided-fresh-plan --local-binary "$work/candidate-a" --sha256 "$first" > "$work/guided-plan.txt"
   grep -Fq 'GUIDED_FRESH_PLAN_ONLY:' "$work/guided-plan.txt"
   grep -Fq 'Reviewed native preparation:' "$work/guided-plan.txt"
-  test ! -e /var/lib/boxweave
-  test ! -e /var/lib/boxweave-native-prereq-v1.json
+  test ! -e /var/lib/boxweave/state
+  test ! -e /var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json
   test ! -e /usr/local/bin/boxweave
   sudo incus project show "$project" > "$work/guided-project-after"
   sudo incus profile show default --project "$project" > "$work/guided-profile-after"
@@ -705,7 +705,7 @@ sudo systemctl is-active --quiet boxweave.service
 sudo systemctl is-active --quiet boxweave-ipv4-retirement.service
 test "$(sudo sha256sum /etc/systemd/system/boxweave-ipv4-retirement.service | cut -d' ' -f1)" = "$unit_hash"
 sudo "$installed" install-commit -project "$project" -approve-local >/dev/null
-test ! -e /var/lib/boxweave-installer-backup
+test ! -e /var/lib/boxweave/installer-backup
 sudo python3 scripts/n2_installed_lifecycle.py mcp-read "$project" "$work/actor.receipt"
 echo N2_SCHEMA6_UPGRADE_ROLLBACK=PASS
 # Reproduce the historical third-party Project drift only in this clean CI VM.
@@ -731,23 +731,23 @@ fi
 grep -Fq 'NATIVE_CONFIG_DRIFT' "$work/retirement-drift.log"
 test "$(sudo systemctl show -p MainPID --value boxweave.service)" = "$pid_before"
 sudo systemctl is-active --quiet boxweave.service
-test ! -e /var/lib/boxweave-uninstall-v1-audit.json
+test ! -e /var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json
 restore_desc
 trap - EXIT
 test "$(sudo incus project get "$project" description --property)" = "$desc_before"
 echo I3_LEGACY_DRIFT_REFUSED_BEFORE_RETIREMENT=PASS
 python3 scripts/n2_installed_lifecycle.py tty-uninstall "$project"
-test ! -e /var/lib/boxweave
+test ! -e /var/lib/boxweave/state
 test ! -e /usr/local/bin/boxweave
 test ! -e /etc/systemd/system/boxweave.service
 test ! -e /etc/systemd/system/boxweave-ipv4-retirement.service
 test ! -e /run/boxweave-ipv4-retirement.sock
-test ! -e /var/lib/boxweave-native-prereq-v1.json
+test ! -e /var/lib/boxweave/maintenance/boxweave-native-prereq-v1.json
 sudo systemctl is-active --quiet incus.service
 test -z "$(sudo incus list --all-projects -c n -f csv)"
 sudo python3 - <<'PY'
 import json,pathlib
-x=json.load(open("/var/lib/boxweave-uninstall-v1-audit.json"))
+x=json.load(open("/var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json"))
 assert x["status"]=="COMPLETE",x["status"]
 result=x["result"]
 assert result["outcome"]=="COMPLETE"
@@ -759,9 +759,9 @@ rm -f "$work/actor.receipt"
 # Same Host, original Incus daemon and restricted Project retained. Erase
 # the reviewed completed Legacy archive, then install a fresh Scoped ledger.
 sudo env RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr188_h2c_purge.py "$project"
-test ! -e /var/lib/boxweave-uninstall-v1-audit.json
-test ! -e /var/lib/boxweave-retired
-test ! -e /var/lib/boxweave-purge-v1.json
+test ! -e /var/lib/boxweave/maintenance/boxweave-uninstall-v1-audit.json
+test ! -e /var/lib/boxweave/retired
+test ! -e /var/lib/boxweave/maintenance/boxweave-purge-v1.json
 echo RC14_LEGACY_PURGE=PASS
 incus_pid="$(sudo systemctl show incus.service -p MainPID --value)"
 sudo sh install.sh --plan --scoped-peer-fresh --local-binary "$work/candidate-a" --sha256 "$first" > "$work/scoped-reinstall-plan.txt"
@@ -773,7 +773,7 @@ sudo python3 - "$work/reinstall-status.json" <<'REINSTALL'
 import json, sqlite3, sys
 x=json.load(open(sys.argv[1]))
 assert x["scoped_peer_mode"]=="SCOPED_PEER_FRESH_V2" and x["service_active"],x
-db=sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True)
+db=sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True)
 for table in ("owned_boxes","operations","peer_grants","forward_claims","network_bindings","network_address_fences"):
     assert db.execute("SELECT count(*) FROM "+table).fetchone()[0]==0,table
 print("RC14_FRESH_LEDGER=PASS",flush=True)

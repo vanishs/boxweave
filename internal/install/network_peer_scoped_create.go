@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"net/http"
 	"reflect"
 	"slices"
@@ -24,6 +25,7 @@ type scopedCreateNativeProof struct {
 	UUID, ETag string
 	Instance   api.InstancePut
 	ACL        api.NetworkACLsPost
+	Shares     bool `json:",omitempty"`
 }
 
 func nativeScopedCreateOriginalInactive(ctx context.Context, c incus.InstanceServer, id string) error {
@@ -63,13 +65,27 @@ func nativeScopedCreateBindingCheck(inst *api.Instance, p state.ScopedCreateOrig
 }
 
 func nativeScopedCreateShapeCheck(inst *api.Instance, p state.ScopedCreateOriginalProof, acl string, boot, egress, running bool) error {
+	if err := nativeScopedCreateConfigCheck(inst, p, acl, boot, egress, running); err != nil {
+		return err
+	}
+	// Configuration proof is insufficient: the real mount must also exist.
+	return hostshares.VerifyInstance(inst)
+}
+
+// Pure configuration validation. No native or filesystem effect; callers
+// of the production shape check still require the independent mount proof.
+func nativeScopedCreateConfigCheck(inst *api.Instance, p state.ScopedCreateOriginalProof, acl string, boot, egress, running bool) error {
 	if inst == nil || inst.Project != p.Intent.Project || inst.Name != p.Intent.Name || inst.Config["user.boxweave.create_operation"] != p.OriginalID ||
 		inst.Config["volatile.uuid"] == "" || inst.Config["volatile.uuid.generation"] != inst.Config["volatile.uuid"] ||
 		(p.ImageFingerprint != "" && inst.Config["volatile.base_image"] != p.ImageFingerprint) ||
 		(!running && inst.Status != "Stopped" || running && inst.Status != "Running" && inst.Status != "Ready") || inst.Config["boot.autostart"] != strconv.FormatBool(boot) ||
 		inst.Config["limits.cpu"] != strconv.Itoa(p.Intent.CPU) || inst.Config["limits.memory"] != strconv.FormatInt(p.Intent.MemoryMiB, 10)+"MiB" ||
-		inst.ExpandedConfig["security.privileged"] == "true" || len(inst.ExpandedDevices) != 2 {
+		inst.ExpandedConfig["security.privileged"] == "true" {
 		return errors.New("scoped native Create identity or stopped/boot preimage changed")
+	}
+	hasShare, err := hostshares.InstanceShape(inst)
+	if err != nil || hasShare && acl == peerscope.QuarantineACL || len(inst.ExpandedDevices) != 2+boolShareCount(hasShare) {
+		return errors.New("scoped native Create share shape changed")
 	}
 	// The original explicitly requested metadata must be present before
 	// granting the quarantined Create its final network policy. Historical
@@ -155,16 +171,20 @@ func nativeScopedCreateLeaseCheck(c incus.InstanceServer, bridge, name string, b
 // Lifecycle effects preserve the already published peer policy; the
 // terminal database snapshot alone does not authorize a native change.
 func nativeScopedTerminalPolicy(ctx context.Context, db scopedLifecycleLedger, r nativePeerFreshJournalRecord) (state.ScopedTerminalPeerPolicy, error) {
+	return nativeScopedTerminalPolicyAt(ctx, nativePeerFreshJournalDir, db, r)
+}
+
+func nativeScopedTerminalPolicyAt(ctx context.Context, dir string, db scopedLifecycleLedger, r nativePeerFreshJournalRecord) (state.ScopedTerminalPeerPolicy, error) {
 	var zero state.ScopedTerminalPeerPolicy
 	policy, err := db.ReadScopedTerminalPeerPolicy(ctx, r.Project, r.Bridge)
 	if err != nil {
 		return zero, err
 	}
-	original, initial, err := nativePeerFreshVerifiedPlan()
+	original, initial, err := nativePeerFreshVerifiedPlanAt(dir)
 	if err != nil || original.Project != r.Project || original.Bridge != r.Bridge {
 		return zero, errors.New("scoped lifecycle root identity mismatch")
 	}
-	_, last, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, original, initial, "")
+	_, last, err := scopedPeerBootCurrentContext(ctx, dir, 0, original, initial, "")
 	if err != nil || !slices.Equal(last.Active, policy.Active) {
 		return zero, errors.New("scoped lifecycle policy differs from published root policy")
 	}
@@ -179,7 +199,11 @@ type scopedLifecycleLedger interface {
 }
 
 func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer, db scopedLifecycleLedger, r nativePeerFreshJournalRecord, nw *api.Network, pending string, pendingACL string, absentUUID string) error {
-	policy, err := nativeScopedTerminalPolicy(ctx, db, r)
+	return nativeScopedLifecycleInventoryAt(ctx, nativePeerFreshJournalDir, c, db, r, nw, pending, pendingACL, absentUUID)
+}
+
+func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.InstanceServer, db scopedLifecycleLedger, r nativePeerFreshJournalRecord, nw *api.Network, pending string, pendingACL string, absentUUID string) error {
+	policy, err := nativeScopedTerminalPolicyAt(ctx, dir, db, r)
 	if err != nil {
 		return err
 	}
@@ -232,6 +256,9 @@ func nativeScopedLifecycleInventory(ctx context.Context, c incus.InstanceServer,
 		if err != nil {
 			return err
 		}
+		if err = hostshares.VerifyInstance(inst); err != nil {
+			return err
+		}
 		if inst.Config["user.boxweave.create_operation"] != b.OriginalID || inst.Project != r.Project {
 			return errors.New("scoped native original mismatch")
 		}
@@ -279,7 +306,13 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 	if err != nil {
 		return zero, err
 	}
-	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, p.Intent.Name)
+	_, pr, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, p.Intent.Name)
+	if err == nil {
+		pre, e := scopedForwardPreimageRead(r)
+		if e != nil || pre.defaultShares() != hostshares.Enabled(pr.Config) {
+			return zero, errors.New("SHARES_DEFAULT_POLICY_UNVERIFIED")
+		}
+	}
 	if err != nil {
 		return zero, err
 	}
@@ -316,13 +349,16 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 	if err != nil {
 		return zero, err
 	}
-	return scopedCreateNativeProof{p, b, uuid, tag, inst.Writable(), acl}, nil
+	return scopedCreateNativeProof{Original: p, Binding: b, UUID: uuid, ETag: tag, Instance: inst.Writable(), ACL: acl, Shares: hostshares.Enabled(pr.Config)}, nil
 }
 
-func nativeScopedCreateAttached(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, p scopedCreateNativeProof, boot, egress bool) (*api.Instance, string, error) {
-	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+func nativeScopedCreateAttached(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, p scopedCreateNativeProof, boot, egress, shares bool) (*api.Instance, string, error) {
+	_, pr, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
 	if err != nil {
 		return nil, "", err
+	}
+	if hostshares.Enabled(pr.Config) != p.Shares {
+		return nil, "", errors.New("SHARES_PROJECT_CHANGED")
 	}
 	if nw.Name != p.Binding.Bridge {
 		return nil, "", errors.New("scoped native bridge changed")
@@ -333,6 +369,9 @@ func nativeScopedCreateAttached(ctx context.Context, c incus.InstanceServer, r n
 	}
 	if err = nativeScopedCreateBindingCheck(inst, p.Original, p.Binding.ACL, boot, egress); err != nil {
 		return nil, "", err
+	}
+	if has, e := hostshares.InstanceShape(inst); e != nil || has != shares {
+		return nil, "", errors.New("SHARES_CREATE_POSTSTATE_UNVERIFIED")
 	}
 	a, at, err := c.GetNetworkACL(p.Binding.ACL)
 	if err != nil || a == nil || at == "" || a.Project != "default" || !reflect.DeepEqual(a.Writable(), p.ACL.NetworkACLPut) || len(a.UsedBy) != 1 || !nativePeerGuardOwnedURL(a.UsedBy[0], "instances", inst.Name, r.Project) {
@@ -379,7 +418,7 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 	defer d.Close()
 	rec := scopedLifecycleRecord{Schema: 2, Kind: "CREATE", Status: "DISPATCH_UNKNOWN", OriginalID: id, NativeID: p.Original.NativeID,
 		HostSHA256: r.HostSHA256, GuardSHA256: r.GuardSHA256, Project: r.Project, Name: p.Original.Intent.Name, UUID: p.UUID, Binding: p.Binding,
-		PlanSHA256: nativePrepareStateDigest("scoped-create-v2", p), Start: p.Original.Intent.Start, Internet: p.Original.Intent.Internet, BootAutostart: p.Original.Intent.BootAutostart}
+		PlanSHA256: nativePrepareStateDigest("scoped-create-v2", p), Start: p.Original.Intent.Start, Internet: p.Original.Intent.Internet, BootAutostart: p.Original.Intent.BootAutostart, Shares: p.Shares}
 	if err = scopedLifecycleWrite(d, rec); err != nil {
 		return zero, err
 	}
@@ -412,7 +451,7 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 		return rec, err
 	}
 	for i := 0; i < 2; i++ {
-		if _, _, err = nativeScopedCreateAttached(ctx, c, r, p, false, false); err != nil {
+		if _, _, err = nativeScopedCreateAttached(ctx, c, r, p, false, false, false); err != nil {
 			return rec, err
 		}
 	}
@@ -422,7 +461,7 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 	}
 	// Only after the durable exact ACL witness may we restore caller boot
 	// intent and egress. No start has been issued in the privileged phase.
-	inst, tag, err = nativeScopedCreateAttached(ctx, c, r, p, false, false)
+	inst, tag, err = nativeScopedCreateAttached(ctx, c, r, p, false, false, false)
 	if err != nil {
 		return rec, err
 	}
@@ -430,7 +469,14 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 	if err != nil || !reflect.DeepEqual(original, p.Original) {
 		return rec, errors.New("original changed before restoring boot intent")
 	}
+	share, err := prepareCreateShare(c, r.Project, p, inst)
+	if err != nil {
+		return rec, err
+	}
 	w = inst.Writable()
+	if share != nil {
+		w.Devices[hostshares.DeviceName] = share
+	}
 	w.Config["boot.autostart"] = strconv.FormatBool(rec.BootAutostart)
 	if rec.Internet {
 		w.Devices["eth0"]["security.acls.default.egress.action"] = "allow"
@@ -443,7 +489,7 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 		return rec, err
 	}
 	for i := 0; i < 2; i++ {
-		if _, _, err = nativeScopedCreateAttached(ctx, c, r, p, rec.BootAutostart, rec.Internet); err != nil {
+		if _, _, err = nativeScopedCreateAttached(ctx, c, r, p, rec.BootAutostart, rec.Internet, rec.Shares); err != nil {
 			return rec, err
 		}
 		_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")

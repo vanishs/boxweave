@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -25,6 +27,9 @@ const scopedIncusDropInText = "[Unit]\nRequires=boxweave-scoped-guard.service\nA
 
 func NativeScopedFreshReview(ctx context.Context) (NativePeerFreshGuardReview, error) {
 	if err := scopedFreshEffectiveAbsent(); err != nil {
+		return NativePeerFreshGuardReview{}, err
+	}
+	if err := hostshares.VerifyFreshInstallNamespaceOrAbsent(); err != nil {
 		return NativePeerFreshGuardReview{}, err
 	}
 	if err := verifyScopedPrerequisiteExecutables(); err != nil {
@@ -59,15 +64,36 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 		if err = nativePeerFreshQuarantineReceipt(r); err != nil {
 			return err
 		}
+		pre, err := scopedForwardPreimageRead(r)
+		if err != nil {
+			return err
+		}
 		current, _, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 		if err != nil {
 			// No native write has been attempted. The independently verified
 			// no-grant initial policy is strictly more restrictive than any
 			// valid current policy for this exact scope.
 			fmt.Fprintln(os.Stderr, "SCOPED_GUARD_POLICY_UNAVAILABLE:", err)
+			// A degraded boot must not autostart an Incus guest on an
+			// unmounted writable Shares placeholder. The network fallback
+			// alone cannot independently establish the Shares lineage.
+			if e := hostshares.ViewsEmpty(); e != nil {
+				return errors.Join(errors.New("SHARES_DEGRADED_BOOT_REQUIRES_VERIFIED_VIEWS"), e)
+			}
+			// Empty directory names alone cannot establish that the default
+			// Shares installation has no enrolled generations. If the
+			// independent ledger is unavailable, retain the boot refusal.
+			if pre.defaultShares() {
+				if e := hostshares.VerifyRegisteredViews(shareLineageObserver(ctx, r)); e != nil {
+					return errors.Join(errors.New("SHARES_DEGRADED_BOOT_REQUIRES_VERIFIED_VIEWS"), e)
+				}
+			}
 			return scopedGuardDegradedBoot(ctx, initial)
 		}
-		return nativePeerFreshGuardRestorePlan(ctx, current)
+		if err := nativePeerFreshGuardRestorePlan(ctx, current); err != nil {
+			return err
+		}
+		return hostshares.RestoreViews(ctx, shareLineageObserver(ctx, r), pre.defaultShares())
 	}, func() error {
 		if err := CheckScopedGuardDegraded(); err != nil {
 			return err
@@ -81,6 +107,9 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 func scopedFreshEffectiveAbsent() error {
 	if os.Geteuid() != 0 {
 		return errors.New("scoped fresh install requires local root")
+	}
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
 	}
 	if err := nativePeerFreshPathsAbsent(os.Lstat); err != nil {
 		return err
@@ -114,7 +143,7 @@ func scopedFreshPrepare(p Plan, m Manifest, build BuildIdentity) error {
 	}); err != nil {
 		return err
 	}
-	return nativePeerFreshQuarantineSetup(ctx)
+	return nativePeerFreshQuarantineSetup(ctx, r.SharesDefault)
 }
 func scopedWriteExclusive(path, body string) error {
 	parent := filepath.Dir(path)
@@ -178,6 +207,9 @@ func scopedWriteExclusive(path, body string) error {
 // CheckScopedServeMode prevents an installed scoped journal from silently
 // entering the legacy controller, including when an operator omits the flag.
 func CheckScopedServeMode() error {
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
+	}
 	if e := CheckScopedDrainFence(); e != nil {
 		return e
 	}

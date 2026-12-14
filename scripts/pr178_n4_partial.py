@@ -15,7 +15,7 @@ from pr178_n4_native import guest,UDP
 
 def main(project,testbin):
     assert os.geteuid()==0
-    with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+    with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
         ids=dict(db.execute("SELECT name,uuid FROM owned_boxes WHERE state='OWNED' AND name LIKE 'n4-%'"))
     assert set(ids)=={"n4-a","n4-b","n4-c","n4-d"}
     env={"BOXWEAVE_PR178_N4_PARTIAL_LAB":"disposable-scoped-v2","N4_TEST_PROJECT":project}
@@ -51,7 +51,7 @@ def main(project,testbin):
         # history must not be treated as a recoverable complete original.
         subprocess.run(["systemctl","start","boxweave.service"],timeout=30,check=False)
         time.sleep(5)
-        with sqlite3.connect("file:/var/lib/boxweave/ledger.sqlite?mode=ro",uri=True) as db:
+        with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
             phase=db.execute("SELECT state FROM operations WHERE id=?",(original,)).fetchone()[0]
         print("N4_PARTIAL_RESTART_PHASE",phase,flush=True)
         # If Root fails startup before controller recovery, the original
@@ -60,7 +60,7 @@ def main(project,testbin):
         assert phase in ("DISPATCHING","UNKNOWN"),phase
         if phase=="UNKNOWN":
             subprocess.run(base,env=dict(os.environ,**env,N4_TEST_PHASE="recover",N4_TEST_ORIGINAL=original),check=True,timeout=100)
-        journal=Path("/var/lib/boxweave-scoped-peer-v2")/("peer-"+original)
+        journal=Path("/var/lib/boxweave/scoped")/("peer-"+original)
         assert sorted(x.name for x in journal.iterdir())==["step-00-intent.json"]
         check=subprocess.run(["/usr/local/bin/boxweave","native-scoped-guard-boot"],capture_output=True,text=True,timeout=30)
         assert check.returncode!=0

@@ -7,7 +7,7 @@ case "${work:?}" in /tmp/bw-v1-s2-ghci.*) ;; /tmp/bw-n2-installed.*)
   test "${P1B_S2_ALTPOOL:-0}" = 1
   test "${PR178_SCOPED_N2:-0}" = 1
   test "$(git rev-parse HEAD)" = "${N2_EXACT_HEAD:?}"
-  test ! -e /var/lib/boxweave
+  test ! -e /var/lib/boxweave/state
   test ! -e /usr/local/bin/boxweave
   ;; *) exit 92 ;; esac
 test "$(realpath "$work")" = "$work"
