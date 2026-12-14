@@ -168,7 +168,7 @@ func (v View) open(create bool) (d directories, err error) {
 	return d, nil
 }
 
-type identity struct{ dev, ino, mount uint64 }
+type identity struct{ dev, ino, mount, unique uint64 }
 
 func fileIdentity(fd int) (identity, error) {
 	var s unix.Stat_t
@@ -182,7 +182,18 @@ func fileIdentity(fd int) (identity, error) {
 	if x.Mask&unix.STATX_MNT_ID == 0 {
 		return identity{}, errors.New("SHARES_MOUNT_ID_UNVERIFIED")
 	}
-	return identity{uint64(s.Dev), s.Ino, x.Mnt_id}, nil
+	// Ordinary mount IDs are reusable after unmount. A unique ID is
+	// required for durable stale-mount authorization within a boot.
+	// Keep the ordinary ID for mountinfo comparison on all kernels.
+	var unique unix.Statx_t
+	err := unix.Statx(fd, "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID_UNIQUE, &unique)
+	id := identity{dev: uint64(s.Dev), ino: s.Ino, mount: x.Mnt_id}
+	if err == nil && unique.Mask&unix.STATX_MNT_ID_UNIQUE != 0 {
+		id.unique = unique.Mnt_id
+	} else if err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOSYS) {
+		return identity{}, err
+	}
+	return id, nil
 }
 
 func emptyDirectory(fd int) error {
