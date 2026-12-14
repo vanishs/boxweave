@@ -10,8 +10,8 @@ import (
 	"syscall"
 
 	"github.com/lxc/incus/v7/shared/api"
-	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/hostlayout"
+	"github.com/vanishs/boxweave/internal/peerscope"
 	"golang.org/x/sys/unix"
 )
 
