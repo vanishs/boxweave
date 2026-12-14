@@ -52,6 +52,17 @@ func TestShareRestoreRequiresOwnedCompletedCreate(t *testing.T) {
 	if e = check(ledger, receipt, []string{uuid}, nil); e != nil {
 		t.Fatal(e)
 	}
+	if e = check(ledger, receipt, nil, nil); e == nil {
+		t.Fatal("missing expected share accepted")
+	}
+	if e = check(ledger, receipt, []string{uuid, uuid}, nil); e == nil {
+		t.Fatal("duplicate share accepted")
+	}
+	managed := receipt
+	managed.Shares = false
+	if e = check(ledger, managed, nil, nil); e != nil {
+		t.Fatal("historical managed Create refused", e)
+	}
 	if e = check(ledger, receipt, []string{"13236547-9abc-4def-8234-0123456789ab"}, nil); e == nil {
 		t.Fatal("orphan accepted")
 	}

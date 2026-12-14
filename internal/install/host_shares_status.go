@@ -114,6 +114,9 @@ func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStat
 		if e = nativeScopedLifecycleInventory(ctx, c, db, r, nw, "", "", ""); e != nil {
 			return HostSharesStatus{}, e
 		}
+		if e = verifyShareLineage(r, l, out.SharedGenerations, nativeScopedCreateReceipt); e != nil {
+			return HostSharesStatus{}, e
+		}
 		if len(out.SharedGenerations) == 0 {
 			if e = hostshares.ViewsEmpty(); e != nil {
 				return HostSharesStatus{}, e

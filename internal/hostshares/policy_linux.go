@@ -135,6 +135,10 @@ func registeredViews(root string) ([]string, error) {
 	if len(names) > networklimits.MaxProjectBoxes {
 		return nil, errors.New("SHARES_VIEW_INVENTORY_LIMIT")
 	}
+	// nil denotes an absent namespace, not an observed empty directory.
+	if names == nil {
+		names = []string{}
+	}
 	slices.Sort(names)
 	for _, name := range names {
 		if _, err = newView(root, name); err != nil {
@@ -149,17 +153,20 @@ func registeredViews(root string) ([]string, error) {
 // never reconstruct an orphan merely because its directory still exists.
 func checkedViews(root string, authorize func([]string) error) ([]string, error) {
 	names, err := registeredViews(root)
-	if err != nil || len(names) == 0 {
+	if err != nil || names == nil {
 		return names, err
 	}
 	if authorize == nil {
+		if len(names) == 0 {
+			return names, nil
+		}
 		return nil, errors.New("SHARES_VIEW_LINEAGE_REQUIRED")
 	}
 	if err = authorize(slices.Clone(names)); err != nil {
 		return nil, err
 	}
 	again, err := registeredViews(root)
-	if err != nil || !slices.Equal(names, again) {
+	if err != nil || again == nil || !slices.Equal(names, again) {
 		return nil, errors.New("SHARES_VIEW_INVENTORY_CHANGED")
 	}
 	return names, nil
@@ -192,6 +199,9 @@ func VerifyRegisteredViews(authorize func([]string) error) error {
 	names, err := checkedViews(hostlayout.V2SharesDir, authorize)
 	if err != nil {
 		return err
+	}
+	if names == nil {
+		return errors.New("SHARES_NAMESPACE_MISSING")
 	}
 	for _, name := range names {
 		v, err := ForBox(name)

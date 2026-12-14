@@ -7,6 +7,34 @@ acceptance is BLOCKED, not PASS. P5 ordinary upgrade and default-policy
 lifecycle passed at the recorded candidate; Shares-specific P5 remains
 open. P6 remains open.
 
+## Owner revision: Shares is a default product feature
+
+The owner requires Shares in this PR, automatically available to newly
+created Boxes, with initially empty, generation-specific Host-controlled
+inputs. A separate administrator enable/disable product switch is no
+longer a required deliverable. Preserve existing Box identity, running
+state, managed Volumes and source data across install/upgrade/retirement.
+Do not retroactively rewrite existing Create receipts, infer ownership
+from paths, or silently replace overlapping guest mounts.
+
+This is the target contract, not current implementation evidence. The
+candidate still has the prior managed-only installation policy, and its
+automatic installation/Forward policy transition is NOT_IMPLEMENTED.
+The previous intercepted live activation is not retried by another route.
+The earlier opt-in descriptions below are historical implementation
+evidence, not the owner's new target. Same-layout maintenance with active
+Shares and positive integrated acceptance remain open. Retrofitting
+existing Boxes requires a separate identity-bound compatibility design;
+do not interrupt them or claim they acquired views automatically.
+
+The inventory prerequisite is strengthened independently of activation:
+every owned generation with a completed Shares Create must match an
+actual registered view, not merely the reverse. An observed empty
+namespace no longer skips lineage validation. An absent namespace still
+permits first-install guard boot; the active Shares service's verifier
+requires a namespace. Historical managed Create receipts remain valid.
+This does not enable Shares or establish native boot acceptance.
+
 ## P4 native disk overlap review
 
 Normal managed Volume admission already rejects overlapping guest disk paths.

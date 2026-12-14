@@ -135,6 +135,17 @@ func TestNamespaceRetainedInputsNotBootEnrollment(t *testing.T) {
 	if e = restoreViews(root, nil); e != nil {
 		t.Fatal(e)
 	}
+	called := false
+	e = restoreViews(root, func(names []string) error {
+		called = true
+		if len(names) != 0 {
+			t.Fatalf("expected empty view inventory: %v", names)
+		}
+		return errors.New("TEST_EXPECTED_VIEW_MISSING")
+	})
+	if !called || e == nil || e.Error() != "TEST_EXPECTED_VIEW_MISSING" {
+		t.Fatal("empty inventory skipped lineage validation", called, e)
+	}
 	if _, e = os.Lstat(v.Published()); !os.IsNotExist(e) {
 		t.Fatal("retired generation republished", e)
 	}
