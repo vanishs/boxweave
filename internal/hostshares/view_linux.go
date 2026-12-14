@@ -309,21 +309,19 @@ func (v View) Publish() error {
 		unix.Close(target)
 		return err
 	}
+	// Finalize the independent group while still detached. The single
+	// attachment exposes an already readonly shared mount. There is no
+	// visible private-to-shared conversion that can be interrupted.
+	if err = unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Propagation: unix.MS_SHARED}); err != nil {
+		unix.Close(tree)
+		unix.Close(target)
+		return fmt.Errorf("SHARES_SHARED_PUBLICATION: %w", err)
+	}
 	err = unix.MoveMount(tree, "", target, "", unix.MOVE_MOUNT_F_EMPTY_PATH|unix.MOVE_MOUNT_T_EMPTY_PATH)
 	unix.Close(target)
-	if err != nil {
-		unix.Close(tree)
-		return fmt.Errorf("SHARES_PUBLISH: %w", err)
-	}
-	// Isolate the new root from its destination's inherited peer group
-	// before making a dedicated one-way publication group.
-	err = unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Propagation: unix.MS_PRIVATE})
-	if err == nil {
-		err = unix.MountSetattr(tree, "", unix.AT_EMPTY_PATH, &unix.MountAttr{Propagation: unix.MS_SHARED})
-	}
 	unix.Close(tree)
 	if err != nil {
-		return errors.Join(fmt.Errorf("SHARES_SHARED_PUBLICATION: %w", err), unix.Unmount(v.Published(), 0))
+		return fmt.Errorf("SHARES_PUBLISH: %w", err)
 	}
 	fd, ok, err := v.check(d)
 	if err != nil || !ok {
