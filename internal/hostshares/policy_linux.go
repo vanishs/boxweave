@@ -398,8 +398,10 @@ func (v View) VerifyPublished() error {
 	// The confined systemd service has a separate slave mount namespace.
 	// Check every readonly descendant, not Host peer-group flags.
 	raw, err := mountSnapshot()
-	if err != nil { return err }
-	return verifyShareMounts(raw,v.Published(),x.mount,false)
+	if err != nil {
+		return err
+	}
+	return verifyShareMounts(raw, v.Published(), x.mount, false)
 }
 
 func VerifyInstance(inst *api.Instance) error {

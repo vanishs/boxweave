@@ -249,8 +249,10 @@ func (v View) check(d directories) (int, bool, error) {
 // the root mount. The operator input is not a propagation peer.
 func (v View) mountInfo(mount uint64) error {
 	raw, err := mountSnapshot()
-	if err != nil { return err }
-	return verifyShareMounts(raw,v.Published(),mount,true)
+	if err != nil {
+		return err
+	}
+	return verifyShareMounts(raw, v.Published(), mount, true)
 }
 
 // Prepare makes fixed root-owned generation directories. Existing input
@@ -289,7 +291,7 @@ func (v View) Publish() error {
 	// can itself make a rollback busy.
 	if mounted {
 		defer unix.Close(target)
-		return v.syncChildren(d,target,map[string]identity{},false)
+		return v.syncChildren(d, target, map[string]identity{}, false)
 	}
 	tree, err := cloneReadonlyMount(d.source, false)
 	if err != nil {
@@ -314,11 +316,13 @@ func (v View) Publish() error {
 	}
 	fd, ok, err := v.check(d)
 	if err != nil || !ok {
-		if fd >= 0 { unix.Close(fd) }
+		if fd >= 0 {
+			unix.Close(fd)
+		}
 		return errors.Join(errors.New("SHARES_POST_PUBLISH_UNVERIFIED"), err, unix.Unmount(v.Published(), 0))
 	}
 	defer unix.Close(fd)
-	return v.syncChildren(d,fd,map[string]identity{},false)
+	return v.syncChildren(d, fd, map[string]identity{}, false)
 }
 
 // Verify checks a live mount rather than a directory's mere existence.
@@ -329,10 +333,14 @@ func (v View) Verify() error {
 	}
 	defer d.close()
 	fd, ok, err := v.check(d)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer unix.Close(fd)
-	if !ok { return errors.New("SHARES_VIEW_NOT_PUBLISHED") }
-	return v.verifyCurrentChildren(d,fd)
+	if !ok {
+		return errors.New("SHARES_VIEW_NOT_PUBLISHED")
+	}
+	return v.verifyCurrentChildren(d, fd)
 }
 
 // Device returns the only candidate disk definition, after actual mount
@@ -356,12 +364,16 @@ func (v View) Withdraw() error {
 	defer d.close()
 	fd, ok, err := v.check(d)
 	if err != nil || !ok {
-		if fd >= 0 { unix.Close(fd) }
+		if fd >= 0 {
+			unix.Close(fd)
+		}
 		return err
 	}
-	err = v.syncChildren(d,fd,map[string]identity{},true)
+	err = v.syncChildren(d, fd, map[string]identity{}, true)
 	unix.Close(fd)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	if err = unix.Unmount(v.Published(), 0); err != nil {
 		return err
 	}

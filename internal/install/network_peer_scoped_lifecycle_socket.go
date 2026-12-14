@@ -115,13 +115,13 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	if err = os.Chmod(scopedLifecycleSocket, 0660); err != nil {
 		return err
 	}
-	watchCtx,cancelWatch := context.WithCancel(ctx)
+	watchCtx, cancelWatch := context.WithCancel(ctx)
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
-		hostshares.WatchViews(watchCtx,shareLineageObserver(watchCtx,r))
+		hostshares.WatchViews(watchCtx, shareLineageObserver(watchCtx, r))
 	}()
-	defer func(){ cancelWatch(); <-watchDone }()
+	defer func() { cancelWatch(); <-watchDone }()
 	return nativePeerRootServeListener(ctx, ln, uint32(uid), func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
