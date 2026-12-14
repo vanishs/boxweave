@@ -18,9 +18,9 @@ import (
 // non-mutating review, but never delegate the actual layout-changing apply.
 // The new approval binds the old review digest and the canonical v2 unit.
 type ForwardLayoutReview struct {
-	LegacyReviewSHA256 string `json:"legacy_review_sha256"`
-	TargetUnitSHA256   string `json:"target_unit_sha256"`
-	SharesDefault *ForwardLayoutSharesDefault `json:"shares_default,omitempty"`
+	LegacyReviewSHA256 string                      `json:"legacy_review_sha256"`
+	TargetUnitSHA256   string                      `json:"target_unit_sha256"`
+	SharesDefault      *ForwardLayoutSharesDefault `json:"shares_default,omitempty"`
 }
 
 const forwardLayoutReviewSchema = 3
