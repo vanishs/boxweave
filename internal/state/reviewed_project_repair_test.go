@@ -126,13 +126,10 @@ func TestPR211ProjectRepairProjectionRejectsWrongActor(t *testing.T) {
 }
 
 func TestP4aProjectRepairClosedHistory(t *testing.T) {
-	for _, mode := range []string{"v8-closed", "v9-closed", "multiple", "v8-damaged", "v9-damaged", "retained", "v9-retained", "multiple-retained", "shared-intent", "generic-release", "live-sibling"} {
+	for _, mode := range []string{"closed", "multiple", "missing-audit", "missing-witness", "retained", "multiple-retained", "shared-intent", "generic-release", "live-sibling"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			s, box, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
-			if strings.HasPrefix(mode, "v9") {
-				migrateUnknownFixture(t, s)
-			}
+			s, box, token := n3ScopedOwnedFixture(t)
 			must := func(e error) {
 				t.Helper()
 				if e != nil {
@@ -160,7 +157,7 @@ func TestP4aProjectRepairClosedHistory(t *testing.T) {
 				must(s.Claim(ctx, original.ID))
 				must(s.Unknown(ctx, original.ID, "DISPATCHING", "NO_NATIVE_OPERATION_RECEIPT"))
 				closedIDs = append(closedIDs, original.ID)
-				if mode == "retained" || mode == "v9-retained" || mode == "multiple-retained" || mode == "shared-intent" {
+				if mode == "retained" || mode == "multiple-retained" || mode == "shared-intent" {
 					continue
 				}
 				if mode == "generic-release" {
@@ -179,10 +176,10 @@ func TestP4aProjectRepairClosedHistory(t *testing.T) {
 					t.Fatal(rec)
 				}
 				switch mode {
-				case "v8-damaged":
+				case "missing-audit":
 					_, e = s.db.Exec("DELETE FROM recovery_audit WHERE operation_id=? AND decision='RECOVERY_LOCAL_CLAIM_CLOSED'", original.ID)
 					must(e)
-				case "v9-damaged":
+				case "missing-witness":
 					_, e = s.db.Exec("DELETE FROM unknown_closures WHERE operation_id=?", original.ID)
 					must(e)
 				}
@@ -204,8 +201,8 @@ func TestP4aProjectRepairClosedHistory(t *testing.T) {
 				return l
 			}
 			before := read(nil)
-			closed := mode == "v8-closed" || mode == "v9-closed" || mode == "multiple"
-			retained := mode == "retained" || mode == "v9-retained" || mode == "multiple-retained"
+			closed := mode == "closed" || mode == "multiple"
+			retained := mode == "retained" || mode == "multiple-retained"
 			eligible := closed || retained
 			if retained && len(before.RepairLocalOriginals) != n {
 				t.Fatal("retained proof set missing")

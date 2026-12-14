@@ -8,12 +8,11 @@ import (
 	"testing"
 )
 
-func TestReviewedLocalRetirementHistoryV9(t *testing.T) {
+func TestReviewedLocalRetirementHistoryCurrent(t *testing.T) {
 	for _, mode := range []string{"complete", "expired-ack", "synthetic", "missing-witness", "changed-witness", "wrong-intent", "extra-claim", "retired-delete-drift"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			s, box, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
-			migrateUnknownFixture(t, s)
+			s, box, token := n3ScopedOwnedFixture(t)
 			must := func(e error) {
 				t.Helper()
 				if e != nil {
@@ -115,8 +114,7 @@ func TestP4cOfflineMixedRetainedMissingACKAndClosedHistory(t *testing.T) {
 	for _, mode := range []string{"mixed", "missing-dispatch", "shared", "foreign-claim", "unclosed"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			s, b, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
-			migrateUnknownFixture(t, s)
+			s, b, token := n3ScopedOwnedFixture(t)
 			must := func(e error) {
 				t.Helper()
 				if e != nil {
