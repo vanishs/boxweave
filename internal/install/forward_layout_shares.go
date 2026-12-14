@@ -44,6 +44,8 @@ func reviewForwardLayoutSharesDefault(ctx context.Context, p Plan) (*ForwardLayo
 // record exists; after activation the record is mandatory for this lineage.
 func validateLayoutSharesDefaultReview(review ForwardUpgradeReview, pre scopedRetirementPreimage) error {
 	if !validForwardLayoutReview(review) || review.ReviewSHA256 != forwardReviewDigest(review) ||
+		review.Baseline != ForwardBaseline || !validRetirementReviewSHA(review.HostSHA256) ||
+		!validRetirementReviewSHA(review.ManifestSHA) ||
 		review.Project != pre.Origin.Project || review.LayoutUpgrade.SharesDefault == nil {
 		return errors.New("UPGRADE_SHARES_DEFAULT_RECEIPT_INVALID")
 	}
@@ -84,6 +86,9 @@ func readLayoutSharesDefaultReview(pre scopedRetirementPreimage) (*ForwardUpgrad
 // sequence, with the original MIGRATING receipt and exclusive locks.
 // All previous native/ledger/file continuity checks remain in force.
 func applyForwardLayoutSharesDefault(ctx context.Context, p Plan, receipt ForwardUpgradeReceipt) error {
+	if receipt.Review.LayoutUpgrade == nil {
+		return errors.New("UPGRADE_SHARES_MIGRATION_PHASE_UNVERIFIED")
+	}
 	e := receipt.Review.LayoutUpgrade.SharesDefault
 	if e == nil {
 		return nil // A retained pre-extension layout original.
@@ -121,6 +126,9 @@ func applyForwardLayoutSharesDefault(ctx context.Context, p Plan, receipt Forwar
 		return errors.New("UPGRADE_SHARES_DEFAULT_RECEIPT_CHANGED")
 	}
 	if source {
+		if err = hostshares.VerifyFreshNamespacePrefix(); err != nil {
+			return err
+		}
 		if err = hostshares.PrepareFreshNamespace(); err != nil {
 			return err
 		}
