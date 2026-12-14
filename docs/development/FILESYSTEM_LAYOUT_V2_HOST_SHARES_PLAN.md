@@ -3,8 +3,8 @@
 ## Current delivery status
 
 P1 and P2 are accepted, P3 is cancelled by the owner, and P4.1–P4.9
-are accepted at their recorded scopes. P4 is complete. P5 integration
-and P6 whole-PR delivery remain open. Earlier checkpoints below are historical
+are accepted at their recorded scopes. P4 and P5 are complete. P6
+whole-PR delivery remains open. Earlier checkpoints below are historical
 and do not reopen passed work. See the [execution retrospective](../history/development/PR293_EXECUTION_RETROSPECTIVE.md)
 for the owner-guided recovery and workflow changes.
 
@@ -20,8 +20,8 @@ for the owner-guided recovery and workflow changes.
 | P4.8 | **Accepted:** reviewed normal full retirement with active Shares, safe withdrawal, exact Host input/source retention and read-only purge exclusion. Unsupported exceptional offline live-share states were refused at P4; P5.2 adds the bounded exact archive path. |
 | P4.9 | **Accepted:** policy/namespace and boot review, convergence diagnostics, removal of obsolete opt-in projection, user/security documentation, exact source/native regression and installed same-layout Forward/postflight. |
 | P5.1 | **Accepted:** authenticated installed MCP matrix, 19 cases / 607 calls and temporary credential revocation. |
-| P5.2 | Integrated cold boot, offline planning, normal and exceptional retirement, retained-input reinstall and reviewed UNKNOWN continuation passed at 706354a; boot-lock contention hardening recorded below, exact-candidate verification required. |
-| P5.3 | Independent clean fresh install and ordinary regressions; open. |
+| P5.2 | **Accepted:** integrated cold boot, offline planning, normal and exceptional retirement, retained-input reinstall, reviewed UNKNOWN continuation and deterministic installed boot-lock comparison at 9ed7b67. |
+| P5.3 | **Accepted:** independent empty-host fresh install at 9ed7b67, default Shares, generation isolation, ordinary lifecycle and retained data; full exact-head CI passed. |
 | P6 | Whole PR review and exact-head CI/merge preparation. |
 
 The earlier live activation interception remains a historical
@@ -1698,3 +1698,57 @@ Source regression 742010ec6c83716089a9807eea86c334 guest exit 0:
 10 repeated real flock contention tests and complete hostshares/install
 packages passed, including cancellation and reauthorization refusal.
 Exact new installed contention comparison and head CI remain separate.
+
+
+### P5.2 final evidence and P5.3 clean installation signoff
+
+Exact candidate 9ed7b675f7181123fd212da6b9fbb401d82a1600, SHA-256
+bee48ddcd9665e8e8a6b363d122428e97632bdb680f2c4ced5ce16ad7d4261c0:
+all four workflows completed successfully (installed Forward 49241839690,
+schema 49241839788, required quality 49241839737, S2 native
+49241839775 with all 30 returned jobs successful). This includes the
+previous failing retirement, settled/exceptional offline and mapped
+scoped lanes. Exact installed boot-lock comparison in
+be78ecf2bee63b06d88de0d108224cfa, guest exit 0: 46 EAGAIN followed by
+successful flock, boot exit 0, unchanged running native identity/PID,
+device configuration and Shares mount identity. Original probe wrapper
+had a strace whitespace assertion error after successful upgrade and boot;
+the corrected probe verified the actual outcome. P5.2 accepted, as
+recorded in PR #293 comment 7692005567.
+
+P5.3 independent lab pr293-p53-clean-fresh-lab,
+44c4e063-8ff5-464b-a190-91c4030652db, created by original
+3d170535b45ca7d1dfd91178405a91ed. Ubuntu 24.04, Incus 7.7, dir
+storage, dedicated user-1001, no previous controller binary, SQLite
+ledger, Shares namespace or instances. Signed package bootstrap
+ee0e5d1c00ba126e50bb5fa22bac2e3d exit 0. Exact candidate transfer
+5a7f41f83598b84d851de49b4a1d666e succeeded; fresh plan
+1fd5a779dd58fd635f368ae8773c746b and reviewed apply
+1efae0f9189fa16d6207af4814b6f20e both guest exit 0. Layout 2, Schema 9,
+default fixed-generation-readonly-v1, all four services active. No
+manual Shares enablement, inherited state, upgrade or reinstall.
+
+Independent authenticated acceptance 17fc1b5bdb677880a4091aa5afca7335,
+guest exit 0, script /root/pr293-p53-fresh-check.py SHA-256
+1e717b0208b5ef2705f84d919db1205389360d279f1b08633a03e954cb0498fd,
+evidence /root/pr293-p53-evidence/result.json and original MCP receipts.
+18 successful durable MCP operations: two creates, ready checks, Guest
+exec and verified output, stop/start/restart, data persistence, delete,
+same-name creation and final cleanup. Original UUIDs
+1e52b8f0-1871-488e-b323-48947f86cdf0 and
+90312eac-608c-404f-b257-5d3bd5a9e472; replacement
+73e779fc-d9f0-454c-a6b7-69f00fdd208d. The independent read-only
+host_shares_check observer passed empty, two-generation, intermediate
+and final inventories. Guest read-only denial, cross-generation
+isolation, ordinary root filesystem persistence and old source
+inode/content retention passed. Final native and published inventory
+empty, retained operator inputs intact, temporary MCP lease revoked.
+The initially refused concurrent binary transfer was NOT_ADMITTED
+while bootstrap was active; successful transfer occurred only after
+the original settled. No product-code workaround was needed.
+
+P5.3 accepted. This nested dir-backed lab does not certify physical
+quota enforcement or external OAuth/tunnel readiness. Existing exact-head
+CI covers ordinary installed and native regressions at its declared scopes.
+P6 remains the separate whole-PR audit, documentation consistency and
+merge preparation; no merge or release performed.
