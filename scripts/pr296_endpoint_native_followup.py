@@ -157,7 +157,9 @@ profiles:
 cluster: null
 """
     inner("admin","init","--preseed",input_text=preseed,timeout=90)
-    # The dedicated fresh inner Project authorizes the existing exact BW\n    # unchanged-profile option; never change an installed Project policy.\n    inner("project","create",INNER_PROJECT,"-c","restricted=true","-c","restricted.devices.proxy=allow","-c","restricted.containers.lowlevel=allow")
+    # The dedicated fresh inner Project authorizes the existing exact BW
+    # unchanged-profile option; never change an installed Project policy.
+    inner("project","create",INNER_PROJECT,"-c","restricted=true","-c","restricted.devices.proxy=allow","-c","restricted.containers.lowlevel=allow")
     inner("profile","device","add","default","root","disk","pool=default","path=/","--project",INNER_PROJECT)
     files=[]
     for f in image_files:
@@ -167,7 +169,9 @@ cluster: null
     inner("image","import",*files,"--project",INNER_PROJECT,timeout=180)
     inner("launch",p.IMAGE,INNER_BOX,"-c","raw.lxc=lxc.apparmor.profile = unchanged","--project",INNER_PROJECT,timeout=180)
     inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","python3","-V")
-    child_label=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/attr/current").stdout.strip()\n    assert child_label==parent_label, (child_label,parent_label)\n    emit(inner_guest_apparmor=child_label,inner_guest_uid_map=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/uid_map").stdout.strip())
+    child_label=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/attr/current").stdout.strip()
+    assert child_label==parent_label, (child_label,parent_label)
+    emit(inner_guest_apparmor=child_label,inner_guest_uid_map=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/uid_map").stdout.strip())
     mid="/run/bw296-middle.sock"
     target="/tmp/bw296-inner-server.sock"
     path=root/"two-hop.sock"
