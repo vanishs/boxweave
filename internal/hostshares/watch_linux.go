@@ -93,8 +93,10 @@ func (w *viewWatch) step(ctx context.Context, stamps map[string]string, now time
 	w.retryInventory = false
 	w.observed = stamps
 	if !now.Before(w.nextInventory) { w.nextInventory = now.Add(watchInventoryInterval) }
+	registered := make(map[string]bool,len(names))
+	for _, name := range names { registered[name]=true }
 	for name := range w.generations {
-		if !slices.Contains(names,name) { delete(w.generations,name) }
+		if !registered[name] { delete(w.generations,name) }
 	}
 	dirty := []string{}
 	for _, name := range names {
