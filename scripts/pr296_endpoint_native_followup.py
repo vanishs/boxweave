@@ -173,13 +173,15 @@ cluster: null
     assert child_label==parent_label, (child_label,parent_label)
     emit(inner_guest_apparmor=child_label,inner_guest_uid_map=inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--","cat","/proc/self/uid_map").stdout.strip())
     mid="/run/bw296-middle.sock"
-    target="/tmp/bw296-inner-server.sock"
+    target="/run/bw296-inner-server.sock"
     path=root/"two-hop.sock"
     trace_server=r'''
 import array, os, socket, sys
 s=socket.socket(socket.AF_UNIX)
-s.bind(sys.argv[1])
-os.chmod(sys.argv[1],0o666)
+addr=sys.argv[1]
+s.bind("\0"+addr[1:] if addr.startswith("@") else addr)
+if not addr.startswith("@"):
+    os.chmod(addr,0o666)
 s.listen(8)
 print("READY",flush=True)
 while True:
@@ -211,6 +213,8 @@ while True:
     client=r'''
 import array,os,socket,sys
 path=sys.argv[1]
+if path.startswith("@"):
+    path="\0"+path[1:]
 with socket.socket(socket.AF_UNIX) as c:
     c.settimeout(5)
     c.connect(path)
@@ -239,51 +243,62 @@ with socket.socket(socket.AF_UNIX) as c:
     finally:
         os.close(fd)
 '''
-    outer_target="/tmp/bw296-outer-server.sock"
+    outer_target="/run/bw296-outer-server.sock"
     outer_path=root/"outer-only.sock"
-    base=["incus","exec",p.BOX,"--project",p.PROJECT,"--"]
-    cmd=base+["incus","exec",INNER_BOX,"--project",INNER_PROJECT,"--","python3","-u","-c",trace_server,target]
-    srv=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-    outer_srv=subprocess.Popen(base+["python3","-u","-c",trace_server,outer_target],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    abstract_target="@bw296-inner-abstract"
+    abstract_mid="/run/bw296-middle-abstract.sock"
+    abstract_path=root/"abstract-chain.sock"
+
+    def deepest(*args, **kw):
+        return inner("exec",INNER_BOX,"--project",INNER_PROJECT,"--",*args,**kw)
+
+    # Detached systemd services avoid the lifetime of nested exec streams.
+    for unit, addr in (("bw296-path",target),("bw296-abstract",abstract_target)):
+        deepest("systemd-run","--unit="+unit,"--property=Type=exec","/usr/bin/python3","-u","-c",trace_server,addr)
+    guest("systemd-run","--unit=bw296-outer","--property=Type=exec","/usr/bin/python3","-u","-c",trace_server,outer_target)
+    time.sleep(2)
+    emit(deepest_readback=deepest("sh","-c","stat /run/bw296-inner-server.sock; ss -xl | grep bw296; readlink /proc/self/ns/mnt; readlink /proc/1/ns/mnt",check=False).stdout)
     chain_pass=False
+    abstract_pass=False
     try:
-        for process in (srv,outer_srv):
-            if not select.select([process.stdout],[],[],20)[0] or process.stdout.readline().strip()!="READY":
-                raise RuntimeError("diagnostic server not ready")
+        for label,addr in (("deepest-direct-path",target),("deepest-direct-abstract",abstract_target)):
+            q=deepest("python3","-c",client,addr,check=False)
+            emit(fd_case=label,rc=q.returncode,stdout=q.stdout,stderr=q.stderr)
         inner("config","device","add",INNER_BOX,"inner-proxy","proxy","bind=host","listen=unix:"+mid,"connect=unix:"+target,"mode=0666","--project",INNER_PROJECT)
+        inner("config","device","add",INNER_BOX,"inner-abstract","proxy","bind=host","listen=unix:"+abstract_mid,"connect=unix:"+abstract_target,"mode=0666","--project",INNER_PROJECT)
         dev("add","outer-only","proxy","bind=host","listen=unix:"+str(outer_path),"connect=unix:"+outer_target,"mode=0660")
         dev("add","outer-proxy","proxy","bind=host","listen=unix:"+str(path),"connect=unix:"+mid,"mode=0660")
+        dev("add","outer-abstract","proxy","bind=host","listen=unix:"+str(abstract_path),"connect=unix:"+abstract_mid,"mode=0660")
         for label,run in (
             ("inner-only",lambda:guest("python3","-c",client,mid,check=False)),
+            ("inner-only-abstract",lambda:guest("python3","-c",client,abstract_mid,check=False)),
             ("outer-only",lambda:subprocess.run(["python3","-c",client,str(outer_path)],capture_output=True,text=True,timeout=20)),
             ("two-hop",lambda:subprocess.run(["python3","-c",client,str(path)],capture_output=True,text=True,timeout=20)),
+            ("two-hop-abstract",lambda:subprocess.run(["python3","-c",client,str(abstract_path)],capture_output=True,text=True,timeout=20)),
         ):
             q=run()
             emit(fd_case=label,rc=q.returncode,stdout=q.stdout,stderr=q.stderr)
             if label=="two-hop":
                 chain_pass=q.returncode==0
-        emit(two_hop_fd="PASS" if chain_pass else "FAIL")
+            elif label=="two-hop-abstract":
+                abstract_pass=q.returncode==0
+        emit(two_hop_fd="PASS" if chain_pass else "FAIL",two_hop_abstract_fd="PASS" if abstract_pass else "FAIL")
     finally:
         time.sleep(0.5)
         log_cmd='find /var/log/incus /var/lib/incus/logs -type f -name "proxy.*.log" -path "*pr296*" -print -exec tail -n 25 {} \\; 2>/dev/null || true'
         logs=subprocess.run(["sh","-c",log_cmd],capture_output=True,text=True,timeout=10)
         nested_logs=guest("sh","-c",log_cmd,check=False)
         emit(outer_proxy_logs=logs.stdout,inner_proxy_logs=nested_logs.stdout)
-        for name in ("outer-proxy","outer-only"):
+        for unit in ("bw296-path","bw296-abstract"):
+            emit(server=unit,journal=deepest("journalctl","-u",unit,"--no-pager","-n","25",check=False).stdout)
+        for name in ("outer-proxy","outer-only","outer-abstract"):
             dev("remove",name,check=False)
         time.sleep(0.5)
-        for node in (path,outer_path):
+        for node in (path,outer_path,abstract_path):
             clean_stale(node)
-        inner("config","device","remove",INNER_BOX,"inner-proxy","--project",INNER_PROJECT,check=False)
-        for label,process in (("inner",srv),("outer",outer_srv)):
-            process.terminate()
-            try:
-                _,err=process.communicate(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                _,err=process.communicate()
-            emit(server=label,stderr=err)
-    assert chain_pass, "two-hop FD failed; inspect captured diagnostics"
+        for name in ("inner-proxy","inner-abstract"):
+            inner("config","device","remove",INNER_BOX,name,"--project",INNER_PROJECT,check=False)
+    assert chain_pass, "two-hop pathname FD failed; inspect captured diagnostics"
 
 def main():
     assert socket.gethostname()==p.EXPECTED_HOST
