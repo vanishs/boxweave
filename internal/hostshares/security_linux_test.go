@@ -14,12 +14,12 @@ func TestSharePublicationPeerIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, raw := range map[string]string{
-		"writable child": strings.Replace(good, "/child ro,", "/child rw,", 1),
+		"writable child":       strings.Replace(good, "/child ro,", "/child rw,", 1),
 		"incoming propagation": strings.Replace(good, "shared:11", "shared:11 master:10", 1),
-		"duplicate groups": strings.Replace(good, "shared:11", "shared:10", 1),
-		"invalid group": strings.Replace(good, "shared:10", "shared:0", 1),
-		"external peer": good+"3 9 0:1 / /test/input/a ro,nosuid,nodev shared:10 - tmpfs none rw\n",
-		"sibling peer": good+"4 9 0:1 / /test/views/b ro,nosuid,nodev shared:11 - tmpfs none rw\n",
+		"duplicate groups":     strings.Replace(good, "shared:11", "shared:10", 1),
+		"invalid group":        strings.Replace(good, "shared:10", "shared:0", 1),
+		"external peer":        good + "3 9 0:1 / /test/input/a ro,nosuid,nodev shared:10 - tmpfs none rw\n",
+		"sibling peer":         good + "4 9 0:1 / /test/views/b ro,nosuid,nodev shared:11 - tmpfs none rw\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := verifyShareMounts(raw, root, 1, true); err == nil {
@@ -27,7 +27,7 @@ func TestSharePublicationPeerIsolation(t *testing.T) {
 			}
 		})
 	}
-	if err := verifyShareMounts(strings.Replace(good,"shared:10","shared:10 master:9",1),root,1,false); err != nil {
+	if err := verifyShareMounts(strings.Replace(good, "shared:10", "shared:10 master:9", 1), root, 1, false); err != nil {
 		t.Fatal(err)
 	}
 }
