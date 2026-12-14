@@ -1,5 +1,41 @@
 # Filesystem layout v2 and Host-to-Box shares — revised P0 plan
 
+## Current delivery status
+
+As of the P4.7 acceptance head `dd041b1`, P1 and P2 are accepted,
+P3 is cancelled by the owner, and P4.1–P4.7 are accepted at their
+recorded scopes. P4.8 is next; P4.9, remaining P5 integration and P6
+whole-PR delivery are open. Earlier checkpoints below are historical
+and do not reopen passed work. See the [execution retrospective](../history/development/PR293_EXECUTION_RETROSPECTIVE.md)
+for the owner-guided recovery and workflow changes.
+
+| Stage | Current disposition |
+| --- | --- |
+| P4.1 | **Accepted:** multiple directories, nested directory mounts, dynamic withdrawal/rebind and regular-file bind mounts; native and installed evidence below. |
+| P4.2 | **Accepted:** incremental bounded synchronization, per-generation fault isolation and lifecycle coordination; native and installed evidence below. |
+| P4.3 | **Accepted at defined scope:** recursive readonly, one-way local peer isolation, path/device checks and installed generation separation. |
+| P4.4 | **Accepted at nested scope:** durable child identity, interrupted intent, service restart, atomic root publication and nested Host cold boot. |
+| P4.5 | **Accepted:** active same-layout Forward, exact published v1.6.0 historical default Shares Forward, representative real policy interruption/resume, and new Box default sharing. |
+| P4.6 | **Accepted:** installed Create/Start/Stop/Restart/Delete, stopped-input synchronization, same-name generation isolation, retained operator data and representative concurrent admission. |
+| P4.7 | **Accepted:** installed root-only Snapshot/Backup/Restore/Clone/Image/Artifact and independent Volume compatibility; no inherited Shares authorization. |
+| P4.8 | Active Shares maintenance/uninstall, safe withdrawal and retained input. |
+| P4.9 | Whole feature code, diagnostics and user/developer docs alignment. |
+| P5.1–P5.3 | Integrated feature, maintenance/recovery, fresh install and ordinary regressions. |
+| P6 | Whole PR review and exact-head CI/merge preparation. |
+
+The earlier live activation interception remains a historical
+unresolved original, not a current fresh-install or historical Forward
+acceptance failure. It was not retried. The default feature, exact
+released v1.6.0 Forward, and representative installed lifecycle/data
+checks have their own verified originals below. Do not treat these
+as proof that the intercepted action was admitted or completed.
+
+## Historical checkpoints — original context retained
+
+The following early status and delivery table describe the earlier
+checkpoint, not the active plan. The owner's default-feature,
+source-retention and no-retrofit decisions still apply.
+
 Status: P1/P2 accepted at code head `449256c7`; P3 cancelled by the
 owner. Owner selected P4 policy A. Product lifecycle integration is
 implemented in this development candidate; positive installed opt-in
@@ -38,9 +74,9 @@ permits first-install guard boot; the active Shares service's verifier
 requires a namespace. Historical managed Create receipts remain valid.
 This does not enable Shares or establish native boot acceptance.
 
-## P4.1–P4.9 sequential default-feature delivery
+## Historical P4.1–P4.9 sequential default-feature delivery
 
-This is the active order; source progress does not certify later
+At this earlier checkpoint this was the active order; source progress does not certify later
 installed acceptance. P4.1 is a genuine dependency, not an approval
 prompt for the owner. Keep prior evidence, existing product safeguards,
 and the accepted v1.6.0 migration. Do not use installer, CI, other
@@ -1417,21 +1453,9 @@ The next fresh-install experiment uses an independent shared Host publication ro
 
 ### Revised remaining delivery order (after installed dynamic Shares PASS)
 
-Baseline `556cf3e`, retained `pr293-recursive-fresh-lab` / `pr293-recursive-child`, Incus 7.7. Fresh installation, default Shares, live ordinary directory bind, L2 read of helloworld and root/child EROFS passed (PR evidence comment 7685917453). Use this implementation and environment, not a new mechanism. The earlier P4.1–P4.9 table is historical; following order supersedes it. P1/P2 accepted and P3 cancelled remain unchanged.
+Baseline `556cf3e`, retained `pr293-recursive-fresh-lab` / `pr293-recursive-child`, Incus 7.7. Fresh installation, default Shares, live ordinary directory bind, L2 read of helloworld and root/child EROFS passed (PR evidence comment 7685917453). Use this implementation and environment, not a new mechanism. The earlier P4.1–P4.9 table is historical; the revised order supersedes it. P1/P2 accepted and P3 cancelled remain unchanged.
 
-| Stage | Remaining work |
-| --- | --- |
-| P4.1 | **Accepted:** multiple directories, nested directory mounts, dynamic withdrawal/rebind and regular-file bind mounts; native and installed evidence below. |
-| P4.2 | **Accepted:** incremental bounded synchronization, per-generation fault isolation and lifecycle coordination; native and installed evidence below. |
-| P4.3 | **Accepted at defined scope:** recursive readonly, one-way local peer isolation, path/device checks and installed generation separation. |
-| P4.4 | **Accepted at nested scope:** durable child identity, interrupted intent, service restart, atomic root publication and nested Host cold boot. |
-| P4.5 | **Accepted:** active same-layout Forward, exact published v1.6.0 historical default Shares Forward, representative real policy interruption/resume, and new Box default sharing. |
-| P4.6 | **Accepted:** installed Create/Start/Stop/Restart/Delete, stopped-input synchronization, same-name generation isolation, retained operator data and representative concurrent admission. |
-| P4.7 | **Accepted:** installed root-only Snapshot/Backup/Restore/Clone/Image/Artifact and independent Volume compatibility; no inherited Shares authorization. |
-| P4.8 | Active Shares maintenance/uninstall, safe withdrawal and retained input. |
-| P4.9 | Whole feature code, diagnostics and user/developer docs alignment. |
-| P5.1–P5.3 | Integrated feature, maintenance/recovery, fresh install and ordinary regressions. |
-| P6 | Whole PR review and exact-head CI/merge preparation. |
+The current stage disposition is maintained once at [Current delivery status](#current-delivery-status); the evidence below records how it was reached.
 
 P4.1 source adds regular-file mount entries using pinned O_PATH descriptors and no-symlink/beneath resolution, rejecting type mismatches and special-file mountpoints. Directory and file trees retain the same detached readonly publication and exact generation contract. Native reconciler test uses only disposable temporary mounts; installed file-mount acceptance is distinct. Do not manually replace the running controller to skip the existing active-view Forward check.
 

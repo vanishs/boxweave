@@ -14,6 +14,8 @@ Carry the requested task or phase through its acceptance boundary within the gra
 
 Inspect pending original Operations and CI runs with supported bounded reads or waits; diagnose failures, repair and retest within scope, and advance independent ready work. Do not repeat effects, busy-poll indefinitely or redo valid checks merely to stay active.
 
+Keep the owner's requested outcome and acceptance boundary stable. Internal substeps, newly discovered defects, and recovery work are working notes, not new owner approval points. If a necessary fix appears, handle it within the authorized scope; do not promote each diagnostic into a new phase or propose dropping a required feature merely to close the PR. When the owner changes the plan, update the single current status/remaining-work entry and mark superseded checkpoints historical. Before ending, compare the remaining work against the current request, not the last successful substep.
+
 Finish at the requested outcome or explicit stopping boundary. Otherwise stop only when a real decision, missing authority or capability, unresolved safety condition, external dependency or client limit leaves no further useful authorized action. Report the exact blocker and preserve original receipts and the next safe action; ask for owner input only when needed. This guidance grants no new authority, adds no mandatory checkpoint or scheduler, and cannot extend a client turn or guarantee a future turn.
 
 ## Separate restrictions from evidence gaps
@@ -22,7 +24,9 @@ Distinguish a repository convention, a current product contract, a native capabi
 
 ## Development environment and Box lifecycle
 
-Use [development autonomy](../../AGENTS.md#development-autonomy) and [nesting](../design/NESTING.md). A lab Box can be the full host for an independent controller at any supported depth. Choose the environment based on actual test needs, not its layer number; use a fresh host only when the assertion requires it.
+Use [development autonomy](../../AGENTS.md#development-autonomy) and [nesting](../design/NESTING.md). A lab Box can be the full host for an independent controller at any supported depth. Choose the environment based on actual test needs, not its layer number. Separate source correctness, fresh installation, existing-install upgrade, and lifecycle/retirement assertions. A populated or incompatible fixture is not proof that an independent fresh-install assertion is impossible. Reuse a known-good fixture for matching checks; create a separate authorized disposable fixture when clean initial state or an exact historical version is necessary. Preserve retained originals and data. A new fixture establishes only its own assertion, never the outcome or permission of an earlier refused action. Do not change environments or split/repackage a request to retry a refused effect.
+
+For an unclear native behavior, first establish a small observable end-to-end assertion using synthetic data, the real product entrypoint when applicable, and an independent postcondition. Expand to additional cases only as required by the agreed feature contract. A minimal successful witness is a basis for the next check, not a substitute for remaining compatibility, security or lifecycle acceptance.
 
 For independent-client testing, choose suitable tools and environments and follow the [credential lifecycle and acceptance guidance](../verification/MCP_PYTHON_ACCEPTANCE.md#task-bounded-credential-lifetime).
 
