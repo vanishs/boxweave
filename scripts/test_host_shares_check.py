@@ -1,4 +1,4 @@
-"""Synthetic shape fixtures are not installed opt-in acceptance."""
+"""Synthetic shape fixtures are not installed lifecycle acceptance."""
 from copy import deepcopy
 import unittest
 
@@ -52,6 +52,28 @@ class SharesCheck(unittest.TestCase):
     def test_expected_generation_inventory(self):
         with self.assertRaisesRegex(ValueError, "INVENTORY_MISMATCH"):
             check.check_inventory(*fixture(True), "shares", set())
+
+    def test_overlapping_volume(self):
+        for path in ("/mnt", "/mnt/shares", "/mnt/shares/child", "/", "/mnt/../mnt/shares", "relative"):
+            p, boxes = fixture(True)
+            boxes[0]["expanded_devices"]["volume"] = {"type": "disk", "pool": "default", "source": "vol", "path": path}
+            with self.assertRaisesRegex(ValueError, "DISK_PATH_CONFLICT"):
+                check.check_inventory(p, boxes, "shares", {UUID})
+        p, boxes = fixture(True)
+        boxes[0]["expanded_devices"]["volume"] = {"type": "disk", "pool": "default", "source": "vol", "path": "/mnt/shares-other"}
+        check.check_inventory(p, boxes, "shares", {UUID})
+
+    def test_escaped_mount_and_peer_collision(self):
+        view = str(check.VIEWS / UUID)
+        root = f"2 1 0:1 / {view} ro,nosuid,nodev shared:1 - tmpfs none rw\n"
+        child = f"3 2 0:1 / {view}/a\\040b ro,nosuid,nodev shared:2 - tmpfs none rw\n"
+        check.check_mounts(root + child, {UUID})
+        for extra in (child.replace("shared:2", "shared:1"),
+                      "4 1 0:1 / /foreign ro,nosuid,nodev shared:2 - tmpfs none rw\n",
+                      child.replace("3 2", "4 2"),
+                      f"4 1 0:1 / {check.VIEWS} rw - tmpfs none rw\n"):
+            with self.assertRaises(ValueError):
+                check.check_mounts(root + child + extra, {UUID})
 
     def test_mount_flags_and_submounts(self):
         view = str(check.VIEWS / UUID)

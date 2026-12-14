@@ -3,5 +3,5 @@
 set -eu
 cd "$(dirname "$0")/.."
 go test -count=1 ./internal/hostshares ./internal/install ./internal/native ./cmd/boxweave
-python3 scripts/test_host_shares_check.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_host_shares*check.py'
 printf '%s\n' P4_SHARES_SOURCE_CHECKS_PASS

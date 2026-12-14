@@ -44,15 +44,25 @@ def check_inventory(project, instances, expected_policy, expected_shares):
         local = instance["devices"]
         expanded = instance["expanded_devices"]
         if DEVICE in local or DEVICE in expanded:
-            require(shares, "SHARE_DEVICE_WITHOUT_OPT_IN")
+            require(shares, "SHARE_DEVICE_WITHOUT_POLICY")
             spec = {"type": "disk", "source": str(VIEWS / uuid), "path": "/mnt/shares",
                     "readonly": "false", "recursive": "true", "propagation": "rslave", "required": "true"}
             require(local.get(DEVICE) == spec and expanded.get(DEVICE) == spec, "SHARE_DEVICE_MISMATCH")
             found.add(uuid)
         for devices in (local, expanded):
             for name, device in devices.items():
-                if name != DEVICE and device.get("type") == "disk" and not device.get("pool"):
+                if name == DEVICE or device.get("type") != "disk":
+                    continue
+                if not device.get("pool"):
                     require(device.get("path") == "/" and not device.get("source"), "FOREIGN_HOST_DISK")
+                elif DEVICE in local or DEVICE in expanded:
+                    path = device.get("path", "")
+                    if path == "/" and not device.get("source"):
+                        continue
+                    require(path.startswith("/") and os.path.normpath(path) == path and
+                            path != "/" and path != "/mnt/shares" and
+                            not path.startswith("/mnt/shares/") and
+                            not "/mnt/shares".startswith(path + "/"), "SHARES_DISK_PATH_CONFLICT")
     require(found == expected_shares, "SHARE_GENERATION_INVENTORY_MISMATCH")
     return found
 
@@ -66,26 +76,37 @@ def trusted_dir(path, mode):
 
 def check_mounts(text, generations):
     expected = {str(VIEWS / uuid) for uuid in generations}
-    found = set()
-    seen = set()
+    found, seen, groups = set(), set(), set()
+    counts = {}
     for line in text.splitlines():
         fields = line.split()
-        if len(fields) < 7:
-            raise ValueError("MOUNTINFO_MALFORMED")
-        target = fields[4]
+        require(len(fields) >= 10 and "-" in fields[6:], "MOUNTINFO_MALFORMED")
+        sep = fields.index("-", 6)
+        require(len(fields) >= sep + 4, "MOUNTINFO_MALFORMED")
+        # Decode once, as mountinfo encodes space, tab, newline and backslash.
+        target = re.sub(r"\\(040|011|012|134)", lambda m: chr(int(m[1], 8)), fields[4])
+        peers = [x[7:] for x in fields[6:sep] if x.startswith("shared:")]
+        require(len(peers) <= 1 and all(p.isascii() and p.isdecimal() and int(p) > 0 for p in peers),
+                "SHARE_PEER_GROUP_INVALID")
+        peer = int(peers[0]) if peers else None
+        if peer is not None:
+            counts[peer] = counts.get(peer, 0) + 1
+        if target == str(VIEWS):
+            raise ValueError("SHARE_NAMESPACE_MOUNTED")
         if not target.startswith(str(VIEWS) + "/"):
             continue
         require(any(target == root or target.startswith(root + "/") for root in expected)
                 and target not in seen, "UNEXPECTED_SHARE_MOUNT")
         require({"ro", "nosuid", "nodev"} <= set(fields[5].split(",")), "SHARE_MOUNT_FLAGS_MISMATCH")
-        optional = fields[6:fields.index("-")]
-        require(any(x.startswith("shared:") for x in optional)
-                and not any(x.startswith(("master:", "propagate_from:")) for x in optional),
-                "SHARE_MOUNT_PROPAGATION_UNVERIFIED")
+        require(peer is not None and not any(x.startswith(("master:", "propagate_from:"))
+                                             for x in fields[6:sep]), "SHARE_MOUNT_PROPAGATION_UNVERIFIED")
+        require(peer not in groups, "SHARE_VIEW_PEER_GROUP_COLLISION")
+        groups.add(peer)
         seen.add(target)
         if target in expected:
             found.add(target)
     require(found == expected, "SHARE_MOUNT_INVENTORY_MISMATCH")
+    require(all(counts[p] == 1 for p in groups), "SHARE_VIEW_PEER_GROUP_COLLISION")
 
 
 def check_filesystem(policy, generations):
