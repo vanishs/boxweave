@@ -32,7 +32,7 @@ flowchart TB
     U["应用客户端<br/>浏览器 · CLI · 服务"]:::client
     subgraph H["自托管 Linux 宿主机"]
         M["BoxWeave 控制器<br/>资源归属 · Tools · Operation"]:::controller
-        F["宿主机端口映射<br/>可选 TCP / UDP"]:::forward
+        F["宿主机端点映射<br/>TCP / UDP / Unix 流"]:::forward
         X["已封存 Artifact<br/>传输 · 交付"]:::data
         subgraph P["受限 Incus Project"]
             W["工作环境 Box<br/>Shell · 文件 · 工具链"]:::workspace
@@ -96,7 +96,7 @@ Agent 会发现当前可用的 MCP Tools，并结合 Box 内的常规 Linux 软�
 | 环境复用 | 克隆现有环境，创建可重复使用的私有镜像，使用支持的根文件系统备份、导入及重建功能。 |
 | 存储 | 挂载独立 Volume（存储卷），使数据独立于 Box 的根文件系统保留。v1.3.0 新增可移植 Volume 备份及未挂载 Volume 的直接文件访问。 |
 | Host Shares（Layout v2） | 可信宿主机管理员可向新 Box 的只读 `/mnt/shares` 发布选定文件或挂载目录；MCP 不接受任意宿主机路径。[使用指南](docs/getting-started/HOST_SHARES.md)。 |
-| 网络 | 控制 Box 的互联网访问，显式授予特定方向的 Peer（Box 间私有访问）权限，或将受管 Box 的服务映射到获准使用的宿主机 TCP/UDP 端口。 |
+| 网络 | 控制 Box 的互联网访问，显式授予特定方向的 Peer（Box 间私有访问）权限，或将受管 Box 的服务映射到获准使用的宿主机 TCP/UDP 监听端点或受管 Unix 流式 Socket。 |
 | GPU 与嵌套 | 在满足原生环境要求的宿主机和相应版本上，配置支持的共享 GPU 或运行嵌套容器工作负载，并验证实际运行情况。 |
 | 任务接续 | 通过持久化 Operation ID 查询原操作，检查实际执行结果及有限保留的命令输出，对支持的中断操作进行恢复。 |
 
@@ -132,7 +132,7 @@ Agent 会发现当前可用的 MCP Tools，并结合 Box 内的常规 Linux 软�
 
 > 创建 Web Box、API Box 和 Database Box。只建立应用实际需要的 Peer 连接。启动服务，执行集成测试并报告结果。如有必要，仅为 Web 预览创建宿主机 loopback 端口映射。
 
-通过可选的宿主机端口映射（Port Forward），可以让获准的客户端网络访问选定应用。应用访问与 MCP 管理连接是两条不同的路径。如需通过 HTTPS 预览，管理员可以另行配置适用的外部反向代理；BoxWeave 不会自动发布网站或配置域名。
+通过可选的宿主机端点映射（Endpoint Forward），可以让获准的网络客户端或宿主机本地 Unix 流式 Socket 客户端访问选定应用。应用访问与 MCP 管理连接是两条不同的路径。如需通过 HTTPS 预览，管理员可以另行配置适用的外部反向代理；BoxWeave 不会自动发布网站或配置域名。
 
 ### 4. 数据分析、报告生成和文件处理
 
@@ -204,7 +204,7 @@ GPU 型号、驱动、嵌套环境以及原生权限会影响实际兼容性。G
 
 每个 BoxWeave 控制器只管理其受限 Incus Project 中登记的资源。每个 Box 都是一个 Linux 系统容器，拥有常规的用户空间、文件、软件包管理器和应用程序，而不是完整的 VM。
 
-Agent 通过经过认证的 Streamable HTTP MCP 连接访问控制器。普通 Box 默认可以访问互联网，但 Box 之间的私有访问默认禁止，需要显式授权。受管端口映射可以让获准的客户端网络访问 Box 内的服务。
+Agent 通过经过认证的 Streamable HTTP MCP 连接访问控制器。普通 Box 默认可以访问互联网，但 Box 之间的私有访问默认禁止，需要显式授权。受管端点映射可以通过获准的网络监听端点或私有 Unix 流式 Socket 发布 Box 内的服务。
 
 MCP 默认只监听 loopback（本机回环地址），远程访问是可选项。一份管理凭据能够管理**该控制器的所有受管资源**，包括在 Box 内以 root 身份执行命令，而不是仅限于某个指定 Box。只连接你信任的客户端。
 
@@ -217,7 +217,7 @@ flowchart LR
     A["AI / MCP 客户端"] -->|"已认证 MCP"| T["本地 HTTP、私有转发或 HTTPS"]
     T --> M["BoxWeave 控制器"]
     M -->|"受管操作"| B["受管 Linux Box"]
-    U["应用客户端"] -->|"应用协议"| F["可选的宿主机端口映射"]
+    U["应用客户端"] -->|"应用协议"| F["可选的宿主机端点映射"]
     F --> W["受管 Box 内的应用"]
     B -.-> W
 ```

@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0–P5 complete at scoped source acceptance; P6–P9 pending. P7 must verify P5 lifecycle/cleanup limitations. No installed-candidate acceptance claimed.
+Status: P0–P6 complete at scoped source acceptance; P7–P9 pending. P7 must verify P5 lifecycle/cleanup limitations. No installed-candidate acceptance claimed.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -201,6 +201,23 @@ Source lab: L0-owned `pr276-s1-source-lab`, UUID `2b4bbe5f-4f3c-4b10-bb4d-680012
 
 Implementation commit `ce4b3c1d877a66c228c12dcea5d0b8f855386c6d`, 24 files. No second full state run after P4, no all-package install regression claim, no new installed candidate, no CI gate retirement in this phase. Previous historical upgrade/receipt test failures remain P8 work; the current Schema 10 uninstaller regression is fixed at source level, with real fresh installation and retirement required in P7.
 
+## P6 — canonical MCP and client contract
+
+P6 complete at scoped source and wire acceptance. Implementation commit `d7738adbe559e4e5db71e4872cdf4cfb0b666eff`; exact tested tree `2f3e878b73a0bfd09668e7aa928116ab5e155383` independently matches the remote Git tree.
+
+- Replace all three public `port_forward_*` tools with `endpoint_forward_create/list/delete` (no compatibility aliases). Keep 37 tools. Closed nested `endpoints.listen/connect` schemas advertise seven supported pairs; Unix Host listen accepts only its type. The operation and recovery action names are canonical across the active ledger, CLI, drain and uninstall clients. Schema 10 fingerprint is unchanged. Historical release probes remain for P8 classification.
+- Successful create receipts expose the original `forward_id` and resolved endpoints. Pending or uncertain operations do not expose a created-resource result. List exposes typed endpoints and current identity checks, not connectivity. State admission and read projections no longer use flat port fields. The internal native flat test/policy adapter remains; the public and recovery paths use canonical typed specs.
+- Update current SDK/CLI fixtures, MCP coverage registry, scenario, generated catalog and schema, and usage examples. The seven-pair wire test uses a real SDK transport and SQLite with seeded native evidence; it is not real Incus dispatch, listener or FD acceptance.
+
+| Original Exec | Source evidence |
+| --- | --- |
+| `f74392c6cccbcefd9360416a6133f006` | Focused control/state/recovery/native/CLI regression PASS |
+| `3358cbd0a066715a26de705de4c8f8fc` | SDK seven-pair wire test PASS; subsequent make invocation unavailable (overall Exec 127) |
+| `c7a4d33e32aaf7c93ab9ed8e4a76e995` | Direct catalog generation/check PASS, 37 tools; six Go packages PASS; 141 Python tests PASS |
+| `41ca9a83f2a4f5bd57da016858e95d5b` | Diff check PASS; tested tree recorded |
+
+P7 must prove actual installed native dispatch, all advertised pairs and FD transfer, lifecycle/cleanup and UNKNOWN behavior. No new full state run, all-package regression or installed-candidate claim. Historical compatibility gates are P8 work.
+
 ## Implementation and acceptance
 
 | Stage | Work | Exit evidence |
@@ -236,4 +253,6 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 - P2 COMPLETE at scoped source acceptance: canonical native adapter and exact device guards.
 - P3 COMPLETE at scoped source acceptance: managed private namespace, typed request/key resolution, guarded native create and collision refusal.
 - P4 COMPLETE at scoped source acceptance: canonical admission, evidence-bound dispatch, atomic settlement, read-only UNKNOWN recovery and audit. Full relevant source packages PASS.
-- P5 COMPLETE for normal lifecycle at scoped source acceptance: exact stale cleanup, lifecycle guards, canonical unit/Stage, Schema 10 uninstall and Doctor. Crash-before-cleanup and out-of-band inode drift retain protection, not auto-adoption; installed P7 must verify and classify. P6 next.
+- P5 COMPLETE for normal lifecycle at scoped source acceptance: exact stale cleanup, lifecycle guards, canonical unit/Stage, Schema 10 uninstall and Doctor. Crash-before-cleanup and out-of-band inode drift retain protection, not auto-adoption; installed P7 must verify and classify. P6 completed at scoped source acceptance; P7 next.
+
+- P6 COMPLETE at scoped source/wire acceptance: canonical tools/actions, typed receipts/list, generated catalog and current client fixtures. Actual native and installed acceptance is P7.

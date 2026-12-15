@@ -149,7 +149,7 @@ Exclusive create, mkdir and ordered batch_create are supported; partial effects 
 
 Peer grants are directional and apply only to owned Boxes. Private communication is denied by default; outbound internet for ordinary image creation is enabled unless explicitly disabled.
 
-For access from outside the Box, a native TCP/UDP forward maps a host listener to a guest port. The default bind is loopback. LAN or public binds require explicit acknowledgement and operator-approved policy. Verify the service from the intended client: a native forward is not proof that the application is listening or reachable.
+For access from outside the Box, `endpoint_forward_create` publishes a guest TCP, UDP or Unix stream service to a Host endpoint. TCP/UDP network addresses default to `127.0.0.1`; Unix listeners receive a controller-allocated private Host pathname. UDP listen requires UDP connect. LAN or public binds require explicit acknowledgement and operator-approved policy. Verify the service from the intended client: a native forward is not proof that the application is listening or reachable.
 
 ### Private service testing
 
@@ -158,6 +158,21 @@ For a multi-Box integration, choose the roles first. Install and start each appl
 ### Reach a guest service from outside
 
 For example, if a web application listens on port 8080 inside an owned Box, an available loopback port such as 18080 on the controller can be forwarded to that guest port. Ask the agent to inspect the guest listener, create the authorized forward, poll its original operation and verify the application from the controller host. To view it from an SSH-connected workstation, use the same local-forward pattern as the [MCP connection guide](CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh), substituting the application port. This is an application connection, not an MCP URL. Delete the exact managed forward when the test is finished.
+
+For the new baseline, the tool accepts independent endpoints, for example:
+
+```json
+{
+  "box_id": "REPLACE_WITH_OWNED_BOX_ID",
+  "endpoints": {
+    "listen": {"type": "unix"},
+    "connect": {"type": "unix", "path": "/run/my-app.sock"}
+  },
+  "idempotency_key": "publish-my-app-once"
+}
+```
+
+Poll `operation_get` for the original create. Use the resolved `endpoints.listen.path` and `forward_id` from its successful receipt; check `endpoint_forward_list` for current verified identity, then test the application separately. Delete by `forward_id` with `endpoint_forward_delete`. Use a new idempotency key for a distinct operation. The old `port_forward_*` API and flat request fields are not exposed on this fresh baseline.
 
 
 > My app is listening on its guest service port. Create a loopback TCP forward using an available host port, verify the application from the controller host, and report the address. Do not publish it to the Internet.
