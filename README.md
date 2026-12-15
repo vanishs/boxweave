@@ -83,7 +83,7 @@ The client can inspect the existing environment, perform the work inside Linux a
 | Build software, preview a service, process data or preserve results | [Practical project recipes](docs/getting-started/PROJECT_RECIPES.md) |
 | Check what your installed build can actually do | [Release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md) · [verified Stable distribution](CURRENT_STABLE_RELEASE.md) |
 
-**Version note:** the current source introduces the Schema 10 / Layout v2 clean-install baseline and Endpoint Forward. These are source capabilities until published and installed. Older stable releases have their own matching contracts; do not upgrade or downgrade across the new clean baseline.
+**Version note:** the current source defines the `scoped-evolution-v1` clean-install compatibility lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.7.0 and earlier are outside this lineage, even if their format numbers match. The new lineage is not a published release claim; future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
 
 ## Why BoxWeave?
 

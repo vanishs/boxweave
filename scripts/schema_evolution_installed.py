@@ -16,8 +16,7 @@ import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
-from install_core import HISTORICAL_PREPARATION, decode_forward_admission, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF
-from layout_v1_rejection import verify_legacy_refusal
+from install_core import decode_forward_admission, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF
 from pr188_scoped_roundtrip import APP, HTTP, PORT, FORWARD, http_status
 from pr177_d4_installed_recovery import wait_mcp_listener
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
@@ -105,7 +104,7 @@ def review(candidate, sha, project, downgrade=False, expected_blockers=None):
     assert re.fullmatch("[a-f0-9]{64}", value["review_sha256"])
     if expected_blockers is not None:
         assert p.returncode != 0 and value["ready"] is False and value["blockers"] == expected_blockers, value
-    elif p.returncode and value.get("blockers") != [HISTORICAL_PREPARATION]:
+    elif p.returncode or not value["ready"] or value["blockers"]:
         raise RuntimeError("upgrade refused: " + str(value.get("blockers")))
     return value
 
@@ -699,10 +698,9 @@ def installed_schema_pair(project, folder, private_dir, baseline, baseline_sha, 
 def main(project, source_dir, source_sha, first, second, private_dir=""):
     require_guarded_vm()
     source = os.environ["SCHEMA_SOURCE"]
-    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v10")
+    assert source == "fresh-v10"
     global FENCE, STAGED, LEDGER
-    if source == "fresh-v10":
-        FENCE, STAGED, LEDGER = map(Path, (LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER))
+    FENCE, STAGED, LEDGER = map(Path, (LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER))
     target_schema = 10
     first_version, second_version = ("1.6.1-rc.1", "1.6.1-rc.2")
     wrapper = "install.sh"
@@ -727,7 +725,7 @@ def main(project, source_dir, source_sha, first, second, private_dir=""):
                        "image": "local:boxweave-ubuntu-24.04"}
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             status = client.host_status()
-            assert status["ready"] and status["schema_version"] == (10 if source == "fresh-v10" else 8)
+            assert status["ready"] and status["schema_version"] == target_schema
             original = call_op(client, "box_create", create_args, "create")
             box_id = original["box_uuid"]
             call_op(client, "box_wait_ready", {"box_id": box_id}, "ready")
@@ -735,44 +733,31 @@ def main(project, source_dir, source_sha, first, second, private_dir=""):
             seed = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
                 "printf 'schema-evolution-proof' > /tmp/schema-evolution-proof; cat /tmp/schema-evolution-proof"]}, "seed")
             guest_output(client, seed, b"schema-evolution-proof")
-            if source == "fresh-v10":
-                peer_args = dict(create_args, name="schema-evolution-peer")
-                peer_original = call_op(client, "box_create", peer_args, "peer-create")
-                peer_id = peer_original["box_uuid"]
-                call_op(client, "box_wait_ready", {"box_id": peer_id}, "peer-ready")
-                peer_pid = pid(project, peer_args["name"])
-                assert peer_id != box_id
-                assert peer_policy_history(project) == []
-                grant, a_history = peer_transition(client, project, box_id, peer_id, True, "peer-grant", [])
-                retained_volume = prepare_retained_volume(client, peer_id)
-                verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
-                retained_shares = prepare_retained_shares(project, folder, cleanup, peer_args["name"], peer_id)
-                verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
-                peer_pid = pid(project, peer_args["name"])
-                endpoint_original = prepare_retained_endpoint(client, box_id)
+            peer_args = dict(create_args, name="schema-evolution-peer")
+            peer_original = call_op(client, "box_create", peer_args, "peer-create")
+            peer_id = peer_original["box_uuid"]
+            call_op(client, "box_wait_ready", {"box_id": peer_id}, "peer-ready")
+            peer_pid = pid(project, peer_args["name"])
+            assert peer_id != box_id
+            assert peer_policy_history(project) == []
+            grant, a_history = peer_transition(client, project, box_id, peer_id, True, "peer-grant", [])
+            retained_volume = prepare_retained_volume(client, peer_id)
+            verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
+            retained_shares = prepare_retained_shares(project, folder, cleanup, peer_args["name"], peer_id)
+            verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
+            peer_pid = pid(project, peer_args["name"])
+            endpoint_original = prepare_retained_endpoint(client, box_id)
         # Read the actual restricted Project, independently of Go's plan.
         def project_config():
             return json.loads(command(["incus", "query", "/1.0/projects/" + project]))["config"]
         old_project = project_config()
         old_inode = LEDGER.stat().st_ino
-        if source != "fresh-v10":
-            verify_legacy_refusal(a, first, project, wrapper)
-            assert digest(INSTALLED) == source_sha and LEDGER.stat().st_ino == old_inode
-            assert project_config() == old_project and pid(project, create_args["name"]) == native_pid
-            with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
-                assert client.host_status()["schema_version"] == 8
-                assert receipt_identity(client.operation_get(original["operation_id"])) == receipt_identity(original)
-                guest_output(client, seed, b"schema-evolution-proof")
-                read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-refusal")
-                guest_output(client, read, b"schema-evolution-proof")
-            print("LAYOUT_V1_INSTALLED_REFUSAL=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
-            return
         assert digest(INSTALLED) == first and LEDGER.stat().st_ino == old_inode
         assert not FENCE.exists() and not STAGED.exists()
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             verify(client, project, first_version, target_schema, box_id, original, create_args, native_pid)
             guest_output(client, seed, b"schema-evolution-proof")
-            read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-v8")
+            read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-at-baseline")
             guest_output(client, read, b"schema-evolution-proof")
         planned = review(b, second, project)
         assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == target_schema

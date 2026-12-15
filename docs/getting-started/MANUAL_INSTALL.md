@@ -424,17 +424,19 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**Schema 10 / Layout v2 fresh baseline (PR #296, not a publication claim):**
-the endpoint-forward release requires a fresh installation. Schema 8/9
-and pre-baseline filesystem upgrades and downgrades are not supported
-across this boundary. Preserve existing state and native resources; do not
+**Schema 10 / Layout v2, `scoped-evolution-v1` (PR #301, not a publication claim):**
+the first release in this compatibility lineage requires a fresh
+installation. v1.7.0 and earlier are outside it even when their
+schema/layout numbers match. Schema 8/9 and pre-baseline filesystem
+upgrades and downgrades are not supported across this boundary. Preserve existing state and native resources; do not
 manually convert SQLite or delete an installation to force compatibility.
 Host Shares remains available by default for new Boxes in the new layout.
 See [Host Shares](HOST_SHARES.md) and the
 [historical Layout v2 record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md)
 for the earlier contract. After the baseline is published, subsequent
 releases must declare and test their supported upgrade and downgrade
-pairs; the current same-schema rehearsal does not qualify an older release.
+pairs. The private same-contract and adjacent-schema rehearsals do not
+qualify any older published release.
 
 A recovery-capable target can review a narrowly scoped forward upgrade with
 one retained pre-lifecycle UNKNOWN Create, if the original native instance,
@@ -513,7 +515,11 @@ sudo sh install.sh --upgrade-resume --project "$PROJECT" \
   --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
 ```
 
-Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation.
+Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation. A host reboot
+during a committed but not yet activated schema change is not qualified for
+every phase: the strict Guard may refuse native startup. Preserve the
+original and seek local diagnosis; do not bypass the Guard, edit SQLite,
+or activate a different candidate to make progress.
 
 #### Explicit reviewed downgrade
 
@@ -522,9 +528,11 @@ schema number. The newer executable coordinates both directions. A
 downgrade is an explicit reviewed conversion, not an automatic rollback.
 For a supported release pair use the matching newer wrapper with
 `--downgrade --plan` and `--downgrade --apply`, selecting the exact older
-target. The current private candidates exercise same-schema reversal;
-there is no supported released pair yet. Every future supported pair must
-independently prove the reverse route, preservation, refusal and recovery.
+target. The private candidates exercise same-contract and test-only changed-schema
+reversal; there is no supported released pair yet. Every future supported
+pair must independently prove its exact forward/reverse route, preservation
+and refusal. A changed filesystem, Project or unit contract requires its
+own reviewed transformation and qualification.
 
 #### Advanced local CLI
 

@@ -16,6 +16,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SchemaDemoTests(unittest.TestCase):
+    def test_installed_lane_has_no_historical_download_route(self):
+        shell = (ROOT / "scripts/schema_evolution_installed.sh").read_text()
+        self.assertIn('test "${SCHEMA_SOURCE:-}" = fresh-v10', shell)
+        self.assertLess(shell.index('test "${SCHEMA_SOURCE:-}" = fresh-v10'), shell.index("mktemp"))
+        self.assertNotIn("/releases/download/", shell)
+        source = (ROOT / "scripts/schema_evolution_installed.py").read_text()
+        self.assertIn('assert source == "fresh-v10"', source)
+        self.assertNotIn("verify_legacy_refusal", source)
+        self.assertNotIn("HISTORICAL_PREPARATION", source)
+
     def test_installed_python_syntax(self):
         for name in ("schema_evolution_installed.py", "schema_evolution_demo.py"):
             compile((ROOT / "scripts" / name).read_bytes(), name, "exec")
