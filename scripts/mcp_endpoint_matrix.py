@@ -78,6 +78,8 @@ def free_port(kind):
 def run_matrix(client, box_id, root, *, check, evidence_kind):
     from mcp_suite_ci import mutation
 
+    if getattr(client, "allow_mutations", False) is not True:
+        raise ValueError("explicit authorized mutation client required")
     root.mkdir(mode=0o700, exist_ok=False)
     tag = "bw-accept-" + uuid.uuid4().hex[:16]
     guest_root = "/run/" + tag
@@ -158,11 +160,19 @@ def run_matrix(client, box_id, root, *, check, evidence_kind):
             exclusive_json(root / (name + "-payload.json"), entry)
             report["payloads"].append(entry)
             check(client.host_status())
+            require(listing() == rows, "Forward changed before revoke")
+            if identity is not None:
+                require(socket_identity(target) == identity, "managed socket changed before revoke")
             one(name + "-delete", "endpoint_forward_delete", {"forward_id": fid})
             require(not listing(), "Forward remains after revoke")
             if identity is not None:
                 require(not os.path.lexists(target), "managed socket remains after revoke")
+            if identity is None:
+                # Independent bind observation; never remove or replace a listener.
+                with sock(listen_kind) as listener:
+                    listener.bind(("127.0.0.1", target))
             entry["revoked"] = True
+            exclusive_json(root / (name + "-revoked.json"), {"forward_id": fid, "revoked": True})
         one("guest-stop", "box_exec", {"box_id": box_id,
             "argv": ["python3", "-B", "-c", STOP, guest_root, tag]}, guest=True)
         check(client.host_status())

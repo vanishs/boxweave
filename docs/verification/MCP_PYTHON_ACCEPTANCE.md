@@ -138,6 +138,8 @@ cross-layer credential transfer is introduced.
 
 Add `--endpoint-matrix` to the explicit custom fixture workflow to run
 the actual local Host payload stage after the selected portable cases.
+Omit `--case` and `--tag` to run the matrix alone with exactly one
+fixture; this does not select the default affected suite.
 This opt-in specialist requires the default local MCP endpoint, matching
 installed binary SHA256, a running disposable fixture with no existing
 Forward, guest Python 3/systemd, and permission to access the managed
@@ -147,7 +149,9 @@ checks all seven advertised pairs (eight payloads including both Unix
 target forms), exact confirmed Forward identity, two short messages,
 UDP datagram boundaries and bidirectional SCM_RIGHTS memfd content for
 Unix/Unix. Each create/revoke is an ordinary journaled original; the
-runner independently checks list/managed-path absence and stops its
+runner rechecks exact claim and socket identity before revoke, independently
+checks list/managed-path absence or local network bind availability after
+revoke, and stops its
 own test workload only after all cases pass. No new cleanup is attempted
 after uncertainty. Reports are under `suite/payload/` and discoverable
 through `--inspect-run`. It is an actual installed witness only when

@@ -161,12 +161,14 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
         return result["verdict"]
 
     try:
+        if not cases and not payload_matrix:
+            raise ValueError("no selected acceptance cases")
         if payload_matrix and (borrowed_ids is None or not borrowed_ids or native_empty is not None):
             raise ValueError("local payload matrix requires explicitly verified fixtures")
         check(client.host_status())
         if native_empty is not None and not native_empty():
             raise ValueError("native inventory is not empty")
-        count = fixture_count(cases)
+        count = fixture_count(cases) or (1 if payload_matrix and not cases else 0)
         ids, report = [], None
         if borrowed_ids is not None:
             if native_empty is not None or count == 0 or len(borrowed_ids) != count or len(set(borrowed_ids)) != count:
@@ -190,12 +192,13 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
             report = read_json(root / "setup" / (setup["id"] + ".json"))
             ids = fixture_ids(report, count)
             index["fixture_ids"] = ids
-        port = free_port() if any("host_port" in c.get("inputs", []) for c in cases) else None
-        result = stage("cases", cases, input_map(cases, ids, port))
-        if result != "PASS":
-            # Never infer safe cleanup of uncertain or failed dependencies.
-            index["verdict"] = result
-            return index
+        if cases:
+            port = free_port() if any("host_port" in c.get("inputs", []) for c in cases) else None
+            result = stage("cases", cases, input_map(cases, ids, port))
+            if result != "PASS":
+                # Never infer safe cleanup of uncertain or failed dependencies.
+                index["verdict"] = result
+                return index
         if payload_matrix:
             from mcp_endpoint_matrix import run_matrix
             if progress is not None:

@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0–P6 complete at scoped source acceptance; P7–P9 pending. P7 must verify P5 lifecycle/cleanup limitations. No installed-candidate acceptance claimed.
+Status: P0–P6 complete at scoped source acceptance; P7 partial installed acceptance (including nested FD and P5 fault protection); current-candidate exit evidence pending; P8–P9 pending.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -261,7 +261,53 @@ and arbitrary UNKNOWN remain outside this branch; existing original and
 caller credential checks remain. The pre-lifecycle discard route is
 unchanged. No synthetic proof, state edit or security policy relaxation is
 used to recover the installed L3. Source tests and installed proof remain
-separate; P7 double-hop FD remains unverified.
+separate; mixed-revision double-hop FD evidence is recorded below.
+
+## P7 — installed evidence and outstanding acceptance
+
+The P7 laboratory has actual installed evidence. The outer L1 test
+controller is `51db23ee24a424b6bbc6655c82d28430dbef8740`; the fresh
+independent restricted L2 is `bfb94b589d4d7d0df382aa5854dfa6d84a65b4bf`,
+Schema 10 / Incus 7.7. Forward-specific source paths are unchanged
+between these builds (comparison `c25771982a33742d91a7f0a999049488`);
+shared lifecycle/recovery paths changed. Mixed-revision results are not
+identical-build acceptance.
+
+| Scope | Actual evidence |
+| --- | --- |
+| Single-hop seven advertised pairs, eight payloads, Unix pathname/abstract FD, TCP/UDP regression, permissions and idempotency | [Single-hop witness](https://github.com/vanishs/boxweave/pull/296#issuecomment-7720539954), prior L1 build PASS |
+| Normal revoke, lifecycle isolation, snapshot/clone/rebuild/backup/import, approved bridge payload, fresh Schema 10 retirement | [Lifecycle witness](https://github.com/vanishs/boxweave/pull/296#issuecomment-7720954105), prior build PASS |
+| Fresh recovery candidate install and independent restricted nested lab | [Install witness](https://github.com/vanishs/boxweave/pull/296#issuecomment-7722258750), current L2 build PASS |
+| Actual bidirectional two-hop SCM_RIGHTS and exact memfd contents, pathname and abstract | [Payload witness](https://github.com/vanishs/boxweave/pull/296#issuecomment-7722523116), mixed-revision PASS |
+| Confirmed-forward process SIGKILL/restart, unchanged socket identity and full-chain payload; conflict/foreign-layer refusal; actual ACK-before-cleanup crash and UNKNOWN protection; inode drift refusal; normal outer revoke | [Fault witness](https://github.com/vanishs/boxweave/pull/296#issuecomment-7722814653), protection PASS, not automatic repair. |
+| Current L2 preserved state | `a1c305671c4aff3ae756a44875d30091` exit 0: exact build bfb94b5, L3 Running, test service active, both inner sockets unchanged (592514/592518), mode 0660 UID1001 GID990, Doctor ready / HEALTHY_OBSERVED, two confirmed and verified forwards, zero unresolved and unsettled. |
+
+The intentionally interrupted Delete on L1 remains UNKNOWN after native
+receipt expiry and retains its exact stale Unix pathname. Out-of-band
+native restart produced an inode replacement which remains unverified.
+Both behaviors are the specified P5 fail-closed limitation; neither is
+a successful repair. Do not force unlink, adopt, replay or blanket-unlock.
+The earlier failed-start L3 remains protected with an inactive original
+credential. The new failed-start recovery has source transaction tests,
+but no live settled-original witness yet.
+
+Outstanding P7: repeat the matrix on the current installed candidate,
+normally revoke the two retained inner forwards, and prove the new
+plain Create terminal Start failure recovery through the authorized
+operator path with normal owned-residue lifecycle. The new L2 has no
+agent-facing MCP connection; outer Exec supports independent guest
+observation, not inheritance of inner MCP authority. Use normal
+authorized client setup; do not retrieve credentials from processes or
+change transport to retry refused effects. The shared BOB
+`fixture-acceptance --endpoint-matrix` workflow can now execute just
+the matrix, on a new explicit fixture or an existing verified handoff
+without preexisting forwards. It requires an authorized client and
+checks local binary identity. Recheck original Forward/socket before
+revocation and independently prove socket absence or loopback port bind
+afterward. The Python regression of this workflow
+`95b5cf4cccb0cca0522d38d6e652ec41` passed 102/102; this is not installed
+matrix evidence. P7 remains open; P8 historical CI consolidation is
+unchanged.
 
 ## Implementation and acceptance
 

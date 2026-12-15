@@ -56,6 +56,7 @@ class PayloadTests(unittest.TestCase):
             with self.subTest(failed=failed), tempfile.TemporaryDirectory() as d:
                 root = Path(d) / "payload"
                 client = Mock()
+                client.allow_mutations = True
                 client.host_status.return_value = {}
                 calls, forwards = [], []
                 guest_endpoints = None
@@ -111,6 +112,7 @@ class PayloadTests(unittest.TestCase):
                 self.assertEqual(payload.call_count,1 if failed else len(PAIRS))
                 self.assertEqual(bool(forwards),failed)
                 self.assertTrue((root/"index.json").exists())
+                self.assertEqual(len(list(root.glob('*-revoked.json'))),0 if failed else len(PAIRS))
 
 
 if __name__=="__main__":

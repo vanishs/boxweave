@@ -116,18 +116,21 @@ def run_local(args, cases, root, *, supplied_token=None, expected_binary=None,
              "selected_cases": [c["id"] for c in cases]}
     lease = None
     try:
-        mutate = any(c["id"] not in READONLY_CASES for c in cases)
+        payload_matrix = getattr(args, "endpoint_matrix", False)
+        mutate = payload_matrix or any(c["id"] not in READONLY_CASES for c in cases)
+        count = fixture_count(cases) or (1 if payload_matrix and not cases else 0)
+        if not cases and not payload_matrix:
+            raise ValueError("no selected acceptance cases")
         handoff_path = getattr(args, "fixture_handoff", None)
         request_paths = getattr(args, "fixture_request", None) or []
         if handoff_path is not None and request_paths:
             raise ValueError("choose existing or new fixtures")
         handoff, requests = None, None
-        payload_matrix = getattr(args, "endpoint_matrix", False)
         if payload_matrix and (not (handoff_path or request_paths) or args.url != ENDPOINT):
             raise ValueError("payload matrix requires explicit custom fixtures on the local endpoint")
         if handoff_path is not None or request_paths:
             if (args.profile != "affected" or not getattr(args, "ack_disposable", False)
-                    or native_empty is not None or fixture_count(cases) == 0
+                    or native_empty is not None or count == 0
                     or any(not set(c.get("inputs", [])) & {"box", "box_a", "box_b"} for c in cases)
                     or any(s["tool"] in {"box_create", "box_clone", "box_delete", "box_rebuild"}
                            for c in cases for s in c["steps"])):
@@ -137,7 +140,7 @@ def run_local(args, cases, root, *, supplied_token=None, expected_binary=None,
                 raise ValueError("custom fixtures require an existing authorized client")
             if request_paths:
                 if (not args.expected_head or not re.fullmatch("[0-9a-f]{40}", args.expected_head)
-                        or len(request_paths) != fixture_count(cases)
+                        or len(request_paths) != count
                         or any(p.stat().st_size > 65536 for p in request_paths)):
                     raise ValueError("exact bounded fixture requests required")
                 requests = [read_json(p) for p in request_paths]
@@ -192,7 +195,7 @@ def run_local(args, cases, root, *, supplied_token=None, expected_binary=None,
                 baseline = expected
                 index["candidate_after_fixture_setup"] = baseline
             if handoff is not None:
-                borrowed_ids = verify_handoff(client, handoff, count=fixture_count(cases))
+                borrowed_ids = verify_handoff(client, handoff, count=count)
                 index["fixture_ids"] = borrowed_ids
                 index.setdefault("fixture_ownership", "BORROWED_CALLER_CLEANUP")
 
@@ -214,7 +217,7 @@ def run_local(args, cases, root, *, supplied_token=None, expected_binary=None,
                 index["fixture_ids"] = result["fixture_ids"]
             if handoff is not None and index["verdict"] == "PASS":
                 index["verdict"] = "ERROR"
-                verify_handoff(client, handoff, count=fixture_count(cases))
+                verify_handoff(client, handoff, count=count)
                 verify(client.host_status())
                 index["verdict"] = "PASS"
     except KeyboardInterrupt:
@@ -252,7 +255,7 @@ def main(argv=None):
     fixtures.add_argument("--fixture-request", type=Path, action="append",
                           help="create named disposable fixtures, run selected cases and retain them")
     p.add_argument("--ack-disposable", action="store_true", help="confirm custom fixture use")
-    p.add_argument("--endpoint-matrix", action="store_true", help="also verify local installed endpoint payloads and FD")
+    p.add_argument("--endpoint-matrix", action="store_true", help="verify local installed endpoint payloads and FD, optionally with selected cases")
     creds = p.add_mutually_exclusive_group()
     creds.add_argument("--token-file", type=Path)
     creds.add_argument("--token-env")
@@ -276,7 +279,8 @@ def main(argv=None):
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0
         args.profile = "full" if args.full else "affected" if args.affected else "smoke"
-        cases = cases_for(args.profile, case_ids=args.case, tags=args.tag)
+        cases = ([] if args.endpoint_matrix and not (args.case or args.tag)
+                 else cases_for(args.profile, case_ids=args.case, tags=args.tag))
         if args.expected_head and not re.fullmatch("[0-9a-f]{40}", args.expected_head):
             raise ValueError("invalid expected source")
         root = args.output_dir or Path.cwd() / ("mcp-acceptance-" + uuid.uuid4().hex[:16])

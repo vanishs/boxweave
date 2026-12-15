@@ -59,6 +59,43 @@ class WorkflowTests(unittest.TestCase):
                         self.assertEqual(run.call_args.kwargs["borrowed_ids"],[BOX])
                     self.assertTrue((root/"run"/"index.json").exists())
 
+    def test_matrix_only_uses_one_verified_fixture_and_no_unrelated_cases(self):
+        from mcp_suite_ci import execute
+        from bob_fixture_handoff import create_handoff
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            client = client_fixture()
+            handoff = create_handoff(client, [ORIGINAL], project="user-1001",
+                                     commit=HEAD, output_dir=root/"handoff")
+            args = argparse.Namespace(profile="affected",token_file=None,token_env=None,
+                      url=ENDPOINT,expected_head=HEAD,ack_disposable=True,
+                      fixture_request=[],fixture_handoff=root/"handoff"/"fixture-handoff.json",
+                      endpoint_matrix=True)
+            with patch("mcp_acceptance.LoopbackMCP") as conn, \
+                 patch("mcp_acceptance.Path.read_bytes",return_value=b"test"), \
+                 patch("hashlib.sha256",return_value=Mock(hexdigest=lambda:"b"*64)), \
+                 patch("mcp_acceptance.execute") as run:
+                conn.return_value.__enter__.return_value=client
+                run.return_value={"verdict":"PASS","stages":[],"fixture_ids":[BOX]}
+                result=run_local(args,[],root/"run",supplied_token="synthetic-test")
+                self.assertEqual(result["verdict"],"PASS")
+                self.assertIs(conn.call_args.kwargs["allow_mutations"],True)
+                self.assertEqual(run.call_args.args[1],[])
+                self.assertEqual(run.call_args.kwargs["borrowed_ids"],[BOX])
+                self.assertIs(run.call_args.kwargs["payload_matrix"],True)
+            with patch("mcp_suite_ci.run_many",return_value={
+                    "verdict":"PASS","elapsed_seconds":0,"tool_calls":1}) as stages, \
+                 patch("mcp_endpoint_matrix.run_matrix",return_value={
+                    "verdict":"PASS","elapsed_seconds":0,"tool_calls":18}) as matrix:
+                result=execute(client,[],root/"suite",profile="affected",head=HEAD,
+                    status_check=lambda _:None,borrowed_ids=[BOX],payload_matrix=True)
+                self.assertEqual(result["verdict"],"PASS")
+                self.assertEqual([s["id"] for s in result["stages"]],["setup","payload"])
+                stages.assert_called_once()
+                self.assertEqual(matrix.call_args.args[1],BOX)
+                self.assertEqual(handoff["fixtures"][0]["box_id"],BOX)
+
     def test_bob_delegates_same_cli(self):
         from bob_local import main
         with patch("mcp_acceptance.main",return_value=7) as acceptance:
