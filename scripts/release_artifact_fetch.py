@@ -53,7 +53,7 @@ class Actions:
         policy.require(re.fullmatch(
             r"actions/(?:runs/[1-9][0-9]*(?:/attempts/[1-9][0-9]*(?:/jobs(?:\?per_page=100)?)?|/jobs\?filter=all&per_page=100|/artifacts(?:\?per_page=100)?|/approvals|/pending_deployments)?"
             r"|workflows/[1-9][0-9]*/runs\?event=push&head_sha=[a-f0-9]{40}&per_page=100|workflows/quality-gate\.yml/runs\?event=(?:push|pull_request)&head_sha=[a-f0-9]{40}&per_page=100"
-            r"|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/(?:check-runs\?(?:check_name=quality-gate&)?filter=all&per_page=100|check-suites\?per_page=100|pulls\?per_page=100)"
+            r"|jobs/[1-9][0-9]*|artifacts/[1-9][0-9]*(?:/zip)?)|commits/[a-f0-9]{40}/(?:check-runs\?(?:check_name=quality-gate&)?filter=all&per_page=100|check-suites\?per_page=100|pulls\?per_page=100)"
             r"|check-suites/[1-9][0-9]*/check-runs\?check_name=quality-gate&filter=all&per_page=100|environments/boxweave-release-publication|environments/boxweave-release-preparation|environments/pr225-native-approval-probe", base), "unsupported Actions read endpoint")
         policy.require(not base.endswith("/pr225-native-approval-probe") or self.repository==Repository("vanishs/boxweave-release-lab",1482746081,True),"isolated probe environment requires exact lab identity")
         return urllib.request.Request(self.repository.api + path, headers={
@@ -124,8 +124,10 @@ def inventory(api, path, key):
     """Read complete counted Actions inventory, never silently truncate."""
     policy.require(path.endswith("?per_page=100") or path.endswith("&per_page=100"),
                    "invalid Actions inventory endpoint")
+    retry = key in ("jobs", "artifacts", "workflow_runs")
     return counted_pages(lambda page: api.get(path if page == 1 else path + "&page=" + str(page)),
-                         key)
+                         key, retry_snapshot=retry,
+                         metrics=api.metrics if retry and isinstance(api, Actions) else None)
 
 
 ARTIFACT_METADATA_FIELDS = ("id", "name", "digest", "size_in_bytes", "created_at",
@@ -384,16 +386,53 @@ def acquire_protected_rc1_arch(api, claim, arch, output):
     return proof
 
 
-def acquire_prepared(api,claim,root,output,*,bound_digest=None):
+def bound_prepared_identities(api, claim, index, digest):
+    """Re-read only the exact producers in an already bound full seal.
+
+    Initial binding still requires a complete census and all three archives.
+    A present but invalid seal index is a hard failure, never a fallback.
+    """
+    from release_seal_journal import verify
+    policy.require(isinstance(index,dict), "invalid bound candidate seal index")
+    verify(index, digest)
+    policy.require(type(index.get("format")) is int and index["format"] == 1 and index.get("intent_id") == claim["intent_id"]
+                   and index.get("build_claim") == claim, "bound seal claim mismatch")
+    origins = index.get("architecture_origins")
+    policy.require(isinstance(origins, dict) and set(origins) == {"amd64", "arm64"},
+                   "invalid bound architecture identities")
+    expected = {None: index["original"], **{
+        arch: {key: value for key, value in origins[arch].items() if key != "binary"}
+        for arch in ("amd64", "arm64")}}
+    for key in ("artifact_id", "job_id"):
+        ids = [positive_id(value[key]) for value in expected.values()]
+        policy.require(len(set(ids)) == 3, "reused architecture producer identity")
+    base = "actions/runs/" + positive_id(claim["run_id"])
+    run = api.get(base + "/attempts/" + positive_id(claim["attempt"]))
+    found = {}
+    for arch, old in expected.items():
+        job = api.get("actions/jobs/" + positive_id(old["job_id"]))
+        meta = api.get("actions/artifacts/" + positive_id(old["artifact_id"]))
+        actual = candidate.prepared_artifact_identity(meta, run, job, claim,
+                                                       datetime.now(timezone.utc), arch)
+        policy.require(actual == old, "bound original producer identity changed")
+        found[arch] = actual
+    return found.pop(None), found
+
+
+def acquire_prepared(api,claim,root,output,*,bound_digest=None,bound_index=None):
     from release_build_claim import validate
     validate(claim)
     tag,source=claim["tag"],claim["source"]
     policy.require(bound_digest is None or (isinstance(bound_digest,str) and policy.DIGEST.fullmatch(bound_digest)),
                    "invalid bound candidate seal digest")
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==source,"prepared checkout mismatch")
-    snapshot=prepared_snapshot(api,claim)
-    original=prepared_identity(api,claim,snapshot)
-    identities={arch:prepared_identity(api,claim,snapshot,arch) for arch in ("amd64","arm64")}
+    if bound_index is not None:
+        policy.require(bound_digest is not None, "seal index requires durable bound digest")
+        original,identities=bound_prepared_identities(api,claim,bound_index,bound_digest)
+    else:
+        snapshot=prepared_snapshot(api,claim)
+        original=prepared_identity(api,claim,snapshot)
+        identities={arch:prepared_identity(api,claim,snapshot,arch) for arch in ("amd64","arm64")}
     # Refuse duplicate producer identities before downloading any large bytes.
     for key in ("artifact_id","job_id"):
         policy.require(len({original[key],*(o[key] for o in identities.values())})==3,
@@ -432,6 +471,18 @@ def acquire_prepared(api,claim,root,output,*,bound_digest=None):
     return seal
 
 
+
+def bound_index_from_env(env=None):
+    env = os.environ if env is None else env
+    raw = env.get("BW_CANDIDATE_SEAL_INDEX", "")
+    policy.require(len(raw.encode("utf-8")) <= 65536, "oversized bound candidate seal index")
+    if not raw:
+        return None
+    index = load_json(raw)
+    policy.require(isinstance(index, dict), "invalid bound candidate seal index")
+    return index
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source")
@@ -460,7 +511,8 @@ def main():
                 if native_job:
                     policy.require(digest,"native job requires durable candidate seal")
                 seal=acquire_prepared(api,claim,a.root,a.directory,
-                                      bound_digest=digest if native_job else None)
+                                      bound_digest=digest if native_job else None,
+                                      bound_index=bound_index_from_env() if native_job else None)
                 if digest:
                     from release_seal_journal import verify
                     verify(seal,digest)

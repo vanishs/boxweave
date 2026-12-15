@@ -14,10 +14,8 @@ def packet(report):
     policy.require(report["state"]=="CANDIDATE_CORE_ACCEPTANCE_PASS"
                    and report["publication_authorized"] is False,
                    "candidate review packet requires core report")
-    observations={(x["original"]["run_id"],x["original"]["attempt"],x["receipt"]["ci"]["dispatch_source"])
-                  for x in report["native"]["lanes"]}
-    policy.require(len(observations)==1,"review requires one original native acceptance")
-    run,attempt,dispatch=next(iter(observations))
+    from release_native_recovery import report_invocation,invocation_tuple
+    run,attempt,dispatch=invocation_tuple(report_invocation(report))
     url="https://github.com/vanishs/boxweave/actions/runs/"
     template={"intent_id":claim["intent_id"],"plan_sha256":claim["plan_sha256"],
               "acceptance_sha256":policy.fingerprint(report),"acceptance_run_id":run,

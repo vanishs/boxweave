@@ -163,7 +163,7 @@ def failure(exc,stage,env=None,*,identity=None):
             category,reason="READ_UNAVAILABLE","Read permission or rate-limit status is unresolved; consult numeric API headers."
         else:
             category,reason="READ_UNAVAILABLE","A remote read did not return verified metadata."
-    elif message in ("GitHub GET transport outcome unverified","Actions inventory changed during pagination","incomplete counted inventory","incomplete Actions inventory"):
+    elif message in ("GitHub GET transport outcome unverified","Actions inventory changed during pagination","incomplete counted inventory","incomplete Actions inventory","inventory count drift","inventory changed during pagination","incomplete Actions inventory: snapshot retry budget"):
         category,reason="READ_UNAVAILABLE","A bounded remote read failed."
     elif message in ("release transport outcome unverified","GitHub POST transport outcome unverified",
                       "GitHub PATCH transport outcome unverified","GitHub PUT transport outcome unverified"):

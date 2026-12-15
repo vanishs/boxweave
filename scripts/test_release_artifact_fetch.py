@@ -317,6 +317,83 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed during pagination"):
             f.inventory(api, "fixture?per_page=100", "check_runs")
 
+    def test_mutable_census_discards_short_snapshot_and_recovers(self):
+        from ci_read_metrics import Metrics
+        import contextlib
+        for key in ("jobs","artifacts"):
+            items=[{"id":i} for i in range(1,13)]
+            api=f.Actions("fixture-token")
+            api.metrics=Metrics()
+            with patch.object(api,"get",side_effect=[{"total_count":12,key:items[:-1]},
+                                                     {"total_count":12,key:items}]) as get, patch("release_plan.time.sleep") as wait, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(f.inventory(api,"fixture?per_page=100",key),items)
+            self.assertEqual(get.call_count,2)
+            wait.assert_called_once()
+            self.assertIn("expected=12 actual=11 attempt=1",out.getvalue())
+            self.assertNotIn("fixture-token",out.getvalue())
+            self.assertEqual(api.metrics.report()["rows"][0]["retries"],1)
+
+    def test_mutable_census_exhaustion_and_no_retry_for_malformed_or_permission(self):
+        from release_plan import InventorySnapshotChanged,PlannerReadFailure
+        path="fixture?per_page=100"
+        api=Mock()
+        api.get.return_value={"total_count":2,"artifacts":[{"id":1}]}
+        with patch("release_plan.time.sleep") as wait,self.assertRaises(InventorySnapshotChanged):
+            f.inventory(api,path,"artifacts")
+        self.assertEqual(api.get.call_count,3)
+        self.assertEqual(wait.call_count,2)
+        for key,payload in (("artifacts",{"total_count":3,"artifacts":[{"id":1},{"id":1}]}),
+                            ("artifacts",{"total_count":2,"artifacts":[{"id":True}]}),
+                            ("artifacts",{"total_count":"2","artifacts":[]}),
+                            ("workflow_runs",{"total_count":1000,"workflow_runs":[]})):
+            api=Mock()
+            api.get.return_value=payload
+            with self.subTest(payload=payload),patch("release_plan.time.sleep") as wait,self.assertRaises(ValueError):
+                f.inventory(api,path,key)
+            api.get.assert_called_once()
+            wait.assert_not_called()
+        api=Mock()
+        api.get.side_effect=PlannerReadFailure("Actions metadata",403)
+        with patch("release_plan.time.sleep") as wait,self.assertRaises(PlannerReadFailure):
+            f.inventory(api,path,"artifacts")
+        api.get.assert_called_once()
+        wait.assert_not_called()
+
+    def test_mutable_census_restarts_from_page_one_on_count_drift_and_reorder(self):
+        key="artifacts";path="fixture?per_page=100"
+        items=[{"id":i} for i in range(1,102)]
+        def page(rows,total=101):
+            return {key:rows,"total_count":total}
+        stable=[page(items[:100]),page(items[100:])]
+        api=Mock()
+        api.get.side_effect=[stable[0],page([{"id":101},{"id":102}],102),*stable,*stable]
+        with patch("release_plan.time.sleep") as wait:
+            self.assertEqual(f.inventory(api,path,key),items)
+        wait.assert_called_once()
+        self.assertEqual([c.args[0] for c in api.get.call_args_list],[path,path+"&page=2"]*3)
+        api=Mock()
+        reversed_items=list(reversed(items))
+        api.get.side_effect=[*stable,page(reversed_items[:100]),page(reversed_items[100:]),*stable,*stable]
+        with patch("release_plan.time.sleep") as wait:
+            self.assertEqual(f.inventory(api,path,key),items)
+        wait.assert_called_once()
+        self.assertEqual(api.get.call_count,8)
+        api=Mock()
+        api.get.side_effect=[*stable,stable[0],page([{"id":999}])]
+        with patch("release_plan.time.sleep") as wait,self.assertRaisesRegex(ValueError,"changed during pagination"):
+            f.inventory(api,path,key)
+        wait.assert_not_called()
+
+    def test_filtered_run_cap_checked_on_later_page_before_retry(self):
+        from release_plan import counted_pages
+        key="workflow_runs"
+        read=Mock(side_effect=[{"total_count":999,key:[{"id":i} for i in range(1,101)]},
+                               {"total_count":1000,key:[{"id":i} for i in range(101,201)]}])
+        with patch("release_plan.time.sleep") as wait,self.assertRaisesRegex(ValueError,"filtered run limit"):
+            counted_pages(read,key,retry_snapshot=True)
+        wait.assert_not_called()
+        self.assertEqual(read.call_count,2)
+
     def test_metadata_read_retries_transient_but_not_authorization(self):
         client = f.Actions("test-token")
         client._opener = Mock()
@@ -347,6 +424,10 @@ class InventoryTests(unittest.TestCase):
                 client.request(path + suffix)
         with self.assertRaises(ValueError):
             client.request("actions/artifacts/13/zip&page=2")
+        self.assertTrue(client.request("actions/jobs/123").full_url.endswith("/actions/jobs/123"))
+        for path in ("actions/jobs/0","actions/jobs/123/logs","actions/jobs/123?x=1","actions/jobs/123&page=2"):
+            with self.assertRaises(ValueError):
+                client.request(path)
 
 
 class RedirectTests(unittest.TestCase):

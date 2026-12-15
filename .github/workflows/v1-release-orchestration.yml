@@ -26,6 +26,10 @@ on:
         description: "Resume original intent ID (optional, leave empty for a new request)"
         type: string
         required: false
+      supersede_acceptance:
+        description: "Resume only: exact invalid prior acceptance SHA-256 (optional; full native replay)"
+        type: string
+        required: false
       resume_publication:
         description: "Original accepted/publishing/published intent ID (optional; no rebuild)"
         type: string
@@ -102,6 +106,7 @@ jobs:
         id: inputs
         env:
           RESUME: ${{ inputs.resume }}
+          SUPERSEDE_ACCEPTANCE: ${{ inputs.supersede_acceptance }}
           RESUME_PUBLICATION: ${{ inputs.resume_publication }}
           RETIRE: ${{ inputs.retire_intent }}
           RETIRE_REASON: ${{ inputs.retire_reason }}
@@ -133,6 +138,9 @@ jobs:
               not e["RETIRE"] and reason!="ORIGINAL_CANDIDATE_UNAVAILABLE"):
               raise SystemExit("Retirement reason requires the retirement route")
           routes=sum(bool(e[k]) for k in ("RESUME","RESUME_PUBLICATION","RETIRE","DIAGNOSE"))
+          supersede=e.get("SUPERSEDE_ACCEPTANCE","")
+          if supersede and (not re.fullmatch(r"[0-9a-f]{64}",supersede) or not e["RESUME"]):
+              raise SystemExit("Acceptance supersession requires exact prior digest and original intent resume")
           selector=e.get("RC_SOURCE","")
           expected=e.get("RC_EXPECTED_SOURCE","")
           if (selector or expected) and (e.get("CHANNEL")!="rc" or routes):
@@ -247,8 +255,10 @@ jobs:
     timeout-minutes: 45
     outputs:
       state: ${{ steps.prepare.outputs.state }}
+      intent_id: ${{ steps.prepare.outputs.intent_id }}
       claim: ${{ steps.prepare.outputs.claim }}
       build_new: ${{ steps.prepare.outputs.build_new }}
+      controller_recovery: ${{ steps.prepare.outputs.controller_recovery }}
       lightweight_rc: ${{ steps.prepare.outputs.lightweight_rc }}
       source: ${{ steps.prepare.outputs.source }}
       tag: ${{ steps.prepare.outputs.tag }}
@@ -413,17 +423,20 @@ jobs:
     name: verify-original-prepared-candidate
     outputs:
       seal_sha256: ${{ steps.seal.outputs.sha256 }}
+      seal_index: ${{ steps.seal.outputs.index }}
     needs: [prepare, candidate-package]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && (needs.candidate-package.result == 'success' || (needs.candidate-package.result == 'skipped' && needs.prepare.outputs.build_new == 'false'))
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && ((needs.candidate-package.result == 'success' && needs.prepare.outputs.build_new == 'true') || (needs.candidate-package.result == 'skipped' && needs.prepare.outputs.build_new == 'false')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
       actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.lightweight_rc == 'true' && github.sha || needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/checkout@v4
         if: needs.prepare.outputs.lightweight_rc == 'true'
@@ -431,13 +444,25 @@ jobs:
           ref: ${{ needs.prepare.outputs.source }}
           path: rc-source
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD"
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - name: Preflight Stable review configuration before native acceptance
         if: inputs.channel == 'stable' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'
         env:
           ACTIONS_READ_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
         run: |
-          PYTHONPATH=scripts python3 - <<'PY'
+          PYTHONPATH="${BW_RELEASE_CONTROL_ROOT:-.}/scripts" python3 - <<'PY'
           import os
           from release_artifact_fetch import Actions
           from release_native_approval import environment
@@ -456,8 +481,19 @@ jobs:
           CANDIDATE_ROOT: ${{ needs.prepare.outputs.lightweight_rc == 'true' && 'rc-source' || '.' }}
         run: |
           set -eu
-          python3 scripts/release_artifact_fetch.py --prepared --root "$CANDIDATE_ROOT" --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
-          echo "sha256=$(PYTHONPATH=scripts python3 -c 'import json,sys;from release_version_plan import fingerprint;print(fingerprint(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/prepared-seal.json")" >> "$GITHUB_OUTPUT"
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_artifact_fetch.py" --prepared --root "$CANDIDATE_ROOT" --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
+          PYTHONPATH="${BW_RELEASE_CONTROL_ROOT:-.}/scripts" python3 - "$RUNNER_TEMP/prepared-seal.json" <<'PY'
+          import json, os, sys
+          from release_version_plan import fingerprint
+          with open(sys.argv[1], encoding="utf-8") as inp:
+              seal = json.load(inp)
+          index = json.dumps(seal, sort_keys=True, separators=(",", ":"))
+          if len(index.encode("utf-8")) > 65536:
+              raise SystemExit("Prepared seal index exceeds bounded output")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("sha256=" + fingerprint(seal) + "\n")
+              out.write("index=" + index + "\n")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: prepared-candidate-seal-${{ github.run_id }}-${{ github.run_attempt }}
@@ -468,16 +504,18 @@ jobs:
   candidate-bind:
     name: persist-original-candidate-seal
     needs: [prepare, candidate-recover]
-    if: needs.candidate-recover.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true'
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && needs.candidate-recover.result == 'success' && needs.candidate-recover.outputs.seal_sha256 != '' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: boxweave-release-preparation
     permissions:
       contents: read
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
       - name: Mint scoped journal credential
         id: app
@@ -489,16 +527,51 @@ jobs:
       - name: Bind exact verified seal digest to original journal
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
           BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
           BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
         run: python3 scripts/release_seal_journal.py
 
+  native-plan:
+    name: select exact original native evidence
+    needs: [prepare, candidate-recover, candidate-bind]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && needs.candidate-recover.result == 'success' && needs.candidate-bind.result == 'success' && needs.prepare.outputs.lightweight_rc != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      selection: ${{ steps.plan.outputs.selection }}
+      n2_modes: ${{ steps.plan.outputs.n2_modes }}
+      n2_needed: ${{ steps.plan.outputs.n2_needed }}
+      s25_needed: ${{ steps.plan.outputs.s25_needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.controller_recovery == 'true' && github.sha || needs.prepare.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select independently verified original native receipts
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+          BW_CANDIDATE_SEAL_INDEX: ${{ needs.candidate-recover.outputs.seal_index }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_RESUME_INTENT: ${{ inputs.resume }}
+          BW_SUPERSEDE_ACCEPTANCE: ${{ inputs.supersede_acceptance }}
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/release_native_recovery.py
+
   prepared-n2:
     name: prepared-native-n2-${{ matrix.mode }}
-    needs: [prepare, candidate-recover, candidate-bind]
-    if: needs.candidate-bind.result == 'success' && needs.prepare.outputs.lightweight_rc != 'true'
+    needs: [prepare, candidate-recover, candidate-bind, native-plan]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && needs.candidate-recover.result == 'success' && needs.candidate-bind.result == 'success' && needs.prepare.outputs.lightweight_rc != 'true' && needs.native-plan.result == 'success' && needs.native-plan.outputs.n2_needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
@@ -507,7 +580,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [scoped, scoped-retirement, scoped-offline-empty, scoped-offline-settled, scoped-offline-original, scoped-create-ack, scoped-delete-ack, scoped-update-ack, scoped-update-ack-receipt, scoped-create-wal-before, scoped-create-wal-after, scoped-delete-wal-before, scoped-delete-wal-after, scoped-exec-wal-before, scoped-exec-wal-after, scoped-update-ack-wal-before, scoped-update-ack-wal-after, scoped-exec-crash, scoped-sdk-compat, scoped-s2-native, scoped-exec-retention, scoped-update-transport, scoped-physical-quota, scoped-auth-races, scoped-noquota, scoped-malformed-exec, scoped-stop-ack, scoped-overlap, scoped-altpool]
+        mode: ${{ fromJSON(needs.native-plan.outputs.n2_modes) }}
     env:
       RUNNER_ENVIRONMENT: github-hosted
       PR178_SCOPED_N2: '1'
@@ -533,11 +606,24 @@ jobs:
       N2_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+      BW_CANDIDATE_SEAL_INDEX: ${{ needs.candidate-recover.outputs.seal_index }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD" --local-only
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -552,7 +638,7 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$N2_EXACT_HEAD"
           python3 scripts/release_native_input.py --prepared-tag >/dev/null
-          python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_artifact_fetch.py" --prepared --root "$PWD" --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
         shell: bash
         run: |
@@ -577,8 +663,8 @@ jobs:
 
   prepared-s25:
     name: prepared-native-s25
-    needs: [prepare, candidate-recover, candidate-bind]
-    if: needs.candidate-bind.result == 'success' && needs.prepare.outputs.lightweight_rc != 'true'
+    needs: [prepare, candidate-recover, candidate-bind, native-plan]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && needs.candidate-recover.result == 'success' && needs.candidate-bind.result == 'success' && needs.prepare.outputs.lightweight_rc != 'true' && needs.native-plan.result == 'success' && needs.native-plan.outputs.s25_needed == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -590,11 +676,24 @@ jobs:
       P1B_S25_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+      BW_CANDIDATE_SEAL_INDEX: ${{ needs.candidate-recover.outputs.seal_index }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD" --local-only
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -609,7 +708,7 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$P1B_S25_EXACT_HEAD"
           python3 scripts/release_native_input.py --prepared-tag >/dev/null
-          python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_artifact_fetch.py" --prepared --root "$PWD" --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
       - name: Real nested independent Agent/Incus verifier
         shell: bash
         run: |
@@ -633,7 +732,8 @@ jobs:
 
   prepared-crosswalk:
     name: prepared-exact-native-crosswalk
-    needs: [prepare, candidate-recover, prepared-n2, prepared-s25]
+    needs: [prepare, candidate-recover, candidate-bind, native-plan, prepared-n2, prepared-s25]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && needs.candidate-recover.result == 'success' && needs.candidate-bind.result == 'success' && needs.native-plan.result == 'success' && ((needs.native-plan.outputs.n2_needed == 'true' && needs.prepared-n2.result == 'success') || (needs.native-plan.outputs.n2_needed == 'false' && needs.prepared-n2.result == 'skipped')) && ((needs.native-plan.outputs.s25_needed == 'true' && needs.prepared-s25.result == 'success') || (needs.native-plan.outputs.s25_needed == 'false' && needs.prepared-s25.result == 'skipped')) && needs.prepare.outputs.lightweight_rc != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -641,19 +741,34 @@ jobs:
       actions: read
       checks: read
     env:
+      BW_NATIVE_SELECTION: ${{ needs.native-plan.outputs.selection }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+      BW_CANDIDATE_SEAL_INDEX: ${{ needs.candidate-recover.outputs.seal_index }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD" --require-bound
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - name: Reacquire immutable candidate and collect original CI evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          python3 scripts/release_acceptance.py --output "$RUNNER_TEMP/native-crosswalk.json"
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_acceptance.py" --root "$PWD" --output "$RUNNER_TEMP/native-crosswalk.json"
       - name: Retain verified acceptance report
         uses: actions/upload-artifact@v4
         with:
@@ -662,10 +777,49 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  acceptance-bind:
+    name: persist independently verified native acceptance
+    needs: [prepare, candidate-bind, native-plan, prepared-crosswalk]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && needs.prepare.outputs.lightweight_rc != 'true' && needs.candidate-bind.result == 'success' && needs.native-plan.result == 'success' && needs.prepared-crosswalk.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: boxweave-release-preparation
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      report_sha256: ${{ steps.bind.outputs.report_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.controller_recovery == 'true' && github.sha || needs.prepare.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Mint scoped journal credential
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.BOXWEAVE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.BOXWEAVE_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Independently reverify and bind exact acceptance
+        id: bind
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_RESUME_INTENT: ${{ inputs.resume }}
+          BW_SUPERSEDE_ACCEPTANCE: ${{ inputs.supersede_acceptance }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/release_acceptance_reference.py
+
   publication-review:
     name: prepare-exact-publication-review
-    needs: [validate-inputs, prepare, candidate-bind, prepared-crosswalk]
-    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && ((needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success') || (needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success'))))
+    needs: [validate-inputs, prepare, candidate-bind, prepared-crosswalk, acceptance-bind]
+    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && ((needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success') || (needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success' && needs.acceptance-bind.result == 'success'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -679,7 +833,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true') && github.sha || needs.prepare.outputs.source }}
+          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true' || needs.prepare.outputs.controller_recovery == 'true') && github.sha || needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Prepare immutable publication review packet
@@ -688,6 +842,7 @@ jobs:
           ACTIONS_READ_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
           BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_native_approval.py --output "$RUNNER_TEMP/publication-review.json"
@@ -701,8 +856,8 @@ jobs:
 
   publish-prepared:
     name: protected-exact-candidate-publication
-    needs: [validate-inputs, prepare, candidate-bind, prepared-crosswalk, publication-review]
-    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && needs.publication-review.result == 'success' && (needs.publication-review.outputs.publication_environment == 'boxweave-release-publication' || needs.publication-review.outputs.publication_environment == 'boxweave-release-preparation') && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && ((needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success') || (needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success'))))
+    needs: [validate-inputs, prepare, candidate-bind, prepared-crosswalk, acceptance-bind, publication-review]
+    if: always() && !cancelled() && needs.validate-inputs.result == 'success' && needs.publication-review.result == 'success' && (needs.publication-review.outputs.publication_environment == 'boxweave-release-publication' || needs.publication-review.outputs.publication_environment == 'boxweave-release-preparation') && vars.BOXWEAVE_RELEASE_ROUTE == 'unified' && inputs.retire_intent == '' && inputs.diagnose_intent == '' && !inputs.review_capture_only && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true' && github.repository == 'vanishs/boxweave' && github.ref == 'refs/heads/v1' && github.ref_protected && ((inputs.resume_publication != '' && inputs.resume == '' && needs.prepare.result == 'skipped') || (inputs.resume_publication == '' && vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED == 'true' && needs.prepare.result == 'success' && ((needs.prepare.outputs.lightweight_rc == 'true' && needs.candidate-bind.result == 'success') || (needs.prepare.outputs.lightweight_rc != 'true' && needs.prepared-crosswalk.result == 'success' && needs.acceptance-bind.result == 'success'))))
     runs-on: ubuntu-24.04
     # A same-runner public quota wait precedes App mint. The actual writer
     # step remains bounded to 45 minutes, below the one-hour token lifetime.
@@ -717,7 +872,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true') && github.sha || needs.prepare.outputs.source }}
+          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true' || needs.prepare.outputs.controller_recovery == 'true') && github.sha || needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check anonymous public verification quota before mint
@@ -727,6 +882,7 @@ jobs:
           BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
         run: python3 scripts/release_publish_prepared.py --public-quota-preflight
       - name: Mint scoped publication App credential
@@ -746,6 +902,7 @@ jobs:
           BW_PUBLICATION_ENVIRONMENT: ${{ needs.publication-review.outputs.publication_environment }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
           BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_publish_prepared.py --output "$RUNNER_TEMP/publication-receipt.json"
@@ -860,3 +1017,27 @@ jobs:
           path: ${{ runner.temp }}/intent-diagnostics.json
           if-no-files-found: error
           retention-days: 30
+
+  terminal-outcome:
+    name: explicit release outcome (read-only)
+    needs: [validate-inputs, capture, prepare, candidate-build, candidate-package, candidate-recover, candidate-bind, native-plan, prepared-n2, prepared-s25, prepared-crosswalk, acceptance-bind, publication-review, publish-prepared, closeout, retire-intent, diagnose-intent]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify requested route and recorded terminal outcome
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_TERMINAL_NEEDS: ${{ toJSON(needs) }}
+          BW_TERMINAL_INPUTS: ${{ toJSON(inputs) }}
+          BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
+          BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
+          BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
+          BOXWEAVE_RELEASE_CLOSEOUT_ENABLED: ${{ vars.BOXWEAVE_RELEASE_CLOSEOUT_ENABLED }}
+        run: python3 scripts/release_terminal_outcome.py

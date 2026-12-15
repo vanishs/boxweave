@@ -246,17 +246,18 @@ def prepare(root, source, run_id, actor, channel, store, api, inventory_api,
             if time.monotonic() >= deadline:
                 break
             time.sleep(min(PREPARATION_POLL_SECONDS, max(0, deadline-time.monotonic())))
+    controller_recovery=False
     if row["state"] == "SOURCE_READY":
         if row["plan"].get("version_mode")=="rc-tag-only-v1":
             api.verify_rc_preparation(row["plan"])
         else:
-            from release_controller_recovery import independent_advance
-            independent_advance(root,row["merged_source"],api.protected_head())
+            from release_controller_recovery import preparation_controller
+            controller_recovery=preparation_controller(root,row,source,api)
     result = {"state": row["state"], "intent_id": row["intent_id"],
               "revision": row["revision"], "source": row["source"],
               "prepared_source": row.get("merged_source"), "tag": row["plan"].get("tag"),
               "plan_sha256": row["plan_sha256"],"version_pr":row.get("pr_number"),
-              "channel": channel}
+              "channel": channel,"controller_recovery":controller_recovery}
     if row["state"] in WAITING_STATES:
         policy.require(last_wait is not None, "preparation stopped without a waiting observation")
         result["wait_observation"] = last_wait
@@ -405,6 +406,9 @@ def main():
                          store, api, inventory_api,bundle,args.resume,
                          rc_origin=rc_origin,journal_aware=True)
         if result["state"] == "SOURCE_READY":
+            if result.get("controller_recovery"):
+                policy.require(os.environ.get("GITHUB_WORKFLOW_SHA")==source,
+                               "recovery requires exact protected workflow dispatch")
             attempt = os.environ.get("GITHUB_RUN_ATTEMPT","")
             policy.require(attempt.isdecimal() and int(attempt)>0,"missing run attempt")
             claim,new = build_claim.bind(store,result,run_id,int(attempt),source)

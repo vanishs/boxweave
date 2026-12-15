@@ -45,6 +45,22 @@ class BuildClaimTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.build_context(claim,{**env,key:value})
 
+    def test_recovery_output_cannot_rebuild(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        self.ready()
+        claim,_=b.bind(self.store,self.result,7,1,A)
+        result={**self.result,"controller_recovery":True}
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{"GITHUB_OUTPUT":str(Path(tmp)/"output")}):
+            b.write_outputs(result,claim,False)
+            output=Path(tmp)/"output"
+            self.assertIn("controller_recovery=true",output.read_text())
+            self.assertIn("build_new=false",output.read_text())
+            with self.assertRaisesRegex(ValueError,"cannot reserve"):
+                b.write_outputs(result,claim,True)
+
     def test_mismatched_prepared_source(self):
         self.ready()
         with self.assertRaises(ValueError):

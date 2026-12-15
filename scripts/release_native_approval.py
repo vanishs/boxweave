@@ -321,6 +321,12 @@ def acceptance_identity(row,env):
     if enabled(row):
         claim=row["candidate_build"]
         return claim["run_id"],claim["attempt"],claim["dispatch_source"]
+    from release_acceptance_reference import current_reference,validate_reference
+    ref=current_reference(row)
+    if ref is not None:
+        from release_native_recovery import invocation_tuple
+        validate_reference(row,ref)
+        return invocation_tuple(ref["producer"])
     if not env.get("BW_PUBLICATION_RESUME"):
         run,dispatch=invocation(env)
         return run,1,dispatch
@@ -334,9 +340,12 @@ def source_context(root,row,env,reader):
     from release_rc_distribution import enabled,controller_context
     if enabled(row):
         return controller_context(root,row,env,reader)
-    from release_controller_recovery import delta,head,independent_advance,verify_resume_controller
+    from release_controller_recovery import delta,head,independent_advance,verify_resume_controller,ordinary_recovery,historical_delta
     controller=head(root)
-    if env.get("BW_PUBLICATION_RESUME"):
+    if ordinary_recovery(env):
+        verify_resume_controller(root,reader,env)
+        changes=historical_delta(root,row,controller)
+    elif env.get("BW_PUBLICATION_RESUME"):
         verify_resume_controller(root,reader,env)
         changes=delta(root,row["merged_source"],controller)
     else:
@@ -356,6 +365,9 @@ def make_packet(row,root,env,api,reader):
     policy.require(history(api,run["id"],config)==[],"publication review already exists; use new dispatch")
     bound=identity(row)
     controller=source_context(root,row,env,reader)
+    from release_controller_recovery import ordinary_recovery,verify_prepared_controller
+    if ordinary_recovery(env):
+        verify_prepared_controller(root,row,reader,api,env)
     review_kind="publication"
     public=publication.original_release(reader,row,publication.validate_capsule(row)) if row["state"]!="SOURCE_READY" else None
     if public is not None and public.get("draft") is False:
@@ -371,6 +383,17 @@ def make_packet(row,root,env,api,reader):
         native_run,native_attempt,native_source=acceptance_identity(row,env)
         if lightweight:
             report=review_report(api,row,root,reader,env)
+        elif row.get("acceptance_refs"):
+            from contextlib import nullcontext
+            from release_acceptance_reference import current_reference
+            from release_controller_recovery import candidate_data
+            from release_evidence_reuse import exact_report
+            context=(candidate_data(root,row,reader,api,env)
+                     if ordinary_recovery(env) or env.get("BW_PUBLICATION_RESUME") else nullcontext((root,None)))
+            with context as (data,_),tempfile.TemporaryDirectory(prefix="boxweave-review-bound-") as tmp:
+                report=exact_report(api,row["candidate_build"],data,Path(tmp)/"assets",
+                                    native_run,native_attempt,native_source,
+                                    bound_digest=row["candidate_seal_sha256"],reference=current_reference(row))
         elif env.get("BW_PUBLICATION_RESUME"):
             report=original_report(api,row["candidate_build"],native_run,native_attempt,native_source,
                                    allow_reconstruction=True)
@@ -514,6 +537,8 @@ def verify_packet(api,row,root,env,reader):
                     native_review=proof)
     if lightweight:
         approval["distribution_only_verified"]=True
+    from release_acceptance_reference import require_approval
+    require_approval(row,approval)
     # For partial native publication the immutable capsule remains original.
     # A new authorized packet/approval is retained as a separate journal fact.
     if row["state"]=="PUBLISHING":

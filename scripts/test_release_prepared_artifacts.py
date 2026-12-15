@@ -63,6 +63,8 @@ class PreparedArtifactTests(unittest.TestCase):
             return {"total_count":len(self.jobs),"jobs":self.jobs}
         if path=="actions/runs/11/artifacts?per_page=100":
             return {"total_count":len(self.artifacts),"artifacts":self.artifacts}
+        if path.startswith("actions/jobs/"):
+            return next(x for x in self.jobs if str(x["id"])==path.rsplit("/",1)[1])
         if path.startswith("actions/artifacts/"):
             return next(x for x in self.artifacts if str(x["id"])==path.rsplit("/",1)[1])
         raise AssertionError(path)
@@ -93,6 +95,102 @@ class PreparedArtifactTests(unittest.TestCase):
         self.api.archive.assert_called_once()
         self.assertEqual(self.api.archive.call_args.args[0],203)
         print("P5_PREPARED_COUNTS baseline_get=12 optimized_get=6 full_zip=3 bound_zip=1")
+
+    def test_bound_exact_ids_reconstruct_same_seal_without_mutable_census(self):
+        import json
+        first = self.acquire()
+        digest = f.policy.fingerprint(first)
+        self.api.reset_mock()
+        self.api.get.side_effect = lambda path: (self.fail("unexpected mutable census: " + path)
+                                                 if "per_page" in path else self.get(path))
+        # The full seal is non-authorizing input, canonical digest is checked
+        # before metadata acquisition, and actual package bytes reconstruct it.
+        actual = f.acquire_prepared(self.api,self.claim,fixture.ROOT,self.x.d/"exact",
+                                    bound_digest=digest,bound_index=deepcopy(first))
+        self.assertEqual(actual, first)
+        self.assertEqual(self.api.get.call_count, 7)
+        self.api.archive.assert_called_once()
+        self.assertEqual(self.api.archive.call_args.args[0],203)
+        self.assertEqual({x.args[0] for x in self.api.get.call_args_list},
+                         {"actions/runs/11/attempts/1", *("actions/jobs/"+str(x) for x in (101,102,103)),
+                          *("actions/artifacts/"+str(x) for x in (201,202,203))})
+        # Model the 44 jobs / 34 artifacts observed in the original run.
+        # Compare metadata response bytes, excluding HTTP overhead and ZIPs.
+        self.jobs.extend({"id":1000+i,"name":"native-lane","steps":[{"name":"test","status":"completed","conclusion":"success"}]*20}
+                         for i in range(41))
+        self.artifacts.extend({"id":2000+i,"name":"native-receipt","digest":"sha256:"+"a"*64,
+                               "size_in_bytes":100,"expired":False}
+                              for i in range(31))
+        exact_paths=[x.args[0] for x in self.api.get.call_args_list]
+        census_paths=["actions/runs/11/attempts/1","actions/runs/11/attempts/1/jobs?per_page=100",
+                      "actions/runs/11/artifacts?per_page=100",*("actions/artifacts/"+str(x) for x in (201,202,203))]
+        size=lambda paths: sum(len(json.dumps(self.get(p),separators=(",",":")).encode()) for p in paths)
+        self.assertLess(size(exact_paths),size(census_paths))
+        print(f"P2_BOUND_ID_COUNTS census_get=6 exact_get=7 census_bytes={size(census_paths)} exact_bytes={size(exact_paths)} package_zip=1")
+
+    def test_bound_exact_ids_reject_wrong_index_before_metadata(self):
+        first=self.acquire()
+        digest=f.policy.fingerprint(first)
+        cases=[(None,first),("a"*64,first)]
+        foreign=deepcopy(first)
+        foreign["build_claim"]["source"]="f"*40
+        cases.append((f.policy.fingerprint(foreign),foreign))
+        duplicate=deepcopy(first)
+        duplicate["architecture_origins"]["amd64"]["job_id"]=duplicate["original"]["job_id"]
+        cases.append((f.policy.fingerprint(duplicate),duplicate))
+        for n,(bound,index) in enumerate(cases):
+            with self.subTest(n=n), self.assertRaises(ValueError):
+                self.api.reset_mock()
+                f.acquire_prepared(self.api,self.claim,fixture.ROOT,self.x.d/f"invalid-index-{n}",
+                                   bound_digest=bound,bound_index=index)
+            self.api.get.assert_not_called()
+            self.api.archive.assert_not_called()
+
+    def test_bound_exact_ids_fail_closed_without_census_fallback(self):
+        first=self.acquire()
+        digest=f.policy.fingerprint(first)
+        for n,(path,field,value) in enumerate((
+                ("actions/jobs/101","run_attempt",2),
+                ("actions/jobs/101","id",999),
+                ("actions/jobs/101","conclusion","failure"),
+                ("actions/artifacts/201","expired",True),
+                ("actions/artifacts/201","digest","sha256:"+"f"*64),
+                ("actions/artifacts/201","id",999),
+                ("actions/runs/11/attempts/1","run_attempt",2))):
+            def get(p):
+                if "per_page" in p:
+                    self.fail("invalid indexed identity must not fall back")
+                data=deepcopy(self.get(p))
+                if p==path:
+                    data[field]=value
+                return data
+            self.api.reset_mock()
+            self.api.get.side_effect=get
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                f.acquire_prepared(self.api,self.claim,fixture.ROOT,self.x.d/f"invalid-exact-{n}",
+                                   bound_digest=digest,bound_index=first)
+            self.api.archive.assert_not_called()
+        self.api.get.side_effect=lambda path: (_ for _ in ()).throw(f.PlannerReadFailure("Actions metadata",404)) if path=="actions/artifacts/201" else self.get(path)
+        self.api.reset_mock()
+        with self.assertRaises(f.PlannerReadFailure):
+            f.acquire_prepared(self.api,self.claim,fixture.ROOT,self.x.d/"missing-exact",
+                               bound_digest=digest,bound_index=first)
+        self.api.archive.assert_not_called()
+        self.assertFalse(any("per_page" in x.args[0] for x in self.api.get.call_args_list))
+
+    def test_bound_exact_index_env_and_corrupt_package(self):
+        import json
+        self.assertIsNone(f.bound_index_from_env({}))
+        for raw in ("null","[]","{"," "*65537,'{"a":1,"a":2}'):
+            with self.subTest(raw=raw[:20]),self.assertRaises(ValueError):
+                f.bound_index_from_env({"BW_CANDIDATE_SEAL_INDEX":raw})
+        first=self.acquire()
+        index=f.bound_index_from_env({"BW_CANDIDATE_SEAL_INDEX":json.dumps(first)})
+        self.assertEqual(index,first)
+        self.api.archive.side_effect=lambda aid,path:path.write_bytes(b"corrupt")
+        with self.assertRaisesRegex(ValueError,"archive digest/size"):
+            f.acquire_prepared(self.api,self.claim,fixture.ROOT,self.x.d/"bad-exact-package",
+                               bound_digest=f.policy.fingerprint(first),bound_index=index)
 
     def test_bound_readback_rejects_changed_original_arch_identity_without_arch_download(self):
         first=self.acquire()

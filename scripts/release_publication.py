@@ -39,6 +39,8 @@ def checked_report(row, report):
                    "wrong prepared source")
     from release_seal_journal import verify
     verify(report["candidate"],row.get("candidate_seal_sha256"))
+    from release_acceptance_reference import require_report
+    require_report(row,report)
     return report["candidate"]
 
 
@@ -47,6 +49,8 @@ def capsule(row, report, pull_requests, approval, latest):
     # Approval is supplied only by a separately trusted authorization adapter,
     # not by a dispatch input or the candidate report. It binds all extra gates.
     from release_rc_distribution import approval_ok
+    from release_acceptance_reference import require_approval
+    require_approval(row,approval)
     policy.require(approval.get("intent_id")==row["intent_id"]
                    and approval.get("acceptance_sha256")==policy.fingerprint(report)
                    and approval.get("plan_sha256")==row["plan_sha256"]
@@ -80,6 +84,11 @@ def validate_capsule(row):
                    and candidate.sha(value["notes"].encode())==value["notes_sha256"]
                    and policy.fingerprint(value)==row["publication_sha256"]
                    and policy.fingerprint(value["approval"])==value["approval_sha256"],"publication intent changed")
+    from release_acceptance_reference import require_approval
+    require_approval(row,value["approval"])
+    ref=row.get("acceptance_refs",[])
+    if ref:
+        policy.require(value["acceptance_sha256"]==ref[-1]["report_sha256"],"publication acceptance reference changed")
     _,rc=policy.parse_tag(value["tag"])
     limits=candidate.candidate_inventory(value["tag"],value["files"])
     policy.require(value["prerelease"] is bool(rc)

@@ -90,10 +90,16 @@ def write_outputs(result, claim=None, new=False):
                              "PLANNED","BRANCH_PENDING","BRANCH_READY","PR_PENDING","PR_READY","MERGE_PENDING"),
                    "invalid preparation output")
     values = {"state":state}
+    if result.get("intent_id"):
+        policy.require(policy.DIGEST.fullmatch(result["intent_id"]), "invalid preparation intent output")
+        values["intent_id"] = result["intent_id"]
     if claim is not None:
         validate(claim)
+        policy.require(not result.get("controller_recovery") or (not new and claim["format"]==1),
+                       "historical recovery cannot reserve a new build or lightweight RC")
         values.update(claim=json.dumps(claim,sort_keys=True,separators=(",",":")),
                       build_new="true" if new else "false",
+                      controller_recovery="true" if result.get("controller_recovery") else "false",
                       lightweight_rc="true" if claim["format"]==2 else "false",
                       source=claim["source"],tag=claim["tag"],
                       artifact_name=artifact_name(claim),

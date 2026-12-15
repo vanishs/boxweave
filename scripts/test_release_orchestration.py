@@ -15,6 +15,7 @@ class PreparationWorkflowTests(unittest.TestCase):
         sections=dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",workflow))
         expected={"prepare":{"contents":"write","pull-requests":"write","checks":"read"},
                   "candidate-bind":{"contents":"write"},
+                  "acceptance-bind":{"contents":"write"},
                   "publish-prepared":{"contents":"write"},
                   "closeout":{"contents":"write","pull-requests":"write","checks":"read"},
                   "retire-intent":{"contents":"write","pull-requests":"read"}}
@@ -82,10 +83,13 @@ class PreparationWorkflowTests(unittest.TestCase):
         self.assertIn("needs.prepare.outputs.build_new == 'true'", downstream)
         self.assertIn("release_prepared_build.py build",downstream)
         self.assertIn("release_prepared_build.py package",downstream)
-        self.assertIn("release_artifact_fetch.py --prepared",downstream)
+        self.assertIn('release_artifact_fetch.py" --prepared',downstream)
         build_and_accept, publication = downstream.split("\n  publish-prepared:\n",1)
         build, rest = build_and_accept.split("\n  candidate-bind:\n",1)
-        binding, native = rest.split("\n  prepared-n2:\n",1)
+        binding, native = rest.split("\n  native-plan:\n",1)
+        native, after_native = native.split("\n  acceptance-bind:\n",1)
+        self.assertIn("release_acceptance_reference.py",after_native)
+        self.assertIn("environment: boxweave-release-preparation",after_native)
         self.assertNotIn("secrets.",build)
         self.assertNotIn("secrets.",native)
         self.assertIn("environment: boxweave-release-preparation",binding)
@@ -261,19 +265,45 @@ class PreparationWorkflowTests(unittest.TestCase):
             section=workflow.split("\n  "+job+":\n",1)[1].split("\n    steps:",1)[0]
             self.assertIn("needs: validate-inputs",section)
 
+    def test_ordinary_recovery_preserves_native_checkout_and_runs_current_control(self):
+        workflow=(Path(__file__).resolve().parent.parent/".github/workflows/v1-release-orchestration.yml").read_text()
+        sections=dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",workflow))
+        self.assertIn("controller_recovery: ${{ steps.prepare.outputs.controller_recovery }}",sections["prepare"])
+        for name in ("candidate-recover","prepared-n2","prepared-s25","prepared-crosswalk"):
+            body=sections[name]
+            self.assertIn("needs.prepare.outputs.controller_recovery == 'true'",body)
+            self.assertIn('worktree add --detach --quiet "$control" "$GITHUB_SHA"',body)
+            self.assertIn('release_controller_recovery.py" --candidate "$PWD"',body)
+            self.assertIn('BW_RELEASE_CONTROL_ROOT',body)
+            self.assertNotIn("secrets.",body)
+        for name,script in (("prepared-n2","n2_installed_lifecycle.sh"),("prepared-s25","s25_bridgehead_lab.sh")):
+            body=sections[name]
+            self.assertIn("ref: ${{ needs.prepare.outputs.source }}",body)
+            self.assertIn("--local-only",body)
+            self.assertIn('release_artifact_fetch.py" --prepared --root "$PWD"',body)
+            self.assertIn("sh scripts/"+script,body)
+            self.assertIn("python3 scripts/release_prepared_evidence.py receipt",body)
+        self.assertIn("--require-bound",sections["prepared-crosswalk"])
+        self.assertIn("ACTIONS_READ_TOKEN: ${{ github.token }}",sections["candidate-bind"])
+        for name in ("publication-review","publish-prepared"):
+            self.assertIn("needs.prepare.outputs.controller_recovery == 'true') && github.sha",sections[name])
+            self.assertIn("BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}",sections[name])
+
     def test_native_lane_and_env_parity(self):
         root=Path(__file__).resolve().parent.parent
         new=(root/".github/workflows/v1-release-orchestration.yml").read_text()
         old=(root/".github/workflows/v1-n2-installed-lifecycle.yml").read_text()
         n2=new.split("\n  prepared-n2:\n",1)[1].split("\n  prepared-s25:\n",1)[0]
-        self.assertEqual(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'",old)[1]),
-                         re.search(r"^        mode: \[(.+)\]$",n2,re.M)[1].split(", "))
+        from release_prepared_evidence import required_lanes
+        self.assertEqual(sorted(json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'",old)[1])),
+                         sorted(set(required_lanes())-{"s25"}))
+        self.assertIn("mode: ${{ fromJSON(needs.native-plan.outputs.n2_modes) }}",n2)
         for line in old.splitlines():
             if re.match(r"      (P1B_|P2_R3_|PR178_|PR182_)",line):
                 self.assertIn(line,n2)
         self.assertIn("Require original installed lane assertions",n2)
         self.assertIn("Require original S25 assertions",new)
-        self.assertIn("scripts/release_acceptance.py --output",new)
+        self.assertIn('scripts/release_acceptance.py" --root "$PWD" --output',new)
         self.assertNotIn("go build",n2)
         # Exact pinned checkout and seal, never live v1 equality during native work.
         native=new.split("\n  prepared-n2:\n",1)[1].split("\n  publication-review:\n",1)[0]

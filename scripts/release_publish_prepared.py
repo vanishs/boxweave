@@ -60,10 +60,11 @@ def bind_approval(approval,row,*,seal_sha256,acceptance_sha256):
     return approval
 
 
-def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,bound_digest=None):
+def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,bound_digest=None,reference=None):
     from release_evidence_reuse import exact_report as recover
+    options={"reference":reference} if reference is not None else {}
     return recover(api,claim,root,directory,run_id,attempt,dispatch_source,
-                   allow_reconstruction=True,bound_digest=bound_digest)
+                   allow_reconstruction=True,bound_digest=bound_digest,**options)
 
 
 def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
@@ -92,7 +93,8 @@ def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
             publisher.rc_context=(root,row,env)
             publisher.candidate_root=data
             return run_candidate(store,publisher,actions,row,data,env,approval,None,native_proof=native_proof)
-    if env.get("BW_PUBLICATION_RESUME"):
+    from release_controller_recovery import ordinary_recovery
+    if env.get("BW_PUBLICATION_RESUME") or ordinary_recovery(env):
         from release_controller_recovery import candidate_data
         with candidate_data(root,row,publisher,actions,env) as (data,guard):
             publisher.controller_guard=guard
@@ -106,6 +108,11 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
     claim=row["candidate_build"]
     from release_rc_distribution import enabled,exact_report as rc_report
     lightweight=enabled(row)
+    from release_acceptance_reference import current_reference,require_approval
+    reference=current_reference(row)
+    options={"reference":reference} if reference is not None else {}
+    if reference is not None and approval is not None:
+        require_approval(row,approval)
     policy.require(policy.git(root,"rev-parse","HEAD").decode().strip()==claim["source"],"prepared source changed")
     if guard is None:
         publisher.require_candidate_source(claim["source"])
@@ -125,7 +132,7 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
                                "approval must refer to this original acceptance")
             report=rc_report(actions,row,root,directory) if lightweight else exact_report(
                 actions,claim,root,directory,run_id,attempt,dispatch,
-                bound_digest=row.get("candidate_seal_sha256"))
+                bound_digest=row.get("candidate_seal_sha256"),**options)
             from release_seal_journal import verify
             verify(report["candidate"],row.get("candidate_seal_sha256"))
             approval=bind_approval(approval,row,seal_sha256=policy.fingerprint(report["candidate"]),
@@ -151,7 +158,7 @@ def run_candidate(store,publisher,actions,row,root,env,approval,guard,*,native_p
                 report=rc_report(actions,row,root,directory) if lightweight else exact_report(
                     actions,claim,root,directory,approval["acceptance_run_id"],
                     approval["acceptance_attempt"],approval["acceptance_dispatch_source"],
-                    bound_digest=row["publication"]["seal_sha256"])
+                    bound_digest=row["publication"]["seal_sha256"],**options)
                 policy.require(policy.fingerprint(report)==row["publication"]["acceptance_sha256"],
                                "original accepted report changed after review")
                 seal=report["candidate"]

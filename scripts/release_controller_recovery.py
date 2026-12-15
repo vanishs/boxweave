@@ -51,6 +51,11 @@ CONTROLLER_PATHS = frozenset({
     "scripts/test_release_orchestration.py", "scripts/test_release_version_plan.py",
     "scripts/test_release_publication.py", "scripts/test_release_evidence_reuse.py",
     "docs/process/VERSIONING.md", "docs/process/RELEASE_OPERATIONS.md",
+    "docs/development/STABLE_RESUME_EVIDENCE_RECOVERY_PLAN.md",
+    "scripts/release_terminal_outcome.py", "scripts/test_release_terminal_outcome.py",
+    "scripts/test_release_prepared_artifacts.py", "scripts/test_release_build_claim.py",
+    "scripts/release_native_recovery.py", "scripts/release_acceptance_reference.py",
+    "scripts/test_release_native_recovery.py", "scripts/release_review_packet.py",
 })
 
 def head(root):
@@ -67,6 +72,8 @@ INDEPENDENT_PATHS = frozenset({
     ".github/triage/gate.py", ".github/triage/test_gate.py",
     ".github/workflows/copilot-triage.yml",
     "docs/development/COPILOT_TRIAGE.md", "docs/development/README.md",
+    ".agents/skills/boxweave-verification/references/native-lanes.md",
+    ".agents/skills/boxweave-ci-optimization/references/changes.md",
 })
 
 
@@ -130,6 +137,136 @@ def delta(root,source,controller):
     policy.require(len(result)<=10000 and len({x["path"] for x in result})==len(result),
                    "controller delta exceeds bound")
     return result
+
+def is_ancestor(root,source,controller):
+    ensure_commit(root,source)
+    ensure_commit(root,controller)
+    result=subprocess.run(["git","-C",str(root),"merge-base","--is-ancestor",source,controller],
+                          capture_output=True,timeout=30)
+    policy.require(result.returncode in (0,1),"controller ancestry unavailable")
+    return result.returncode==0
+
+
+def historical_delta(root,row,controller):
+    """Only an exact reserved native candidate can enter ordinary recovery."""
+    from release_build_claim import validate
+    claim=validate(row["candidate_build"])
+    policy.require(row["state"]=="SOURCE_READY" and claim["format"]==1
+                   and claim["source"]==row["merged_source"] and claim["intent_id"]==row["intent_id"]
+                   and claim["plan_sha256"]==row["plan_sha256"] and claim["tag"]==row["plan"]["tag"]
+                   and controller!=claim["source"],"invalid ordinary controller recovery claim")
+    return candidate_delta(root,claim,controller)
+
+
+def candidate_delta(root,claim,controller):
+    from release_build_claim import validate
+    validate(claim)
+    source=claim["source"]
+    policy.require(claim["format"]==1 and source!=controller,"invalid native recovery candidate")
+    ensure_commit(root,source)
+    ensure_commit(root,controller)
+    changes=delta(root,source,controller)
+    expected=(claim["tag"].split("-rc.",1)[0][1:]+"\n").encode()
+    entry=policy.git(root,"ls-tree",source,"--","VERSION")
+    policy.require(entry.startswith(b"100644 blob ") and entry.endswith(b"\tVERSION\n")
+                   and policy.git(root,"show",source+":VERSION")==expected,
+                   "original prepared VERSION changed")
+    return changes
+
+
+def preparation_controller(root,row,controller,api):
+    """Preserve the ordinary VERSION-merge route; recover an older reserved
+    candidate only with a reviewed compatible current controller and two gates.
+    """
+    source=row["merged_source"]
+    live=api.protected_head()
+    if row.get("candidate_build") and source!=controller and is_ancestor(root,source,controller):
+        policy.require(head(root)==controller,"prepared controller checkout changed")
+        clean(root)
+        historical_delta(root,row,controller)
+        independent_advance(root,controller,live)
+        from release_acceptance import quality_check
+        quality_check(api.check_runs(controller),controller)
+        quality_check(api.check_runs(source),source)
+        return True
+    independent_advance(root,source,live)
+    return False
+
+
+def ordinary_recovery(env):
+    return env.get("BW_CONTROLLER_RECOVERY")=="true"
+
+
+def verify_prepared_controller(root,row,reader,actions,env,*,candidate_root=None):
+    """Read-only verification for the current ordinary recovery invocation."""
+    controller=verify_resume_controller(root,reader,env)
+    changes=historical_delta(root,row,controller)
+    from release_acceptance import quality_check
+    from release_artifact_fetch import quality_checks
+    quality=quality_check(quality_checks(actions,controller),controller)
+    source=row["merged_source"]
+    candidate_quality=quality_check(quality_checks(actions,source),source)
+    if candidate_root is not None:
+        policy.require(head(candidate_root)==source,"original candidate checkout changed")
+        clean(candidate_root)
+    return changes,quality,candidate_quality
+
+
+def main():
+    """Read-only preflight of the exact journal claim; no App token or writes."""
+    import argparse
+    import os
+    from release_artifact_fetch import Actions
+    from release_build_claim import validate
+    from release_intent_github import GithubIntentAPI
+    from release_intent_http import Transport
+    from release_intent_remote_store import RemoteStore
+    from release_plan import load_json
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--candidate",type=Path)
+    p.add_argument("--require-bound",action="store_true")
+    p.add_argument("--local-only",action="store_true")
+    a=p.parse_args()
+    env=os.environ
+    policy.require(ordinary_recovery(env)
+                   and env.get("GITHUB_ACTIONS")=="true"
+                   and env.get("GITHUB_EVENT_NAME")=="workflow_dispatch"
+                   and env.get("GITHUB_REPOSITORY")=="vanishs/boxweave"
+                   and env.get("GITHUB_REF")=="refs/heads/v1"
+                   and env.get("GITHUB_REF_PROTECTED")=="true"
+                   and env.get("GITHUB_WORKFLOW_REF")=="vanishs/boxweave/.github/workflows/v1-release-orchestration.yml@refs/heads/v1"
+                   and env.get("GITHUB_JOB") in ("candidate-recover","candidate-bind","prepared-n2","prepared-s25","prepared-crosswalk"),
+                   "not a protected ordinary recovery job")
+    claim=validate(load_json(env["BW_BUILD_CLAIM"]))
+    root=Path(__file__).resolve().parent.parent
+    if a.local_only:
+        policy.require(env.get("GITHUB_JOB") in ("prepared-n2","prepared-s25")
+                       and a.candidate is not None and not a.require_bound
+                       and not env.get("GH_TOKEN"),
+                       "local-only verification restricted to unprivileged native lanes")
+        controller=env.get("GITHUB_SHA","")
+        policy.require(policy.SHA.fullmatch(controller) and head(root)==controller
+                       and env.get("GITHUB_WORKFLOW_SHA")==controller,
+                       "native controller is not exact protected dispatch")
+        clean(root)
+        candidate_delta(root,claim,controller)
+        policy.require(head(a.candidate)==claim["source"],"native candidate checkout changed")
+        clean(a.candidate)
+        print("ORDINARY_NATIVE_CONTROLLER_CHECKOUT_VERIFIED",claim["intent_id"],flush=True)
+        return
+    token=env["GH_TOKEN"]
+    transport=Transport(token)
+    row=RemoteStore(transport).get(claim["intent_id"])
+    policy.require(row is not None and row.get("candidate_build")==claim,
+                   "ordinary recovery journal claim mismatch")
+    digest=env.get("BW_CANDIDATE_SEAL_SHA256")
+    if a.require_bound:
+        policy.require(digest and digest==row.get("candidate_seal_sha256"),
+                       "ordinary recovery durable seal mismatch")
+    verify_prepared_controller(root,row,GithubIntentAPI(transport),
+                               Actions(token),env,candidate_root=a.candidate)
+    print("ORDINARY_CONTROLLER_RECOVERY_VERIFIED",claim["intent_id"],flush=True)
+
 
 class Guard:
     def __init__(self,root,source_root,source,controller,api,env,quality,changes,quality_reader):
@@ -210,18 +347,26 @@ def verify_resume_controller(root,api,env):
 
 @contextmanager
 def candidate_data(root,row,api,actions,env):
-    """Resume only: current protected dispatch code, historical data worktree."""
+    """Current protected dispatch code with a historical immutable data worktree."""
     controller=verify_resume_controller(root,api,env)
     source=row["candidate_build"]["source"]
     if controller==source:
+        policy.require(not ordinary_recovery(env),"ordinary recovery requires a historical candidate")
         yield root,None
         return
-    changes=delta(root,source,controller)
     from release_acceptance import quality_check
     from release_artifact_fetch import quality_checks
+    original_quality=None
+    if ordinary_recovery(env):
+        changes,quality,original_quality=verify_prepared_controller(root,row,api,actions,env)
+    else:
+        changes=delta(root,source,controller)
+        quality=quality_check(quality_checks(actions,controller),controller)
     def read_quality():
+        if original_quality is not None:
+            policy.require(quality_check(quality_checks(actions,source),source)==original_quality,
+                           "candidate quality evidence changed before visibility")
         return quality_check(quality_checks(actions,controller),controller)
-    quality=read_quality()
     with tempfile.TemporaryDirectory(prefix="boxweave-candidate-data-") as tmp:
         data=Path(tmp)/"source"
         args=["git","-C",str(root),"-c","core.hooksPath=/dev/null","worktree"]
@@ -258,3 +403,14 @@ def validate_receipt(row,receipt):
                    and quality.get("app_id")==15368 and quality.get("conclusion")=="success"
                    and type(quality.get("check_id")) is int and quality["check_id"]>0,
                    "controller quality evidence missing")
+
+
+if __name__=="__main__":
+    from ci_read_metrics import GLOBAL
+    try:
+        main()
+    except (ValueError,KeyError,TypeError,OSError,RuntimeError,subprocess.SubprocessError) as exc:
+        from release_status import emit_failure
+        raise SystemExit("ORDINARY_CONTROLLER_RECOVERY_BLOCKED: "+emit_failure(exc,"controller-recovery")) from None
+    finally:
+        GLOBAL.emit()
