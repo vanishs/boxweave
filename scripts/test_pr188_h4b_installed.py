@@ -1,6 +1,7 @@
 """Capacity acceptance fixture: explicit uncertainty is not a PASS."""
 import copy
 import json
+import subprocess
 import unittest
 from unittest.mock import Mock, patch
 
@@ -49,8 +50,9 @@ class CapacityObservation(unittest.TestCase):
     def invoke(self, pairs, passes=True):
         c = Mock()
         c.host_status.side_effect = [status for status, _ in pairs]
-        with patch.object(h4b.subprocess, "check_output",
-                          side_effect=[json.dumps(doctor) for _, doctor in pairs]) as read, \
+        with patch.object(h4b.subprocess, "run",
+                          side_effect=[subprocess.CompletedProcess([], 0, json.dumps(doctor), "")
+                                       for _, doctor in pairs]) as read, \
                 patch.object(h4b.time, "sleep") as sleep:
             if passes:
                 self.assertEqual(h4b.live_check(c, "user-1001", 0, 2), pairs[-1][0])
@@ -60,6 +62,26 @@ class CapacityObservation(unittest.TestCase):
         self.assertEqual(read.call_count, c.host_status.call_count)
         self.assertEqual(read.call_count, len(pairs))
         self.assertEqual(sleep.call_count, len(pairs) - 1)
+
+    def test_doctor_not_ready_is_preserved_without_retry(self):
+        status, doctor = observed()
+        doctor["ready"] = False
+        doctor["diagnostic"]["issues"] = [{"domain": "native", "code": "UNVERIFIED",
+                                           "classification": "BLOCKER", "detail": "private"}]
+        c = Mock()
+        c.host_status.return_value = status
+        result = subprocess.CompletedProcess([], 1, json.dumps(doctor), "")
+        with patch.object(h4b.subprocess, "run", return_value=result) as read, \
+                patch.object(h4b.time, "sleep") as sleep, \
+                patch("builtins.print") as log:
+            with self.assertRaises(subprocess.CalledProcessError):
+                h4b.live_check(c, "user-1001", 0, 2)
+        read.assert_called_once()
+        sleep.assert_not_called()
+        line = log.call_args.args[0]
+        self.assertIn("PR188_H4B_DOCTOR_NOT_READY=", line)
+        self.assertIn("UNVERIFIED", line)
+        self.assertNotIn("private", line)
 
     def test_initial_observed_pair(self):
         self.invoke([observed()])

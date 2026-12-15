@@ -429,7 +429,7 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 			// preparation or completed historical migration. Do not detach
 			// active views or rewrite native devices during Forward.
 			var e error
-			shares, e = hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+			shares, e = hostshares.ObserveContinuity(forwardShareLineageObserver(ctx, r, version))
 			if e != nil {
 				return zero, e
 			}
@@ -533,7 +533,7 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 	}
 	structureSHA := n.forwardStructureSHA256
 	if layoutShares == nil && layout == hostlayout.LayoutV2 && pre.defaultShares() {
-		again, e := hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+		again, e := hostshares.ObserveContinuity(forwardShareLineageObserver(ctx, r, version))
 		if e != nil || again != shares {
 			return zero, errors.New("UPGRADE_SHARES_CONTINUITY_CHANGED")
 		}

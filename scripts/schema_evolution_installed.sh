@@ -108,6 +108,27 @@ python3 -c 'import json,sys;assert json.load(open(sys.argv[1]))["mode"]=="new-da
 project="user-$(id -u boxweave)"
 test "$(sudo incus project get "$project" restricted)" = true
 test -z "$(sudo incus list --all-projects -c n -f csv)"
+# The separate native Project is created only after clean bootstrap and
+# before the managed controller exists. The test removes its exact empty
+# probe and verifies the managed Project was not changed.
+probe_rc=0
+if test "$SCHEMA_SOURCE" = fresh-v10; then
+  go test -c -o "$work/project-policy-native.test" ./internal/install
+  sudo incus project show "$project" > "$work/managed-project-before.yaml"
+  sudo env BW_P7_PROJECT_NATIVE_PROBE=1 GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+    RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+    GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
+    "$work/project-policy-native.test" -test.run '^TestEvolutionBaselineProjectNativeProbe$' -test.v -test.timeout=120s || probe_rc=$?
+  # If the probe failed but left no residual Project or managed drift, still
+  # collect the independent schema evidence. The lane remains failed below.
+  sudo incus project list -c n -f csv > "$work/projects-after-probe.txt"
+  ! grep -Fxq 'bw-p7-project-policy-probe' "$work/projects-after-probe.txt" || exit 1
+  sudo incus project show "$project" > "$work/managed-project-after.yaml"
+  cmp "$work/managed-project-before.yaml" "$work/managed-project-after.yaml"
+  if test "$probe_rc" = 0; then
+    echo "P7_NATIVE_PROJECT_PAIR_PROBE=PASS $SCHEMA_SOURCE $SCHEMA_HEAD"
+  fi
+fi
 sudo sh "$work/source-install.sh" --plan --scoped-peer-fresh --project "$project" --local-binary "$work/source" --sha256 "$old_sha" > "$work/install-plan.txt"
 host="$(sed -n 's/^host_machine_id_sha256=//p' "$work/install-plan.txt")"
 review="$(sed -n 's/^scoped_fresh_review_sha256=//p' "$work/install-plan.txt")"
@@ -118,3 +139,4 @@ sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service 
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04
 # Only the authorized disposable actor sees the credential. Keep it out of logs.
 sudo env SCHEMA_SOURCE="$SCHEMA_SOURCE" SCHEMA_HEAD="$SCHEMA_HEAD" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/schema_evolution_installed.py "$project" "$candidate_dir" "$old_sha" "$first" "$second" "$private_dir"
+test "$probe_rc" = 0
