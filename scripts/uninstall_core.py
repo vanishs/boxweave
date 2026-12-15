@@ -75,7 +75,7 @@ LAYOUT_V2_ROOT = "/var/lib/boxweave"
 LAYOUT_V2_SHARES_DIR = "/var/lib/boxweave/shares"
 LAYOUT_V2_ENDPOINT_DIR = "/var/lib/boxweave/endpoints"
 ENDPOINTS = Path(LAYOUT_V2_ENDPOINT_DIR)
-CURRENT_ENDPOINT_BASELINE = "scoped-v2-schema10-endpoint-forward-v1"
+CURRENT_ENDPOINT_BASELINE = "scoped-evolution-v1"
 LAYOUT_V2_MAINTENANCE_DIR = "/var/lib/boxweave/maintenance"
 LAYOUT_V2_UPGRADE_DIR = "/var/lib/boxweave/upgrade"
 

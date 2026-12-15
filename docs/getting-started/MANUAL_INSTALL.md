@@ -464,8 +464,9 @@ profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
 This observation-only compatibility does not change retirement approval.
 
 
-The current product lineage is Schema 10,
-`scoped-v2-schema10-endpoint-forward-v1`. Only explicitly recognized
+The current development foundation uses Schema 10, Layout 2 and lineage
+`scoped-evolution-v1`. Its first formal release is a fresh-install boundary;
+v1.7.0 and earlier are excluded. This is not a claim of a new published release. Only explicitly recognized
 post-baseline source/target pairs are eligible for reviewed maintenance.
 The migration framework and historical schema definitions remain available
 for future engineering, not as permission to migrate pre-baseline ledgers.

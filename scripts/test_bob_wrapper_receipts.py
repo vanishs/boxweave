@@ -181,10 +181,10 @@ class ReceiptIntegrationTests(unittest.TestCase):
             "print('host_machine_id_sha256=" + HOST + "')\n"
             "if upgrade:\n"
             "    old = hashlib.sha256(pathlib.Path(" + repr(str(self.base / "installed")) + ").read_bytes()).hexdigest()\n"
-            "    print(json.dumps({'schema':1,'baseline':'scoped-v2-schema10-endpoint-forward-v1','project':"
+            "    print(json.dumps({'schema':1,'baseline':'scoped-evolution-v1','project':"
             + repr(PROJECT) + ",'review_sha256':" + repr(REVIEW) + ",'ready':True,'blockers':[],"
             "'transition':'FORWARD','source':{'sha256':old,'build':{'commit':" + repr(OLD) +
-            ",'forward_baseline':'scoped-v2-schema10-endpoint-forward-v1','state_schema':10}},'target':{'sha256':sha,'build':{'commit':commit,'forward_baseline':'scoped-v2-schema10-endpoint-forward-v1','state_schema':10}}}))\n"
+            ",'forward_baseline':'scoped-evolution-v1','state_schema':10}},'target':{'sha256':sha,'build':{'commit':commit,'forward_baseline':'scoped-evolution-v1','state_schema':10}}}))\n"
             "    print('upgrade_review_sha256=" + REVIEW + "')\n"
             "else:\n"
             "    print('scoped_fresh_review_sha256=" + REVIEW + "')\n"

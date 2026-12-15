@@ -303,7 +303,7 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		return zero, errors.New("UPGRADE_EXPLICIT_LOCAL_APPROVAL_REQUIRED")
 	}
 	if forwardLayoutOriginalPresent() || forwardLegacyInstallationPresent() {
-		return executeForwardLayoutUpgrade(ctx, p, command, reviewed, approve)
+		return zero, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	if err := forwardFixed(p); err != nil {
 		return zero, err

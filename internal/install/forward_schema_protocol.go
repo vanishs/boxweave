@@ -20,11 +20,7 @@ func forwardManifestSchemaMatches(m Manifest, b BuildIdentity) bool {
 	if !forwardKnownSchemaLineage(b) || m.ForwardBaseline != b.ForwardBaseline {
 		return false
 	}
-	// Published v8 manifests did not have a state_schema member. Do not
-	// reinterpret absence for any future lineage.
-	if b.StateSchema == 8 {
-		return m.StateSchema == 0 || m.StateSchema == 8
-	}
+	// A missing schema is never evidence of an enrolled installation.
 	return m.StateSchema == b.StateSchema
 }
 

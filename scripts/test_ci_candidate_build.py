@@ -16,7 +16,7 @@ VERSION = "1.0.0-rc.15"
 class CandidateBuildTests(unittest.TestCase):
     def setUp(self):
         contract = patch.object(gate, "source_contract", return_value={
-            "filesystem_layout": 2, "forward_baseline": "scoped-v2-schema10-endpoint-forward-v1",
+            "filesystem_layout": 2, "forward_baseline": "scoped-evolution-v1",
             "state_schema": 10})
         self.contract = contract.start()
         self.addCleanup(contract.stop)
@@ -34,7 +34,7 @@ class CandidateBuildTests(unittest.TestCase):
                     self.assertEqual(args[0], str(binary))
                     if args[1] == "build-info":
                         info = {"filesystem_layout": 2, "version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
-                                "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema10-endpoint-forward-v1",
+                                "forward_baseline": "old" if case == "baseline" else "scoped-evolution-v1",
                                 "state_schema": 7 if case == "build-schema" else 10,
                                 "artifact_host_delivery": True}
                         if case == "delivery-missing":
@@ -85,7 +85,7 @@ class CandidateBuildTests(unittest.TestCase):
     def test_lab_marker_refused_before_candidate_sqlite_smoke(self):
         # A dedicated synthetic fixture binary is never a release candidate.
         info = {"filesystem_layout": 2, "version": VERSION, "commit": SOURCE,
-                "forward_baseline": "scoped-v2-schema10-endpoint-forward-v1",
+                "forward_baseline": "scoped-evolution-v1",
                 "state_schema": 10, "artifact_host_delivery": True}
         for marker in (True, False, 1, "true"):
             with self.subTest(marker=marker), TemporaryDirectory() as temp:

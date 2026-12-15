@@ -78,7 +78,7 @@ binary, source, commit = sys.argv[1:]
 x = json.loads(subprocess.check_output([binary, "build-info"]))
 assert x["commit"] == commit
 if source == "fresh-v10":
-    assert x["version"] == "1.6.1-rc.1" and x["state_schema"] == 10 and x["forward_baseline"] == "scoped-v2-schema10-endpoint-forward-v1"
+    assert x["version"] == "1.6.1-rc.1" and x["state_schema"] == 10 and x["forward_baseline"] == "scoped-evolution-v1"
 else:
     assert x["version"] == source and x["state_schema"] == 8 and x["forward_baseline"] == "scoped-v2-schema8-forward-v2"
 print("E3A_INSTALLED_SOURCE_BUILD", source, x["commit"], flush=True)

@@ -98,7 +98,7 @@ DOWNGRADE_HANDOFF = Path(LAYOUT_V2_DOWNGRADE_HANDOFF)
 # exact unmodified old-reader compatibility adapter.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
 HISTORICAL_SCHEMA9_FORWARD_BASELINE = "scoped-v2-schema9-unknown-forward-v1"
-CURRENT_FORWARD_BASELINE = "scoped-v2-schema10-endpoint-forward-v1"
+CURRENT_FORWARD_BASELINE = "scoped-evolution-v1"
 CURRENT_STATE_SCHEMA = 10
 # Frozen pre-baseline route metadata is historical evidence, not an active
 # install/upgrade compatibility contract. Future routes start at schema 10.
@@ -1090,7 +1090,7 @@ def original_layout_upgrade(args, host_digest):
 
 def original_upgrade(args, host_digest):
     if path_present(Path(LAYOUT_V1_FORWARD_FENCE)):
-        return original_layout_upgrade(args, host_digest)
+        raise InstallError("UPGRADE_UNSUPPORTED_BASELINE: preserve original")
     # No release lookup, restaging or candidate download in recovery mode.
     installed_sha = root_binary_sha(INSTALLED_BINARY)
     print("host_machine_id_sha256=" + host_digest, flush=True)
@@ -1278,18 +1278,9 @@ def main():
                            "using the installation guide; no installation changes") from exc
     legacy_original = path_present(Path(LAYOUT_V1_FORWARD_FENCE))
     legacy = False
-    if legacy_original:
-        if not (args.upgrade_status or args.upgrade_resume):
-            raise InstallError("FORWARD_UPGRADE_IN_PROGRESS: use --upgrade-status and --upgrade-resume")
-    else:
-        legacy = legacy_layout_source()
-        if legacy:
-            if args.fresh or getattr(args, "downgrade", False):
-                raise InstallError("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
-            if pwd.getpwnam("boxweave").pw_dir != LAYOUT_V1_HOME_DIR:
-                raise InstallError("UPGRADE_LAYOUT_LEGACY_HOME_UNVERIFIED")
-        else:
-            require_layout_v2()
+    if legacy_original or path_present(Path(LAYOUT_V1_STATE_DIR) / "install-manifest.json"):
+        raise InstallError("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required; preserve original")
+    require_layout_v2()
     args.project = args.project or ("user-" + str(uid))
     if uid == 0 or args.project != "user-" + str(uid):
         raise InstallError("exact dedicated restricted identity/Project required")

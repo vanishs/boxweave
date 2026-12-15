@@ -116,14 +116,7 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 
 func readForwardReceipt() (ForwardUpgradeReceipt, error) {
 	if forwardLayoutOriginalPresent() {
-		if _, err := os.Lstat(forwardFencePath); !errors.Is(err, os.ErrNotExist) {
-			return ForwardUpgradeReceipt{}, errForwardBusy
-		}
-		r, err := readForwardReceiptPath(hostlayout.V1ForwardFence)
-		if err != nil || r.Schema != forwardLayoutReceiptSchema {
-			return ForwardUpgradeReceipt{}, errors.New("UPGRADE_LAYOUT_ORIGINAL_UNVERIFIED")
-		}
-		return r, nil
+		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_UNSUPPORTED_BASELINE: preserve original")
 	}
 	r, err := readForwardReceiptPath(forwardFencePath)
 	if err == nil && r.Schema == forwardLayoutReceiptSchema {

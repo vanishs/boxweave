@@ -19,8 +19,9 @@ import (
 // Older RCs (even Schema 8) are not enrolled retrospectively.
 const legacyForwardBaseline = "scoped-v2-schema8-forward-v2"
 
-// Endpoint Forward establishes a fresh compatibility lineage.
-const ForwardBaseline = "scoped-v2-schema10-endpoint-forward-v1"
+// The evolution foundation establishes a new clean-install compatibility
+// lineage independent of the current SQLite schema or filesystem layout.
+const ForwardBaseline = "scoped-evolution-v1"
 const ForwardStateSchema = state.SchemaVersion
 
 type ForwardUpgradeIdentity struct {
@@ -210,8 +211,8 @@ func forwardReviewDigest(r ForwardUpgradeReview) string {
 // independently fence/verify every state writer and in-flight native effect.
 func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, error) {
 	var r ForwardUpgradeReview
-	if forwardLegacyInstallationPresent() {
-		return reviewForwardLayoutUpgrade(ctx, p)
+	if forwardLegacyInstallationPresent() || forwardLayoutOriginalPresent() {
+		return r, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	if os.Geteuid() != 0 || !fixedMaintenancePlan(p, filepath.Join(p.StateDir, "ledger.sqlite")) ||
 		state.SchemaVersion != ForwardStateSchema {
@@ -234,7 +235,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if err != nil {
 		return r, err
 	}
-	if (m.ForwardBaseline != legacyForwardBaseline && m.ForwardBaseline != ForwardBaseline) || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
+	if m.ForwardBaseline != ForwardBaseline || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
 		return r, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	raw, _, err := diagnosticReadFile(p.BinaryPath, 0, false, 128<<20)
