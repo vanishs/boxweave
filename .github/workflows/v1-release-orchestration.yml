@@ -35,9 +35,14 @@ on:
         type: string
         required: false
       retire_intent:
-        description: "Reviewed pre-publication retirement intent ID (optional; no release effects)"
+        description: "Pre-publication retirement intent ID (optional; no release effects)"
         type: string
         required: false
+      retire_reason:
+        description: "Retirement only: reason; default requires missing original artifacts"
+        type: choice
+        options: [ORIGINAL_CANDIDATE_UNAVAILABLE, STALE_SOURCE, REVIEWED_ABANDONMENT]
+        default: ORIGINAL_CANDIDATE_UNAVAILABLE
       stable_review_decision:
         description: "Stable baseline classification (automatic normally)"
         type: choice
@@ -99,6 +104,7 @@ jobs:
           RESUME: ${{ inputs.resume }}
           RESUME_PUBLICATION: ${{ inputs.resume_publication }}
           RETIRE: ${{ inputs.retire_intent }}
+          RETIRE_REASON: ${{ inputs.retire_reason }}
           DIAGNOSE: ${{ inputs.diagnose_intent }}
           STABLE_REVIEW_DECISION: ${{ inputs.stable_review_decision }}
           RC_REVIEW_DECISION: ${{ inputs.rc_review_decision }}
@@ -122,6 +128,10 @@ jobs:
               (not re.fullmatch(r"[0-9a-f]{40}",source) or source!=e.get("GITHUB_SHA")
                or not re.fullmatch(r"[1-9][0-9]*",comment))):
               raise SystemExit("Owner request source or comment identity changed")
+          reason=e.get("RETIRE_REASON","ORIGINAL_CANDIDATE_UNAVAILABLE")
+          if reason not in ("ORIGINAL_CANDIDATE_UNAVAILABLE","STALE_SOURCE","REVIEWED_ABANDONMENT") or (
+              not e["RETIRE"] and reason!="ORIGINAL_CANDIDATE_UNAVAILABLE"):
+              raise SystemExit("Retirement reason requires the retirement route")
           routes=sum(bool(e[k]) for k in ("RESUME","RESUME_PUBLICATION","RETIRE","DIAGNOSE"))
           selector=e.get("RC_SOURCE","")
           expected=e.get("RC_EXPECTED_SOURCE","")
@@ -247,6 +257,9 @@ jobs:
       arm64_name: ${{ steps.prepare.outputs.arm64_name }}
     # Separate protected environment, not accessible from PR source workflows.
     environment: boxweave-release-preparation
+    permissions:
+      contents: read
+      actions: read # exact failed RC run and original artifact inventory
     steps:
       - uses: actions/checkout@v4
         with:
@@ -271,6 +284,7 @@ jobs:
         id: prepare
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
           BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
           BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
           CHANNEL: ${{ inputs.channel }}
@@ -811,7 +825,8 @@ jobs:
           ACTIONS_READ_TOKEN: ${{ github.token }}
           BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
           BOXWEAVE_RELEASE_PREPARATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PREPARATION_ENABLED }}
-          BOXWEAVE_RELEASE_RETIREMENT_JSON: ${{ vars.BOXWEAVE_RELEASE_RETIREMENT_JSON }}
+          RETIRE_REASON: ${{ inputs.retire_reason }}
+          CHANNEL: ${{ inputs.channel }}
           INTENT: ${{ inputs.retire_intent }}
         run: python3 scripts/release_retire.py --intent "$INTENT"
 

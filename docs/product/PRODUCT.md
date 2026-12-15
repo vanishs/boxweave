@@ -1,6 +1,6 @@
 # BoxWeave — product overview and FAQ
 
-[README](../../README.md) · [Quick start](../getting-started/QUICK_START.md) · [Use BoxWeave](../getting-started/USE_BOXWEAVE.md) · [Documentation map](../INDEX.md)
+[README](../../README.md) ([简体中文](../../README.zh-CN.md)) · [Practical recipes](../getting-started/PROJECT_RECIPES.md) · [Quick start](../getting-started/QUICK_START.md) · [Use BoxWeave](../getting-started/USE_BOXWEAVE.md) · [Documentation map](../INDEX.md)
 
 ## The problem
 
@@ -21,7 +21,7 @@ BoxWeave offers a self-hosted infrastructure layer for these tasks. The client s
 | Host Shares (Layout v2) | [Trusted operator publication](../getting-started/HOST_SHARES.md) of selected Host data to a new Box's read-only share; not arbitrary Host access or a persistent guest volume. |
 | Artifact | An independently sealed portable object for supported image, backup or file transfer. |
 | Operation | Durable receipt for a requested effect; contains status/evidence and, for guest Exec, bounded retained output. |
-| Peer / Forward | Explicit directional private connectivity between owned Boxes, or native TCP/UDP forwarding from a host bind to a guest service. |
+| Peer / Endpoint Forward | Explicit directional private connectivity between owned Boxes, or a Host endpoint serving an owned guest service. TCP/UDP/Unix stream combinations require the matching new baseline. |
 
 This is a conceptual map. For formal terminology use the [glossary](../GLOSSARY.md); for exact behavior, [MCP contracts](../design/MCP_TOOL_CONTRACTS.md).
 
@@ -33,7 +33,7 @@ This is a conceptual map. For formal terminology use the [glossary](../GLOSSARY.
 - **Remote development:** use a compatible MCP client without giving it a general shell on the controller's physical host. Local and private connections are equally valid.
 - **Infrastructure development:** run a candidate BoxWeave controller inside a supported nested Box to develop or test an infrastructure change without replacing the outer controller.
 
-See [examples](../getting-started/USE_BOXWEAVE.md) for prompts and practical sequencing.
+See [practical project recipes](../getting-started/PROJECT_RECIPES.md) for prompts, concrete results and cleanup considerations. Start with one retained Box; use a second only when separation of dependencies, data or lifecycles helps. Use [the usage guide](../getting-started/USE_BOXWEAVE.md) for detailed tool and resource choices.
 
 ## Capability boundaries
 
@@ -42,8 +42,8 @@ BoxWeave is deliberately smaller than a general infrastructure orchestrator. Its
 | Area | BoxWeave provides | The client or operator provides |
 | --- | --- | --- |
 | Development | Guest commands, files, transfer and environment lifecycle | Git access, package selection, code changes, build/test logic and task decisions |
-| Application services | Linux environments, peer grants and native TCP/UDP forwards | Application setup, service supervision in the guest, external DNS/TLS/proxies where needed |
-| Reuse and data | Owned images, root snapshots/backups, clones, import/rebuild, volumes and artifacts | Backup strategy, application-consistent data handling, retention choices, off-host storage |
+| Application services | Linux environments, directional Peer grants and matching native Endpoint Forward | Application setup, service supervision in the guest, external DNS/TLS/proxies where needed |
+| Reuse and data | Owned images, root snapshots/backups, clones, import/rebuild, volumes and artifacts; operator-published read-only Host Shares on matching Layout v2 | Backup strategy, application-consistent data handling, input authorization, retention choices, off-host storage |
 | Workspace organization (matching newer build) | Bounded instance-local user metadata and exact owned-Box filtering | Nonsecret project/role/stage conventions, selection of the right UUID and task context |
 | Security | Authenticated owned-resource management and native isolation policy | Host hardening, client trust, credential distribution, authorized external access |
 | Recovery | Original durable operation status, bounded output and supported reviewed reconciliation | Task-level planning, interpretation of results, decisions about unverified or unsupported recovery |
@@ -94,7 +94,7 @@ No. It supports authenticated local MCP on the controller's loopback listener. A
 
 ### Does an MCP connection also publish my applications?
 
-No. The MCP connection provides the authorized management interface; it is not a network proxy for every application in a Box. Use an explicit directional peer grant for Box-to-Box access or a native host-to-guest port forward for application traffic. If an application needs HTTPS, DNS or an external tunnel, configure it separately using the appropriate host port and access policy. See [connect workloads](../getting-started/USE_BOXWEAVE.md#connect-workloads) and [MCP connection options](../getting-started/CONNECT_MCP.md#choose-how-to-connect).
+No. The MCP connection provides the authorized management interface; it is not a network proxy for every application in a Box. Use an explicit directional Peer grant for Box-to-Box access or a native Host-to-guest forward for application traffic. The new baseline supports a managed private Unix stream listener as well as network endpoints; validate the actual installed contract. If an application needs HTTPS, DNS or an external tunnel, configure it separately using the appropriate Host endpoint and access policy. See [connect workloads](../getting-started/USE_BOXWEAVE.md#connect-workloads) and [MCP connection options](../getting-started/CONNECT_MCP.md#choose-how-to-connect).
 
 ### Can it run on a machine that already has Incus?
 
@@ -107,6 +107,16 @@ Use the appropriate combination of clones, private images, root snapshots, porta
 ### Can I run another BoxWeave inside a Box?
 
 Yes, conditionally. Each nested installation runs its own controller, confined Incus daemon and credentials. It is a normal way to test a candidate without replacing the outer controller. Storage, idmaps, kernel features and network isolation must actually work in the target. See [BoxWeave-on-BoxWeave](../design/NESTING.md). There is no assumed unlimited depth or automatic parent/child controller management.
+
+### Can an agent work with files already on my Host?
+
+On a matching Layout v2 installation, [Host Shares](../getting-started/HOST_SHARES.md)
+lets a trusted Host operator publish selected data read-only into the
+intended Box generation. The agent cannot select arbitrary Host paths
+through MCP. Keep outputs in the guest root or an independent Volume
+and choose [a separate delivery path](../getting-started/ARTIFACT_HANDOFF.md)
+for results. The share is not a writable volume, a secret store or a
+backup of the Host.
 
 ### Which version should I install?
 

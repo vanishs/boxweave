@@ -1,8 +1,8 @@
 # Install BoxWeave
 
-For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified installation, forward upgrade, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md) and [release compatibility](RELEASE_COMPATIBILITY.md). This guide describes the v1.3.0 feature baseline; use the exact matching release for installation.
+For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified installation, forward upgrade, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md) and [release compatibility](RELEASE_COMPATIBILITY.md). This guide combines shared operator procedures with current source-specific contracts. Use the exact matching release for installation; historical examples are not authorization to cross a new compatibility boundary.
 
-**Already running BoxWeave?** Use the [forward-only upgrade](#forward-only-controller-upgrade-new-baseline) instructions with the matching verified unified installer. Do not attempt fresh installation on an existing controller. Historical release scripts remain fresh-only.
+**Already running BoxWeave?** First check the [compatibility boundary](RELEASE_COMPATIBILITY.md#newer-source-contract-not-a-published-release-claim). The Schema 10 / Layout v2 clean baseline refuses pre-baseline upgrades and downgrades. Use [reviewed maintenance](#forward-only-controller-upgrade-new-baseline) only for an eligible matching pair. Do not run fresh installation over an existing controller or discard data to satisfy a check. Historical release scripts retain their own scope.
 
 ## 1. Prepare the Host
 

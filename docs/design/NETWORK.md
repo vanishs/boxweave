@@ -25,3 +25,20 @@ Earlier installations used a shared ACL and separately reviewed Root/PRS workflo
 ## Native forwarding
 
 An exact instance-owned non-NAT Incus proxy publishes an owned Box service to its current Host. Listen and connect are independent TCP, UDP or Unix stream endpoints; UDP listen requires UDP connect, yielding seven supported combinations. Network endpoints default to IPv4 loopback and guest network targets are restricted to that loopback. External Host network binds need explicit acknowledgment and approved service/native policy. Unix listeners use an allocated private Host pathname `/var/lib/boxweave/endpoints/<forward_id>.sock`; arbitrary Host paths and reverse proxies into the Box are not supported. Guest Unix targets may use a canonical absolute path or an explicit `@abstract` name. Native verification is not a general application/FD compatibility guarantee. New installer-created services default to all; existing units/manual serve keep observed policy. No managed DNS, TLS, Caddy, website routing or reverse proxy. The optional external transport for MCP is described in the [connection guide](../getting-started/CONNECT_MCP.md); it is independent of these application forwards. Native device proof is not application listener, LAN or public IPv6 reachability. See [Forward policy](../history/development/V1_FORWARD_ALL_POLICY_2026-11-21.md), [usage](../getting-started/USE_BOXWEAVE.md) and [acceptance](../verification/ACCEPTANCE.md).
+
+### Endpoint combinations at a glance
+
+| Host listen endpoint | Guest TCP | Guest UDP | Guest Unix stream |
+| --- | --- | --- | --- |
+| TCP | Supported | Supported | Supported |
+| UDP | Not supported | Supported | Not supported |
+| Managed Unix stream | Supported | Supported | Supported |
+
+These are native supported endpoint pairs on the new source contract, not
+a promise that arbitrary applications understand the resulting transport.
+A compatible Host process can consume a managed Unix listener without
+requesting a user-chosen Host socket path. For a TCP browser preview,
+prefer a loopback network listener and verify the actual application.
+Use a directional Peer grant, rather than a Host forward, when two
+owned Boxes need private communication. See [examples and result
+verification](../getting-started/PROJECT_RECIPES.md#2-preview-a-multi-box-application).

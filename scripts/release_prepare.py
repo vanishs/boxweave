@@ -293,6 +293,8 @@ def main():
             expected=os.environ.get("RC_EXPECTED_SOURCE","")
             policy.require(args.channel=="rc" or not (selector or expected),"Stable cannot select a topic source")
             rc_origin=select_dispatch_origin(planner.Github(read_token),args.root,source,selector,expected) if args.channel=="rc" else None
+            from ci_candidate_build import source_contract
+            source_contract(args.root,rc_origin["source"] if rc_origin else source)
             bundle = capture_bundle(args.root, source, run_id, args.channel,
                                     read_token=read_token,attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT","1")),
                                     stable_choice=os.environ.get("STABLE_REVIEW_DECISION","automatic"),
@@ -354,15 +356,53 @@ def main():
         expected=os.environ.get("RC_EXPECTED_SOURCE","")
         policy.require(args.channel=="rc" or not (selector or expected),"Stable cannot select a topic source")
         policy.require(not args.resume or not (selector or expected),"resume cannot replace original source")
-        prior=original(store,run_id,args.resume,args.channel)
+        from release_status import PendingIntent
+        from ci_candidate_build import source_contract
+        api=GithubIntentAPI(transport,rc_root=args.root,rc_lineage_anchor=V1_LINEAGE_ANCHOR)
+        bundle=bounded_json(args.bundle) if args.bundle.is_file() else None
+        pending=None
+        try:
+            prior=original(store,run_id,args.resume,args.channel)
+        except PendingIntent as exc:
+            if args.resume or os.environ.get("GITHUB_RUN_ATTEMPT")!="1" or len(exc.intents)!=1:
+                raise
+            pending=exc
+            prior=None
         rc_origin=None
         if prior is not None and prior["plan"].get("rc_origin") is not None:
             ensure_retained(args.root,prior["plan"]["rc_origin"])
-        elif prior is None and args.channel=="rc":
-            rc_origin=select_dispatch_origin(inventory_api,args.root,source,selector,expected)
+        elif prior is None:
+            if args.channel=="rc":
+                rc_origin=select_dispatch_origin(inventory_api,args.root,source,selector,expected)
+            # Independent protected preflight; no candidate script or binary
+            # runs with the App token. The capture must describe this request.
+            source_contract(args.root,rc_origin["source"] if rc_origin else source)
+            policy.require(bundle is not None and bundle.get("format")==1
+                           and bundle.get("run_id")==run_id and bundle.get("source")==source
+                           and bundle.get("channel")==args.channel and bundle.get("rc_origin")==rc_origin
+                           and bundle.get("capture_only",False) is False,
+                           "capture bundle invocation mismatch")
+        if pending is not None:
+            if bundle.get("audit",{}).get("advisory_status")!="proposed":
+                raise pending
+            from release_retire import automatic_review, retire
+            import release_publication_http as pub
+            import release_artifact_fetch as fetch
+            key=pending.intents[0]["intent_id"]
+            row=store.get(key)
+            policy.require(row is not None and api.protected_head()==source,
+                           "pending intent or protected source changed")
+            actions=fetch.Actions(os.environ["ACTIONS_READ_TOKEN"])
+            approval=automatic_review(row,actions,actor,run_id)
+            if approval is None:
+                raise pending
+            retired=retire(store,api,pub.Publisher(pub.HTTP(token),None,None),actions,
+                           planner.remote_refs,key,approval,run_id,automatic=True)
+            print("RELEASE_AUTOMATIC_RETIREMENT="+json.dumps({
+                "intent_id":key,"revision":retired["revision"],"state":retired["state"],
+                "tag":retired["plan"]["tag"],"reason":approval["reason"]},sort_keys=True),flush=True)
         result = prepare(args.root, source, run_id, actor, args.channel,
-                         store, GithubIntentAPI(transport,rc_root=args.root,rc_lineage_anchor=V1_LINEAGE_ANCHOR), inventory_api,
-                         bounded_json(args.bundle) if args.bundle.is_file() else None, args.resume,
+                         store, api, inventory_api,bundle,args.resume,
                          rc_origin=rc_origin,journal_aware=True)
         if result["state"] == "SOURCE_READY":
             attempt = os.environ.get("GITHUB_RUN_ATTEMPT","")

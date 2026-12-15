@@ -24,12 +24,12 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | Configure Cloudflare Quick or named Tunnel | [Account-free tunnel](getting-started/CONNECT_MCP.md#remote-https--cloudflare-quick-tunnel), [dashboard and CLI named tunnel](getting-started/CONNECT_MCP.md#remote-https--named-cloudflare-tunnel) |
 | Connect by SSH, VPN or HTTPS reverse proxy | [SSH forwarding](getting-started/CONNECT_MCP.md#ssh-local-port-forwarding-lan-vpn-or-remote-ssh), [private networking](getting-started/CONNECT_MCP.md#private-network--vpn), [HTTPS proxy](getting-started/CONNECT_MCP.md#other-https-reverse-proxies) |
 | Set or change OAuth password/origin, configure and check a client | [OAuth](getting-started/CONNECT_MCP.md#configure-oauth), [client registration](getting-started/CONNECT_MCP.md#register-the-client), [verify and troubleshoot](getting-started/CONNECT_MCP.md#verify-the-connection) |
-| First Box, build/test, persistent storage, network and interrupted work | [Usage guide and examples](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
+| First Box, build/test, persistent storage, network and interrupted work | [Practical project recipes](getting-started/PROJECT_RECIPES.md), [usage guide](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
 | Publish trusted Host data to a Box (Layout v2) | [Host Shares](getting-started/HOST_SHARES.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
 | Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
 | Follow concrete tool sequences for Box, Exec, files, Volume and Artifact workflows | [MCP workflow examples](getting-started/MCP_WORKFLOWS.md) |
-| Compare v1.3.0 and earlier release capabilities | [Release compatibility](getting-started/RELEASE_COMPATIBILITY.md) |
+| Compare release capabilities and identify the new clean-install baseline | [Release compatibility](getting-started/RELEASE_COMPATIBILITY.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Test an installed controller | [Python acceptance](verification/MCP_PYTHON_ACCEPTANCE.md), [Agent acceptance](verification/MCP_AGENT_ACCEPTANCE.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |

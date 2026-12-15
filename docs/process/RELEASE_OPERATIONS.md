@@ -164,9 +164,25 @@ After preparation, the original build claim, checkout and seal pin the candidate
 
 Retained output includes preparation plan/intent, original architecture and package artifact identities, candidate seal, native crosswalk and acceptance digest, publication receipt, and prepared-release-delivery JSON with tag, source, public URL, original artifact ID, acceptance run/attempt and digest, asset digests, recorded selector and metadata PR/merge state. The latter is a recorded delivery summary, not a fresh public check. Missing output is not PASS; consult original journal and actual remote readback. For publication recovery the original successful crosswalk report archive is verified by its exact metadata, job, run, attempt and digest. All 30 original native producer identities, expiry and current required quality-gate are re-read. Its embedded lane receipts can then be reused without downloading the same 30 ZIPs again. Both architecture archives and the package are still reverified. No cross-source, cross-candidate or expired proof reuse.
 
+## Candidate compatibility across source revisions
+
+The protected candidate build helper reads the pinned candidate commit's Go
+declarations (state schema number, forward lineage, and active filesystem
+layout) as Git data, not executable topic scripts. Capture and protected new
+preparation reject unsupported declarations before reserving a release.
+The native architecture build still checks exact version/commit, declared
+build-info, actual fresh SQLite schema, core tables, empty operations,
+CGO and licenses. An unsupported declaration shape or deliberate change to
+the core database invariants requires review of the protected oracle;
+neither mismatch nor missing evidence is a successful candidate.
+A branch RC can therefore cross a schema or baseline increment without
+first merging that increment into the release controller.
+
 ## Retire a stale pre-publication intent
 
-Use the read-only diagnostics first. Only after draining competing work, confirming all original runs have settled, and normal closure or exact merge of the original version PR, configure the protected preparation environment variable BOXWEAVE_RELEASE_RETIREMENT_JSON with exactly intent_id, revision, reason, reviewed_by, evidence. The reason is STALE_SOURCE, ORIGINAL_CANDIDATE_UNAVAILABLE, or REVIEWED_ABANDONMENT. Evidence records the reviewed rationale (not secrets). The first two reasons require observed stale head or authoritative unavailable original candidate evidence. Use retire_intent=<original intent ID> with resume, resume_publication and diagnose_intent empty. This requires the unified preparation route and the normal protected environment.
+A new proposed RC or Stable request can automatically retire one prior failed tag-only RC only when its original exact build run and attempt are completed with failure, the complete artifact inventory contains **none** of the reserved architecture/package artifacts, and there is no seal or publication. The protected preparation controller independently checks the settled original run, branch/PR, authenticated release/tag/ref absence, and current journal revision using the same retirement transaction; it then replans against the updated journal. The new protected dispatch authorizes this narrow automatic recovery. Partial or expired original artifacts, a sealed candidate, cancellations, changed attempts, ambiguous evidence, other active transactions or any publication effects are not automatically retired. Resume or explicitly retire them as appropriate; never rebuild an old claim.
+
+For manual retirement, use the read-only diagnostics first. Drain competing work and settle the original version PR if any. Run Unified on v1 with the original channel, `retire_intent=<original intent ID>` and `retire_reason` (default `ORIGINAL_CANDIDATE_UNAVAILABLE`; alternatives `STALE_SOURCE` or explicitly reviewed `REVIEWED_ABANDONMENT`). Leave resume, resume_publication and diagnose_intent empty. No Environment variable JSON or hand-copied revision is needed. The fresh protected workflow binds the actual dispatch actor and current revision to a retained review, and the original retirement transaction independently verifies eligibility. The first two reasons require observed stale head or authoritative unavailable original candidate evidence; tag-only RC is deliberately pinned and cannot be retired for stale head alone. Do not select reviewed abandonment unless intentionally discarding an unpublished candidate. The existing protected Environment and App authorization remain mandatory.
 
 The job only writes the terminal retirement journal event; it does not cancel jobs, close PRs, delete refs/assets or reset VERSION. Existing public or draft release, tag or legacy release branch, open original PR, ambiguous read or any PUBLISHING/PUBLISHED intent blocks retirement. If a release has started, reconcile its original publication instead. After a verified retirement, a fresh plan may reserve the same tag if the normal live inventory proves it unoccupied; the new plan binds all retired predecessors, producing a distinct intent, branch, claim and artifacts. All old records remain. Retired intents cannot be resumed as preparation/publication. An uncertain retirement reply is read back using the original review.
 

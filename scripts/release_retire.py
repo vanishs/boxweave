@@ -36,7 +36,60 @@ def review(raw):
     return value
 
 
-def retire(store,api,publisher,actions,refs,key,approval,current_run):
+def dispatch_review(row, reason, actor, channel):
+    """Bind an explicit protected workflow dispatch to the current revision."""
+    intent.validate_intent(row)
+    policy.require(row["plan"]["channel"]==channel, "retirement channel does not match original intent")
+    if row["state"]=="RETIRED":
+        prior=row["retirement"]["review"]
+        policy.require(prior["reviewed_by"]==actor and prior["reason"]==reason,
+                       "retirement review differs from original")
+        return prior
+    return review(json.dumps({"intent_id":row["intent_id"],"revision":row["revision"],
+                             "reason":reason,"reviewed_by":actor,
+                             "evidence":f"Explicit protected retirement dispatch; original run {row['run_id']}; reason {reason}."}))
+
+
+def automatic_review(row, actions, actor, current_run):
+    """Only a failed, unsealed tag-only RC with no original candidate bytes.
+
+    New release admission authorizes this narrow cleanup; valid or partial
+    artifacts, cancellations, reruns, seals and all publication effects remain
+    protected for explicit recovery. Incomplete reads propagate, not absence.
+    """
+    from release_build_claim import artifact_name, validate
+    intent.validate_intent(row)
+    claim=row.get("candidate_build")
+    if (row["state"]!="SOURCE_READY" or row["plan"]["channel"]!="rc"
+            or row["plan"].get("version_mode")!="rc-tag-only-v1"
+            or "candidate_seal_sha256" in row or "publication" in row
+            or not claim or claim.get("format")!=2):
+        return None
+    validate(claim)
+    rid=claim["run_id"]
+    if rid==current_run:
+        return None
+    run=actions.get(f"actions/runs/{rid}")
+    if not (run.get("id")==rid and run.get("status")=="completed"
+            and run.get("conclusion")=="failure" and run.get("run_attempt")==claim["attempt"]
+            and run.get("head_sha")==claim["dispatch_source"]
+            and run.get("repository",{}).get("id")==pub.candidate.REPO_ID
+            and run.get("head_repository",{}).get("id")==pub.candidate.REPO_ID
+            and run.get("event")=="workflow_dispatch" and run.get("head_branch")=="v1"
+            and run.get("path","").split("@",1)[0]==WORKFLOW.split("@",1)[0].removeprefix("vanishs/boxweave/")):
+        return None
+    arts=fetch.inventory(actions,f"actions/runs/{rid}/artifacts?per_page=100","artifacts")
+    names={artifact_name(claim,arch) for arch in ("amd64","arm64",None)}
+    if any(a["name"] in names for a in arts):
+        return None
+    return review(json.dumps({"intent_id":row["intent_id"],"revision":row["revision"],
+                             "reason":"ORIGINAL_CANDIDATE_UNAVAILABLE","reviewed_by":actor,
+                             "evidence":f"Automatic policy on new protected release run {current_run}: "
+                                        f"original RC build run {rid} attempt {claim['attempt']} failed; "
+                                        "complete inventory contains no original architecture/package artifact."}))
+
+
+def retire(store,api,publisher,actions,refs,key,approval,current_run,*,automatic=False):
     policy.require(isinstance(key,str) and policy.DIGEST.fullmatch(key) and approval["intent_id"]==key, "retirement intent mismatch")
     row=store.get(key)
     policy.require(row is not None,"original intent missing")
@@ -49,6 +102,9 @@ def retire(store,api,publisher,actions,refs,key,approval,current_run):
                    "retirement review is not bound to current revision")
     policy.require("RETIRED" in intent.EDGES[row["state"]] and "publication" not in row,
                    "publication has begun or intent is terminal; reconcile instead")
+    if automatic:
+        policy.require(automatic_review(row,actions,approval["reviewed_by"],current_run)==approval,
+                       "automatic retirement evidence changed")
     tag=row["plan"]["tag"]
     # A settled run plus same serialized workflow and reviewed drain of older
     # invocations is required. Never cancel, delete or replay a remote effect.
@@ -113,6 +169,9 @@ def retire(store,api,publisher,actions,refs,key,approval,current_run):
     policy.require(publisher.find_release(tag) is None and publisher.read_tag(tag) is None
                    and "refs/tags/"+tag not in observed_refs and "refs/heads/release/"+tag not in observed_refs,
                    "tag, release or legacy release branch exists; reconcile instead")
+    if automatic:
+        policy.require(automatic_review(row,actions,approval["reviewed_by"],current_run)==approval,
+                       "automatic retirement evidence changed")
     policy.require(api.protected_head()==head and store.get(key)==row,"retirement observations changed")
     receipt={"intent_id":key,"prior_revision":row["revision"],"tag":tag,
              "review_sha256":policy.fingerprint(approval),"review":approval,
@@ -132,11 +191,17 @@ def main():
                    and e.get("GITHUB_REF_PROTECTED")=="true" and e.get("GITHUB_WORKFLOW_REF")==WORKFLOW
                    and e.get("GITHUB_JOB")=="retire-intent" and e.get("BOXWEAVE_RELEASE_ROUTE")=="unified"
                    and e.get("BOXWEAVE_RELEASE_PREPARATION_ENABLED")=="true","retirement context not enabled")
-    approval=review(e.get("BOXWEAVE_RELEASE_RETIREMENT_JSON",""))
+    policy.require(e.get("GITHUB_RUN_ATTEMPT")=="1" and e.get("GITHUB_ACTOR"),
+                   "retirement requires a fresh protected dispatch")
     token=e["GH_TOKEN"]
     t=Transport(token,installation=True)
     t.require_write_access()
-    row=retire(RemoteStore(t),GithubIntentAPI(t),pub.Publisher(pub.HTTP(token),None,None),
+    store=RemoteStore(t)
+    policy.require(policy.DIGEST.fullmatch(a.intent),"invalid retirement intent")
+    original=store.get(a.intent)
+    policy.require(original is not None,"original intent missing")
+    approval=dispatch_review(original,e["RETIRE_REASON"],e["GITHUB_ACTOR"],e["CHANNEL"])
+    row=retire(store,GithubIntentAPI(t),pub.Publisher(pub.HTTP(token),None,None),
                fetch.Actions(e["ACTIONS_READ_TOKEN"]),planner.remote_refs,a.intent,approval,int(e["GITHUB_RUN_ID"]))
     print(json.dumps({"state":row["state"],"intent_id":row["intent_id"],"revision":row["revision"],
                       "tag":row["plan"]["tag"],"review_sha256":row["retirement"]["review_sha256"]},sort_keys=True))

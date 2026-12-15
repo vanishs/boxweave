@@ -204,7 +204,9 @@ class PreparationWorkflowTests(unittest.TestCase):
             self.assertIn("inputs.resume_publication == ''",section)
         self.assertNotIn("secrets.",diagnose)
         self.assertNotIn(": write",diagnose)
-        self.assertIn("BOXWEAVE_RELEASE_RETIREMENT_JSON",retire)
+        self.assertNotIn("BOXWEAVE_RELEASE_RETIREMENT_JSON",retire)
+        self.assertIn("RETIRE_REASON",retire)
+        self.assertIn("ACTIONS_READ_TOKEN",workflow.split("\n  prepare:\n",1)[1].split("\n  candidate-build:\n",1)[0])
         self.assertIn("release_diagnostics.py",diagnose)
 
     def test_dispatch_input_validation_executes(self):
@@ -223,6 +225,9 @@ class PreparationWorkflowTests(unittest.TestCase):
                           ({"CHANNEL":"rc","RC_EXPECTED_SOURCE":"bad"},False),
                           ({"RESUME_PUBLICATION":"x"},True),({"DIAGNOSE":"x"},True),
                           ({"RETIRE":"x"},True),({"RESUME":"x"},True),
+                          ({"RETIRE_REASON":"REVIEWED_ABANDONMENT"},False),
+                          ({"RETIRE":"x","RETIRE_REASON":"REVIEWED_ABANDONMENT"},True),
+                          ({"RETIRE":"x","RETIRE_REASON":"INVALID"},False),
                           ({"RESUME":"x","RESUME_PUBLICATION":"x"},False),
                           ({"RESUME_PUBLICATION":"x","STABLE_REVIEW_DECISION":"patch","STABLE_REVIEW_REASON":"x","REVIEW_RUN_ID":"42"},False),
                           ({"DIAGNOSE":"x","REVIEW_CAPTURE_ONLY":"true"},False),

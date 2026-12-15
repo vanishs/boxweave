@@ -21,21 +21,28 @@ Authenticated localhost Streamable HTTP MCP (operator tunnel optional)
 The developer-oriented component view below distinguishes the control path, durable state, native enforcement and operator-only local administration. It is not a list of independently deployed microservices.
 
 ```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 24
+    rankSpacing: 27
+    curve: linear
+    diagramPadding: 8
+---
 flowchart TB
-    Client["Authorized MCP client"] --> SDK["Streamable HTTP / SDK"]
-    subgraph Controller["BoxWeave process"]
-      SDK --> Control["internal/control: auth and typed tools"]
-      Control --> State["internal/state: SQLite / durable originals"]
-      State --> Worker["Operation execution and post-state checks"]
-      Worker --> Native["internal/native: Incus SDK adapter"]
-    end
-    Operator["Authorized local operator"] --> CLI["cmd/boxweave: local CLI"]
-    CLI --> Install["internal/install: reviewed lifecycle"]
-    CLI --> State
-    Install --> Incus["Local Incus daemon"]
-    Native --> Incus
-    Incus --> Project["Restricted Project / registered owned resources"]
-    Project --> Boxes["Boxes / images / volumes / network policy"]
+    A["Authorized MCP client"]:::client --> T["MCP server<br/>Typed tools · auth"]:::controller
+    O["Local operator"]:::client --> L["Local CLI<br/>Install · maintenance"]:::endpoint
+    T --> J["SQLite<br/>Durable Operations"]:::data
+    J --> W["Worker · post-state checks"]:::controller
+    L -->|"Local review"| J
+    L -->|"Reviewed maintenance"| N["Incus daemon"]:::controller
+    W -->|"Incus SDK"| N
+    N --> P["Restricted Project<br/>Boxes · storage · network"]:::workspace
+    classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
+    classDef endpoint fill:#fff1df,stroke:#d4a36c,color:#744717
 ```
 
 The HTTP server and CLI share the repository and relevant domain components; local lifecycle commands are not MCP tools simply because they use the same executable. External HTTPS, SSH and VPN connections are operator-managed transports, documented in the [connection guide](../getting-started/CONNECT_MCP.md).

@@ -21,41 +21,69 @@ BoxWeave is an open-source [Model Context Protocol (MCP)](https://modelcontextpr
 ```mermaid
 ---
 config:
+  layout: elk
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
   flowchart:
-    nodeSpacing: 18
-    rankSpacing: 26
+    nodeSpacing: 22
+    rankSpacing: 35
+    wrappingWidth: 300
+    subGraphTitleMargin:
+      top: 8
+      bottom: 15
     curve: linear
+    diagramPadding: 12
 ---
 flowchart TB
-    O["Operator<br/>Install · Upgrade · Credentials"]:::client
-    A["AI Agent / MCP client<br/>ChatGPT · Codex · Claude Code"]:::client
-    U["Application client<br/>Browser · CLI · Service"]:::client
-    subgraph H["Your self-hosted Linux host"]
-        M["BoxWeave controller<br/>Ownership · Tools · Operations"]:::controller
-        F["Host endpoint forward<br/>TCP / UDP / Unix stream"]:::forward
-        X["Sealed Artifacts<br/>Transfer · Delivery"]:::data
+    A["AI Agent / MCP client<br/>ChatGPT · Codex · Claude Code"]:::actor
+    O["Host operator<br/>Install · upgrade · credentials"]:::actor
+    U["Application client<br/>Browser · CLI · service"]:::actor
+    subgraph H["Self-hosted Linux host"]
+        M["BoxWeave controller<br/>Auth · ownership · tools<br/>SQLite · durable Operations"]:::ctrl
+        F["Endpoint Forward<br/>TCP · UDP · Unix stream"]:::edge
+        X["Sealed Artifacts<br/>Transfer · delivery"]:::data
+        Q["Host Shares<br/>Operator-selected data"]:::data
         subgraph P["Restricted Incus Project"]
-            W["Workspace Box<br/>Shell · Files · Toolchains"]:::workspace
-            S["Connected service Boxes<br/>Web → API → Database"]:::workspace
-            D["Reusable resources<br/>Images · Snapshots · Backups<br/>Independent Volumes"]:::data
+            direction LR
+            W["Workspace Boxes<br/>Shell · files · builds · tests"]:::work
+            R["Reusable resources<br/>Images · snapshots · backups<br/>Independent volumes"]:::data
+            S["Service Boxes<br/>Web → API → Database"]:::work
         end
-        M --> W & S & D
         M --> X
-        F -->|"Web service"| S
+        M -->|Incus SDK| P
+        M ~~~ Q
+        Q -->|Read-only view| W
+        F -->|Guest service| S
     end
-    O -->|"Local CLI"| M
-    A -->|"MCP · Bearer / OAuth"| M
-    U -->|"App traffic"| F
-    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
-    classDef controller fill:#17365a,stroke:#17365a,color:#ffffff,stroke-width:2px
-    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
-    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
-    classDef forward fill:#fff1df,stroke:#d4a36c,color:#744717
-    style H fill:none,stroke:#8ca0b8,stroke-width:1.5px
+    A -->|MCP · Bearer / OAuth| M
+    O -->|Local CLI| M
+    U -->|Application traffic| F
+    style H fill:none,stroke:#879db9,stroke-width:1.5px
     style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
+    classDef actor fill:#edf3fc,stroke:#9aafd1,color:#243953
+    classDef ctrl fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef work fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef edge fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-The agent connects via local HTTP, SSH/private forwarding or HTTPS, with the MCP listener bound to loopback by default. BoxWeave manages one or many Boxes through Incus. Web → API → Database illustrates explicitly granted directional Peer access, not the default network policy. Application traffic and local operator administration are separate from MCP.
+One authenticated connection can manage multiple owned Boxes in a restricted Incus Project. The host operator installs the controller and authorizes the client; application traffic and local administration remain separate. The [network example](#connection-and-application-traffic-are-separate) below shows how to connect services when needed.
+
+### Try it with a real task
+
+> Find my existing development Box, or create one if none is suitable. Prepare a Python environment, run a small test, report its actual output and exit code, and leave the Box available for tomorrow.
+
+The client can inspect the existing environment, perform the work inside Linux and return the exact Box and Operation identities. Next time, refer to the same Box rather than starting over.
+
+| What you want to do | Start here |
+| --- | --- |
+| Give an agent its first persistent Linux workspace | [Quick start](docs/getting-started/QUICK_START.md) |
+| Connect ChatGPT, Codex, Claude Code or another MCP client | [Connection guide](docs/getting-started/CONNECT_MCP.md) |
+| Build software, preview a service, process data or preserve results | [Practical project recipes](docs/getting-started/PROJECT_RECIPES.md) |
+| Check what your installed build can actually do | [Release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md) · [verified Stable distribution](CURRENT_STABLE_RELEASE.md) |
+
+**Version note:** the current source introduces the Schema 10 / Layout v2 clean-install baseline and Endpoint Forward. These are source capabilities until published and installed. Older stable releases have their own matching contracts; do not upgrade or downgrade across the new clean baseline.
 
 ## Why BoxWeave?
 
@@ -96,7 +124,7 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
 | Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
 | Host Shares (Layout v2) | Trusted Host operators can publish selected files or mounted directories into a new Box's read-only `/mnt/shares`; no arbitrary Host path is accepted from MCP. [Guide](docs/getting-started/HOST_SHARES.md). |
-| Connectivity | Control guest internet access, grant specific directional peer access, or map an owned guest service to an authorized host TCP/UDP listener or managed Unix stream socket. |
+| Connectivity | Control guest internet access and grant directional Peer access. On the new baseline, Endpoint Forward maps an owned guest TCP/UDP/Unix service to an approved Host listener or managed private Unix socket. [Network guide](docs/design/NETWORK.md#native-forwarding). |
 | GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices or run nested container workloads. Verify the actual workload. |
 | Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |
 
@@ -132,7 +160,7 @@ Rather than running every dependency in one terminal, put the frontend, API, dat
 
 > Create a web Box, an API Box and a database Box. Grant only the peer relationships needed by the application. Start the services, run an integration test and report the result. Create a host-loopback forward for the web preview only if needed.
 
-An optional host forward makes the selected application reachable from an approved client network. It is separate from the MCP management connection. For HTTPS preview access, the operator may configure a suitable external proxy; BoxWeave does not automatically publish websites or provision domains.
+An optional host forward exposes only the selected guest service at an approved Host endpoint. Start with loopback and verify the real application; the new baseline can also allocate a private Unix stream listener for a compatible Host process. Peer grants are directional, not per-port firewalls. For remote HTTPS previews, the operator configures a suitable separate proxy or access path; BoxWeave does not automatically publish websites or provision domains. See [service preview recipes](docs/getting-started/PROJECT_RECIPES.md#2-preview-a-multi-box-application).
 
 ### 4. Data analysis, reporting and file processing
 
@@ -141,6 +169,8 @@ Run a Python/R data-processing task in a dedicated Linux environment with the re
 > Put the supplied dataset in an analysis Box, install the required libraries, check the data quality, generate the report and export the result files through the supported delivery path.
 
 This works for ordinary code-based analytics, data conversion, report generation, batch processing and reproducible notebooks where the required tools run in Linux. Choose the transfer method for the actual destination: a controller-local Artifact export is not automatically a download to your chat or desktop client. See [Artifact handoff](docs/getting-started/ARTIFACT_HANDOFF.md). Keep credentials and sensitive datasets within the authorized workflow; hosting the execution yourself does not mean the AI client never receives data.
+
+**Bring your own data:** on a matching Layout v2 installation, the Host operator can place a reviewed dataset into the intended Box's [read-only Host Shares](docs/getting-started/HOST_SHARES.md). The Agent can read it at `/mnt/shares` and write derived results to its own root or independent Volume. No general Host filesystem access is needed. Choose the real output destination separately: a sealed Artifact, a retained Volume or an authorized handoff to your client.
 
 ### 5. Automated browser and application testing
 
@@ -213,30 +243,76 @@ For the technical design, see [architecture](docs/design/ARCHITECTURE.md), [secu
 ### Connection and application traffic are separate
 
 ```mermaid
-flowchart LR
-    A["AI / MCP client"] -->|"Authenticated MCP"| T["Local HTTP, private forward, or HTTPS"]
-    T --> M["BoxWeave controller"]
-    M -->|"Managed operations"| B["Owned Linux Boxes"]
-    U["Application client"] -->|"Application protocol"| F["Optional host endpoint forward"]
-    F --> W["Application in an owned Box"]
-    B -.-> W
+---
+config:
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
+  flowchart:
+    nodeSpacing: 22
+    rankSpacing: 35
+    wrappingWidth: 300
+    subGraphTitleMargin:
+      top: 8
+      bottom: 15
+    curve: linear
+    diagramPadding: 12
+---
+flowchart TB
+    A["AI / MCP client"]:::actor -->|Authenticated MCP| M["BoxWeave controller<br/>Manages Peers and forwards"]:::ctrl
+    U["Application client"]:::actor -->|Application traffic| F["Host endpoint<br/>Network binds default to loopback"]:::edge
+    subgraph P["Owned Boxes · explicit directional Peer grants"]
+        direction LR
+        W["Web Box"]:::work -->|Peer| S["API Box"]:::work
+        S -->|Peer| D["Database Box"]:::work
+    end
+    F -->|Forward to Web Box| P
+    style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
+    classDef actor fill:#edf3fc,stroke:#9aafd1,color:#243953
+    classDef ctrl fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef work fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef edge fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward refers to the new source baseline; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
 
 ### Data and workspace lifecycle
 
 ```mermaid
-flowchart LR
-    I["Supported image"] --> B["Persistent Box"]
-    B -->|"Stop / start"| B
-    B -->|"Clone"| C["Independent Box"]
-    B -->|"Preserve root"| R["Root snapshot / backup"]
-    V["Independent volume"] <-->|"Attach / detach"| B
-    R -->|"Supported export"| A["Sealed Artifact"]
+---
+config:
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
+  flowchart:
+    nodeSpacing: 22
+    rankSpacing: 35
+    wrappingWidth: 300
+    subGraphTitleMargin:
+      top: 8
+      bottom: 15
+    curve: linear
+    diagramPadding: 12
+---
+flowchart TB
+    I["Linux image"]:::data -->|Create| B["Persistent Box<br/>Root files · tools · apps"]:::work
+    H["Host Shares input"]:::data -->|Read-only view| B
+    B -->|Clone| C["New Box"]:::work
+    B -->|Snapshot / backup| R["Root preservation"]:::data
+    B <-->|Attach / detach| V["Independent volume"]:::data
+    B -->|File export| A["Sealed Artifact<br/>Size · SHA-256"]:::state
+    R -->|Backup export| A
+    V -->|Detached backup export| A
+    A -->|Verified handoff| D["Host delivery / other recipient"]:::edge
+    classDef actor fill:#edf3fc,stroke:#9aafd1,color:#243953
+    classDef ctrl fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef work fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef edge fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-A Box is not a disposable command. Root snapshots and backups differ from independent volume backups; deleting a Box does not delete its independent volume. Use the [storage and data guide](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) to choose what to retain, copy or export.
+A Box is not a disposable command: ordinary stop/start retains its root files. Root snapshots are local preservation points; supported root backups can be exported as sealed Artifacts. Independent volumes are not included automatically in a root snapshot, clone or backup. Deleting a Box does not delete its independently managed volume. Host Shares are operator-owned input, not part of root data unless you explicitly copy files into the guest. Use the [storage and data guide](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) to choose what to retain, copy or export.
 
 ### What persists, and what does not?
 
@@ -249,6 +325,46 @@ A Box is not a disposable command. Root snapshots and backups differ from indepe
 | A Box is deleted | Its root environment is removed after the verified deletion; independently managed volumes and exported Artifacts are separate resources. |
 
 Persisting the Linux workspace does not persist a client's conversation or reasoning state. If you switch MCP clients, identify the existing Box and give the new client enough task context to continue. The same controller's authorized clients can inspect the retained resources.
+
+### How an agent executes and verifies work
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
+  themeVariables:
+    actorBkg: "#edf3fc"
+    actorBorder: "#9aafd1"
+    actorTextColor: "#243953"
+    actorLineColor: "#9aafd1"
+    noteBkgColor: "#e8f6f2"
+    noteBorderColor: "#70aa9e"
+    noteTextColor: "#184d45"
+  sequence:
+    actorMargin: 65
+    messageMargin: 24
+    mirrorActors: false
+    diagramMarginX: 12
+    diagramMarginY: 12
+---
+sequenceDiagram
+    participant U as AI / MCP client
+    participant M as BoxWeave
+    participant B as Linux Box
+    U->>M: Discover tools, select or create Box
+    M->>B: Verify readiness
+    U->>M: Submit command
+    M-->>U: Original Operation ID
+    M->>B: Execute in guest
+    B-->>M: Output and exit status
+    U->>M: Read original Operation and output
+    M-->>U: Verified result or explicit uncertainty
+    Note over M,B: Retain workspace for later sessions
+    U->>M: Next session: reuse the same Box
+```
+
+A task typically starts with tool discovery and workspace selection. Keep the original Operation ID, inspect actual output and guest exit status, and report the result or explicit uncertainty. A later session can reuse the same Box rather than creating a duplicate environment.
 
 ## Get started
 
@@ -311,13 +427,13 @@ For a browser-authorized MCP connection, configure the [OAuth password and exact
 - **Verify real results:** check guest readiness and actual command output/exit status, not just an accepted Operation receipt.
 - **Preserve data:** decide whether root data, independent volumes or portable Artifacts need backup before replacement or deletion.
 - **Handle uncertain work:** preserve original Operation IDs and claims. On matching newer builds, [reviewed local recovery](docs/process/DOCTOR_RECOVER.md) can close eligible Box-local claims while retaining the historical UNKNOWN; unrelated work can continue when independently safe. Shared or unproved effects still block.
-- **Upgrade:** use the [matching verified release and reviewed forward installer](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline); refresh the client's tool discovery if needed. Matching Schema 9 builds also provide a separate [reviewed downgrade to v1.4.0](docs/getting-started/MANUAL_INSTALL.md#explicit-reviewed-schema-downgrade) when history can be preserved without loss.
+- **Maintain the controller:** use [matching verified releases and reviewed maintenance](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline), then refresh client discovery. The Schema 10 / Layout v2 baseline requires a clean install, not an upgrade from an earlier lineage. Future supported release pairs must prove both upgrade and downgrade; older historical routes do not apply across the baseline.
 
 For credentials, network access, capacity, recovery and retirement, use the [operator documentation map](docs/INDEX.md#use-boxweave).
 
 ## BoxWeave-on-BoxWeave
 
-Where native nesting is supported, a Box can host its own independent Incus and BoxWeave installation. Develop and test a candidate inside a Box without replacing the outer controller. Each layer has separate credentials and resources; there is no automatic cross-layer orchestration. See [nested runtime compatibility](docs/design/NESTING.md) and [develop BoxWeave](docs/development/README.md).
+Nested environments are primarily useful for infrastructure development and verification. See [nested runtime compatibility](docs/design/NESTING.md) and the [developer guide](docs/development/README.md). Each layer authenticates independently; there is no automatic cross-layer orchestration.
 
 ## Is it right for your project?
 
@@ -343,7 +459,7 @@ MCP is the control path; application traffic and independent external services h
 
 ### Check the installed version
 
-The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) compares the v1.3.0 baseline with earlier versions. The current [stable release record](CURRENT_STABLE_RELEASE.md) identifies the published version and verified assets. The v1 source branch may contain newly merged features that are not yet published. Check the installed tool discovery and matching version documentation before relying on features such as GPU configuration, newer Volume operations, archive formats, local Artifact delivery or native user metadata. A released binary does not certify every host, client, network or workload.
+The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) retains historical feature comparisons and identifies the new clean-install lineage. The [stable release record](CURRENT_STABLE_RELEASE.md) identifies the actual published version and verified assets. Check installed host_status, tool discovery and matching version documentation before relying on Endpoint Forward, Host Shares, GPU, Volume portability, Artifact delivery or user metadata. An unchanged tool count does not imply an unchanged API. A published binary does not certify every host, client, network or workload.
 
 Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the scope and limits.
 
@@ -353,7 +469,7 @@ Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the 
 | --- | --- |
 | Understand the product and decide whether to try it | [Product overview and FAQ](docs/product/PRODUCT.md) |
 | Install, connect or maintain an installation | [Quick start](docs/getting-started/QUICK_START.md), [installation](docs/getting-started/MANUAL_INSTALL.md), [MCP connection](docs/getting-started/CONNECT_MCP.md) |
-| Use Boxes for my own projects | [Usage guide](docs/getting-started/USE_BOXWEAVE.md), [concrete MCP workflow examples](docs/getting-started/MCP_WORKFLOWS.md) |
+| Use Boxes for my own projects | [Project recipes](docs/getting-started/PROJECT_RECIPES.md), [usage guide](docs/getting-started/USE_BOXWEAVE.md), [concrete MCP workflow examples](docs/getting-started/MCP_WORKFLOWS.md) |
 | Understand exact capabilities and safety boundaries | [MCP catalog](docs/design/MCP_TOOLS.md), [contracts](docs/design/MCP_TOOL_CONTRACTS.md), [security](docs/design/SECURITY.md) |
 | Check what is released or tested | [Stable distribution](CURRENT_STABLE_RELEASE.md), [status and evidence limits](docs/STATUS.md), [acceptance](docs/verification/ACCEPTANCE.md) |
 | Develop BoxWeave itself | [Developer guide](docs/development/README.md), [internal architecture and component map](docs/design/ARCHITECTURE.md), [Contributing](CONTRIBUTING.md) |
