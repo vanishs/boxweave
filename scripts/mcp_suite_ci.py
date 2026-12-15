@@ -140,7 +140,7 @@ def write_index(root, index):
 
 def execute(client, cases, root, *, profile, head, binary=None, native_empty=None,
             status_check=None, evidence_kind="INSTALLED_HOSTED_MCP", progress=None,
-            borrowed_ids=None):
+            borrowed_ids=None, payload_matrix=False):
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
     index = {"schema_version": 1, "profile": profile, "source_commit": head,
              "evidence_kind": evidence_kind, "verdict": "ERROR",
@@ -161,6 +161,8 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
         return result["verdict"]
 
     try:
+        if payload_matrix and (borrowed_ids is None or not borrowed_ids or native_empty is not None):
+            raise ValueError("local payload matrix requires explicitly verified fixtures")
         check(client.host_status())
         if native_empty is not None and not native_empty():
             raise ValueError("native inventory is not empty")
@@ -194,6 +196,19 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
             # Never infer safe cleanup of uncertain or failed dependencies.
             index["verdict"] = result
             return index
+        if payload_matrix:
+            from mcp_endpoint_matrix import run_matrix
+            if progress is not None:
+                progress("payload")
+            index["stages"].append({"id": "payload", "verdict": "RUNNING"})
+            payload = run_matrix(client, ids[0], root / "payload", check=check,
+                                 evidence_kind=evidence_kind)
+            index["stages"][-1].update(verdict=payload["verdict"],
+                                      elapsed_seconds=payload["elapsed_seconds"],
+                                      tool_calls=payload["tool_calls"])
+            if payload["verdict"] != "PASS":
+                index["verdict"] = payload["verdict"]
+                return index
         if ids and borrowed_ids is None:
             cleanup = teardown_case(ids, report["run_id"])
             result = stage("teardown", [cleanup], {cleanup["id"]: {}})

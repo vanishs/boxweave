@@ -147,6 +147,20 @@ def main(argv=None):
         auth.add_argument("--token-env")
         auth.add_argument("--token-file",type=Path)
         p.add_argument("--ack-disposable",action="store_true",required=True)
+    p=subs.add_parser("fixture-acceptance",help="run selected portable acceptance using custom disposable fixtures")
+    fixtures=p.add_mutually_exclusive_group(required=True)
+    fixtures.add_argument("--args-file",type=Path,action="append")
+    fixtures.add_argument("--fixture-handoff",type=Path)
+    p.add_argument("--case",action="append",default=[])
+    p.add_argument("--tag",action="append",default=[])
+    p.add_argument("--endpoint-matrix",action="store_true")
+    p.add_argument("--commit",required=True)
+    p.add_argument("--output-dir",type=Path,required=True)
+    p.add_argument("--url",default="http://127.0.0.1:18650/mcp")
+    auth=p.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--token-env")
+    auth.add_argument("--token-file",type=Path)
+    p.add_argument("--ack-disposable",action="store_true",required=True)
     subs.add_parser("pipeline-catalog")
     p=subs.add_parser("pipeline-plan")
     p.add_argument("manifest",type=Path)
@@ -167,6 +181,24 @@ def main(argv=None):
     p.add_argument("--plan-sha256",required=True)
     a=parser.parse_args(argv)
     try:
+        if a.action=="fixture-acceptance":
+            # Delegate the complete workflow; no second authentication or runner.
+            from mcp_acceptance import main as acceptance_main
+            argv=["--affected","--ack-disposable","--expected-head",a.commit,
+                  "--output-dir",str(a.output_dir),"--url",a.url]
+            for name in a.case:
+                argv.extend(["--case",name])
+            for tag in a.tag:
+                argv.extend(["--tag",tag])
+            if a.endpoint_matrix:
+                argv.append("--endpoint-matrix")
+            if a.fixture_handoff:
+                argv.extend(["--fixture-handoff",str(a.fixture_handoff)])
+            else:
+                for path in a.args_file:
+                    argv.extend(["--fixture-request",str(path)])
+            argv.extend(["--token-file",str(a.token_file)] if a.token_file else ["--token-env",a.token_env])
+            return acceptance_main(argv)
         if a.action in ("fixture-create","fixture-handoff"):
             from bob_fixture_handoff import create_handoff, provision_fixtures, fixture_create_case
             from mcp_suite import read_json
