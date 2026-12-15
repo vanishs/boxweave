@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0–P6 complete at scoped source acceptance; P7 partial installed acceptance (including nested FD and P5 fault protection); current-candidate exit evidence pending; P8–P9 pending.
+Status: P0–P6 complete at scoped source acceptance; P7 complete at scoped installed acceptance, including mixed-revision nested FD, exact recovery-candidate matrix, P5 fault protection and live failed-Start recovery; P8–P9 pending.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -263,7 +263,7 @@ unchanged. No synthetic proof, state edit or security policy relaxation is
 used to recover the installed L3. Source tests and installed proof remain
 separate; mixed-revision double-hop FD evidence is recorded below.
 
-## P7 — installed evidence and outstanding acceptance
+## P7 — installed acceptance evidence
 
 The P7 laboratory has actual installed evidence. The outer L1 test
 controller is `51db23ee24a424b6bbc6655c82d28430dbef8740`; the fresh
@@ -288,26 +288,29 @@ native restart produced an inode replacement which remains unverified.
 Both behaviors are the specified P5 fail-closed limitation; neither is
 a successful repair. Do not force unlink, adopt, replay or blanket-unlock.
 The earlier failed-start L3 remains protected with an inactive original
-credential. The new failed-start recovery has source transaction tests,
-but no live settled-original witness yet.
+credential. The new failed-start recovery now has both source transaction tests and
+live settled-original evidence on the independent current L2 below.
 
-Outstanding P7: repeat the matrix on the current installed candidate,
-normally revoke the two retained inner forwards, and prove the new
-plain Create terminal Start failure recovery through the authorized
-operator path with normal owned-residue lifecycle. The new L2 has no
-agent-facing MCP connection; outer Exec supports independent guest
-observation, not inheritance of inner MCP authority. Use normal
-authorized client setup; do not retrieve credentials from processes or
-change transport to retry refused effects. The shared BOB
-`fixture-acceptance --endpoint-matrix` workflow can now execute just
-the matrix, on a new explicit fixture or an existing verified handoff
-without preexisting forwards. It requires an authorized client and
-checks local binary identity. Recheck original Forward/socket before
-revocation and independently prove socket absence or loopback port bind
-afterward. The Python regression of this workflow
-`95b5cf4cccb0cca0522d38d6e652ec41` passed 102/102; this is not installed
-matrix evidence. P7 remains open; P8 historical CI consolidation is
-unchanged.
+P7 exit witnesses (installed binary bfb94b5, exact SHA256
+`1432d22e96848e86dc3554fa74783d38a1bf01049571a0fd3d12a27214d221b6`):
+
+| Scope | Actual evidence |
+| --- | --- |
+| Current candidate protocol matrix and inner revocation | [Operator run and independent postflight](https://github.com/vanishs/boxweave/pull/296#issuecomment-7723448831): BOB tool revision 5156ca8, 33.74 seconds, 8/8 actual payloads, both Unix FD directions, UDP datagram boundaries, 10/10 prior and new forwards revoked; independent Exec `f6036b6af949e0df8a3cc1593d85bc89` exit 0, no proxy devices or managed path residue. |
+| Real compound Create terminal Start failure | [Original and inspection](https://github.com/vanishs/boxweave/pull/296#issuecomment-7723600485): original `f1e92e0a9c9d1832dfff259fdc6cf3ca`, native ACK `fa2a58ca-d3d1-4096-8392-14c9fb195fcd`, SYSTEM nonsynthetic UNKNOWN, SAFE_RECOVER / SCOPED_CREATE_START_FAILED_NO_REPLAY, exact stopped UUID `ad9966ad-de02-46a2-ac5a-09f798dcd5fd`. |
+| Live recovery and ordinary owned-residue Delete | [Final recovery and independent postflight](https://github.com/vanishs/boxweave/pull/296#issuecomment-7723701915): reconcile `222769e3180557337f7cfb98c8cbf7c8` SUCCEEDED/SETTLED without native replay; original FAILED/SCOPED_CREATE_START_FAILED_OWNED_STOPPED and original ACK retained; ordinary Delete `48d4716fcd9777bd7aa1086ea3873458` SUCCEEDED. Independent read-only ledger and native inspection `0ce4ab9b069ab35beea9810c56dcf1e3` exit 0. |
+| Final current L2 state | Doctor HEALTHY_OBSERVED, owned/native 1/1 (existing L3 retained), unowned/native orphan bindings/fences/unsettled/confirmed forwards/unresolved forwards all zero, retired identity 1 by design. |
+
+The operator used an independently authorized local L2 client; the
+agent performed independent postflight via the outer owned Box.
+The reusable BOB matrix and explicit verified prior-forward revocation
+are installed-acceptance proven. The compound Create recovery witness
+was operator-run, not a claim of automated fault injection. Historical
+L1 fault samples and the earlier inactive-credential original remain
+protected. No identical-revision nested-chain proof, quota, complete CI,
+or automatic repair of those retained incidents is claimed. P7 complete
+within its scoped acceptance; P8 historical CI consolidation and P9
+final review remain separate.
 
 ## Implementation and acceptance
 
@@ -344,6 +347,8 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 - P2 COMPLETE at scoped source acceptance: canonical native adapter and exact device guards.
 - P3 COMPLETE at scoped source acceptance: managed private namespace, typed request/key resolution, guarded native create and collision refusal.
 - P4 COMPLETE at scoped source acceptance: canonical admission, evidence-bound dispatch, atomic settlement, read-only UNKNOWN recovery and audit. Full relevant source packages PASS.
-- P5 COMPLETE for normal lifecycle at scoped source acceptance: exact stale cleanup, lifecycle guards, canonical unit/Stage, Schema 10 uninstall and Doctor. Crash-before-cleanup and out-of-band inode drift retain protection, not auto-adoption; installed P7 must verify and classify. P6 completed at scoped source acceptance; P7 next.
+- P5 COMPLETE for normal lifecycle at scoped source acceptance: exact stale cleanup, lifecycle guards, canonical unit/Stage, Schema 10 uninstall and Doctor. Crash-before-cleanup and out-of-band inode drift retain protection, not auto-adoption; installed P7 must verify and classify. P6 completed at scoped source acceptance; P7 installed fault behavior verified.
 
-- P6 COMPLETE at scoped source/wire acceptance: canonical tools/actions, typed receipts/list, generated catalog and current client fixtures. Actual native and installed acceptance is P7.
+- P6 COMPLETE at scoped source/wire acceptance: canonical tools/actions, typed receipts/list, generated catalog and current client fixtures. Actual native and installed acceptance recorded in P7.
+
+- P7 COMPLETE at scoped installed acceptance: exact recovery-candidate matrix and normal inner revocation, mixed-revision two-hop FD, actual process interruption and drift protection, real failed-Start UNKNOWN inspection/reconcile and ordinary owned-residue Delete. P8/P9 pending; retained fault limitations above remain explicit.
