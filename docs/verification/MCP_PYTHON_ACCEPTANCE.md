@@ -48,7 +48,10 @@ Use --output-dir for a new explicit output directory, --expected-head to require
 ## Borrow existing BOB fixtures
 
 For staged development, BOB can create and retain disposable Boxes with the
-same journaled Create/readiness steps used by the acceptance runner. Use a
+same journaled mutation/readiness primitives used by the acceptance runner.
+BOB deliberately creates a stopped Box and waits for durable ownership before
+submitting a separate Start, then readiness. This isolates a terminal startup
+failure from the Create original; an UNKNOWN Create still stops the flow. Use a
 new private output directory, an existing authorized local MCP client, an
 exact installed Project and commit, and explicit disposable mutation opt-in.
 The input file is one ordinary JSON object per Box (one or two files, A then B).
@@ -74,7 +77,10 @@ Use a real available catalog alias in place of the example. On successful
 creation the BOB helper records the exact successful original(s), verified
 live Box identities, candidate and Project in the handoff. On non-PASS or
 interruption, inspect the original setup journal; never assume cleanup or
-replay. Existing Boxes created by an ordinary authorized MCP operation may
+replay. The result also records historical Create original IDs and any
+verified UUIDs as navigation even if a later Start fails. A non-PASS result
+does not grant a live fixture handoff. The existing CI compound Create
+coverage is unchanged. Existing Boxes created by an ordinary authorized MCP operation may
 instead be registered with `bob_local.py fixture-handoff --original ORIGINAL`
 (repeat for B), the same Project, commit, output directory, existing client
 and disposable acknowledgement. That route is read-only.

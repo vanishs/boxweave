@@ -83,8 +83,17 @@ class HandoffTests(unittest.TestCase):
         requests = [{"name": "fixture-a", "image": "local-image"}]
         setup = fixture_create_case(requests)
         validate(setup)
-        self.assertEqual([s["tool"] for s in setup["steps"]], ["box_create", "box_wait_ready"])
+        self.assertEqual([s["tool"] for s in setup["steps"]],
+                         ["box_create", "box_start", "box_wait_ready"])
         self.assertEqual(setup["steps"][0]["args"]["image"], "local-image")
+        self.assertIs(setup["steps"][0]["args"]["start"], False)
+        self.assertEqual(setup["steps"][1]["args"]["box_id"], "${a}")
+        self.assertNotEqual(setup["steps"][0]["args"]["idempotency_key"],
+                            setup["steps"][1]["args"]["idempotency_key"])
+        two = fixture_create_case(requests + [{"name": "fixture-b"}])
+        validate(two)
+        self.assertEqual([s["tool"] for s in two["steps"]],
+                         ["box_create", "box_start", "box_wait_ready"] * 2)
         for invalid in ([], [{"name": "x", "security.privileged": True}],
                         [{"name": "x", "idempotency_key": "foreign-key"}],
                         [{"name": "x", "start": False}], [{"name": "x", "internet": True}],
@@ -92,7 +101,7 @@ class HandoffTests(unittest.TestCase):
                         [{"name": "x"}, {"name": "x"}]):
             with self.assertRaises(ValueError):
                 fixture_create_case(invalid)
-        for verdict in ("PASS", "BLOCKED_UNKNOWN"):
+        for verdict in ("PASS", "FAIL", "BLOCKED_UNKNOWN"):
             with self.subTest(verdict=verdict), tempfile.TemporaryDirectory() as d:
                 root = Path(d) / "create"
                 client = client_fixture()
@@ -102,7 +111,9 @@ class HandoffTests(unittest.TestCase):
                     output_dir.mkdir()
                     (output_dir / "bob-fixture-create.json").write_text(json.dumps({
                         "records": [{"step": "create-a", "verdict": "PASS",
-                                     "receipt": {"operation_id": ORIGINAL, "state": "SUCCEEDED", "box_id": BOX}}]}))
+                                     "receipt": {"operation_id": ORIGINAL, "state": "SUCCEEDED", "box_id": BOX}},
+                                    {"step": "start-a", "verdict": verdict},
+                                    {"step": "ready-a", "verdict": "PASS" if verdict == "PASS" else "SKIP"}]}))
                     return {"verdict": verdict}
 
                 with patch("mcp_suite_batch.run_many", side_effect=run) as runner:
@@ -110,11 +121,40 @@ class HandoffTests(unittest.TestCase):
                                                 output_dir=root, disposable=True)
                     runner.assert_called_once()
                 self.assertEqual(result["verdict"], verdict)
+                self.assertEqual(result["recorded_create_receipts"],
+                                 [{"slot": "a", "original": ORIGINAL, "verdict": "PASS",
+                                   "state": "SUCCEEDED", "box_id": BOX}])
                 self.assertTrue((root / "index.json").exists())
                 self.assertEqual((root / "fixture-handoff.json").exists(), verdict == "PASS")
                 if verdict == "PASS":
                     self.assertEqual(verify_handoff(client, json.loads(
                         (root / "fixture-handoff.json").read_text()), count=1), [BOX])
+
+    def test_unknown_create_never_claims_box_or_handoff(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "create"
+            client = client_fixture()
+            client.allow_mutations = True
+
+            def run(cases, _client, *, inputs, output_dir, evidence_kind):
+                output_dir.mkdir()
+                (output_dir / "bob-fixture-create.json").write_text(json.dumps({
+                    "records": [{"step": "create-a", "verdict": "BLOCKED_UNKNOWN",
+                                 "receipt": {"operation_id": ORIGINAL, "state": "UNKNOWN"}},
+                                {"step": "start-a", "verdict": "SKIP"},
+                                {"step": "ready-a", "verdict": "SKIP"}]}))
+                return {"verdict": "BLOCKED_UNKNOWN"}
+
+            with patch("mcp_suite_batch.run_many", side_effect=run) as runner:
+                result = provision_fixtures(client, [{"name": "fixture-a"}], project="user-1001",
+                                            commit=HEAD, output_dir=root, disposable=True)
+            runner.assert_called_once()
+            self.assertEqual(result["verdict"], "BLOCKED_UNKNOWN")
+            self.assertEqual(result["recorded_create_receipts"],
+                             [{"slot": "a", "original": ORIGINAL, "verdict": "BLOCKED_UNKNOWN",
+                               "state": "UNKNOWN"}])
+            self.assertFalse((root / "fixture-handoff.json").exists())
+            client.operation_get.assert_not_called()
 
     def test_local_runner_borrows_existing_client_only(self):
         with tempfile.TemporaryDirectory() as d:

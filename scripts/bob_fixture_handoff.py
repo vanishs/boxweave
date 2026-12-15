@@ -114,11 +114,16 @@ def fixture_create_case(requests):
         for key, lo, hi in (("cpu", 1, 64), ("memory_mib", 128, 262144), ("disk_gib", 2, 2048)):
             if key in request and (type(request[key]) is not int or not lo <= request[key] <= hi):
                 raise ValueError("invalid fixture resource limit")
-        args = dict(cpu=1, memory_mib=768, disk_gib=4, internet=False, start=True)
+        args = dict(cpu=1, memory_mib=768, disk_gib=4, internet=False)
         args.update(request)
+        # Commit the stopped Box's ownership before attempting guest Start.
+        # A failed Start must not strand a compound Create in UNKNOWN.
+        args["start"] = False
+        box = "$" + "{" + slot + "}"
         steps.append(mutation("create-" + slot, "box_create", args,
                               capture={slot: "/operation/box_id"}))
-        steps.extend(ready_steps(slot, "$" + "{" + slot + "}"))
+        steps.append(mutation("start-" + slot, "box_start", {"box_id": box}))
+        steps.extend(ready_steps(slot, box))
     return {"schema_version": 1, "id": "bob-fixture-create", "steps": steps}
 
 
@@ -141,11 +146,32 @@ def provision_fixtures(client, requests, *, project, commit, output_dir, disposa
     try:
         result = run_many([case], client, inputs={case["id"]: {}}, output_dir=output_dir / "setup",
                           evidence_kind="BOB_INSTALLED_FIXTURE_SETUP")
-        index["verdict"] = result["verdict"]
-        if result["verdict"] != "PASS":
-            return index
-        index["verdict"] = "ERROR"
         report = read_json(output_dir / "setup" / (case["id"] + ".json"))
+        # Report historical original receipts even on a later Start/readiness
+        # failure. These are navigation, not a live handoff or retry permit.
+        index["recorded_create_receipts"] = []
+        for slot in ("a", "b")[:len(requests)]:
+            matches = [r for r in report["records"] if r["step"] == "create-" + slot]
+            if len(matches) != 1:
+                raise ValueError("missing fixture Create report row")
+            row = matches[0]
+            receipt = row.get("receipt", {})
+            original = receipt.get("operation_id")
+            if not isinstance(original, str) or not re.fullmatch("[0-9a-f]{32}", original):
+                if row["verdict"] == "PASS":
+                    raise ValueError("passing Create lacks original ID")
+                continue
+            recorded = {"slot": slot, "original": original, "verdict": row["verdict"],
+                        "state": receipt.get("state", "UNVERIFIED")}
+            if row["verdict"] == "PASS":
+                # Reuse the same strict UUID checks as successful setup.
+                # fixture_ids expects create-a for a single-row report.
+                ids = fixture_ids({"records": [dict(row, step="create-a")]}, 1)
+                recorded["box_id"] = ids[0]
+            index["recorded_create_receipts"].append(recorded)
+        if result["verdict"] != "PASS":
+            index["verdict"] = result["verdict"]
+            return index
         ids = fixture_ids(report, len(requests))
         originals = [r["receipt"]["operation_id"] for slot in ("a", "b")[:len(requests)]
                      for r in report["records"] if r["step"] == "create-" + slot]

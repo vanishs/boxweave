@@ -218,6 +218,46 @@ P6 complete at scoped source and wire acceptance. Implementation commit `d7738ad
 
 P7 must prove actual installed native dispatch, all advertised pairs and FD transfer, lifecycle/cleanup and UNKNOWN behavior. No new full state run, all-package regression or installed-candidate claim. Historical compatibility gates are P8 work.
 
+## P7 — nested fixture startup failure and recovery gap
+
+The operator's BOB fixture Create `97fc6271db7d008c072513c3ceac378c`
+recorded `VERIFY_CREATE_START_TERMINAL_FAILURE` after native Create ACK
+`1227c6ac-5f36-4166-b08d-6daf6d37ad77`. The exact L3 native instance
+`pr296-p7-l3` is Stopped; the LXC log reports a denied AppArmor transition
+and a device BPF permission error. The three Root lifecycle files for the
+same original, Project and UUID are present with root ownership, mode 0600
+and single links (L1 Exec `7b8f25c49ccb0800bdecd8dc135a2b34`). This proves
+record presence, not that the complete current native postcondition holds.
+The original requested Start and the original Root records agree.
+Authenticated inspect blocks with SCOPED_LIFECYCLE_ROOT_PROOF_REQUIRED;
+CLI normal review and pre-lifecycle discard also block. The original is
+UNKNOWN with five claims retained. No manual adoption, ledger mutation,
+guard removal or native replay is justified.
+
+BOB now separates stopped Create, Start and readiness into distinct durable
+originals. It retains historical Create receipts on non-PASS, with no live
+handoff until all stages and identity checks pass. This prevents this
+particular compound Create/Start failure in future BOB runs; it does not
+retroactively settle the existing original or change the product's
+compound Create contract or the hosted CI fixture shape.
+
+The remaining product recovery design must distinguish fully verified
+Create ownership from the requested Start's failure. An eligible recovery
+must bind exact original, actor/Project, completed immutable Root journal,
+native UUID/incarnation, original intent and stable stopped poststate,
+independent native quiescence, ACL/Guard, Shares, address history and
+collision-free inventory. An original requested-running Create cannot be
+reported SUCCEEDED while stopped. Define a separately audited failed-start
+outcome and owned-residue lifecycle (including inventory, admission,
+start/delete, retirement and lineage), or a separately approved, exact
+post-lifecycle abandonment path. Neither is implemented by the existing
+pre-lifecycle discard. Do not broaden the existing success proof or
+preboot lease exception, or assume a name/marker suffices. Negative tests
+must cover partial journals, foreign identity, mismatched options,
+unverified native activity or lease, stale original and atomic rollback.
+Validate a real installed failure before signing off. P7 double-hop FD
+remains unverified.
+
 ## Implementation and acceptance
 
 | Stage | Work | Exit evidence |
