@@ -84,7 +84,7 @@ func TestB5NativeMCPForwardDependentDelete(t *testing.T) {
 		return b4MCPData(t, r, e)
 	}
 	for _, b := range bindings {
-		res := call("port_forward_create", map[string]any{"box_id": uuid, "protocol": b.proto, "host_bind": "127.0.0.1", "host_port": b.host, "guest_port": b.guest, "idempotency_key": "b5-disposable-create-" + b.proto + "-001"})
+		res := call("endpoint_forward_create", endpointTestCreateArgs(map[string]any{"box_id": uuid, "protocol": b.proto, "host_bind": "127.0.0.1", "host_port": b.host, "guest_port": b.guest, "idempotency_key": "b5-disposable-create-" + b.proto + "-001"}))
 		id, ok := res["operation_id"].(string)
 		if !ok {
 			t.Fatal(res)
@@ -122,7 +122,7 @@ func TestB5NativeMCPForwardDependentDelete(t *testing.T) {
 	for _, check := range []struct {
 		action string
 		n      int
-	}{{"port_forward_delete", 2}, {"box_stop", 1}} {
+	}{{"endpoint_forward_delete", 2}, {"box_stop", 1}} {
 		err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE c.resource_key=? AND o.action=? AND o.state='SUCCEEDED' AND o.native_operation_id!=''", "delete-parent:"+parent, check.action).Scan(&count)
 		if err != nil || count != check.n {
 			t.Fatalf("missing linked native child %s: %d %v", check.action, count, err)

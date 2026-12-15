@@ -52,7 +52,7 @@ This guide uses v1.3.0 as its feature baseline, including independent Volume bac
 | Observe | `box_log_read`, `box_get`, `host_status` |
 | Reuse or preserve environments | `box_clone`, `box_snapshot_apply`, `box_backup_apply`, `box_import`, `box_rebuild`, `image_list`, `image_apply` |
 | Manage storage and portable data | `volume_list`, `volume_apply`, `artifact_read`, `artifact_apply` |
-| Connect workloads | `box_peer_set`, `port_forward_list`, `port_forward_create`, `port_forward_delete` |
+| Connect workloads | `box_peer_set`, `endpoint_forward_list`, `endpoint_forward_create`, `endpoint_forward_delete` |
 | Follow or recover work | `operation_get`, `operation_list`, `operation_output_get`, `operation_cancel`, `box_activity_get`, `operation_recover` |
 
 ### Organize workspaces with user metadata (matching newer build)

@@ -79,11 +79,7 @@ type MaintenancePeer struct {
 }
 type MaintenanceForward struct {
 	SocketEvidence EndpointSocketEvidence `json:"-"`
-	Endpoints      endpoint.Pair          `json:"-"`
-	Protocol       string                 `json:"-"`
-	Bind           string                 `json:"-"`
-	HostPort       int                    `json:"-"`
-	GuestPort      int                    `json:"-"`
+	Endpoints      endpoint.Pair          `json:"endpoints"`
 
 	ID          string `json:"id"`
 	Box         string `json:"box"`
@@ -389,7 +385,7 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
 			break
 		}
 		v := MaintenanceForward{ID: claim.ForwardID, Box: claim.BoxID, Incarnation: claim.Incarnation, Device: claim.NativeDevice, State: claim.State, Original: claim.OperationID,
-			SocketEvidence: claim.SocketEvidence, Endpoints: claim.Endpoints, Protocol: claim.Protocol, Bind: claim.HostBind, HostPort: claim.HostPort, GuestPort: claim.GuestPort}
+			SocketEvidence: claim.SocketEvidence, Endpoints: claim.Endpoints}
 		if !validHexID(v.ID) || !validActivityBoxID(v.Box) || !validActivityBoxID(v.Incarnation) || !auditName(v.Device) || v.Original != "" && !validHexID(v.Original) {
 			e = ErrDiagnosticInvalid
 			break

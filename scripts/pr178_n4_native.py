@@ -60,7 +60,7 @@ def main(project, receipt):
         udp("c","d",True)
         forwards=[]
         for proto,bind,port,gport in (("tcp","127.0.0.1",28182,18182),("tcp","::1",28182,18182),("udp","127.0.0.1",28181,18181),("udp","::1",28181,18181)):
-            op(c,"port_forward_create",{"box_id":ids["d"],"protocol":proto,"host_bind":bind,"host_port":port,"guest_port":gport},"n4-forward-"+proto+("-v6" if ":" in bind else "-v4"))
+            op(c,"endpoint_forward_create",{"box_id":ids["d"],"endpoints": {"listen": {"type": proto, "address": bind, "port": port}, "connect": {"type": proto, "port": gport}}},"n4-forward-"+proto+("-v6" if ":" in bind else "-v4"))
             forwards.append((proto,bind,port))
         print("N4_FORWARD_CREATED",flush=True)
         sockets=[]
@@ -97,7 +97,7 @@ def main(project, receipt):
         for n,u in ids.items():
             assert verify(project,"n4-"+n,u,"true")==before[n]
             assert instance(project,"n4-"+n)["status"]=="Running"
-        rows=c.call("port_forward_list",{"box_id":ids["d"]}).structured["forwards"]
+        rows=c.call("endpoint_forward_list",{"box_id":ids["d"]}).structured["forwards"]
         assert len(rows)==4 and all(x["state"]=="CONFIRMED" and x["native_verified"] for x in rows),rows
         print("PR178_N4_FORWARD_DEVICE_POSTSTATE=PASS",flush=True)
 if __name__=="__main__":

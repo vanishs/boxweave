@@ -71,7 +71,7 @@ func TestP1MaintenanceClaimProjectionParity(t *testing.T) {
 		{"11111111111111111111111111111111", "box_exec", "UNKNOWN", false, false, false},
 		{"22222222222222222222222222222222", "box_exec", "UNKNOWN", true, false, false},
 		{"33333333333333333333333333333333", "box_peer_set", "UNKNOWN", true, false, false},
-		{"44444444444444444444444444444444", "port_forward_create", "UNKNOWN", true, false, false},
+		{"44444444444444444444444444444444", "endpoint_forward_create", "UNKNOWN", true, false, false},
 		{"55555555555555555555555555555555", "box_delete", "UNKNOWN", true, true, false},
 		{"66666666666666666666666666666666", "box_exec", "UNKNOWN", true, false, true},
 		{"77777777777777777777777777777777", "box_exec", "RUNNING", false, false, false},

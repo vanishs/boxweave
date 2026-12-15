@@ -62,11 +62,11 @@ class MockMCPHandler(BaseHTTPRequestHandler):
                 for n in ("host_status", "operation_list", "operation_get", "box_activity_get", "error_tool", "legacy_text")
             ] + [{"name": "box_create", "annotations": {"readOnlyHint": False}},
                  {"name": "unannotated"},
-                 {"name": "port_forward_create", "annotations": {"readOnlyHint": True}},
-                 {"name": "port_forward_delete", "annotations": {"readOnlyHint": True}}], "nextCursor": ""}
+                 {"name": "endpoint_forward_create", "annotations": {"readOnlyHint": True}},
+                 {"name": "endpoint_forward_delete", "annotations": {"readOnlyHint": True}}], "nextCursor": ""}
         elif method == "tools/call":
             name, args = params.get("name"), params.get("arguments") or {}
-            if name in ("box_create", "unannotated", "port_forward_create", "port_forward_delete"):
+            if name in ("box_create", "unannotated", "endpoint_forward_create", "endpoint_forward_delete"):
                 with self.lock:
                     type(self).unsafe_calls += 1
                 result = {"content": [], "structuredContent": {"operation_id": "unsafe-id", "state": "ADMITTED"}}
@@ -198,7 +198,7 @@ class LoopbackSuite(unittest.TestCase):
 
     def test_network_mutations_refused_even_if_misannotated(self):
         with self.client() as c:
-            for name in ("port_forward_create", "port_forward_delete"):
+            for name in ("endpoint_forward_create", "endpoint_forward_delete"):
                 with self.subTest(name=name), self.assertRaises(MCPUnsafeMutation):
                     c.call(name)
         self.assertEqual(MockMCPHandler.unsafe_calls, 0)

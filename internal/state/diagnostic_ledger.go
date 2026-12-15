@@ -100,10 +100,9 @@ type DiagnosticOAuth struct {
 	Enabled            bool `json:"enabled"`
 }
 type DiagnosticForward struct {
-	SocketEvidence                                      EndpointSocketEvidence
-	Endpoints                                           endpoint.Pair
-	ID, UUID, Incarnation, Name, Device, Protocol, Bind string
-	HostPort, GuestPort                                 int
+	SocketEvidence                      EndpointSocketEvidence
+	Endpoints                           endpoint.Pair
+	ID, UUID, Incarnation, Name, Device string
 }
 type DiagnosticLedger struct {
 	// Only redacted summary is serialized to the public report. Native
@@ -144,7 +143,7 @@ type DiagnosticLedger struct {
 
 func diagnosticAction(a string) string {
 	switch a {
-	case "box_create", "box_delete", "box_start", "box_restart", "box_stop", "box_update", "box_exec", "box_file_apply", "box_file_transfer", "box_peer_set", "port_forward_create", "port_forward_delete", "operation_recover":
+	case "box_create", "box_delete", "box_start", "box_restart", "box_stop", "box_update", "box_exec", "box_file_apply", "box_file_transfer", "box_peer_set", "endpoint_forward_create", "endpoint_forward_delete", "operation_recover":
 		return a
 	}
 	return "OTHER"
@@ -412,12 +411,7 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 			break
 		}
 		f.SocketEvidence = claim.SocketEvidence
-		if f.Endpoints.SameNetworkKind() {
-			f.Protocol = string(l.Type)
-			f.Bind = l.Address
-			f.HostPort = l.Port
-			f.GuestPort = c.Port
-		}
+
 		if len(out.Forwards) == 50 {
 			out.ForwardTruncated = true
 			break

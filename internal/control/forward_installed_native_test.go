@@ -18,6 +18,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 )
@@ -169,7 +170,7 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 	}
 	for i, tc := range deniedBinds {
 		args := map[string]any{"box_id": uuid, "protocol": "tcp", "host_bind": tc.bind, "host_port": tc.port, "guest_port": 19091, "confirm_external_exposure": tc.ack, "idempotency_key": fmt.Sprintf("b4-exposure-negative-%03d", i)}
-		result, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_create", Arguments: args})
+		result, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_create", Arguments: endpointTestCreateArgs(args)})
 		if e == nil && (result == nil || !result.IsError) {
 			t.Fatalf("unapproved external admission %v", args)
 		}
@@ -204,18 +205,18 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 			args := map[string]any{"box_id": uuid, "protocol": tc.proto, "host_bind": tc.bind, "host_port": tc.hostPort, "guest_port": tc.guestPort, "confirm_external_exposure": tc.bind != "127.0.0.1", "idempotency_key": "b4-mcp-create-" + tc.name + "-001"}
 			other := cloneB4Args(args)
 			other["idempotency_key"] = "b4-mcp-create-" + tc.name + "-002"
-			original, args := b4CompetingMCPCalls(t, ctx, sess, "port_forward_create", args, other)
+			original, args := b4CompetingMCPCalls(t, ctx, sess, "endpoint_forward_create", endpointTestCreateArgs(args), endpointTestCreateArgs(other))
 			opID, ok := original["operation_id"].(string)
 			if !ok || len(opID) != 32 {
 				t.Fatalf("no original forward receipt: %+v", original)
 			}
 			b4MCPWait(t, sess, opID)
-			again, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_create", Arguments: args})
+			again, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_create", Arguments: endpointTestCreateArgs(args)})
 			replay := b4MCPData(t, again, e)
 			if replay["operation_id"] != opID || replay["duplicate"] != true {
 				t.Fatalf("new native effect on identical retry: %+v", replay)
 			}
-			listed, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_list", Arguments: map[string]any{"box_id": uuid}})
+			listed, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_list", Arguments: map[string]any{"box_id": uuid}})
 			data := b4MCPData(t, listed, e)
 			items, ok := data["forwards"].([]any)
 			if !ok || len(items) != 1 {
@@ -239,7 +240,7 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 			b4MCPHostEcho(t, tc.proto, alternate, tc.hostPort, wildcard)
 			conflicting := map[string]any{"box_id": uuid, "protocol": tc.proto, "host_port": tc.hostPort,
 				"guest_port": tc.guestPort, "host_bind": tc.bind, "confirm_external_exposure": tc.bind != "127.0.0.1", "idempotency_key": "s4b4-native-mcp-collision-" + tc.name + "-003"}
-			denied, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_create", Arguments: conflicting})
+			denied, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_create", Arguments: endpointTestCreateArgs(conflicting)})
 			if e == nil && (denied == nil || !denied.IsError) {
 				t.Fatal("listener collision was accepted")
 			}
@@ -251,7 +252,7 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 				if wildcard {
 					overlap["host_bind"] = alternate
 				}
-				denial, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_create", Arguments: overlap})
+				denial, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_create", Arguments: endpointTestCreateArgs(overlap)})
 				if err == nil && (denial == nil || !denial.IsError) {
 					t.Fatal("overlapping wildcard listener accepted")
 				}
@@ -259,13 +260,13 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 			delArgs := map[string]any{"forward_id": opID, "idempotency_key": "b4-mcp-delete-" + tc.name + "-004"}
 			rival := cloneB4Args(delArgs)
 			rival["idempotency_key"] = "b4-mcp-delete-" + tc.name + "-005"
-			remove, delArgs := b4CompetingMCPCalls(t, ctx, sess, "port_forward_delete", delArgs, rival)
+			remove, delArgs := b4CompetingMCPCalls(t, ctx, sess, "endpoint_forward_delete", delArgs, rival)
 			removeID, ok := remove["operation_id"].(string)
 			if !ok {
 				t.Fatalf("no delete original %+v", remove)
 			}
 			b4MCPWait(t, sess, removeID)
-			againDelete, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_delete", Arguments: delArgs})
+			againDelete, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_delete", Arguments: delArgs})
 			deleteReplay := b4MCPData(t, againDelete, e)
 			if deleteReplay["operation_id"] != removeID || deleteReplay["duplicate"] != true {
 				t.Fatalf("delete replay %+v", deleteReplay)
@@ -274,7 +275,7 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 			if wildcard {
 				b4MCPHostEcho(t, tc.proto, alternate, tc.hostPort, false)
 			}
-			listed, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_list", Arguments: map[string]any{"box_id": uuid}})
+			listed, e = sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_list", Arguments: map[string]any{"box_id": uuid}})
 			data = b4MCPData(t, listed, e)
 			items, ok = data["forwards"].([]any)
 			if !ok || len(items) != 0 {
@@ -297,7 +298,7 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 			args["host_bind"] = "0.0.0.0"
 			args["confirm_external_exposure"] = true
 		}
-		result, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_create", Arguments: args})
+		result, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_create", Arguments: endpointTestCreateArgs(args)})
 		original := b4MCPData(t, result, e)
 		id, ok := original["operation_id"].(string)
 		if !ok {
@@ -328,7 +329,7 @@ func TestB4InstalledMCPNativeCreateListDelete(t *testing.T) {
 			}
 			next := cloneB4Args(args)
 			next["idempotency_key"] = "b4-occupied-real-listener-002"
-			denied, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "port_forward_create", Arguments: next})
+			denied, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: "endpoint_forward_create", Arguments: endpointTestCreateArgs(next)})
 			if e == nil && (denied == nil || !denied.IsError) {
 				t.Fatal("fresh occupied listener original admitted")
 			}
@@ -439,4 +440,34 @@ func b4CompetingMCPCalls(t *testing.T, ctx context.Context, sess *mcp.ClientSess
 		t.Fatalf("%s competing distinct idempotency keys accepted %d", name, count)
 	}
 	return b4MCPData(t, winner.result, winner.err), winner.args
+}
+
+// Only a native regression fixture adapter, never exposed by the server.
+func endpointTestCreateArgs(in map[string]any) map[string]any {
+	out := map[string]any{}
+	if _, ok := in["endpoints"]; ok {
+		return in
+	}
+	for k, v := range in {
+		switch k {
+		case "protocol", "host_bind", "host_port", "guest_port":
+		default:
+			out[k] = v
+		}
+	}
+	l := map[string]any{"type": in["protocol"], "port": in["host_port"]}
+	if b, ok := in["host_bind"]; ok {
+		l["address"] = b
+	}
+	out["endpoints"] = map[string]any{"listen": l, "connect": map[string]any{"type": in["protocol"], "port": in["guest_port"]}}
+	return out
+}
+
+func endpointTestNetworkAdmission(a state.Admission, proto, bind string, hp, gp int) state.Admission {
+	var e error
+	a.ForwardCreate, a.SafeIntent, a.ResourceKeys, e = state.EndpointForwardAdmission(state.EndpointForwardIntent{BoxID: a.BoxUUID, Endpoints: endpoint.NetworkPair(proto, bind, hp, gp), ExternalAcknowledged: bind != "127.0.0.1" && bind != "::1"})
+	if e != nil {
+		panic(e)
+	}
+	return a
 }

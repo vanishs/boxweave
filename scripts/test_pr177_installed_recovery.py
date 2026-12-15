@@ -46,7 +46,7 @@ class InstalledRecoveryTest(unittest.TestCase):
         ):
             fixture.cleanup_legacy(client, {"d4-a": "a", "d4-sibling": "sibling"}, "f")
         self.assertEqual([event[0] for event in events],
-                         ["port_forward_delete", "box_stop", "box_delete", "box_delete"])
+                         ["endpoint_forward_delete", "box_stop", "box_delete", "box_delete"])
         self.assertEqual(events[1][1], {"box_id": "sibling"})
 
     def test_legacy_cleanup_refusal_does_not_continue(self):

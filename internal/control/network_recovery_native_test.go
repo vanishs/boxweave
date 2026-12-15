@@ -84,7 +84,7 @@ func TestS5A4NativeMCPNetworkRecovery(t *testing.T) {
 		r, e := sess.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		return b4MCPData(t, r, e)
 	}
-	if _, err := db.ExecContext(ctx, `CREATE TRIGGER s5a4_fault BEFORE UPDATE OF state ON operations WHEN OLD.state IN ('VERIFYING','DISPATCHING') AND NEW.state='SUCCEEDED' AND OLD.work_ref='s5a4/recovery-fault' AND OLD.action IN ('port_forward_create','port_forward_delete','box_delete') BEGIN SELECT RAISE(ABORT,'s5a4 terminal commit cut'); END`); err != nil {
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER s5a4_fault BEFORE UPDATE OF state ON operations WHEN OLD.state IN ('VERIFYING','DISPATCHING') AND NEW.state='SUCCEEDED' AND OLD.work_ref='s5a4/recovery-fault' AND OLD.action IN ('endpoint_forward_create','endpoint_forward_delete','box_delete') BEGIN SELECT RAISE(ABORT,'s5a4 terminal commit cut'); END`); err != nil {
 		t.Fatal(err)
 	}
 	recoverOriginal := func(original string) {
@@ -136,16 +136,16 @@ func TestS5A4NativeMCPNetworkRecovery(t *testing.T) {
 		{"tcp", "fd83:248::1", 23163, 19091}, {"udp", "fd83:248::1", 23164, 19092},
 	} {
 		key := strconv.Itoa(f.host)
-		original := call("port_forward_create", map[string]any{"box_id": uuid, "protocol": f.proto, "host_bind": f.bind, "host_port": f.host, "guest_port": f.guest, "confirm_external_exposure": f.bind != "127.0.0.1", "idempotency_key": "s5a4-fwd-create-" + key, "work_ref": "s5a4/recovery-fault"})["operation_id"].(string)
+		original := call("endpoint_forward_create", endpointTestCreateArgs(map[string]any{"box_id": uuid, "protocol": f.proto, "host_bind": f.bind, "host_port": f.host, "guest_port": f.guest, "confirm_external_exposure": f.bind != "127.0.0.1", "idempotency_key": "s5a4-fwd-create-" + key, "work_ref": "s5a4/recovery-fault"}))["operation_id"].(string)
 		recoverOriginal(original)
 		b4MCPHostEcho(t, f.proto, f.bind, f.host, true)
-		removal := call("port_forward_delete", map[string]any{"forward_id": original, "idempotency_key": "s5a4-fwd-delete-" + key, "work_ref": "s5a4/recovery-fault"})["operation_id"].(string)
+		removal := call("endpoint_forward_delete", map[string]any{"forward_id": original, "idempotency_key": "s5a4-fwd-delete-" + key, "work_ref": "s5a4/recovery-fault"})["operation_id"].(string)
 		recoverOriginal(removal)
 		b4MCPHostEcho(t, f.proto, f.bind, f.host, false)
 	}
 	fmt.Println("S5_A4_FORWARD_REAL_IPV4_IPV6_TCP_UDP_RECOVERY=PASS")
 	for _, b := range bindings {
-		res := call("port_forward_create", map[string]any{"box_id": uuid, "protocol": b.proto, "host_bind": "127.0.0.1", "host_port": b.host, "guest_port": b.guest, "idempotency_key": "a4-disposable-create-" + b.proto + "-001"})
+		res := call("endpoint_forward_create", endpointTestCreateArgs(map[string]any{"box_id": uuid, "protocol": b.proto, "host_bind": "127.0.0.1", "host_port": b.host, "guest_port": b.guest, "idempotency_key": "a4-disposable-create-" + b.proto + "-001"}))
 		id, ok := res["operation_id"].(string)
 		if !ok {
 			t.Fatal(res)
@@ -189,7 +189,7 @@ func TestS5A4NativeMCPNetworkRecovery(t *testing.T) {
 	for _, check := range []struct {
 		action string
 		n      int
-	}{{"port_forward_delete", 2}, {"box_stop", 1}} {
+	}{{"endpoint_forward_delete", 2}, {"box_stop", 1}} {
 		err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE c.resource_key=? AND o.action=? AND o.state='SUCCEEDED' AND o.native_operation_id!=''", "delete-parent:"+parent, check.action).Scan(&count)
 		if err != nil || count != check.n {
 			t.Fatalf("missing linked native child %s: %d %v", check.action, count, err)

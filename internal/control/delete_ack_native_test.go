@@ -213,7 +213,7 @@ func TestB5NativeDeleteAckLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := state.Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "b5-ack-fixture-forward-001", Action: "port_forward_create", RequestID: "b5-forward", BoxUUID: uuid, Incarnation: uuid, ResourceKey: "box:s4b5ack", ResourceKeys: []string{"box:" + uuid, forwardListenerKey("tcp", "127.0.0.1", 24118)}, SafeIntent: []byte("b5-ack-fwd"), ForwardCreate: &state.ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: 24118, GuestPort: 19091}}
+	a := endpointTestNetworkAdmission(state.Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "b5-ack-fixture-forward-001", Action: "endpoint_forward_create", RequestID: "b5-forward", BoxUUID: uuid, Incarnation: uuid, ResourceKey: "box:s4b5ack"}, "tcp", "127.0.0.1", 24118, 19091)
 	f, err := s.Admit(ctx, a)
 	if err != nil {
 		t.Fatal(err)

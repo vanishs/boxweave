@@ -3,8 +3,6 @@ package state
 import (
 	"slices"
 	"strings"
-
-	"github.com/vanishs/boxweave/internal/endpoint"
 )
 
 // normalizeAdmissionResourceKeys is a deterministic, bounded set of internal
@@ -12,8 +10,8 @@ import (
 // one-Box resource lock for compatibility, and makes cross-Box+ACL operations
 // reserve all relevant resources in the same SQLite admission transaction.
 func normalizeAdmissionResourceKeys(a Admission) ([]string, error) {
-	if a.ForwardCreate != nil && a.ForwardCreate.Endpoints != (endpoint.Pair{}) {
-		if a.Action != "port_forward_create" || a.ForwardDeleteID != "" {
+	if a.ForwardCreate != nil {
+		if a.Action != "endpoint_forward_create" || a.ForwardDeleteID != "" {
 			return nil, ErrInvalid
 		}
 		if _, err := typedForwardRequest(a, "00000000000000000000000000000000"); err != nil {

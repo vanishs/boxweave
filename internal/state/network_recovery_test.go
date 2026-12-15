@@ -10,13 +10,11 @@ import (
 )
 
 func a4ForwardAdmission(a Admission, port int) Admission {
-	a.Action = "port_forward_create"
+	a.Action = "endpoint_forward_create"
 	a.CleanupDependencies = false
 	a.Key = fmt.Sprintf("a4-forward-create-original-%d", port)
 	a.RequestID = a.Key
-	a.ResourceKeys = []string{"box:" + a.BoxUUID, fmt.Sprintf("listener:tcp:127.0.0.1:%d", port)}
-	a.ForwardCreate = &ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: port, GuestPort: 19091}
-	a.SafeIntent, _ = json.Marshal(map[string]any{"box_id": a.BoxUUID, "protocol": "tcp", "host_bind": "127.0.0.1", "host_port": port, "guest_port": 19091, "confirm_external_exposure": false})
+	a = testNetworkForward(a, "tcp", "127.0.0.1", port, 19091)
 	return a
 }
 func a4Admit(t *testing.T, s *Store, a Admission) Receipt {
@@ -114,7 +112,7 @@ func TestS5A4ForwardRecoveryExactClaimsAndAtomicReceipt(t *testing.T) {
 	}
 	p := a4ForwardProof(target)
 	bad := p
-	bad.Forward.HostPort++
+	bad.Forward.Endpoints.Listen.Port++
 	if _, e := s.CommitScopedRecovery(ctx, r, target, bad); !errors.Is(e, ErrResourceLocked) {
 		t.Fatalf("changed proof accepted %v", e)
 	}
@@ -136,7 +134,7 @@ func TestS5A4ForwardRecoveryExactClaimsAndAtomicReceipt(t *testing.T) {
 	if e != nil || f.State != "CONFIRMED" {
 		t.Fatalf("forward %+v %v", f, e)
 	}
-	a.Action = "port_forward_delete"
+	a.Action = "endpoint_forward_delete"
 	a.Key = "a4-forward-delete-original-001"
 	a.RequestID = a.Key
 	a.ForwardCreate = nil

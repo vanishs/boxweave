@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,8 @@ type Admission struct {
 }
 
 type Receipt struct {
+	ForwardID        string         `json:"forward_id,omitempty"`
+	ForwardEndpoints *endpoint.Pair `json:"endpoints,omitempty"`
 	// Public derived resource IDs are populated at the MCP response boundary;
 	// these are not separate persisted ledger fields.
 	CreatedAtNS       string                   `json:"created_at_ns,omitempty"`

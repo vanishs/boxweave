@@ -89,7 +89,7 @@ type Result struct {
 // legacy RELEASED audit row. Preserve the row as history but report the
 // retained protection and require explicit review; never infer settlement.
 func protectedNetworkRecovery(t state.RecoveryTarget) bool {
-	return state.IsVolumeAction(t.Action) || state.IsEnvironmentRecoveryAction(t.Action) || t.ScopedLifecycle || t.DependentDelete || (t.Action == "box_create" && (t.CreatePinStaged || t.CreatePinRequired)) || t.Action == "box_peer_set" || t.Action == "port_forward_create" || t.Action == "port_forward_delete"
+	return state.IsVolumeAction(t.Action) || state.IsEnvironmentRecoveryAction(t.Action) || t.ScopedLifecycle || t.DependentDelete || (t.Action == "box_create" && (t.CreatePinStaged || t.CreatePinRequired)) || t.Action == "box_peer_set" || t.Action == "endpoint_forward_create" || t.Action == "endpoint_forward_delete"
 }
 func base(t state.RecoveryTarget, stream string) View {
 	v := View{OriginalID: t.ID, OriginalAction: t.Action, OriginalState: t.State, BoxID: t.UUID, Incarnation: t.Incarnation, OriginalNativeID: t.NativeID, ClaimProtection: "NOT_UNKNOWN", NativeObservation: "NOT_CHECKED", EvidenceSource: "SQLITE_DURABLE", GCStream: stream}
@@ -326,7 +326,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if t.DependentDelete && (s.reader() == nil || s.reader().CheckDependentDeleteRecovery(ctx, t) != nil) {
 		return finish(state.RecoveryBlocked, "DEPENDENT_DELETE_FINAL_PROOF_REQUIRED")
 	}
-	if t.Action == "port_forward_create" || t.Action == "port_forward_delete" {
+	if t.Action == "endpoint_forward_create" || t.Action == "endpoint_forward_delete" {
 		if !t.ForwardReady {
 			return finish(state.RecoveryBlocked, "FORWARD_ORIGINAL_CLAIM_UNVERIFIED")
 		}
@@ -346,7 +346,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		}
 		f := t.Forward
 		spec := native.NewEndpointForwardSpec(f.ForwardID, f.NativeDevice, f.Endpoints, true)
-		create := t.Action == "port_forward_create"
+		create := t.Action == "endpoint_forward_create"
 		if create && f.Endpoints.Listen.Type != endpoint.Unix && observer.AuthorizeForwardCreate(spec) != nil {
 			return finish(state.RecoveryBlocked, "FORWARD_CURRENT_EXPOSURE_UNVERIFIED")
 		}

@@ -144,6 +144,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 			key.Description += " Omit (or empty for compatibility) for read-only inspect or plan."
 		}
 	}
+	configureEndpointForwardSchema(tool.Name, schema)
 	configureUXSchema(tool.Name, schema)
 	configureFileWorkflowSchema(tool.Name, schema)
 	tool.InputSchema = schema

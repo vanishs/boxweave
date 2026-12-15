@@ -145,7 +145,7 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.Disposition = "INSPECT_REQUIRED"
 		v.NextAction = NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: id, Mode: "inspect"}
 		if released {
-			if dependent || action == "box_peer_set" || action == "port_forward_create" || action == "port_forward_delete" {
+			if dependent || action == "box_peer_set" || action == "endpoint_forward_create" || action == "endpoint_forward_delete" {
 				v.Disposition = "NETWORK_LEGACY_RELEASE_REVIEW_REQUIRED"
 			} else {
 				predicate, err := effectiveClaimReleasedPredicate(ctx, tx)

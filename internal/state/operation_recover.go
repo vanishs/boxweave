@@ -66,7 +66,7 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			t.Name = in.Name
 		}
 	}
-	if t.State == "UNKNOWN" && (t.Action == "port_forward_create" || t.Action == "port_forward_delete") {
+	if t.State == "UNKNOWN" && (t.Action == "endpoint_forward_create" || t.Action == "endpoint_forward_delete") {
 		t.Forward, t.ForwardReady, e = readRecoveryForward(ctx, q, t)
 		if e != nil {
 			return t, e
@@ -437,7 +437,7 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 		}
 		box := OwnedBox{UUID: t.UUID, Project: t.Layer, Name: t.Name, Incarnation: t.Incarnation, State: "OWNED"}
 		switch t.Action {
-		case "port_forward_create", "port_forward_delete":
+		case "endpoint_forward_create", "endpoint_forward_delete":
 			e = finishRecoveryForwardTx(ctx, tx, t, p, parent)
 		case "box_exec":
 			if p.Exit == nil {

@@ -273,7 +273,7 @@ class ScopedDrainPlanTests(unittest.TestCase):
     def test_exact_dependency_order(self):
         steps = u.scoped_drain_steps(self.scope)
         self.assertEqual([s["action"] for s in steps],
-                         ["box_peer_set", "port_forward_delete", "box_stop",
+                         ["box_peer_set", "endpoint_forward_delete", "box_stop",
                           "box_delete", "box_stop", "box_delete"])
         self.assertEqual(steps[0]["target"], self.b)
         self.assertEqual(steps[1]["forward"], "b" * 32)

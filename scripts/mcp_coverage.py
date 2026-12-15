@@ -21,8 +21,9 @@ def selector(step):
         value = "batch" if "operation_ids" in args else "single"
     elif tool == "box_peer_set":
         value = {True: "allow", False: "revoke"}.get(args.get("allow"), "unknown")
-    elif tool == "port_forward_create":
-        value = args.get("protocol", "unknown")
+    elif tool == "endpoint_forward_create":
+        pair = args.get("endpoints", {})
+        value = str(pair.get("listen", {}).get("type", "unknown")) + ":" + str(pair.get("connect", {}).get("type", "unknown"))
     elif tool == "operation_output_get":
         value = args.get("stream", "unknown")
     elif tool == "box_activity_get":

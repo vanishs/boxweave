@@ -99,7 +99,7 @@ func validateDeleteAdmission(ctx context.Context, tx *sql.Tx, a Admission) (bool
 	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' AND ((source_uuid=? AND source_incarnation!=?) OR (target_uuid=? AND target_incarnation!=?) OR status!='CONFIRMED' OR desired!=1)", a.Layer, a.BoxUUID, a.Incarnation, a.BoxUUID, a.Incarnation).Scan(&bad); e != nil || bad != 0 {
 		return false, ErrResourceLocked
 	}
-	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims f WHERE f.project=? AND f.box_uuid=? AND f.state!='REVOKED' AND (f.state!='CONFIRMED' OR f.incarnation!=? OR NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=f.forward_id AND o.action='port_forward_create' AND o.state='SUCCEEDED' AND o.layer=f.project AND o.box_uuid=f.box_uuid AND o.incarnation=f.incarnation))", a.Layer, a.BoxUUID, a.Incarnation).Scan(&bad); e != nil || bad != 0 {
+	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims f WHERE f.project=? AND f.box_uuid=? AND f.state!='REVOKED' AND (f.state!='CONFIRMED' OR f.incarnation!=? OR NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=f.forward_id AND o.action='endpoint_forward_create' AND o.state='SUCCEEDED' AND o.layer=f.project AND o.box_uuid=f.box_uuid AND o.incarnation=f.incarnation))", a.Layer, a.BoxUUID, a.Incarnation).Scan(&bad); e != nil || bad != 0 {
 		return false, ErrResourceLocked
 	}
 	pinned, e := verifyDeletePinned(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation)
@@ -233,7 +233,7 @@ func (s *Store) NextDeleteChild(ctx context.Context, parent string, needStop boo
 	f, e := scanForward(tx.QueryRowContext(ctx, "SELECT "+forwardColumns+" FROM forward_claims WHERE project=? AND box_uuid=? AND incarnation=? AND state='CONFIRMED' ORDER BY forward_id LIMIT 1", p.Project, p.UUID, p.Incarnation))
 	if e == nil {
 		out.Forward = f
-		a.Action = "port_forward_delete"
+		a.Action = "endpoint_forward_delete"
 		a.ForwardDeleteID = f.ForwardID
 		key, err := f.Endpoints.ListenerKey(f.ForwardID)
 		if err != nil {

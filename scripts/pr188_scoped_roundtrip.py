@@ -73,8 +73,7 @@ def network(c, a, b, prefix):
     op(c,"box_peer_set",{"source_box_id":a,"target_box_id":b,"allow":True},prefix+"-grant")
     guest(c,a,HTTP,prefix+"-allowed",ipv4)
     guest(c,b,HTTP,prefix+"-reverse-denied",binding(a)["ipv4"],expected=7)
-    f=op(c,"port_forward_create",{"box_id":a,"protocol":"tcp","host_bind":"127.0.0.1",
-        "host_port":FORWARD,"guest_port":PORT},prefix+"-forward")
+    f=op(c,"endpoint_forward_create",{"box_id":a,"endpoints": {"listen": {"type": "tcp", "address": "127.0.0.1", "port": FORWARD}, "connect": {"type": "tcp", "port": PORT}}},prefix+"-forward")
     assert http_status(FORWARD)==200
     print("PR188_ROUNDTRIP_NETWORK=PASS",prefix,flush=True)
     return f

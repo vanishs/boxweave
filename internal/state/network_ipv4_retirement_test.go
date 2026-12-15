@@ -159,7 +159,8 @@ func TestIPv4RetirementHeldWriterReservation(t *testing.T) {
 func TestIPv4RetirementVerifiedForwardHistory(t *testing.T) {
 	ctx := context.Background()
 	s, b, token := n3ScopedOwnedFixture(t)
-	a := Admission{Layer: b.Project, ActorID: token, TokenID: token, Key: "p1-forward-history-create", RequestID: "create", Action: "port_forward_create", BoxUUID: b.UUID, Incarnation: b.Incarnation, ResourceKey: "box:" + b.Name, ResourceKeys: []string{"box:" + b.UUID, "listener:tcp:127.0.0.1:23001"}, ForwardCreate: &ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: 23001, GuestPort: 8080}, SafeIntent: []byte(fmt.Sprintf(`{"box_id":%q,"protocol":"tcp","host_bind":"127.0.0.1","host_port":23001,"guest_port":8080,"confirm_external_exposure":false}`, b.UUID))}
+	a := Admission{Layer: b.Project, ActorID: token, TokenID: token, Key: "p1-forward-history-create", RequestID: "create", Action: "endpoint_forward_create", BoxUUID: b.UUID, Incarnation: b.Incarnation, ResourceKey: "box:" + b.Name, ResourceKeys: []string{"box:" + b.UUID, "listener:tcp:127.0.0.1:23001"}}
+	a = testNetworkForward(a, "tcp", "127.0.0.1", 23001, 8080)
 	ck := func(e error) {
 		t.Helper()
 		if e != nil {
@@ -171,7 +172,7 @@ func TestIPv4RetirementVerifiedForwardHistory(t *testing.T) {
 	ck(s.Claim(ctx, f.ID))
 	ck(s.NativeAck(ctx, f.ID, "native-forward-create"))
 	ck(s.FinalizeVerifiedForward(ctx, f.ID, true))
-	a.Action = "port_forward_delete"
+	a.Action = "endpoint_forward_delete"
 	a.Key = "p1-forward-history-delete"
 	a.ForwardCreate = nil
 	a.ForwardDeleteID = f.ID
@@ -193,15 +194,13 @@ func TestIPv4RetirementVerifiedForwardHistory(t *testing.T) {
 		}
 	}
 	// A proved no-dispatch Create is a valid retained revoked row as well.
-	a.Action = "port_forward_create"
+	a.Action = "endpoint_forward_create"
 	a.Key = "p1-forward-history-cancel"
 	a.ForwardDeleteID = ""
-	a.ForwardCreate = &ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: 23001, GuestPort: 8080}
 	other, e := s.OwnedBox(ctx, b.Project, "11111111-1111-4111-8111-000000000002")
 	ck(e)
 	a.BoxUUID, a.Incarnation, a.ResourceKey = other.UUID, other.Incarnation, "box:"+other.Name
-	a.ResourceKeys = []string{"box:" + other.UUID, "listener:tcp:127.0.0.1:23001"}
-	a.SafeIntent = []byte(fmt.Sprintf(`{"box_id":%q,"protocol":"tcp","host_bind":"127.0.0.1","host_port":23001,"guest_port":8080,"confirm_external_exposure":false}`, other.UUID))
+	a = testNetworkForward(a, "tcp", "127.0.0.1", 23001, 8080)
 	cancelled, e := s.AdmitScoped(ctx, a)
 	ck(e)
 	ck(s.CancelQueued(ctx, b.Project, cancelled.ID))

@@ -265,7 +265,7 @@ func recoverApplyWorker() error {
 		if p.Mode != "SCOPED_V2" || !doctorCurrentScope(i) || i.IdentitySHA256 != p.InstallationSHA256 || !p.ReviewMatches(time.Now()) {
 			return fmt.Errorf("reviewed recovery: restricted installation identity changed: %w", state.ErrConflict)
 		}
-		if p.OriginalAction == "port_forward_create" {
+		if p.OriginalAction == "endpoint_forward_create" {
 			policy, ok := install.ObserveDiagnosticForwardPolicy(ctx, doctorInstallPlan(a), i)
 			if !ok || policy != p.EffectiveForwardPolicy {
 				return state.ErrConflict
@@ -284,7 +284,7 @@ func recoverApplyWorker() error {
 	}
 	defer db.Close()
 	policy := ""
-	if p.OriginalAction == "port_forward_create" {
+	if p.OriginalAction == "endpoint_forward_create" {
 		if p.EffectiveForwardPolicy == "all" {
 			policy = "all"
 		} else if p.EffectiveForwardPolicy != "disabled" {

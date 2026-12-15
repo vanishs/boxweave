@@ -31,7 +31,7 @@ func readRecoveryForward(ctx context.Context, q credentialRowQuery, t RecoveryTa
 		return zero, false, nil
 	}
 	var createIntent string
-	if t.Action == "port_forward_create" {
+	if t.Action == "endpoint_forward_create" {
 		if f.ForwardID != t.ID {
 			return zero, false, nil
 		}
@@ -43,7 +43,7 @@ func readRecoveryForward(ctx context.Context, q credentialRowQuery, t RecoveryTa
 		if json.Unmarshal([]byte(t.SafeIntent), &in) != nil || in.ForwardID != f.ForwardID {
 			return zero, false, nil
 		}
-		e = q.QueryRowContext(ctx, "SELECT safe_intent FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action='port_forward_create' AND state='SUCCEEDED'", f.ForwardID, t.Layer, t.UUID, t.Incarnation).Scan(&createIntent)
+		e = q.QueryRowContext(ctx, "SELECT safe_intent FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action='endpoint_forward_create' AND state='SUCCEEDED'", f.ForwardID, t.Layer, t.UUID, t.Incarnation).Scan(&createIntent)
 		if errors.Is(e, sql.ErrNoRows) {
 			return zero, false, nil
 		}
@@ -111,7 +111,7 @@ func recoveryDeleteChildParent(ctx context.Context, tx *sql.Tx, t RecoveryTarget
 	if len(links) == 0 {
 		return "", nil
 	}
-	if len(links) != 1 || (t.Action != "port_forward_delete" && t.Action != "box_stop") {
+	if len(links) != 1 || (t.Action != "endpoint_forward_delete" && t.Action != "box_stop") {
 		return "", ErrResourceLocked
 	}
 	id := strings.TrimPrefix(links[0], "delete-parent:")
@@ -185,7 +185,7 @@ func checkRecoveryForwardTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 	}
 	f := t.Forward
 	key, e := f.Endpoints.ListenerKey(f.ForwardID)
-	if e != nil || !ValidEndpointTerminalProof(f, t.Action == "port_forward_create", p.EndpointTerminal) {
+	if e != nil || !ValidEndpointTerminalProof(f, t.Action == "endpoint_forward_create", p.EndpointTerminal) {
 		return ErrResourceLocked
 	}
 	if p.EndpointTerminal.NativeID != "" && p.EndpointTerminal.NativeID != t.NativeID {
@@ -205,5 +205,5 @@ func finishRecoveryForwardTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, 
 	if e := checkRecoveryForwardTx(ctx, tx, t, p, parent); e != nil {
 		return e
 	}
-	return finishVerifiedForwardTx(ctx, tx, t.ID, t.Action == "port_forward_create", "UNKNOWN", "RECOVERY_FORWARD_TERMINAL_NO_REPLAY", p.EndpointTerminal)
+	return finishVerifiedForwardTx(ctx, tx, t.ID, t.Action == "endpoint_forward_create", "UNKNOWN", "RECOVERY_FORWARD_TERMINAL_NO_REPLAY", p.EndpointTerminal)
 }

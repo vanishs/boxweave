@@ -41,7 +41,7 @@ func endpointObservationFixture() (hostlayout.EndpointObservation, hostlayout.En
 
 func endpointDeleteFixture(t *testing.T, s *Store, a Admission, f ForwardClaim) Receipt {
 	t.Helper()
-	a.Action = "port_forward_delete"
+	a.Action = "endpoint_forward_delete"
 	a.Key = "typed-endpoint-delete-original-001"
 	a.RequestID = a.Key
 	a.ForwardCreate = nil

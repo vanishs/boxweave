@@ -3894,7 +3894,7 @@ def scoped_drain_steps(scope):
     for f in scope["forwards"]:
         if f["state"] != "CONFIRMED" or f["box"] != f["incarnation"]:
             raise UninstallError("unverified original Forward")
-        steps.append({"action": "port_forward_delete", "box": f["box"], "forward": f["id"]})
+        steps.append({"action": "endpoint_forward_delete", "box": f["box"], "forward": f["id"]})
     for b in scope["boxes"]:
         if b["uuid"] != b["incarnation"] or not b["create_proof"] or b["binding_state"] != "PINNED":
             raise UninstallError("unverified original Box")
@@ -4152,7 +4152,7 @@ def scoped_drain_expected(record, extra=None):
         action, box = step["action"], step["box"]
         if action == "box_peer_set":
             scope["peers"] = [p for p in scope["peers"] if not (p["source"] == box and p["target"] == step["target"])]
-        elif action == "port_forward_delete":
+        elif action == "endpoint_forward_delete":
             scope["forwards"] = [f for f in scope["forwards"] if f["id"] != step["forward"]]
         elif action == "box_stop":
             scope["power"][box] = "Stopped"
@@ -4186,7 +4186,7 @@ def scoped_drain_verify(record, active=False, extra=None, exact=True):
             matches = [p for p in l["peers"] if p["source"] == step["box"] and p["target"] == step["target"]]
             if len(matches) != 1 or matches[0]["state"] != "REVOKED" or matches[0].get("last_verified_original") != extra["id"]:
                 raise UninstallError("SCOPED_DRAIN_PEER_ORIGINAL_POSTSTATE_UNVERIFIED")
-        if step["action"] == "port_forward_delete":
+        if step["action"] == "endpoint_forward_delete":
             matches = [f for f in l["forwards"] if f["id"] == step["forward"]]
             if len(matches) != 1 or matches[0]["state"] != "REVOKED" or matches[0].get("original") != extra["id"]:
                 raise UninstallError("SCOPED_DRAIN_FORWARD_ORIGINAL_POSTSTATE_UNVERIFIED")

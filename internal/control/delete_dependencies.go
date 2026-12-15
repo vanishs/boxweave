@@ -132,7 +132,7 @@ func (s *Service) executeDependentDeleteWithWitness(ctx context.Context, origina
 		}
 		id := child.Receipt.ID
 		switch child.Receipt.Action {
-		case "port_forward_delete":
+		case "endpoint_forward_delete":
 			spec := specForClaim(child.Forward)
 			var nativeID string
 			s.worker().Execute(id, func(c context.Context) (string, error) {

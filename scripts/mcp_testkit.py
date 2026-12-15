@@ -25,7 +25,7 @@ RECOVERY_READ_MODES = ("inspect", "gc_release_plan", "project_repair_plan", "dis
 MUTATIONS = frozenset({
     "box_create", "box_start", "box_stop", "box_update", "box_delete",
     "box_exec", "box_file_apply", "box_peer_set", "operation_cancel",
-    "port_forward_create", "port_forward_delete", "box_wait_ready",
+    "endpoint_forward_create", "endpoint_forward_delete", "box_wait_ready",
     "artifact_apply", "box_backup_apply", "box_clone", "box_file_transfer",
     "box_import", "box_rebuild", "box_snapshot_apply", "image_apply", "volume_apply",
 })

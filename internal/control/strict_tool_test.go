@@ -60,7 +60,7 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 		"box_file_read": true, "box_file_search": true, "box_get": true,
 		"box_list": true, "box_log_read": true, "host_status": true,
 		"image_list": true, "operation_get": true, "operation_list": true,
-		"operation_output_get": true, "port_forward_list": true, "volume_list": true,
+		"operation_output_get": true, "endpoint_forward_list": true, "volume_list": true,
 	}
 	seen := map[string]bool{}
 	for _, tool := range tools.Tools {

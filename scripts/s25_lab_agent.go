@@ -124,7 +124,7 @@ func tools(ctx context.Context, c *mcp.ClientSession) {
 		"box_exec": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
 		"box_file_list": true, "box_file_read": true, "box_file_apply": true, "box_file_search": true, "box_file_transfer": true,
-		"box_peer_set": true, "port_forward_list": true, "port_forward_create": true, "port_forward_delete": true,
+		"box_peer_set": true, "endpoint_forward_list": true, "endpoint_forward_create": true, "endpoint_forward_delete": true,
 		"box_activity_get": true, "box_wait_ready": true}
 	must(len(t.Tools) == len(expected), "MCP source contract changed: exact 32 public tools required")
 	for _, tool := range t.Tools {

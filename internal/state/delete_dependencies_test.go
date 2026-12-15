@@ -22,11 +22,11 @@ func b5DeleteAdmission(t *testing.T, s *Store, uuid, name string) Admission {
 func b5ForwardFixture(t *testing.T, s *Store, a Admission, port int) Receipt {
 	t.Helper()
 	ctx := context.Background()
-	a.Action = "port_forward_create"
+	a.Action = "endpoint_forward_create"
 	a.CleanupDependencies = false
 	a.Key = "b5-fwd-" + a.BoxUUID
 	a.RequestID = a.Key
-	a.ForwardCreate = &ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: port, GuestPort: 8080}
+	a = testNetworkForward(a, "tcp", "127.0.0.1", port, 8080)
 	r, e := s.Admit(ctx, a)
 	if e != nil {
 		t.Fatal(e)
@@ -73,7 +73,7 @@ func TestB5DeleteForwardParentChildAtomicAndReplay(t *testing.T) {
 		t.Fatalf("plan %v %+v %v", cascade, claims, e)
 	}
 	child, e := s.NextDeleteChild(ctx, r.ID, true)
-	if e != nil || child.Receipt.Action != "port_forward_delete" || child.Forward.ForwardID != original.ID {
+	if e != nil || child.Receipt.Action != "endpoint_forward_delete" || child.Forward.ForwardID != original.ID {
 		t.Fatalf("child %+v %v", child, e)
 	}
 	if _, e = s.NextDeleteChild(ctx, r.ID, true); !errors.Is(e, ErrResourceLocked) {

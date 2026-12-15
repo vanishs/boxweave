@@ -17,37 +17,22 @@ import (
 type ForwardCreateAdmission struct {
 	Endpoints            endpoint.Pair
 	ExternalAcknowledged bool
-	Protocol             string
-	HostBind             string
-	HostPort             int
-	GuestPort            int
 }
 
 type ForwardClaim struct {
 	SocketEvidence EndpointSocketEvidence `json:"-"`
-	// Canonical endpoint data; legacy fields below are a derived internal
-	// projection until all consumers switch in P2–P6.
-	Endpoints    endpoint.Pair `json:"-"`
+	// The sole endpoint representation.
+	Endpoints    endpoint.Pair `json:"endpoints"`
 	ForwardID    string        `json:"forward_id"`
 	BoxID        string        `json:"box_id"`
 	Incarnation  string        `json:"incarnation"`
 	NativeDevice string        `json:"native_device"`
-	Protocol     string        `json:"protocol"`
-	HostBind     string        `json:"host_bind"`
-	HostPort     int           `json:"host_port"`
-	GuestPort    int           `json:"guest_port"`
-	GuestIP      string        `json:"guest_ip"`
 	State        string        `json:"state"`
 	OperationID  string        `json:"operation_id"`
 }
 
-func validForwardCreate(f ForwardCreateAdmission) bool {
-	return endpoint.NetworkPair(f.Protocol, f.HostBind, f.HostPort, f.GuestPort).Validate("") == nil
-}
-
 // reserveEndpointForwardTx reserves the canonical listener and typed target
-// in the original admission transaction. Only the legacy network entrypoint
-// calls it until native/path security and typed admission are integrated.
+// in the original admission transaction.
 func reserveEndpointForwardTx(ctx context.Context, tx *sql.Tx, operationID, project, box, incarnation string, p endpoint.Pair) error {
 	if !validHexID(operationID) || p.Validate(operationID) != nil {
 		return ErrInvalid
@@ -84,7 +69,7 @@ func reserveEndpointForwardTx(ctx context.Context, tx *sql.Tx, operationID, proj
 
 // stageForwardAdmission is invoked only inside Store.Admit's transaction.
 func stageForwardAdmission(ctx context.Context, tx *sql.Tx, a Admission, operationID string) error {
-	if a.Action != "port_forward_create" && a.Action != "port_forward_delete" {
+	if a.Action != "endpoint_forward_create" && a.Action != "endpoint_forward_delete" {
 		if a.ForwardCreate != nil || a.ForwardDeleteID != "" {
 			return ErrInvalid
 		}
@@ -100,41 +85,35 @@ func stageForwardAdmission(ctx context.Context, tx *sql.Tx, a Admission, operati
 	if owned != 1 {
 		return ErrResourceLocked
 	}
-	if a.Action == "port_forward_create" {
+	if a.Action == "endpoint_forward_create" {
 		if a.ForwardCreate == nil || a.ForwardDeleteID != "" {
 			return ErrInvalid
 		}
-		f := a.ForwardCreate
-		if f.Endpoints != (endpoint.Pair{}) {
-			var name string
-			if err := tx.QueryRowContext(ctx, "SELECT name FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=? AND state='OWNED'", a.Layer, a.BoxUUID, a.Incarnation).Scan(&name); err != nil || a.ResourceKey != "box:"+name {
-				return ErrResourceLocked
-			}
-			p, err := typedForwardRequest(a, operationID)
+		var name string
+		if err := tx.QueryRowContext(ctx, "SELECT name FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=? AND state='OWNED'", a.Layer, a.BoxUUID, a.Incarnation).Scan(&name); err != nil || a.ResourceKey != "box:"+name {
+			return ErrResourceLocked
+		}
+		p, err := typedForwardRequest(a, operationID)
+		if err != nil {
+			return err
+		}
+		if err = reserveEndpointForwardTx(ctx, tx, operationID, a.Layer, a.BoxUUID, a.Incarnation, p); err != nil {
+			return err
+		}
+		if p.Listen.Type == endpoint.Unix {
+			key, err := p.ListenerKey(operationID)
 			if err != nil {
-				return err
+				return ErrInvalid
 			}
-			if err = reserveEndpointForwardTx(ctx, tx, operationID, a.Layer, a.BoxUUID, a.Incarnation, p); err != nil {
-				return err
-			}
-			if p.Listen.Type == endpoint.Unix {
-				key, err := p.ListenerKey(operationID)
-				if err != nil {
-					return ErrInvalid
-				}
-				// Generated ID is unique and unknown before admission. The
-				// stable request digest covers the unallocated request;
-				// the exact resolved listener lock is persisted here.
-				_, err = tx.ExecContext(ctx, "INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,?)", operationID, a.Layer, key)
-				return err
-			}
-			return nil
+			// Generated ID is unique and unknown before admission. The
+			// stable request digest covers the unallocated request;
+			// the exact resolved listener lock is persisted here.
+			_, err = tx.ExecContext(ctx, "INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,?)", operationID, a.Layer, key)
+			return err
 		}
-		if !validForwardCreate(*f) || f.ExternalAcknowledged {
-			return ErrInvalid
-		}
-		return reserveEndpointForwardTx(ctx, tx, operationID, a.Layer, a.BoxUUID, a.Incarnation, endpoint.NetworkPair(f.Protocol, f.HostBind, f.HostPort, f.GuestPort))
+		return nil
 	}
+
 	if a.ForwardCreate != nil || len(a.ForwardDeleteID) != 32 {
 		return ErrInvalid
 	}
@@ -179,15 +158,7 @@ func scanForward(row interface{ Scan(...any) error }) (ForwardClaim, error) {
 	if f.Endpoints.Validate(f.ForwardID) != nil || decodeEndpointEvidence(&f, before, created, deleteBefore, deleted) != nil {
 		return ForwardClaim{}, ErrDiagnosticInvalid
 	}
-	// Old consumers must fail closed on a non-legacy pair, rather than
-	// interpreting the connect protocol as the listen protocol.
-	if f.Endpoints.SameNetworkKind() {
-		f.Protocol = string(l.Type)
-		f.HostBind = l.Address
-		f.HostPort = l.Port
-		f.GuestPort = c.Port
-		f.GuestIP = c.Address
-	}
+
 	return f, nil
 }
 
@@ -272,10 +243,10 @@ func finishVerifiedForwardTx(ctx context.Context, tx *sql.Tx, operationID string
 		return ErrInvalid
 	}
 	var err error
-	action := "port_forward_delete"
+	action := "endpoint_forward_delete"
 	state := "REVOKED"
 	if create {
-		action = "port_forward_create"
+		action = "endpoint_forward_create"
 		state = "CONFIRMED"
 	}
 	var gotAction, gotState string
@@ -342,9 +313,9 @@ func settleForwardNoEffectTx(ctx context.Context, tx *sql.Tx, operationID string
 	var res sql.Result
 	var err error
 	switch action {
-	case "port_forward_create":
+	case "endpoint_forward_create":
 		res, err = tx.ExecContext(ctx, "UPDATE forward_claims SET state='REVOKED' WHERE operation_id=? AND state='PENDING'", operationID)
-	case "port_forward_delete":
+	case "endpoint_forward_delete":
 		res, err = tx.ExecContext(ctx, "UPDATE forward_claims SET state='CONFIRMED',socket_delete_before='' WHERE operation_id=? AND state='PENDING'", operationID)
 	default:
 		return nil

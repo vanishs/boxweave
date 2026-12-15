@@ -149,9 +149,7 @@ func TestEndpointClaimTypedRoundTripAndConflict(t *testing.T) {
 			if err != nil || claim.Endpoints != pair || claim.State != "PENDING" {
 				t.Fatal(claim, err)
 			}
-			if !pair.SameNetworkKind() && (claim.Protocol != "" || claim.HostPort != 0 || claim.GuestPort != 0) {
-				t.Fatal("nonlegacy pair was interpreted as legacy", claim)
-			}
+
 		}
 	}
 	// Distinct full IDs sharing a reserved native device prefix cannot

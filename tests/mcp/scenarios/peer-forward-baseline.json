@@ -344,15 +344,22 @@
     },
     {
       "id": "forward",
-      "tool": "port_forward_create",
+      "tool": "endpoint_forward_create",
       "args": {
         "box_id": "${box_b}",
-        "protocol": "tcp",
-        "host_bind": "127.0.0.1",
-        "host_port": "${host_port}",
-        "guest_port": 18083,
         "idempotency_key": "${run_id}-forward",
-        "work_ref": "${run_id}"
+        "work_ref": "${run_id}",
+        "endpoints": {
+          "listen": {
+            "type": "tcp",
+            "address": "127.0.0.1",
+            "port": "${host_port}"
+          },
+          "connect": {
+            "type": "tcp",
+            "port": 18083
+          }
+        }
       },
       "assert": [
         {
@@ -361,19 +368,19 @@
         }
       ],
       "coverage": [
-        "port_forward_create-forward"
+        "endpoint_forward_create-forward"
       ],
       "wait": {
         "state": "SUCCEEDED",
         "timeout_seconds": 90
       },
       "capture": {
-        "forward": "/operation/operation_id"
+        "forward": "/operation/forward_id"
       }
     },
     {
       "id": "forward-list",
-      "tool": "port_forward_list",
+      "tool": "endpoint_forward_list",
       "args": {
         "box_id": "${box_b}"
       },
@@ -391,21 +398,21 @@
           "equals": true
         },
         {
-          "path": "/forwards/0/host_bind",
+          "path": "/forwards/0/endpoints/listen/address",
           "equals": "127.0.0.1"
         },
         {
-          "path": "/forwards/0/host_port",
+          "path": "/forwards/0/endpoints/listen/port",
           "equals": "${host_port}"
         }
       ],
       "coverage": [
-        "port_forward_list-forward-list"
+        "endpoint_forward_list-forward-list"
       ]
     },
     {
       "id": "forward-delete",
-      "tool": "port_forward_delete",
+      "tool": "endpoint_forward_delete",
       "args": {
         "forward_id": "${forward}",
         "idempotency_key": "${run_id}-forward-delete",
@@ -418,7 +425,7 @@
         }
       ],
       "coverage": [
-        "port_forward_delete-forward-delete"
+        "endpoint_forward_delete-forward-delete"
       ],
       "wait": {
         "state": "SUCCEEDED",
@@ -427,7 +434,7 @@
     },
     {
       "id": "forward-absent",
-      "tool": "port_forward_list",
+      "tool": "endpoint_forward_list",
       "args": {
         "box_id": "${box_b}"
       },
@@ -438,7 +445,7 @@
         }
       ],
       "coverage": [
-        "port_forward_list-forward-absent"
+        "endpoint_forward_list-forward-absent"
       ]
     }
   ]

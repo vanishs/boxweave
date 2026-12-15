@@ -57,7 +57,7 @@ func EndpointForwardAdmission(i EndpointForwardIntent) (*ForwardCreateAdmission,
 
 func typedForwardRequest(a Admission, id string) (endpoint.Pair, error) {
 	f := a.ForwardCreate
-	if f == nil || f.Protocol != "" || f.HostBind != "" || f.HostPort != 0 || f.GuestPort != 0 {
+	if f == nil {
 		return endpoint.Pair{}, ErrInvalid
 	}
 	i := EndpointForwardIntent{a.BoxUUID, f.Endpoints, f.ExternalAcknowledged}
@@ -79,23 +79,9 @@ func matchesForwardCreateIntent(raw string, f ForwardClaim) bool {
 	if json.Unmarshal([]byte(raw), &i) != nil {
 		return false
 	}
-	if i.Endpoints != (endpoint.Pair{}) {
-		canonical, e := json.Marshal(i)
-		p, err := i.resolve(f.ForwardID)
-		return e == nil && err == nil && bytes.Equal(canonical, []byte(raw)) && i.BoxID == f.BoxID && p == f.Endpoints
-	}
-	// Retained old in-process TCP/UDP adapter, not older-schema support.
-	var old struct {
-		BoxID     string `json:"box_id"`
-		Protocol  string `json:"protocol"`
-		HostBind  string `json:"host_bind"`
-		HostPort  int    `json:"host_port"`
-		GuestPort int    `json:"guest_port"`
-		External  bool   `json:"confirm_external_exposure"`
-	}
-	return json.Unmarshal([]byte(raw), &old) == nil && old.BoxID == f.BoxID &&
-		endpoint.NetworkPair(old.Protocol, old.HostBind, old.HostPort, old.GuestPort) == f.Endpoints &&
-		(net.ParseIP(old.HostBind).IsLoopback() || old.External)
+	canonical, e := json.Marshal(i)
+	p, err := i.resolve(f.ForwardID)
+	return e == nil && err == nil && bytes.Equal(canonical, []byte(raw)) && i.BoxID == f.BoxID && p == f.Endpoints
 }
 
 type EndpointSocketEvidence struct {
@@ -178,7 +164,7 @@ func decodeEndpointEvidence(f *ForwardClaim, before, created, deleteBefore, dele
 // The original create must have settled under the same owned incarnation.
 func verifyUnixCreateLineage(ctx context.Context, q credentialRowQuery, layer string, f ForwardClaim) error {
 	var raw, nativeID string
-	e := q.QueryRowContext(ctx, "SELECT safe_intent,native_operation_id FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action='port_forward_create' AND state='SUCCEEDED'", f.ForwardID, layer, f.BoxID, f.Incarnation).Scan(&raw, &nativeID)
+	e := q.QueryRowContext(ctx, "SELECT safe_intent,native_operation_id FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action='endpoint_forward_create' AND state='SUCCEEDED'", f.ForwardID, layer, f.BoxID, f.Incarnation).Scan(&raw, &nativeID)
 	if e != nil || nativeID == "" || !matchesForwardCreateIntent(raw, f) || !f.SocketEvidence.Created.Present {
 		return ErrResourceLocked
 	}
@@ -194,7 +180,7 @@ func verifyEndpointOriginal(ctx context.Context, q credentialRowQuery, id, actio
 	if e := q.QueryRowContext(ctx, "SELECT count(*) FROM forward_claims WHERE operation_id=? AND project=? AND box_uuid=? AND incarnation=?", id, layer, box, inc).Scan(&count); e != nil || count != 1 || box != f.BoxID || inc != f.Incarnation || f.NativeDevice != "bwpf-"+f.ForwardID[:16] {
 		return ErrResourceLocked
 	}
-	if action == "port_forward_create" {
+	if action == "endpoint_forward_create" {
 		if id != f.ForwardID || !matchesForwardCreateIntent(raw, f) {
 			return ErrResourceLocked
 		}
@@ -250,11 +236,11 @@ func (s *Store) RecordEndpointDispatchEvidence(ctx context.Context, id string, o
 	}
 	col := "socket_before"
 	switch action {
-	case "port_forward_create":
+	case "endpoint_forward_create":
 		if f.ForwardID != id || !validSocketObservation(o, false) || f.SocketEvidence.Before != (hostlayout.EndpointObservation{}) {
 			return ErrResourceLocked
 		}
-	case "port_forward_delete":
+	case "endpoint_forward_delete":
 		col = "socket_delete_before"
 		if !sameOriginalSocket(f.SocketEvidence.Created, o) || f.SocketEvidence.DeleteBefore != (hostlayout.EndpointObservation{}) {
 			return ErrResourceLocked
@@ -299,9 +285,9 @@ func finishEndpointSocketTx(ctx context.Context, tx *sql.Tx, id string, create b
 	if f.Endpoints.Listen.Type != endpoint.Unix {
 		return nil
 	}
-	action := "port_forward_delete"
+	action := "endpoint_forward_delete"
 	if create {
-		action = "port_forward_create"
+		action = "endpoint_forward_create"
 	}
 	if e = verifyEndpointOriginal(ctx, tx, id, action, f); e != nil {
 		return e
@@ -340,7 +326,7 @@ func (s *Store) EndpointDeleteCleanupEvidence(ctx context.Context, layer, id, na
 	if e = tx.QueryRowContext(ctx, "SELECT state,native_operation_id,action FROM operations WHERE id=? AND layer=?", id, layer).Scan(&st, &ack, &action); e != nil {
 		return ForwardClaim{}, e
 	}
-	if st != "VERIFYING" || ack == "" || ack != nativeID || action != "port_forward_delete" {
+	if st != "VERIFYING" || ack == "" || ack != nativeID || action != "endpoint_forward_delete" {
 		return ForwardClaim{}, ErrResourceLocked
 	}
 	f, e := scanForward(tx.QueryRowContext(ctx, "SELECT "+forwardColumns+" FROM forward_claims WHERE project=? AND operation_id=? AND state='PENDING'", layer, id))
