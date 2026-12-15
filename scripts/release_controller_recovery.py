@@ -72,6 +72,8 @@ INDEPENDENT_PATHS = frozenset({
     ".github/triage/gate.py", ".github/triage/test_gate.py",
     ".github/workflows/copilot-triage.yml",
     "docs/development/COPILOT_TRIAGE.md", "docs/development/README.md",
+    ".agents/skills/boxweave-verification/references/native-lanes.md",
+    ".agents/skills/boxweave-ci-optimization/references/changes.md",
 })
 
 

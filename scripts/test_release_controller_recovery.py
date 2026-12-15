@@ -85,6 +85,17 @@ class GitCompatibilityTests(unittest.TestCase):
         self.assertEqual({x["path"] for x in r.delta(self.root,self.source,live)},
                          {".github/workflows/copilot-triage.yml","internal/control/box.go","scripts/release_plan.py"})
 
+    def test_reviewed_recovery_skill_docs_are_independent(self):
+        for name in (".agents/skills/boxweave-verification/references/native-lanes.md",
+                     ".agents/skills/boxweave-ci-optimization/references/changes.md"):
+            path=self.root/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text("recovery guidance only\n")
+        git(self.root,"add",".");git(self.root,"commit","-qm","reviewed skill docs")
+        live=git(self.root,"rev-parse","HEAD")
+        r.independent_advance(self.root,self.controller,live)
+        self.assertFalse(r.independent_path(".agents/skills/unknown/SKILL.md"))
+
     def test_product_delta_and_mode_refused(self):
         (self.root/"VERSION").write_text("1.0.2\n")
         git(self.root,"commit","-qam","product delta")

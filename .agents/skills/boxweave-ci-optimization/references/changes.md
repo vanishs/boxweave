@@ -61,3 +61,7 @@ cancellation disabled. Report exact current PR relevance separately
 from original failure/cancellation and compare actual outcome-specific
 execution seconds. Use existing report fields and fixed architecture
 fallback categories before considering any broader reuse eligibility.
+
+### Reserved release candidate recovery
+
+Prefer the existing bound seal index and exact producer IDs over repeated mutable Actions censuses after the seal is durably bound. Whole-census retries are restricted to typed snapshot drift; authorization or malformed identity is not a retryable inconsistency. For Stable Native recovery, use the protected original-lane selection and dynamic missing-lane matrix, not an Actions attempt rerun or a second candidate build. Compare actual original successful runner-seconds with new selection/crosswalk/binding overhead separately; count actual artifact GETs and bytes, not the number of jobs alone. A retained receipt or a selected plan is not an independently verified aggregate acceptance. See [release operations](../../../../docs/process/RELEASE_OPERATIONS.md#choose-the-original-recovery-route).
