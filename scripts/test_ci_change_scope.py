@@ -620,7 +620,7 @@ class ChangeScopeTests(unittest.TestCase):
             self.assertNotIn("BW_SOURCE_FORCE_FULL", body)
         schema = (root / "v1-schema-evolution-installed.yml").read_text()
         self.assertEqual(schema.count("needs: impact-scope"), 1)
-        self.assertIn("source: ['fresh-v9']", schema)
+        self.assertIn("source: ['fresh-v10']", schema)
         self.assertNotIn("SCHEMA_SOURCE: demo-v9", schema)
         self.assertNotIn("needs: upgrade_", schema)
         for version in ("1.2.0", "1.1.0", "1.0.0", "1.3.2"):
@@ -628,7 +628,7 @@ class ChangeScopeTests(unittest.TestCase):
         self.assertNotIn("LAYOUT_V1_INSTALLED_REFUSAL=PASS", schema)
         self.assertIn("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", schema)
         forward = (root / "v1-forward-install-policy.yml").read_text()
-        self.assertIn("mode: [fresh, legacy-unset, legacy-exact]", forward)
+        self.assertIn("mode: [fresh]", forward)
         self.assertNotIn("compression-upgrade", forward)
         self.assertNotIn("interception-upgrade", forward)
         self.assertIn("FORWARD_INSTALL_INCOMPATIBLE_SCHEMA_PRESERVED", forward)

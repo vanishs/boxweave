@@ -328,7 +328,7 @@ final review remain separate.
 
 ## CI inventory and retirement method
 
-The current required status remains `quality-gate`. The following are first concrete targets, not yet changed:
+The current required status remains `quality-gate`. The following inventory describes the original targets before P8:
 
 | Location | Current evidence | Planned treatment |
 | --- | --- | --- |
@@ -352,3 +352,46 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 - P6 COMPLETE at scoped source/wire acceptance: canonical tools/actions, typed receipts/list, generated catalog and current client fixtures. Actual native and installed acceptance recorded in P7.
 
 - P7 COMPLETE at scoped installed acceptance: exact recovery-candidate matrix and normal inner revocation, mixed-revision two-hop FD, actual process interruption and drift protection, real failed-Start UNKNOWN inspection/reconcile and ordinary owned-residue Delete. P8/P9 pending; retained fault limitations above remain explicit.
+
+
+## P8 implementation record
+
+Owner decision: the first published Schema 10 / Layout v2 endpoint-forward
+release is the clean compatibility baseline; earlier releases are outside
+its supported upgrade/downgrade matrix. Retain historical code, schema
+definitions and fixtures. For historical reproduction, use an isolated
+checkout of the pre-PR base
+`733664ed1a348bd0d312116bf7af608bcdab875b` and the exact historical
+release inputs named by its workflows. Do not run those positive legacy
+fixtures against Schema 10 and interpret a skip as success.
+
+- Forward installed PR matrix: fresh only (three jobs to one).
+- Schema installed proof: fresh-v10; preserve same-schema upgrade,
+  interruption, original/native identity and SQLite preservation checks.
+- Explicitly skip pre-baseline-only Python/Go positive compatibility
+  fixtures; retain current-schema and incompatible-state refusals.
+- N2 PR matrix: distinct candidate B only for scoped-retirement; the other
+  32 of 33 lanes use candidate A for existing refusal checks. Controlled
+  release lanes retain their original distinct candidates and requirements.
+- Update current candidate identity, native evidence marker, SDK catalog
+  and BOB lab checks to Schema 10 and the canonical endpoint tools.
+- Required quality, dual-architecture, native and publication gates are
+  not removed. Skipped history is NOT_RUN.
+
+Baseline observations at original PR head
+`0107477e3f9106968f34b96262baf587dae6942b`: Forward run 49464694098
+fresh 5.027 minutes, legacy-exact 1.483 minutes, legacy-unset 1.755 minutes
+(first-to-last timestamp in each job log). Removed rows total about
+3.24 log-span runner minutes for that cohort, not wall time or billed
+minutes. Schema and N2 original runs failed before completing their
+current native proof, so they are not valid full-duration comparisons.
+Post-change exact-head native results, measured runner minutes and elapsed
+time remain pending; P8 is not closed by source-only checks.
+
+Future versions: declare exact supported post-baseline release pairs and
+exercise both upgrade and reviewed downgrade before publication, including
+fresh install, exact source/target identity, forward/reverse migration,
+preservation of original receipts and native ownership, interrupted
+transaction resume, and incompatible-state refusal. Same-schema synthetic
+candidate tests are useful but not a substitute for released-pair
+acceptance. No pre-baseline compatibility promise is reinstated.

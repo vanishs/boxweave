@@ -65,7 +65,14 @@ class WitnessMap(unittest.TestCase):
     def test_installed_schema_marker_matches_production_and_both_consumers(self):
         root = Path(__file__).resolve().parents[1]
         state = (root / "internal/state/store.go").read_text()
-        version = re.search(r"(?m)^const SchemaVersion = (\d+)$", state)[1]
+        decl = re.search(r"(?m)^const SchemaVersion = (\w+)$", state)[1]
+        if not decl.isdecimal():
+            definitions = "\n".join(p.read_text() for p in (root / "internal/state").glob("schema*.go")
+                                    if not p.name.endswith("_test.go"))
+            matches = re.findall(r"(?m)^const " + re.escape(decl) + r" = (\d+)$", definitions)
+            self.assertEqual(len(matches), 1)
+            decl = matches[0]
+        version = decl
         expected = "P1B_SCOPED_INSTALLED_SCHEMA" + version + "_EXACT=PASS"
         marker = r"P1B_SCOPED_INSTALLED_SCHEMA\d+_EXACT=PASS"
         for path in ("scripts/pr191_scoped_schema_refusal.py", "scripts/pr191_n2_installed_gate.sh"):

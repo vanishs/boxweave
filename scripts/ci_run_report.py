@@ -329,7 +329,11 @@ def routes(root,source,event,base=None,ref=None):
                 specialty_scope[specialty]=bool(paths is None or paths==["VERSION"] or eligible)
                 # The slim Layout v2 lanes have a distinct committed inventory.
                 # Retain historical report behavior when inspecting older runs.
-                if specialty==FORWARD and re.search(r"^        mode: \[fresh, legacy-unset, legacy-exact\]$",wf,re.M):
+                if specialty==FORWARD and re.search(r"^        mode: \[fresh\]$",wf,re.M):
+                    specialty_jobs[specialty]=["install-policy (fresh)"]
+                elif specialty==SCHEMA and "        source: ['fresh-v10']" in wf:
+                    specialty_jobs[specialty]=["baseline (fresh-v10)"]
+                elif specialty==FORWARD and re.search(r"^        mode: \[fresh, legacy-unset, legacy-exact\]$",wf,re.M):
                     specialty_jobs[specialty]=["install-policy ("+m+")" for m in
                                                ("fresh","legacy-unset","legacy-exact")]
                 elif (specialty==SCHEMA and "        source: ['fresh-v9']" in wf

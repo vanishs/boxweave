@@ -48,13 +48,14 @@ guarantee. Check the actual current head and required results.
 Quality and distribution evidence remains independent across runs;
 the non-cancelling candidate build/finalize groups and serialized
 release writer are not a FIFO queue. The schema specialty workflow retains
-its actual fresh-v9 same-layout installed proof after scope. The Layout v1
-historical refusal lanes (four schema and two Forward jobs) are retired;
-the remaining Forward modes protect fresh setup and incompatible schema/
-service override refusal. The one-time exact v1.6.0 filesystem upgrade and
-interruption proof is retained in the [Layout v2 record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md),
-not a recurring CI matrix. Existing schema source tests, required quality
-and applicable current-layout native/release evidence remain required.
+its fresh-v10 same-layout installed proof. Forward runs fresh only;
+pre-baseline release compatibility rows are NOT_RUN. Ordinary PR N2
+lanes reuse the installed candidate for repeated refusal checks, with
+a distinct second candidate retained in scoped-retirement for the
+reviewed upgrade. Controlled release lanes retain their original inputs
+and requirements. Source, current security, exact-head native and
+release evidence remain required. See the [baseline record](../development/ENDPOINT_FORWARD_FRESH_BASELINE_PLAN.md)
+for historical reproduction and future paired compatibility obligations.
 
 **Draft PR checks:** Draft and Ready code PRs execute the same applicable source, S1, architecture/distribution and independent non-release native suites. No Draft-only deferral or intentional red verdict. Existing verified documentation-only and release-control scope exclusions remain; unverified inputs run full checks. Use `BOXWEAVE_PR_NATIVE_FULL=1` or rerun all jobs to force native checks beyond scope exclusions. Use `BOXWEAVE_PR_SOURCE_FULL=1` to force full source and ordinary candidate scope (including disabling optional source reuse); the verified Stable-version speculative build exception remains separate. A green source gate is actual source success, not native or release acceptance. Inspect the exact current head and every applicable native lane before merge. The four ordinary PR workflows trigger on `opened`, `synchronize`, and `reopened`, not `ready_for_review`: changing Draft to Ready alone creates no new CI run. Reuse the existing actual current-head/current-base results without creating a replacement status. A new commit (including updating to the required v1 base), reopening, or an explicit rerun still runs the applicable checks. Missing, failed, stale, cancelled or incomplete evidence does not become PASS; resolve it through the normal checks and strict branch protection. Historical duplicate cohorts remain distinct, and optional previous-run evidence adoption still falls back to full checks/build on ambiguity. No branch protection or publication policy change.
 

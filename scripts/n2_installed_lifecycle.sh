@@ -61,23 +61,33 @@ if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   CGO_ENABLED=1 go build -tags boxweave_lab -trimpath -buildvcs=false \
     -ldflags "-X main.version=1.0.0-dev.unknown-lab -X main.commit=$commit -buildid=" \
     -o "$work/candidate-a" ./cmd/boxweave
-  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-v2-schema9-unknown-forward-v1","state_schema":9,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
-  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
+  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-v2-schema10-endpoint-forward-v1","state_schema":10,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
   echo PR287_P6_TAGGED_BUILD_ONLY=PASS
 elif test -n "$release_version"; then
   python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}" --tag "v$release_version" --source "$commit" --destination "$work/candidate-a"
-  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
 else
   # PR development: only the expensive N3 test binary is shared.
   python3 scripts/ci_native_build.py build --profile n2-a --source "$commit" --path "$work/candidate-a" --temp-root "$work"
-  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
 fi
-echo "N2_STAGE_END=candidate-build elapsed_s=$(($(date +%s)-build_started))"
 first="$(sha256sum "$work/candidate-a" | cut -d' ' -f1)"
-next="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
-test "$first" != "$next"
+# The retirement lane exercises a distinct candidate and reviewed upgrade.
+# Other PR lanes still test all refusal entrypoints with the installed bytes.
+# Prepared/release lanes keep their original distinct-candidate requirements.
+negative_candidate="$work/candidate-a"
+negative_sha="$first"
+if test -n "$release_version" || test "${PR182_SCOPED_RETIREMENT:-0}" = 1; then
+  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
+  next="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
+  test "$first" != "$next"
+  negative_candidate="$work/candidate-b"
+  negative_sha="$next"
+  echo N2_SECOND_CANDIDATE=BUILT
+else
+  echo N2_SECOND_CANDIDATE=NOT_RUN
+fi
+echo "N2_STAGE_END=candidate-build elapsed_s=$(($(date +%s)-build_started))"
 echo "N2_INSTALL_CANDIDATE_SHA256=$first"
 # CI package selection: unrelated optional repository is not needed.
 # Required repository signatures and exact package checks are unchanged.
@@ -220,7 +230,7 @@ x=json.load(open(sys.argv[1]))
 assert x["scoped_peer_mode"]=="SCOPED_PEER_FRESH_V2" and x["service_active"] and not x["restart_required"],x
 CHECK
   echo PR178_N2_INSTALL=PASS
-  if sudo "$installed" upgrade -project "$project" -source-binary "$work/candidate-b" -expect-sha256 "$next" -approve-local; then
+  if sudo "$installed" upgrade -project "$project" -source-binary "$negative_candidate" -expect-sha256 "$negative_sha" -approve-local; then
     echo "scoped upgrade unexpectedly accepted" >&2
     exit 1
   fi
@@ -232,12 +242,12 @@ CHECK
   grep -Fq "scoped v2 retirement requires" "$work/scoped-uninstall.log"
   # The unified wrapper supports reviewed forward upgrades. Keep the
   # historical negative witness for legacy and fresh-only entrypoints.
-  if sudo sh install.sh --plan --guided-fresh-plan --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-legacy.log" 2>&1; then
+  if sudo sh install.sh --plan --guided-fresh-plan --local-binary "$negative_candidate" --sha256 "$negative_sha" > "$work/scoped-legacy.log" 2>&1; then
     echo "scoped legacy wrapper unexpectedly accepted" >&2
     exit 1
   fi
   grep -Fq "legacy installation and upgrade unsupported" "$work/scoped-legacy.log"
-  if sudo sh install.sh --plan --fresh --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-upgrade.log" 2>&1; then
+  if sudo sh install.sh --plan --fresh --local-binary "$negative_candidate" --sha256 "$negative_sha" > "$work/scoped-upgrade.log" 2>&1; then
     echo "scoped fresh-only wrapper unexpectedly accepted existing install" >&2
     exit 1
   fi
@@ -304,7 +314,7 @@ import json,sys
 root,svc=(json.load(open(p)) for p in sys.argv[1:3])
 for x in (root,svc):
     d=x["diagnostic"]
-    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==9
+    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==10
     assert d["version"]==1 and d["database"]["state"]=="OBSERVED" and d["database"]["epoch_ns"]>0
     assert d["coverage"]=="PARTIAL_D2_DIAGNOSIS" and not d["cross_source_atomic"] and d["mcp"]["reason"]=="LOCAL_HTTP_401_ONLY_AUTHENTICATED_MCP_NOT_CHECKED"
     assert d["installation"]["installed_identity"]=="VERIFIED" and d["installation"]["runtime"]=="VERIFIED"

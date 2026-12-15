@@ -424,23 +424,17 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**Filesystem Layout v2 (newer source contract):** the only supported
-cross-layout transition is the reviewed forward migration from the exact
-published v1.6.0 Layout v1 binary to the first compatible Layout v2 release.
-Use the matching target wrapper/binary and exact review; earlier Layout v1
-releases and Layout v2 -> v1 downgrade are refused. Do not manually move
-the SQLite database, switch HOME, or replace the maintenance fence.
-The original SQLite and native identities are preserved by the accepted
-forward route. Filesystem migration is not a generic schema upgrade or
-rollback promise; see the [Layout v2 acceptance record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
-
-For the Layout v2 source contract, Host Shares is available by default for
-new Boxes after a fresh install or the supported exact v1.6.0 Forward.
-The upgrade preserves existing Box devices and does not retrofit them.
-There is no separate enable transaction. See [Host Shares](HOST_SHARES.md)
-for operator publication, read-only behavior, supported mounts, diagnostics,
-and retention across deletion and uninstall. The feature must be used with
-the matching release; the current stable release may not include it yet.
+**Schema 10 / Layout v2 fresh baseline (PR #296, not a publication claim):**
+the endpoint-forward release requires a fresh installation. Schema 8/9
+and pre-baseline filesystem upgrades and downgrades are not supported
+across this boundary. Preserve existing state and native resources; do not
+manually convert SQLite or delete an installation to force compatibility.
+Host Shares remains available by default for new Boxes in the new layout.
+See [Host Shares](HOST_SHARES.md) and the
+[historical Layout v2 record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md)
+for the earlier contract. After the baseline is published, subsequent
+releases must declare and test their supported upgrade and downgrade
+pairs; the current same-schema rehearsal does not qualify an older release.
 
 A recovery-capable target can review a narrowly scoped forward upgrade with
 one retained pre-lifecycle UNKNOWN Create, if the original native instance,
@@ -470,23 +464,15 @@ profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
 This observation-only compatibility does not change retirement approval.
 
 
-The UNKNOWN-capable candidate uses the product Schema 9 lineage
-`scoped-v2-schema9-unknown-forward-v1`. Published Schema 8 sources
-use `scoped-v2-schema8-forward-v2`. Only recognized, independently
-verified source lineages are eligible; unrecognized prereleases are
-not made compatible by sharing a schema number.
-An incomplete original must be preserved, not converted or reset. Matching
-newer targets can independently evolve approved native Project settings
-(required target settings and absent-only defaults) during fenced activation,
-preserving explicit preferences where applicable and the original preparation
-preimage. The exact registered 8-to-9 UNKNOWN migration preserves
-historical rows and claims and creates empty typed provenance/closure
-tables. Independently contained local UNKNOWN originals may be retained
-under the exact reviewed route, with fresh native proof at every boundary.
-Unproved or shared effects remain blockers. The old Box Labels demo
-is not a compatible product Schema 9. No automatic startup
-migration, arbitrary historical schema acceptance, automatic downgrade or
-rollback is provided. See the separate explicit reviewed schema downgrade below. Use the exact verified unified installer from the target Release (older immutable wrappers are fresh-only). The normal path delegates to the same Go forward coordinator; no fresh installation, Incus reinitialization, guest restart, OAuth reconfiguration or credential replacement is authorized.
+The current product lineage is Schema 10,
+`scoped-v2-schema10-endpoint-forward-v1`. Only explicitly recognized
+post-baseline source/target pairs are eligible for reviewed maintenance.
+The migration framework and historical schema definitions remain available
+for future engineering, not as permission to migrate pre-baseline ledgers.
+Unproved or shared effects and incomplete originals remain blockers.
+Use the exact verified target wrapper and binary; no automatic startup
+migration, Incus reinitialization, guest restart or credential replacement
+is authorized.
 
 The repository's matching newer `install.sh` is a thin checkout launcher
 requiring `scripts/install_core.py`; the published Release asset is
@@ -530,14 +516,12 @@ Resume requires the exact original review and protected staged candidate (or the
 
 #### Explicit reviewed schema downgrade
 
-The existing reviewed SQLite schema downgrade implementation and source
-tests are retained. It is not a filesystem downgrade. The historical
-Schema 9 -> 8 route to exact published v1.4.0 applied to compatible Layout
-v1 installations; consult the matching historical release's documentation
-for that contract. A Layout v2 installation cannot downgrade to that Layout
-v1 reader or to v1.6.0. The current review rejects an incompatible layout
-before staging or mutation. No supported cross-layout reverse path or
-automatic rollback is provided.
+Reviewed downgrade machinery and historical tests are retained for
+reference. There is no supported released downgrade pair crossing the
+Schema 10 baseline. Future supported pairs must independently prove the
+reverse route, including data and native identity preservation, refusal,
+and interrupted-transaction recovery; no automatic rollback is implied.
+Consult the matching historical release for the old Schema 9 -> 8 contract.
 
 #### Advanced local CLI
 

@@ -32,7 +32,7 @@ jobs:
           BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
         run: python3 scripts/ci_change_scope.py --native-specialty
   # Historical Layout v1 releases are outside this recurring installed proof.
-  # Retain the actual same-layout regression on Layout v2.
+  # Retain current-baseline same-layout preservation on Layout v2.
   baseline:
     needs: impact-scope
     if: ${{ !cancelled() && !(needs.impact-scope.result == 'success' && needs.impact-scope.outputs.defer == 'true') && (github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: ['fresh-v9']
+        source: ['fresh-v10']
     env:
       RUNNER_ENVIRONMENT: github-hosted
       SCHEMA_SOURCE: ${{ matrix.source }}

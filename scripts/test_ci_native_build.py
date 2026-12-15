@@ -51,11 +51,12 @@ class LanePlan(unittest.TestCase):
         for mode in pr:
             row = lanes.describe(mode, "pr")
             self.assertEqual(lanes.verify_env(dict(row["env"], GITHUB_EVENT_NAME="pull_request")), row)
-            self.assertEqual(row["candidate_b"], "n2-b")
+            self.assertEqual(row["candidate_b"], "n2-b" if mode == "scoped-retirement" else None)
             if mode in release:
                 row = lanes.describe(mode, "release")
                 self.assertEqual(lanes.verify_env(dict(row["env"], GITHUB_EVENT_NAME="push")), row)
                 self.assertEqual(row["candidate_a"], "original-sealed-release")
+                self.assertEqual(row["candidate_b"], "n2-b")
 
     def test_unknown_conflicting_and_pr_only_release_rejected(self):
         for lane in ("unknown", "scoped-pr211-local", "scoped-unknown-lab"):

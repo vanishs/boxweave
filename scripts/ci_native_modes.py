@@ -40,7 +40,7 @@ def describe(mode, stage):
     return {"lane": mode, "stage": stage, "env": env,
             "candidate_a": ("unknown-lab" if mode == "scoped-unknown-lab" else
                             "n2-a" if stage != "release" else "original-sealed-release"),
-            "candidate_b": "n2-b",
+            "candidate_b": "n2-b" if stage == "release" or mode == "scoped-retirement" else None,
             "host": "fresh non-root Ubuntu 24.04 hosted VM with sudo and independent Incus",
             "storage": {"scoped-noquota": "independent ext4 without quota/project",
                         "scoped-physical-quota": "real ext4 project quota",

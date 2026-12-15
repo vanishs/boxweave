@@ -27,8 +27,8 @@ class CandidateBuildTests(unittest.TestCase):
                     self.assertEqual(args[0], str(binary))
                     if args[1] == "build-info":
                         info = {"filesystem_layout": 2, "version": VERSION, "commit": "b"*40 if case == "identity" else SOURCE,
-                                "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema9-unknown-forward-v1",
-                                "state_schema": 7 if case == "build-schema" else 9,
+                                "forward_baseline": "old" if case == "baseline" else "scoped-v2-schema10-endpoint-forward-v1",
+                                "state_schema": 7 if case == "build-schema" else 10,
                                 "artifact_host_delivery": True}
                         if case == "delivery-missing":
                             del info["artifact_host_delivery"]
@@ -57,7 +57,7 @@ class CandidateBuildTests(unittest.TestCase):
                         raise subprocess.CalledProcessError(1, args)
                     with sqlite3.connect(path) as db:
                         db.execute("CREATE TABLE schema_version (version INTEGER)")
-                        db.execute("INSERT INTO schema_version VALUES (?)", (7 if case == "schema" else 9,))
+                        db.execute("INSERT INTO schema_version VALUES (?)", (7 if case == "schema" else 10,))
                         for table in gate.REQUIRED - ({"owned_boxes"} if case == "missing" else set()):
                             db.execute(f"CREATE TABLE {table} (id INTEGER)")
                         if case == "retired":
@@ -78,8 +78,8 @@ class CandidateBuildTests(unittest.TestCase):
     def test_lab_marker_refused_before_candidate_sqlite_smoke(self):
         # A dedicated synthetic fixture binary is never a release candidate.
         info = {"filesystem_layout": 2, "version": VERSION, "commit": SOURCE,
-                "forward_baseline": "scoped-v2-schema9-unknown-forward-v1",
-                "state_schema": 9, "artifact_host_delivery": True}
+                "forward_baseline": "scoped-v2-schema10-endpoint-forward-v1",
+                "state_schema": 10, "artifact_host_delivery": True}
         for marker in (True, False, 1, "true"):
             with self.subTest(marker=marker), TemporaryDirectory() as temp:
                 binary = Path(temp)/"fixture"

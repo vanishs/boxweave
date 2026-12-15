@@ -150,8 +150,9 @@ def main(project, source, first, candidate, target_sha):
             udp = "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('0.0.0.0',18081))\nwhile True:\n d,a=s.recvfrom(128);s.sendto(d,a)"
             launch = "import subprocess,sys;subprocess.Popen([sys.executable,'-c',"+repr(udp)+"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)"
             guest(c, a, launch, "p2-udp-server")
-            op(c, "port_forward_create", {"box_id": a, "protocol": "udp", "host_bind": "127.0.0.1",
-               "host_port": 18083, "guest_port": 18081}, "p2-udp-forward")
+            op(c, "endpoint_forward_create", {"box_id": a,
+               "endpoints": {"listen": {"type": "udp", "address": "127.0.0.1", "port": 18083},
+               "connect": {"type": "udp", "port": 18081}}}, "p2-udp-forward")
             deadline = time.monotonic()+15
             while True:
                 try:

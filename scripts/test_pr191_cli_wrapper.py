@@ -58,7 +58,7 @@ class CurrentInstallCLIContract(unittest.TestCase):
 
 class DoctorPostflightTests(unittest.TestCase):
     def incomplete(self, mode="UNVERIFIED", reason="LOCAL_MCP_UNAVAILABLE", foreign=0):
-        d = {"schema_version": 8, "ready": False, "diagnostic": {
+        d = {"schema_version": 10, "ready": False, "diagnostic": {
             "installation": {"mode": mode, "candidate": "SCOPED_V2", "manifest": "VERIFIED",
                              "installed_identity": "VERIFIED", "service_unit": "ACTIVE"},
             "database": {"state": "OBSERVED"}, "ledger": {"foreign_rows": foreign},

@@ -206,7 +206,7 @@ func main() {
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
 		"box_file_list": true, "box_file_read": true, "box_file_apply": true, "box_file_search": true, "box_file_transfer": true,
 		"box_peer_set": true, "box_activity_get": true,
-		"port_forward_list": true, "port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
+		"endpoint_forward_list": true, "endpoint_forward_create": true, "endpoint_forward_delete": true, "box_wait_ready": true,
 	}
 	verify(len(list.Tools) == len(known), "old SDK did not discover the current exact public MCP catalog")
 	for _, tool := range list.Tools {
