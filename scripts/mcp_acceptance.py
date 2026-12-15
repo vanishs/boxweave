@@ -117,6 +117,11 @@ def run_local(args, cases, root, *, supplied_token=None, expected_binary=None,
     lease = None
     try:
         payload_matrix = getattr(args, "endpoint_matrix", False)
+        revoke_ids = getattr(args, "revoke_forward", None) or []
+        if revoke_ids and (not payload_matrix or not getattr(args, 'fixture_handoff', None) or cases
+                           or len(revoke_ids) > 8 or len(set(revoke_ids)) != len(revoke_ids)
+                           or any(not re.fullmatch('[0-9a-f]{32}', fid) for fid in revoke_ids)):
+            raise ValueError('explicit prior revoke requires standalone matrix and existing handoff')
         mutate = payload_matrix or any(c["id"] not in READONLY_CASES for c in cases)
         count = fixture_count(cases) or (1 if payload_matrix and not cases else 0)
         if not cases and not payload_matrix:
@@ -209,7 +214,8 @@ def run_local(args, cases, root, *, supplied_token=None, expected_binary=None,
                              head=baseline["commit"], status_check=verify, native_empty=native_empty,
                              evidence_kind=evidence_kind, progress=lambda name: print("MCP stage: " + name, file=sys.stderr, flush=True),
                              **({"borrowed_ids": borrowed_ids} if borrowed_ids is not None else {}),
-                             **({"payload_matrix": True} if payload_matrix else {}))
+                             **({"payload_matrix": True} if payload_matrix else {}),
+                             **({"revoke_ids": revoke_ids} if revoke_ids else {}))
             index["verdict"] = result["verdict"]
             index["stages"] = result["stages"]
             index["suite_index"] = "suite/index.json"
@@ -256,6 +262,7 @@ def main(argv=None):
                           help="create named disposable fixtures, run selected cases and retain them")
     p.add_argument("--ack-disposable", action="store_true", help="confirm custom fixture use")
     p.add_argument("--endpoint-matrix", action="store_true", help="verify local installed endpoint payloads and FD, optionally with selected cases")
+    p.add_argument('--revoke-forward', action='append', default=[], help='explicit confirmed Unix Forward to revoke before standalone matrix; repeat for all existing listeners')
     creds = p.add_mutually_exclusive_group()
     creds.add_argument("--token-file", type=Path)
     creds.add_argument("--token-env")
@@ -268,7 +275,7 @@ def main(argv=None):
         if args.compact and not args.inspect_run:
             raise ValueError("compact requires offline inspection")
         if args.inspect_run or args.plan:
-            if args.output_dir or args.token_file or args.token_env or args.expected_head or args.url != ENDPOINT or custom or args.endpoint_matrix:
+            if args.output_dir or args.token_file or args.token_env or args.expected_head or args.url != ENDPOINT or custom or args.endpoint_matrix or args.revoke_forward:
                 raise ValueError("offline selection does not accept live options")
             if args.inspect_run:
                 if args.case or args.tag or not args.inspect_run.is_dir():

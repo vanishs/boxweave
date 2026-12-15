@@ -71,7 +71,7 @@ class WorkflowTests(unittest.TestCase):
             args = argparse.Namespace(profile="affected",token_file=None,token_env=None,
                       url=ENDPOINT,expected_head=HEAD,ack_disposable=True,
                       fixture_request=[],fixture_handoff=root/"handoff"/"fixture-handoff.json",
-                      endpoint_matrix=True)
+                      endpoint_matrix=True,revoke_forward=['a'*32,'b'*32])
             with patch("mcp_acceptance.LoopbackMCP") as conn, \
                  patch("mcp_acceptance.Path.read_bytes",return_value=b"test"), \
                  patch("hashlib.sha256",return_value=Mock(hexdigest=lambda:"b"*64)), \
@@ -84,16 +84,18 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(run.call_args.args[1],[])
                 self.assertEqual(run.call_args.kwargs["borrowed_ids"],[BOX])
                 self.assertIs(run.call_args.kwargs["payload_matrix"],True)
+                self.assertEqual(run.call_args.kwargs['revoke_ids'],['a'*32,'b'*32])
             with patch("mcp_suite_ci.run_many",return_value={
                     "verdict":"PASS","elapsed_seconds":0,"tool_calls":1}) as stages, \
                  patch("mcp_endpoint_matrix.run_matrix",return_value={
                     "verdict":"PASS","elapsed_seconds":0,"tool_calls":18}) as matrix:
                 result=execute(client,[],root/"suite",profile="affected",head=HEAD,
-                    status_check=lambda _:None,borrowed_ids=[BOX],payload_matrix=True)
+                    status_check=lambda _:None,borrowed_ids=[BOX],payload_matrix=True,revoke_ids=['a'*32,'b'*32])
                 self.assertEqual(result["verdict"],"PASS")
                 self.assertEqual([s["id"] for s in result["stages"]],["setup","payload"])
                 stages.assert_called_once()
                 self.assertEqual(matrix.call_args.args[1],BOX)
+                self.assertEqual(matrix.call_args.kwargs['revoke_ids'],['a'*32,'b'*32])
                 self.assertEqual(handoff["fixtures"][0]["box_id"],BOX)
 
     def test_bob_delegates_same_cli(self):
@@ -101,11 +103,13 @@ class WorkflowTests(unittest.TestCase):
         with patch("mcp_acceptance.main",return_value=7) as acceptance:
             result=main(["fixture-acceptance","--args-file","fixture.json",
                          "--case","exec-idempotency","--commit",HEAD,"--output-dir","report",
-                         "--token-env","AUTHORIZED_TEST","--ack-disposable","--endpoint-matrix"])
+                         "--token-env","AUTHORIZED_TEST","--ack-disposable","--endpoint-matrix",
+                         "--revoke-forward","a"*32])
             self.assertEqual(result,7)
             argv=acceptance.call_args.args[0]
             self.assertIn("--fixture-request",argv)
             self.assertIn("--endpoint-matrix",argv)
+            self.assertIn('--revoke-forward',argv)
             self.assertIn("AUTHORIZED_TEST",argv)
 
 

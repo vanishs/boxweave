@@ -52,8 +52,8 @@ class PayloadTests(unittest.TestCase):
             probe("unix", "/tmp/no-test", datagrams=True)
 
     def test_matrix_retains_failed_case_and_revokes_success(self):
-        for failed in (False, True):
-            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as d:
+        for failed, prior in ((False,False),(True,False),(False,True),(True,True)):
+            with self.subTest(failed=failed,prior=prior), tempfile.TemporaryDirectory() as d:
                 root = Path(d) / "payload"
                 client = Mock()
                 client.allow_mutations = True
@@ -61,6 +61,12 @@ class PayloadTests(unittest.TestCase):
                 calls, forwards = [], []
                 guest_endpoints = None
                 box = "11111111-1111-4111-8111-111111111111"
+                existing = ['a'*32,'b'*32] if prior else []
+                for fid in existing:
+                    forwards.append({'forward_id':fid,'operation_id':fid,'box_id':box,'incarnation':box,
+                                     'state':'CONFIRMED','native_verified':True,
+                                     'endpoints':{'listen':{'type':'unix','path':'/var/lib/boxweave/endpoints/'+fid+'.sock'},
+                                                  'connect':{'type':'unix','path':'@test'}}})
 
                 def runner(cases, _client, *, inputs, output_dir, evidence_kind):
                     nonlocal guest_endpoints
@@ -84,7 +90,7 @@ class PayloadTests(unittest.TestCase):
                                          "endpoints":{"listen":listen,"connect":connect}})
                     elif tool == "endpoint_forward_delete":
                         self.assertEqual(args["forward_id"],forwards[0]["forward_id"])
-                        forwards.clear()
+                        forwards.pop(0)
                     output_dir.mkdir()
                     (output_dir / (cases[0]["id"]+".json")).write_text(json.dumps(
                         {"records":[{"receipt":{"operation_id":oid}}]}))
@@ -104,15 +110,35 @@ class PayloadTests(unittest.TestCase):
                      patch("mcp_endpoint_matrix.os.path.lexists",return_value=False), \
                      patch("mcp_endpoint_matrix.probe",side_effect=ValueError("bad payload") if failed else None,
                            return_value={"payload":"PASS","fd":False,"datagrams":False}) as payload:
-                    result = run_matrix(client,box,root,check=lambda _:None,evidence_kind="SYNTHETIC")
+                    result = run_matrix(client,box,root,check=lambda _:None,evidence_kind="SYNTHETIC",revoke_ids=existing)
                 self.assertEqual(result["verdict"],"ERROR" if failed else "PASS")
                 self.assertEqual(calls.count("endpoint_forward_create"),1 if failed else len(PAIRS))
-                self.assertEqual(calls.count("endpoint_forward_delete"),0 if failed else len(PAIRS))
+                self.assertEqual(calls.count("endpoint_forward_delete"),len(existing)+(0 if failed else len(PAIRS)))
                 self.assertEqual(calls.count("box_exec"),1 if failed else 2)
                 self.assertEqual(payload.call_count,1 if failed else len(PAIRS))
                 self.assertEqual(bool(forwards),failed)
                 self.assertTrue((root/"index.json").exists())
-                self.assertEqual(len(list(root.glob('*-revoked.json'))),0 if failed else len(PAIRS))
+                self.assertEqual(len(list(root.glob('*-revoked.json'))),len(existing)+(0 if failed else len(PAIRS)))
+                self.assertEqual([v['forward_id'] for v in result['prior_revocations']],existing)
+
+    def test_prior_revoke_rejects_unreviewed_or_unverified_set_before_mutation(self):
+        box = "11111111-1111-4111-8111-111111111111"
+        fid = "a"*32
+        row = {"forward_id":fid,"operation_id":fid,"box_id":box,"incarnation":box,
+               "state":"CONFIRMED","native_verified":True,
+               "endpoints":{"listen":{"type":"unix","path":"/var/lib/boxweave/endpoints/"+fid+".sock"},
+                            "connect":{"type":"unix","path":"@test"}}}
+        for ids, value in (([],row),([fid],dict(row,native_verified=False)),
+                           ([fid],dict(row,operation_id="b"*32)),([fid],dict(row,box_id="foreign"))):
+            with tempfile.TemporaryDirectory() as d:
+                client=Mock()
+                client.allow_mutations=True
+                client.call.return_value.structured={"forwards":[value]}
+                with patch("mcp_endpoint_matrix.run_many") as run:
+                    report=run_matrix(client,box,Path(d)/"report",check=lambda _:None,
+                                      evidence_kind="SYNTHETIC",revoke_ids=ids)
+                self.assertEqual(report["verdict"],"ERROR")
+                run.assert_not_called()
 
 
 if __name__=="__main__":

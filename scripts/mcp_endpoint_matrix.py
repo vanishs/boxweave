@@ -75,11 +75,15 @@ def free_port(kind):
         return s.getsockname()[1]
 
 
-def run_matrix(client, box_id, root, *, check, evidence_kind):
+def run_matrix(client, box_id, root, *, check, evidence_kind, revoke_ids=()):
     from mcp_suite_ci import mutation
 
     if getattr(client, "allow_mutations", False) is not True:
         raise ValueError("explicit authorized mutation client required")
+    if (not isinstance(revoke_ids, (tuple, list)) or len(revoke_ids) > 8
+            or any(not isinstance(fid, str) or not re.fullmatch('[0-9a-f]{32}', fid) for fid in revoke_ids)
+            or len(set(revoke_ids)) != len(revoke_ids)):
+        raise ValueError('bounded distinct exact Forward IDs required')
     root.mkdir(mode=0o700, exist_ok=False)
     tag = "bw-accept-" + uuid.uuid4().hex[:16]
     guest_root = "/run/" + tag
@@ -87,7 +91,7 @@ def run_matrix(client, box_id, root, *, check, evidence_kind):
     report = {"schema_version": 1, "verdict": "ERROR", "box_id": box_id,
               "evidence_kind": evidence_kind, "test_unit": tag,
               "payload_sha256": hashlib.sha256(PAYLOAD.read_bytes()).hexdigest(),
-              "tool_calls": 0, "stages": [], "payloads": []}
+              "tool_calls": 0, "stages": [], "payloads": [], "prior_revocations": []}
 
     def one(name, tool, args, guest=False):
         step = mutation(name, tool, args)
@@ -119,7 +123,40 @@ def run_matrix(client, box_id, root, *, check, evidence_kind):
 
     try:
         check(client.host_status())
-        require(not listing(), "matrix requires no existing fixture forwards")
+        initial = listing()
+        require({r["forward_id"] for r in initial} == set(revoke_ids)
+                and len(initial) == len(revoke_ids), "matrix requires empty or explicitly listed fixture forwards")
+        # Review the whole set before revoking any. This is normal Delete of
+        # confirmed, owned Unix listeners, not stale-socket/UNKNOWN recovery.
+        pending = {}
+        for row in initial:
+            fid = row["forward_id"]
+            require(row.get("box_id") == box_id and row.get("incarnation") == box_id
+                    and row.get("state") == "CONFIRMED" and row.get("native_verified") is True
+                    and row.get("operation_id") == fid
+                    and row["endpoints"]["listen"] == {"type":"unix","path":MANAGED+fid+".sock"},
+                    "prior Forward is not an exact confirmed managed Unix listener")
+            identity = socket_identity(MANAGED+fid+".sock")
+            require(identity["mode"] == 0o660, "unexpected prior socket mode")
+            pending[fid] = (row, identity)
+        exclusive_json(root / "prior-forward-review.json",
+                       {"forwards": [{"claim": r, "socket": s} for r,s in pending.values()]})
+        for i, fid in enumerate(revoke_ids):
+            row, identity = pending[fid]
+            path = MANAGED+fid+".sock"
+            check(client.host_status())
+            require({r["forward_id"]:r for r in listing()} ==
+                    {k:v[0] for k,v in pending.items()}, "prior Forward inventory changed")
+            require(socket_identity(path) == identity, "prior socket identity changed")
+            oid = one("prior-"+str(i)+"-delete", "endpoint_forward_delete", {"forward_id":fid})
+            del pending[fid]
+            require({r["forward_id"]:r for r in listing()} ==
+                    {k:v[0] for k,v in pending.items()}, "unexpected inventory after prior revoke")
+            require(not os.path.lexists(path), "prior listener remains")
+            entry = {"forward_id":fid, "original":oid, "socket":identity, "revoked":True}
+            exclusive_json(root / ("prior-"+str(i)+"-revoked.json"), entry)
+            report["prior_revocations"].append(entry)
+        require(not listing(), "matrix requires no remaining fixture forwards")
         source = PAYLOAD.read_text(encoding="utf-8")
         oid = one("guest-setup", "box_exec",
                   {"box_id": box_id, "argv": ["python3", "-B", "-c", SETUP, guest_root, tag, source],

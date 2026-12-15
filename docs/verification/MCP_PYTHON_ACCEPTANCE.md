@@ -139,7 +139,14 @@ cross-layer credential transfer is introduced.
 Add `--endpoint-matrix` to the explicit custom fixture workflow to run
 the actual local Host payload stage after the selected portable cases.
 Omit `--case` and `--tag` to run the matrix alone with exactly one
-fixture; this does not select the default affected suite.
+fixture; this does not select the default affected suite. For a borrowed
+fixture with existing confirmed Unix forwards, explicitly list **every**
+original Forward ID with repeatable `--revoke-forward ID` (maximum eight).
+The standalone matrix checks the entire set, original identity and
+managed listener identity before ordinary Delete, records each revoke,
+and requires an empty inventory before starting its own guest workload.
+A mismatched, pending, or unverified claim blocks the workflow without
+attempting repair. No guessed IDs, automatic adoption or stale cleanup.
 This opt-in specialist requires the default local MCP endpoint, matching
 installed binary SHA256, a running disposable fixture with no existing
 Forward, guest Python 3/systemd, and permission to access the managed

@@ -154,6 +154,7 @@ def main(argv=None):
     p.add_argument("--case",action="append",default=[])
     p.add_argument("--tag",action="append",default=[])
     p.add_argument("--endpoint-matrix",action="store_true")
+    p.add_argument('--revoke-forward',action='append',default=[])
     p.add_argument("--commit",required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--url",default="http://127.0.0.1:18650/mcp")
@@ -192,6 +193,8 @@ def main(argv=None):
                 argv.extend(["--tag",tag])
             if a.endpoint_matrix:
                 argv.append("--endpoint-matrix")
+            for fid in a.revoke_forward:
+                argv.extend(['--revoke-forward',fid])
             if a.fixture_handoff:
                 argv.extend(["--fixture-handoff",str(a.fixture_handoff)])
             else:

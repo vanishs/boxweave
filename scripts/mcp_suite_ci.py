@@ -140,7 +140,7 @@ def write_index(root, index):
 
 def execute(client, cases, root, *, profile, head, binary=None, native_empty=None,
             status_check=None, evidence_kind="INSTALLED_HOSTED_MCP", progress=None,
-            borrowed_ids=None, payload_matrix=False):
+            borrowed_ids=None, payload_matrix=False, revoke_ids=()):
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
     index = {"schema_version": 1, "profile": profile, "source_commit": head,
              "evidence_kind": evidence_kind, "verdict": "ERROR",
@@ -161,6 +161,8 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
         return result["verdict"]
 
     try:
+        if revoke_ids and (not payload_matrix or cases or not borrowed_ids or len(borrowed_ids) != 1):
+            raise ValueError('prior revoke requires standalone matrix and one verified fixture')
         if not cases and not payload_matrix:
             raise ValueError("no selected acceptance cases")
         if payload_matrix and (borrowed_ids is None or not borrowed_ids or native_empty is not None):
@@ -205,7 +207,8 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
                 progress("payload")
             index["stages"].append({"id": "payload", "verdict": "RUNNING"})
             payload = run_matrix(client, ids[0], root / "payload", check=check,
-                                 evidence_kind=evidence_kind)
+                                 evidence_kind=evidence_kind,
+                                 **({'revoke_ids': revoke_ids} if revoke_ids else {}))
             index["stages"][-1].update(verdict=payload["verdict"],
                                       elapsed_seconds=payload["elapsed_seconds"],
                                       tool_calls=payload["tool_calls"])
