@@ -181,3 +181,29 @@ func TestEndpointCompetingNativeListener(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEndpointDispatchRequiresOriginalObservation(t *testing.T) {
+	dir := hostlayout.EndpointIdentity{Device: 1, Inode: 2}
+	before := hostlayout.EndpointObservation{Directory: dir}
+	present := before
+	present.Present = true
+	present.Socket = hostlayout.EndpointIdentity{Device: 1, Inode: 3, ChangeSec: 4}
+	if err := compareEndpointDispatch(before, before, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := compareEndpointDispatch(present, present, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range []struct {
+		recorded, current hostlayout.EndpointObservation
+		create            bool
+	}{
+		{before, present, true}, {present, before, false}, {before, before, false},
+		{present, hostlayout.EndpointObservation{Directory: dir, Present: true, Socket: hostlayout.EndpointIdentity{Device: 1, Inode: 9}}, false},
+		{before, hostlayout.EndpointObservation{Directory: hostlayout.EndpointIdentity{Device: 1, Inode: 99}}, true},
+	} {
+		if err := compareEndpointDispatch(pair.recorded, pair.current, pair.create); !errors.Is(err, ErrEndpointPathUnverified) {
+			t.Fatal("invalid original evidence accepted", pair, err)
+		}
+	}
+}

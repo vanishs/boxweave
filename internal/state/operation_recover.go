@@ -138,6 +138,7 @@ type RecoveryProof struct {
 	Exit                                      *int
 	StdoutPath, StderrPath                    string
 	Forward                                   ForwardClaim
+	EndpointTerminal                          EndpointTerminalProof
 	Peer                                      RootPeerResult
 	ScopedPeer                                ScopedPeerRootReceipt
 	ScopedLifecycle                           ScopedLifecycleRecoveryProof

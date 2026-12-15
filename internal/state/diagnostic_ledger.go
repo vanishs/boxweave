@@ -100,6 +100,7 @@ type DiagnosticOAuth struct {
 	Enabled            bool `json:"enabled"`
 }
 type DiagnosticForward struct {
+	SocketEvidence                                      EndpointSocketEvidence
 	Endpoints                                           endpoint.Pair
 	ID, UUID, Incarnation, Name, Device, Protocol, Bind string
 	HostPort, GuestPort                                 int
@@ -392,7 +393,7 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 	if e = tx.QueryRowContext(ctx, "SELECT coalesce(sum(state='CONFIRMED'),0),coalesce(sum(state IN ('PENDING','UNKNOWN')),0) FROM forward_claims WHERE project=?", project).Scan(&out.ForwardConfirmed, &out.ForwardUnresolved); e != nil {
 		return out, e
 	}
-	rows, e = tx.QueryContext(ctx, `SELECT f.forward_id,f.box_uuid,f.incarnation,coalesce(b.name,''),f.native_device,f.listen_type,f.listen_address,f.listen_port,f.listen_path,f.connect_type,f.connect_address,f.connect_port,f.connect_path
+	rows, e = tx.QueryContext(ctx, `SELECT f.forward_id,f.box_uuid,f.incarnation,coalesce(b.name,''),f.native_device,f.listen_type,f.listen_address,f.listen_port,f.listen_path,f.connect_type,f.connect_address,f.connect_port,f.connect_path,f.socket_before,f.socket_created,f.socket_delete_before,f.socket_deleted
  FROM forward_claims f LEFT JOIN owned_boxes b ON b.project=f.project AND b.uuid=f.box_uuid AND b.incarnation=f.incarnation AND b.state='OWNED'
  WHERE f.project=? AND f.state='CONFIRMED' ORDER BY f.forward_id LIMIT 51`, project)
 	if e != nil {
@@ -401,13 +402,16 @@ func readDiagnosticLedgerTx(ctx context.Context, tx *sql.Tx, project, mode, brid
 	for rows.Next() {
 		var f DiagnosticForward
 		l, c := &f.Endpoints.Listen, &f.Endpoints.Connect
-		if e = rows.Scan(&f.ID, &f.UUID, &f.Incarnation, &f.Name, &f.Device, &l.Type, &l.Address, &l.Port, &l.Path, &c.Type, &c.Address, &c.Port, &c.Path); e != nil {
+		var before, created, deleteBefore, deleted string
+		if e = rows.Scan(&f.ID, &f.UUID, &f.Incarnation, &f.Name, &f.Device, &l.Type, &l.Address, &l.Port, &l.Path, &c.Type, &c.Address, &c.Port, &c.Path, &before, &created, &deleteBefore, &deleted); e != nil {
 			break
 		}
-		if f.Endpoints.Validate(f.ID) != nil {
+		claim := ForwardClaim{Endpoints: f.Endpoints, ForwardID: f.ID, State: "CONFIRMED"}
+		if f.Endpoints.Validate(f.ID) != nil || decodeEndpointEvidence(&claim, before, created, deleteBefore, deleted) != nil {
 			e = ErrDiagnosticInvalid
 			break
 		}
+		f.SocketEvidence = claim.SocketEvidence
 		if f.Endpoints.SameNetworkKind() {
 			f.Protocol = string(l.Type)
 			f.Bind = l.Address

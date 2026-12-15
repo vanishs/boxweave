@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 )
@@ -21,7 +20,7 @@ func readRecoveryForward(ctx context.Context, q credentialRowQuery, t RecoveryTa
 	if e != nil {
 		return zero, false, e
 	}
-	if f.BoxID != t.UUID || f.Incarnation != t.Incarnation || f.State != "PENDING" || f.OperationID != t.ID || !validHexID(f.ForwardID) || f.NativeDevice != "bwpf-"+f.ForwardID[:16] || f.GuestIP != "127.0.0.1" || !validForwardCreate(ForwardCreateAdmission{Protocol: f.Protocol, HostBind: f.HostBind, HostPort: f.HostPort, GuestPort: f.GuestPort}) {
+	if f.BoxID != t.UUID || f.Incarnation != t.Incarnation || f.State != "PENDING" || f.OperationID != t.ID || !validHexID(f.ForwardID) || f.NativeDevice != "bwpf-"+f.ForwardID[:16] {
 		return zero, false, nil
 	}
 	var n int
@@ -52,20 +51,7 @@ func readRecoveryForward(ctx context.Context, q credentialRowQuery, t RecoveryTa
 			return zero, false, e
 		}
 	}
-	var in struct {
-		BoxID     string `json:"box_id"`
-		Protocol  string `json:"protocol"`
-		HostBind  string `json:"host_bind"`
-		HostPort  int    `json:"host_port"`
-		GuestPort int    `json:"guest_port"`
-		External  bool   `json:"confirm_external_exposure"`
-	}
-	if json.Unmarshal([]byte(createIntent), &in) != nil || in.BoxID != t.UUID || in.Protocol != f.Protocol || in.HostBind != f.HostBind || in.HostPort != f.HostPort || in.GuestPort != f.GuestPort {
-		return zero, false, nil
-	}
-	// Nonloopback listener was originally explicitly reviewed. The recovery
-	// additionally rechecks current host exposure allowlist for Create.
-	if f.HostBind != "127.0.0.1" && f.HostBind != "::1" && !in.External {
+	if !matchesForwardCreateIntent(createIntent, f) {
 		return zero, false, nil
 	}
 	return f, true, nil
@@ -198,7 +184,14 @@ func checkRecoveryForwardTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		return ErrResourceLocked
 	}
 	f := t.Forward
-	want := []string{"box:" + t.Name, "box:" + t.UUID, fmt.Sprintf("listener:%s:%s:%d", f.Protocol, f.HostBind, f.HostPort)}
+	key, e := f.Endpoints.ListenerKey(f.ForwardID)
+	if e != nil || !ValidEndpointTerminalProof(f, t.Action == "port_forward_create", p.EndpointTerminal) {
+		return ErrResourceLocked
+	}
+	if p.EndpointTerminal.NativeID != "" && p.EndpointTerminal.NativeID != t.NativeID {
+		return ErrResourceLocked
+	}
+	want := []string{"box:" + t.Name, "box:" + t.UUID, key}
 	if parent != "" {
 		want = append(want, deleteParentKey(parent))
 	}
@@ -212,5 +205,5 @@ func finishRecoveryForwardTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, 
 	if e := checkRecoveryForwardTx(ctx, tx, t, p, parent); e != nil {
 		return e
 	}
-	return finishVerifiedForwardTx(ctx, tx, t.ID, t.Action == "port_forward_create", "UNKNOWN", "RECOVERY_FORWARD_TERMINAL_NO_REPLAY")
+	return finishVerifiedForwardTx(ctx, tx, t.ID, t.Action == "port_forward_create", "UNKNOWN", "RECOVERY_FORWARD_TERMINAL_NO_REPLAY", p.EndpointTerminal)
 }

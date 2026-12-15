@@ -192,21 +192,12 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 		spec.Device = "bwpf-" + r.ID[:16]
 		var nativeID string
 		effect := func(ctx context.Context) (string, error) {
-			id, e := s.Native.UpdateOwnedForward(ctx, box.Name, box.UUID, spec, true)
+			id, e := s.dispatchForwardOriginal(ctx, r.ID, box, spec, true)
 			nativeID = id
 			return id, preflightNative(e)
 		}
 		verify := func(ctx context.Context) error {
-			if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-				return err
-			}
-			if err := s.Native.ObserveOwnedForward(ctx, box.Name, box.UUID, spec, true); err != nil {
-				return state.VerificationObservation{Reason: "VERIFY_FORWARD_POSTSTATE_UNVERIFIED", Cause: err}
-			}
-			if err := s.Store.FinalizeVerifiedForward(ctx, r.ID, true); err != nil {
-				return state.VerificationObservation{Reason: "VERIFY_FORWARD_FINAL_DURABILITY_UNVERIFIED", Cause: err}
-			}
-			return state.ErrVerifiedForwardCommitted
+			return s.verifyForwardOriginal(ctx, r.ID, nativeID, box, spec, true)
 		}
 		r, err = s.submitNative(r, effect, verify)
 		return &mcp.CallToolResult{}, r, err
@@ -284,21 +275,12 @@ func (s *Service) operateForwardDelete(ctx context.Context, req *mcp.CallToolReq
 	}
 	var nativeID string
 	effect := func(ctx context.Context) (string, error) {
-		id, e := s.Native.UpdateOwnedForward(ctx, box.Name, box.UUID, spec, false)
+		id, e := s.dispatchForwardOriginal(ctx, r.ID, box, spec, false)
 		nativeID = id
 		return id, preflightNative(e)
 	}
 	verify := func(ctx context.Context) error {
-		if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-			return err
-		}
-		if err := s.Native.ObserveOwnedForward(ctx, box.Name, box.UUID, spec, false); err != nil {
-			return state.VerificationObservation{Reason: "VERIFY_FORWARD_POSTSTATE_UNVERIFIED", Cause: err}
-		}
-		if err := s.Store.FinalizeVerifiedForward(ctx, r.ID, false); err != nil {
-			return state.VerificationObservation{Reason: "VERIFY_FORWARD_FINAL_DURABILITY_UNVERIFIED", Cause: err}
-		}
-		return state.ErrVerifiedForwardCommitted
+		return s.verifyForwardOriginal(ctx, r.ID, nativeID, box, spec, false)
 	}
 	r, err = s.submitNative(r, effect, verify)
 	return &mcp.CallToolResult{}, r, err

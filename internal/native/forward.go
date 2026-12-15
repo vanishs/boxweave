@@ -183,21 +183,49 @@ func rejectCompetingUnixListener(instances []api.Instance, listen string) error 
 // ETag update and an independent caller-side native terminal + postread are
 // mandatory; any ambiguous Incus error remains UNKNOWN at the Worker boundary.
 func (r Reader) UpdateOwnedForward(ctx context.Context, name, uuid string, f ForwardSpec, create bool) (string, error) {
+	return r.updateOwnedForward(ctx, name, uuid, f, create, nil)
+}
+
+// UpdateOwnedEndpointForward is used only after the controller has bound
+// the pre-dispatch observation to the original durable Operation. This
+// method does not accept a pathname or remove a residual socket.
+func (r Reader) UpdateOwnedEndpointForward(ctx context.Context, name, uuid string, f ForwardSpec, create bool, recorded hostlayout.EndpointObservation) (string, error) {
+	return r.updateOwnedForward(ctx, name, uuid, f, create, &recorded)
+}
+
+func compareEndpointDispatch(recorded, current hostlayout.EndpointObservation, create bool) error {
+	if !recorded.SameDirectory(current) || recorded.Present == create || current.Present == create {
+		return ErrEndpointPathUnverified
+	}
+	if create {
+		if recorded.RequireAbsent() != nil || current.RequireAbsent() != nil ||
+			recorded.Socket != (hostlayout.EndpointIdentity{}) || current.Socket != (hostlayout.EndpointIdentity{}) {
+			return ErrEndpointPathUnverified
+		}
+	} else if recorded.Socket.Inode == 0 || recorded.Socket != current.Socket {
+		return ErrEndpointPathUnverified
+	}
+	return nil
+}
+
+func (r Reader) updateOwnedForward(ctx context.Context, name, uuid string, f ForwardSpec, create bool, recorded *hostlayout.EndpointObservation) (string, error) {
 	p, err := f.endpointPair()
 	if err != nil {
 		return "", err
 	}
-	var initial hostlayout.EndpointObservation
 	if p.Listen.Type == endpoint.Unix {
-		// Deletion and cleanup require the original durable inode and
-		// native terminal evidence (P4); never unlink based on shape.
-		if !create {
+		if recorded == nil {
 			return "", ErrEndpointEvidenceRequired
 		}
-		initial, err = authorizeUnixForwardCreate(f)
-		if err != nil {
-			return "", err
+		initial, e := f.ObserveEndpointSocket()
+		if e != nil {
+			return "", ErrEndpointPathUnverified
 		}
+		if e = compareEndpointDispatch(*recorded, initial, create); e != nil {
+			return "", e
+		}
+	} else if recorded != nil {
+		return "", ErrNativeUnsupported
 	}
 	if create {
 		if err := r.AuthorizeForwardCreate(f); err != nil {
@@ -239,15 +267,32 @@ func (r Reader) UpdateOwnedForward(ctx context.Context, name, uuid string, f For
 		if e != nil {
 			return "", ErrEndpointPathUnverified
 		}
-		if e = rejectCompetingUnixListener(all, nativeEndpoint(p.Listen)); e != nil {
-			return "", e
+		if create {
+			if e = rejectCompetingUnixListener(all, nativeEndpoint(p.Listen)); e != nil {
+				return "", e
+			}
+		} else {
+			// Ignore only the exact owned local and expanded device being
+			// removed, not other devices on the same or a foreign Box.
+			for _, instance := range all {
+				for _, devices := range []api.DevicesMap{instance.Devices, instance.ExpandedDevices} {
+					for key, d := range devices {
+						if instance.Name == name && instance.Config["volatile.uuid"] == uuid && key == f.Device && exactForwardDevice(d, f) {
+							continue
+						}
+						if d["type"] == "proxy" && d["bind"] != "instance" && d["listen"] == nativeEndpoint(p.Listen) {
+							return "", ErrEndpointPathOccupied
+						}
+					}
+				}
+			}
 		}
-		latest, e := authorizeUnixForwardCreate(f)
+		latest, e := f.ObserveEndpointSocket()
 		if e != nil {
-			return "", e
-		}
-		if !initial.SameDirectory(latest) {
 			return "", ErrEndpointPathUnverified
+		}
+		if e = compareEndpointDispatch(*recorded, latest, create); e != nil {
+			return "", e
 		}
 	}
 	put := inst.InstancePut
@@ -271,6 +316,11 @@ func (f ForwardSpec) ObserveEndpointSocket() (hostlayout.EndpointObservation, er
 		return hostlayout.EndpointObservation{}, ErrNativeUnsupported
 	}
 	return hostlayout.InspectEndpointListener(f.unixOwner, f.ForwardID)
+}
+
+// ObserveForwardSocket is the read-only recovery observer seam.
+func (r Reader) ObserveForwardSocket(f ForwardSpec) (hostlayout.EndpointObservation, error) {
+	return f.ObserveEndpointSocket()
 }
 
 // ObserveOwnedForward is a read-only postcondition, not proof of listener

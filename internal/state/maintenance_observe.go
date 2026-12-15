@@ -78,11 +78,12 @@ type MaintenancePeer struct {
 	Original          string `json:"original,omitempty"`
 }
 type MaintenanceForward struct {
-	Endpoints endpoint.Pair `json:"-"`
-	Protocol  string        `json:"-"`
-	Bind      string        `json:"-"`
-	HostPort  int           `json:"-"`
-	GuestPort int           `json:"-"`
+	SocketEvidence EndpointSocketEvidence `json:"-"`
+	Endpoints      endpoint.Pair          `json:"-"`
+	Protocol       string                 `json:"-"`
+	Bind           string                 `json:"-"`
+	HostPort       int                    `json:"-"`
+	GuestPort      int                    `json:"-"`
 
 	ID          string `json:"id"`
 	Box         string `json:"box"`
@@ -388,7 +389,7 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
 			break
 		}
 		v := MaintenanceForward{ID: claim.ForwardID, Box: claim.BoxID, Incarnation: claim.Incarnation, Device: claim.NativeDevice, State: claim.State, Original: claim.OperationID,
-			Endpoints: claim.Endpoints, Protocol: claim.Protocol, Bind: claim.HostBind, HostPort: claim.HostPort, GuestPort: claim.GuestPort}
+			SocketEvidence: claim.SocketEvidence, Endpoints: claim.Endpoints, Protocol: claim.Protocol, Bind: claim.HostBind, HostPort: claim.HostPort, GuestPort: claim.GuestPort}
 		if !validHexID(v.ID) || !validActivityBoxID(v.Box) || !validActivityBoxID(v.Incarnation) || !auditName(v.Device) || v.Original != "" && !validHexID(v.Original) {
 			e = ErrDiagnosticInvalid
 			break
@@ -496,7 +497,7 @@ func maintenanceHistoryWitnessForReview(ctx context.Context, tx *sql.Tx, project
 func (o MaintenanceLedger) ObservationDigest() string {
 	endpointInputs := make([][]any, 0, len(o.Forwards))
 	for _, f := range o.Forwards {
-		endpointInputs = append(endpointInputs, []any{f.ID, f.Protocol, f.Bind, f.HostPort, f.GuestPort})
+		endpointInputs = append(endpointInputs, []any{f.ID, f.Endpoints, f.SocketEvidence})
 	}
 	raw, _ := json.Marshal(struct {
 		Ledger    MaintenanceLedger

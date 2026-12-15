@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -236,7 +235,11 @@ func (s *Store) NextDeleteChild(ctx context.Context, parent string, needStop boo
 		out.Forward = f
 		a.Action = "port_forward_delete"
 		a.ForwardDeleteID = f.ForwardID
-		a.ResourceKeys = []string{"box:" + p.UUID, fmt.Sprintf("listener:%s:%s:%d", f.Protocol, f.HostBind, f.HostPort)}
+		key, err := f.Endpoints.ListenerKey(f.ForwardID)
+		if err != nil {
+			return out, ErrInvalid
+		}
+		a.ResourceKeys = []string{"box:" + p.UUID, key}
 		a.SafeIntent, _ = json.Marshal(struct {
 			ForwardID string `json:"forward_id"`
 		}{f.ForwardID})

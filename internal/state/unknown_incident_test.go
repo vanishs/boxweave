@@ -48,9 +48,9 @@ func mustUnknownTest(t *testing.T, e error) {
 	}
 }
 
-func TestUnknownV9HistoricalPreservationAndSystemWriters(t *testing.T) {
+func TestUnknownCurrentReplayAndSystemWriters(t *testing.T) {
 	ctx := t.Context()
-	s, first, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
+	s, first, token := n3ScopedOwnedFixture(t)
 	a := unknownPowerAdmission(first, token, "unknown-v9-historical-original")
 	old, e := s.AdmitScoped(ctx, a)
 	mustUnknownTest(t, e)
@@ -58,19 +58,18 @@ func TestUnknownV9HistoricalPreservationAndSystemWriters(t *testing.T) {
 	mustUnknownTest(t, s.Unknown(ctx, old.ID, "DISPATCHING", "NO_NATIVE_OPERATION_RECEIPT"))
 	before, _, e := s.ReadReviewedRecoveryEvidence(ctx, first.Project, old.ID, "SCOPED_V2")
 	mustUnknownTest(t, e)
-	migrateUnknownFixture(t, s)
 	after, _, e := s.ReadReviewedRecoveryEvidence(ctx, first.Project, old.ID, "SCOPED_V2")
 	mustUnknownTest(t, e)
-	if before.Digest != after.Digest || after.Incident.Source != unknownSourceLegacy || after.Incident.Synthetic != nil {
-		t.Fatal("legacy original changed")
+	if before.Digest != after.Digest || after.Incident.Source != unknownSourceSystem || after.Incident.Synthetic == nil || *after.Incident.Synthetic {
+		t.Fatal("current original changed")
 	}
 	replay, e := s.AdmitScoped(ctx, a)
 	mustUnknownTest(t, e)
 	if !replay.Duplicate || replay.ID != old.ID || replay.State != "UNKNOWN" || replay.TrackingID != old.TrackingID {
 		t.Fatal(replay)
 	}
-	if route, e := planSchemaMigration(9, 8); e != nil || len(route) != 1 {
-		t.Fatal("explicit registered downgrade route unavailable", e)
+	if route, e := planSchemaMigration(10, 9); e == nil {
+		t.Fatal("pre-baseline downgrade accepted", route)
 	}
 	second, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000002")
 	mustUnknownTest(t, e)
@@ -110,13 +109,17 @@ func TestUnknownV9HistoricalPreservationAndSystemWriters(t *testing.T) {
 	}
 }
 
-func TestUnknownV9SyntheticClosureAndIntegrity(t *testing.T) {
+func TestUnknownCurrentSyntheticClosureAndIntegrity(t *testing.T) {
 	for _, mode := range []string{"cli", "dev", "missing-witness", "changed-native", "changed-ledger", "missing-audit", "missing-event", "commit-cut", "invalid-reason", "wrong-fixture", "revoked", "v8-refusal"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			s, box, token := n3ScopedOwnedFixtureWithStore(t, newHistoricalSchema8Store(t))
-			if mode != "v8-refusal" {
-				migrateUnknownFixture(t, s)
+			s, box, token := n3ScopedOwnedFixture(t)
+			if mode == "v8-refusal" {
+				// Exact old store refusal is independently covered by
+				// TestEndpointExactHistoricalRefusal. Exercise missing
+				// current provenance contract without legacy operational SQL.
+				_, e := s.db.Exec("UPDATE schema_version SET version=8")
+				mustUnknownTest(t, e)
 			}
 			a := unknownPowerAdmission(box, token, "unknown-v9-synthetic-original")
 			permit := unknownSourceFixturePermit(t, s, a)

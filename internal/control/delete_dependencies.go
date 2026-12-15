@@ -136,20 +136,11 @@ func (s *Service) executeDependentDeleteWithWitness(ctx context.Context, origina
 			spec := specForClaim(child.Forward)
 			var nativeID string
 			s.worker().Execute(id, func(c context.Context) (string, error) {
-				n, e := s.Native.UpdateOwnedForward(c, box.Name, box.UUID, spec, false)
+				n, e := s.dispatchForwardOriginal(c, id, box, spec, false)
 				nativeID = n
 				return n, preflightNative(e)
 			}, func(c context.Context) error {
-				if e := nativeDone(c, s.Native, nativeID); e != nil {
-					return e
-				}
-				if e := s.Native.ObserveOwnedForward(c, box.Name, box.UUID, spec, false); e != nil {
-					return e
-				}
-				if e := s.Store.FinalizeVerifiedForward(c, id, false); e != nil {
-					return e
-				}
-				return state.ErrVerifiedForwardCommitted
+				return s.verifyForwardOriginal(c, id, nativeID, box, spec, false)
 			})
 		case "box_peer_set":
 			if e := s.worker().ExecuteScopedPeerOriginal(id, install.NativeScopedPeerCall); e != nil {
