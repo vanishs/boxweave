@@ -2361,7 +2361,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Clone a stopped Box root or owned snapshot into a fresh Box with independent identity, network and resource defaults. No attached Volumes, snapshots, metadata or grants inherited; supply metadata explicitly. Guest files and credentials are copied unchanged. Private intermediate Image retained under original Operation; internet defaults false. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Clone a stopped Box root or owned snapshot into a fresh Box with independent identity, network and resource defaults. No attached Volumes, snapshots, metadata, Peer grants or endpoint forwards inherited; supply metadata explicitly. Guest files and credentials are copied unchanged. Private intermediate Image retained under original Operation; internet defaults false. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3336,7 +3336,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Delete a Box. With confirmed Forward/Peer dependencies the original reserves the Project and serially cleans linked child Operations before stop/delete; confirmed Scoped Peer directions are cleaned automatically. With no dependencies the Box must already be STOPPED. Unknown/foreign dependencies refuse. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Delete an owned Box. With confirmed endpoint forwards or Peer dependencies, the original reserves the Project and cleans them through linked child Operations before stop/delete. With no dependencies the Box must already be STOPPED. Unknown or foreign dependencies refuse; independent Volume data is retained. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7447,7 +7447,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Import a sealed instance_backup, unified gzip/zstd Image or verified native split Image into a new Box via a private root-only Image. Old config, metadata, native devices, snapshots, grants and independent Volume data are not imported; supply metadata explicitly. Guest root contents may include credentials. New resource/network defaults; internet defaults false. Intermediate Image retained under original Operation. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Import a sealed instance_backup, unified gzip/zstd Image or verified native split Image into a new Box via a private root-only Image. Old config, metadata, native devices, snapshots, Peer grants, endpoint forwards and independent Volume data are not imported; supply metadata explicitly. Guest root contents may include credentials. New resource/network defaults; internet defaults false. Intermediate Image retained under original Operation. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10698,7 +10698,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Publish an owned Running/Ready Box service to the current Host through one non-NAT instance proxy. endpoints.listen and endpoints.connect independently select tcp, udp or unix (SOCK_STREAM). UDP listen requires UDP connect. Network addresses default to 127.0.0.1; network connect must be guest IPv4 loopback. Unix listen accepts only type; BW allocates a private Host pathname. Unix connect accepts a canonical absolute guest path or @abstract name. External IP listen requires confirm_external_exposure and Host policy; see host_status. Verified operation_get returns forward_id and resolved endpoints; list checks current identity, not reachability. No reverse or arbitrary Host path. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Publish an owned Running/Ready Box service to the current Host using one non-NAT instance proxy. Listen/connect independently select tcp, udp or unix (stream); UDP listen requires UDP connect. Network addresses default to 127.0.0.1; network connect is guest IPv4 loopback only. Unix listen accepts only type (managed Host path); Unix connect uses an absolute canonical guest path or @abstract name. External IP listen requires confirm_external_exposure and Host policy; see host_status. Verified operation_get returns forward_id and resolved endpoints. Verify live identity with endpoint_forward_list and reachability separately. No reverse or arbitrary Host path. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -11655,7 +11655,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List same-Project owned endpoint forwards (TCP/UDP/Unix stream), optionally by Box. Each row has independent listen/connect endpoints; a Unix listen path is Host-local and managed. native_verified is exact device and applicable socket identity observation, not connectivity. Page limit 1..50 (default 20).",
+      "description": "List owned endpoint forwards, optionally by Box. Rows report independent TCP/UDP/Unix stream listen/connect endpoints; Unix listen paths are managed and Host-local. native_verified proves observed exact device and applicable socket identity, not application reachability. Page limit 1..50 (default 20).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -13412,7 +13412,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Created IDs require verified success; historical IDs/output metadata do not prove live availability. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect read-only post-state or request Host review.",
+      "description": "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Successful creation receipts require verified effects; historical IDs/output metadata do not prove live availability. FAILED alone proves neither ownership nor absence. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect read-only post-state or request Host review.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -15538,7 +15538,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Inspect an exact authorized original (read-only) or reconcile with verified original native/journal/post-state proof. Scoped Create/Delete need original native ID and completed Root lifecycle journal; scoped Peer needs Root journal and policy proof; pinned lifecycle verifies NIC identity; Forward needs native success and dependency proof. Unsupported or incomplete effects remain UNKNOWN. Inspect unknown_incident and recovery_navigation; LOCAL_REVIEW_CONTAINED_UNKNOWN requires Host-local Doctor/Recover for contained power or metadata-only Update, not remote reconcile. Read-only *_plan modes: project_repair (operation_id empty), discard_create (exact abandoned Create), gc_release (original Exec stream/Actor/native observation). *_apply requires matching review_sha256 and its own key: repair only reviewed policy, discard explicitly abandons Create and may delete verified stopped quarantine, GC release frees only the reviewed claim despite uncertain original DELETE (never retries DELETE or infers expiry). project_repair_apply uses empty operation_id. Mutating modes admit separate recovery/review Operations, not completion; inspect/plan admit none. Repeat identical reviewed request after uncertainty to observe/settle, never replay native effects or blanket unlock. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Inspect an exact authorized original (read-only) or reconcile with verified original native/journal/post-state proof. Scoped Create/Delete need original native ID and completed Root lifecycle journal; scoped Peer needs Root journal and policy proof; pinned lifecycle verifies NIC identity; endpoint forwarding needs native success and dependency proof. An eligible failed-Start Create can settle FAILED with independently proved stopped ownership, never SUCCEEDED or native replay. FAILED alone is not ownership proof. Unsupported or incomplete effects remain UNKNOWN. Inspect unknown_incident and recovery_navigation; LOCAL_REVIEW_CONTAINED_UNKNOWN requires Host-local Doctor/Recover for contained power or metadata-only Update, not remote reconcile. Read-only *_plan modes: project_repair (operation_id empty), discard_create (exact abandoned Create), gc_release (original Exec stream/Actor/native observation). *_apply requires matching review_sha256 and its own key: repair only reviewed policy, discard explicitly abandons Create and may delete verified stopped quarantine, GC release frees only the reviewed claim despite uncertain original DELETE (never retries DELETE or infers expiry). project_repair_apply uses empty operation_id. Mutating modes admit separate recovery/review Operations, not completion; inspect/plan admit none. Repeat identical reviewed request after uncertainty to observe/settle, never replay native effects or blanket unlock. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

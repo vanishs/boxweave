@@ -61,7 +61,7 @@ func specForClaim(f state.ForwardClaim) native.ForwardSpec {
 func (s *Service) registerForwardTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "endpoint_forward_list",
-		Description: "List same-Project owned endpoint forwards (TCP/UDP/Unix stream), optionally by Box. Each row has independent listen/connect endpoints; a Unix listen path is Host-local and managed. native_verified is exact device and applicable socket identity observation, not connectivity. Page limit 1..50 (default 20).",
+		Description: "List owned endpoint forwards, optionally by Box. Rows report independent TCP/UDP/Unix stream listen/connect endpoints; Unix listen paths are managed and Host-local. native_verified proves observed exact device and applicable socket identity, not application reachability. Page limit 1..50 (default 20).",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in forwardListInput) (*mcp.CallToolResult, forwardListResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -130,7 +130,7 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "endpoint_forward_create",
-		Description: "Publish an owned Running/Ready Box service to the current Host through one non-NAT instance proxy. endpoints.listen and endpoints.connect independently select tcp, udp or unix (SOCK_STREAM). UDP listen requires UDP connect. Network addresses default to 127.0.0.1; network connect must be guest IPv4 loopback. Unix listen accepts only type; BW allocates a private Host pathname. Unix connect accepts a canonical absolute guest path or @abstract name. External IP listen requires confirm_external_exposure and Host policy; see host_status. Verified operation_get returns forward_id and resolved endpoints; list checks current identity, not reachability. No reverse or arbitrary Host path.",
+		Description: "Publish an owned Running/Ready Box service to the current Host using one non-NAT instance proxy. Listen/connect independently select tcp, udp or unix (stream); UDP listen requires UDP connect. Network addresses default to 127.0.0.1; network connect is guest IPv4 loopback only. Unix listen accepts only type (managed Host path); Unix connect uses an absolute canonical guest path or @abstract name. External IP listen requires confirm_external_exposure and Host policy; see host_status. Verified operation_get returns forward_id and resolved endpoints. Verify live identity with endpoint_forward_list and reachability separately. No reverse or arbitrary Host path.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in forwardCreateInput) (*mcp.CallToolResult, state.Receipt, error) {
 		principal, err := s.requestPrincipal(req)

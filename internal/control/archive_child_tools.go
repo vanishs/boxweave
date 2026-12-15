@@ -63,7 +63,7 @@ func (v *archiveChildView) setObservation(o native.ArchiveChildObservation) {
 }
 
 func (s *Service) registerArchiveChildTools(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_import", Description: "Import a sealed instance_backup, unified gzip/zstd Image or verified native split Image into a new Box via a private root-only Image. Old config, metadata, native devices, snapshots, grants and independent Volume data are not imported; supply metadata explicitly. Guest root contents may include credentials. New resource/network defaults; internet defaults false. Intermediate Image retained under original Operation.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in importBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_import", Description: "Import a sealed instance_backup, unified gzip/zstd Image or verified native split Image into a new Box via a private root-only Image. Old config, metadata, native devices, snapshots, Peer grants, endpoint forwards and independent Volume data are not imported; supply metadata explicitly. Guest root contents may include credentials. New resource/network defaults; internet defaults false. Intermediate Image retained under original Operation.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in importBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 		if in.ArtifactID == "" {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
