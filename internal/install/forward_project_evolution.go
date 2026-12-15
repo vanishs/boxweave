@@ -200,25 +200,48 @@ func applyForwardProjectEvolution(ctx context.Context, p Plan, r ForwardUpgradeR
 	if err != nil {
 		return err
 	}
-	own := c.UseProject(p.Project)
-	pr, tag, err := own.GetProject(p.Project)
-	if err != nil || pr == nil || pr.Name != p.Project || tag == "" {
+	// The actual writer is shared by the private adjacent-policy rehearsal.
+	// Installed authorization, locks, and route validation remain above.
+	return reconcileForwardProjectPut(c.UseProject(p.Project), p.Project,
+		func(actual api.ProjectPut) (api.ProjectPut, bool, error) {
+			return e.endpoint(pre, actual, origin.Bridge, "either")
+		}, diagnosticExecutableState)
+}
+
+// This private SDK boundary performs only GET, operation inventory, and
+// an ETag-bound PUT of the exact reviewed Project. Never an arbitrary
+// controller/native resource mutation endpoint.
+type forwardProjectPutClient interface {
+	GetProject(string) (*api.Project, string, error)
+	UpdateProject(string, api.ProjectPut, string) error
+	GetOperations() ([]api.Operation, error)
+}
+
+func reconcileForwardProjectPut(own forwardProjectPutClient, project string,
+	endpoint func(api.ProjectPut) (api.ProjectPut, bool, error),
+	observe func(string, uint32) string) error {
+	pr, tag, err := own.GetProject(project)
+	if err != nil || pr == nil || pr.Name != project || tag == "" {
 		return errors.New("UPGRADE_PROJECT_SOURCE_UNVERIFIED")
 	}
-	target, source, err := e.endpoint(pre, pr.Writable(), origin.Bridge, "either")
+	target, source, err := endpoint(pr.Writable())
 	if err != nil {
 		return err
 	}
 	if source {
-		if err := verifyForwardProjectCompression(target, diagnosticExecutableState); err != nil {
+		if err := verifyForwardProjectCompression(target, observe); err != nil {
 			return err
 		}
-		if err := forwardOperationInventoryErrorFromClient(own); err != nil {
+		ops, err := own.GetOperations()
+		if err != nil {
+			return err
+		}
+		if err := forwardOperationInventoryError(ops); err != nil {
 			return err
 		}
 		// Reuse the exact ETag-bound Incus API. No destructive operation or
 		// arbitrary policy patch. On lost acknowledgement, keep MIGRATING.
-		if err := own.UpdateProject(p.Project, target, tag); err != nil {
+		if err := own.UpdateProject(project, target, tag); err != nil {
 			for _, code := range []int{400, 403, 404, 409, 412, 500, 503} {
 				if api.StatusErrorCheck(err, code) {
 					return fmt.Errorf("UPGRADE_PROJECT_EFFECT_UNCERTAIN: native HTTP %d; inspect original upgrade status and resume", code)
@@ -227,11 +250,14 @@ func applyForwardProjectEvolution(ctx context.Context, p Plan, r ForwardUpgradeR
 			return errors.New("UPGRADE_PROJECT_EFFECT_UNCERTAIN: inspect original upgrade status and resume")
 		}
 	}
+	var targetTag string
 	for n := 0; n < 2; n++ {
-		after, tag, err := own.GetProject(p.Project)
-		if err != nil || after == nil || after.Name != p.Project || tag == "" || !reflect.DeepEqual(after.Writable(), target) {
+		after, tag, err := own.GetProject(project)
+		if err != nil || after == nil || after.Name != project || tag == "" ||
+			(n != 0 && tag != targetTag) || !reflect.DeepEqual(after.Writable(), target) {
 			return errors.New("UPGRADE_PROJECT_POSTSTATE_UNVERIFIED")
 		}
+		targetTag = tag
 	}
 	return nil
 }

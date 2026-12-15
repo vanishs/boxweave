@@ -409,6 +409,31 @@ func ObserveMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 	return observeMaintenanceNative(ctx, p, i, ledger, hostlayout.LayoutV2)
 }
 
+// The exact native continuity observation. Keep every field except the
+// explicitly reviewed Project writable config and its ETag unchanged.
+type forwardNativeObservation struct {
+	Instances []api.Instance
+	Projects  []string
+	Project   *api.Project
+	Profile   *api.Profile
+	Bridge    *api.Network
+	ACLs      map[string]api.NetworkACL
+	PT, FT    string
+	Ops       []string
+}
+
+func (o forwardNativeObservation) projectEndpoint(actual, target api.ProjectPut) (forwardNativeObservation, error) {
+	if o.Project == nil || !reflect.DeepEqual(o.Project.Writable(), actual) {
+		return forwardNativeObservation{}, errors.New("reviewed Project endpoint changed")
+	}
+	projected := *o.Project
+	projected.Config = target.Config
+	projected.Description = target.Description
+	o.Project = &projected
+	o.PT = forwardProjectSHA(target)
+	return o, nil
+}
+
 // The legacy path is permitted only inside the reviewed Forward observer;
 // public maintenance continues to require the installed v2 identity.
 func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstallation, ledger *state.MaintenanceLedger, layout int) MaintenanceNative {
@@ -495,11 +520,11 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 		}
 		o.OtherProjects = len(projects) - 2
 		pr, pt, e := own.GetProject(p.Project)
-		if e != nil || pr == nil || pt == "" {
+		if e != nil || pr == nil || pr.Name != p.Project || pt == "" {
 			return o, "", errors.New("native project unavailable")
 		}
 		pf, ft, e := own.GetProfile("default")
-		if e != nil || pf == nil || ft == "" {
+		if e != nil || pf == nil || pf.Name != "default" || ft == "" {
 			return o, "", errors.New("native profile unavailable")
 		}
 		if i.Preimage.State == "OBSERVED" {
@@ -641,16 +666,7 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 		}
 		slices.Sort(projects)
 		slices.Sort(opWitness)
-		rawWitness := struct {
-			Instances []api.Instance
-			Projects  []string
-			Project   *api.Project
-			Profile   *api.Profile
-			Bridge    *api.Network
-			ACLs      map[string]api.NetworkACL
-			PT, FT    string
-			Ops       []string
-		}{inst, projects, pr, pf, nw, acls, pt, ft, opWitness}
+		rawWitness := forwardNativeObservation{inst, projects, pr, pf, nw, acls, pt, ft, opWitness}
 		raw, e := json.Marshal(rawWitness)
 		if e != nil {
 			return o, "", e
@@ -661,14 +677,10 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 				// the explicitly reviewed Project write and its changed ETag are
 				// projected to the target for continuity comparison. All other
 				// fields, including Project UsedBy, remain in the original witness.
-				if !reflect.DeepEqual(pr.Writable(), i.afterProject) {
-					return o, "", errors.New("reviewed Project endpoint changed")
+				rawWitness, e = rawWitness.projectEndpoint(i.afterProject, *i.forwardProjectTarget)
+				if e != nil {
+					return o, "", e
 				}
-				projected := *pr
-				projected.Config = i.forwardProjectTarget.Config
-				projected.Description = i.forwardProjectTarget.Description
-				rawWitness.Project = &projected
-				rawWitness.PT = forwardProjectSHA(*i.forwardProjectTarget)
 				normalized, e := json.Marshal(rawWitness)
 				if e != nil {
 					return o, "", e

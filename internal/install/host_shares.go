@@ -15,8 +15,11 @@ import (
 // preparation. Existing managed installations are never switched by this helper.
 const freshSharesDefaultContract = "fixed-generation-readonly-v1"
 
+// The schema-2 fresh preimage and new baseline share this frozen policy.
+// A future fresh-install policy needs a separate contract; changing this
+// helper would reinterpret old immutable installation records.
 func freshSharesProjectPolicy() projectPreparationPolicy {
-	p := currentProjectPreparationPolicy()
+	p := baselineProjectPreparationPolicy()
 	p.capabilities[hostshares.DiskPolicyKey] = "allow"
 	p.capabilities[hostshares.DiskPathsKey] = hostshares.ViewPrefix
 	return p
