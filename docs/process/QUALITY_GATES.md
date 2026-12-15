@@ -52,8 +52,13 @@ its fresh-v10 same-layout installed proof. Forward runs fresh only;
 pre-baseline release compatibility rows are NOT_RUN. Ordinary PR N2
 lanes reuse the installed candidate for repeated refusal checks, with
 a distinct second candidate retained in scoped-retirement for the
-reviewed upgrade. Controlled release lanes retain their original inputs
-and requirements. Source, current security, exact-head native and
+reviewed upgrade. The two critical lanes start independently of the optional
+shared build; 11 ordinary PR lanes keep the full common fixture, while 22
+retain the native/authenticated preflight and every lane-specific assertion.
+Repeated common checks and historical P2/P4 advisory research omitted on
+those routes are NOT_RUN, not PASS. The crosswalk must join all actual
+critical, mapped and S25 producers. Controlled release and manual
+development lanes retain their original common fixture requirements. Source, current security, exact-head native and
 release evidence remain required. See the [baseline record](../development/ENDPOINT_FORWARD_FRESH_BASELINE_PLAN.md)
 for historical reproduction and future paired compatibility obligations.
 

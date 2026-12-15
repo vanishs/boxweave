@@ -28,7 +28,8 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | knowledge.checkpoint | Resume, interruption | [contract](../docs/development/TASK_CHECKPOINT_CONTRACT.md) | Existing |
 | knowledge.network | Peer, Forward, native networking | [network](../docs/design/NETWORK.md) | Existing |
 | knowledge.nesting | BoxWeave-on-BoxWeave, independent nested host, lab capabilities | [nesting](../docs/design/NESTING.md) | Existing |
-| knowledge.schema-evolution | SQLite schema evolution, migration pairs, preservation and isolated demo | [executable example](../tests/schema_evolution/README.md), [schema plan](../docs/development/SCHEMA_EVOLUTION_PLAN.md) | Existing |
+| knowledge.compatibility-baseline | Fresh Schema 10 / Layout v2 compatibility reset, historical CI reproduction, future paired upgrade/downgrade | [baseline record](../docs/development/ENDPOINT_FORWARD_FRESH_BASELINE_PLAN.md#p8-implementation-record), [release compatibility](../docs/getting-started/RELEASE_COMPATIBILITY.md) | Existing |
+| knowledge.schema-evolution | SQLite schema evolution, historical migration pairs, preservation and isolated demo | [executable example](../tests/schema_evolution/README.md), [schema plan](../docs/development/SCHEMA_EVOLUTION_PLAN.md) | Existing |
 | knowledge.maintenance | Installer/uninstaller, diagnostic, Project evolution | [install](../docs/getting-started/MANUAL_INSTALL.md), [Doctor/Recover](../docs/process/DOCTOR_RECOVER.md) | Existing |
 | skill.task-resume | Continue, handoff, dirty work, lost response | [boxweave-task-resume](../.agents/skills/boxweave-task-resume/SKILL.md), [legacy identity](skills/task-resume/SKILL.md) | Initial |
 | skill.boxweave-usage | Own workloads, Box lifecycle, storage, connectivity, product capabilities | [boxweave-usage](../.agents/skills/boxweave-usage/SKILL.md) | Initial |
