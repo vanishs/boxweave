@@ -37,6 +37,86 @@ class RetireTests(unittest.TestCase):
     def retire(self):
         return r.retire(self.store,self.api,self.publisher,self.actions,self.refs,self.row["intent_id"],self.approval,22)
 
+    def failed_rc(self):
+        import release_build_claim as claims
+        from release_repository import PRODUCTION
+        from test_release_version_plan import snapshot,release
+        self.store=RemoteStore(GitFixture())
+        origin={"format":1,"kind":"branch","repository":PRODUCTION.plan_identity(),
+                "ref":"refs/heads/feat/fixture","source":B,"controller_source":A,
+                "lineage_anchor":A,"pr":None}
+        comparison=policy.compare_catalogs(snapshot(A),snapshot(B))
+        proposed=policy.propose([release(source=A)],[],"1.0.0","rc",
+                                {"kind":"patch","reason":"fixture"},comparison,rc_origin=origin)
+        proposed["inventory_scope"]="authenticated"
+        self.row=i.admit(self.store,proposed,run_id=11,actor="fixture")
+        self.row=i.transition(self.store,self.row,"SOURCE_READY",merged_source=B)
+        claim,_=claims.bind(self.store,{"state":"SOURCE_READY","intent_id":self.row["intent_id"],
+                                        "plan_sha256":self.row["plan_sha256"],"prepared_source":B,
+                                        "tag":proposed["tag"]},11,1,A)
+        self.row=self.store.get(self.row["intent_id"])
+        self.run.update(head_sha=A)
+        self.artifacts=[{"id":1,"name":"release-preparation-fixture"}]
+        self.actions.get.side_effect=lambda path: (
+            {"total_count":len(self.artifacts),"artifacts":self.artifacts}
+            if "/artifacts?" in path else self.run)
+        return claim
+
+    def test_failed_rc_auto_retire_then_stable_prepare(self):
+        self.failed_rc()
+        key=self.row["intent_id"]
+        with self.assertRaisesRegex(ValueError,"another intent"):
+            prep.original(self.store,22,"","stable")
+        approval=r.automatic_review(self.row,self.actions,"fixture",22)
+        self.assertEqual(approval["revision"],self.row["revision"])
+        result=r.retire(self.store,self.api,self.publisher,self.actions,self.refs,key,approval,22,automatic=True)
+        self.assertEqual(result["state"],"RETIRED")
+        self.assertEqual(self.store.reserved_tags(),[])
+        with patch.object(prep,"plan_from_bundle",return_value=plan(change=False)):
+            prepared=prep.prepare(Path("."),A,22,"fixture","stable",self.store,self.api,Mock(),{},wait_seconds=0)
+        self.assertEqual(prepared["state"],"SOURCE_READY")
+        self.assertNotEqual(prepared["intent_id"],key)
+        self.assertEqual(self.store.get(key),result)
+
+    def test_auto_retirement_refuses_partial_artifact_or_changed_attempt_or_effect(self):
+        from release_build_claim import artifact_name
+        claim=self.failed_rc()
+        for arch in ("amd64","arm64",None):
+            self.artifacts.append({"id":2,"name":artifact_name(claim,arch),"expired":True})
+            self.assertIsNone(r.automatic_review(self.row,self.actions,"fixture",22))
+            self.artifacts.pop()
+        for field,value in (("status","in_progress"),("conclusion","cancelled"),
+                            ("conclusion","success"),("run_attempt",2),("head_sha",C)):
+            old=self.run[field]; self.run[field]=value
+            self.assertIsNone(r.automatic_review(self.row,self.actions,"fixture",22))
+            self.run[field]=old
+        approval=r.automatic_review(self.row,self.actions,"fixture",22)
+        self.artifacts.append({"id":2,"name":artifact_name(claim,"amd64")})
+        with self.assertRaisesRegex(ValueError,"evidence changed"):
+            r.retire(self.store,self.api,self.publisher,self.actions,self.refs,
+                     self.row["intent_id"],approval,22,automatic=True)
+        self.artifacts.pop()
+        self.publisher.find_release.return_value={"id":7,"draft":True}
+        with self.assertRaisesRegex(ValueError,"tag, release"):
+            r.retire(self.store,self.api,self.publisher,self.actions,self.refs,
+                     self.row["intent_id"],approval,22,automatic=True)
+        self.assertEqual(self.store.get(self.row["intent_id"]),self.row)
+        self.publisher.find_release.return_value=None
+        self.row=i.transition(self.store,self.row,"SOURCE_READY",candidate_seal_sha256="d"*64)
+        self.assertIsNone(r.automatic_review(self.row,self.actions,"fixture",22))
+
+    def test_dispatch_review_no_environment_variable_and_readback(self):
+        self.failed_rc()
+        approval=r.dispatch_review(self.row,"ORIGINAL_CANDIDATE_UNAVAILABLE","fixture","rc")
+        self.assertEqual(approval["revision"],self.row["revision"])
+        with self.assertRaisesRegex(ValueError,"channel"):
+            r.dispatch_review(self.row,"ORIGINAL_CANDIDATE_UNAVAILABLE","fixture","stable")
+        result=r.retire(self.store,self.api,self.publisher,self.actions,self.refs,
+                        self.row["intent_id"],approval,22)
+        self.assertEqual(r.dispatch_review(result,approval["reason"],"fixture","rc"),approval)
+        with self.assertRaisesRegex(ValueError,"differs"):
+            r.dispatch_review(result,approval["reason"],"other","rc")
+
     def test_lost_reply_and_replan_same_tag_new_identity(self):
         self.g.lost=True
         with self.assertRaises(ConnectionError):

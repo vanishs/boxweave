@@ -14,6 +14,13 @@ VERSION = "1.0.0-rc.15"
 
 
 class CandidateBuildTests(unittest.TestCase):
+    def setUp(self):
+        contract = patch.object(gate, "source_contract", return_value={
+            "filesystem_layout": 2, "forward_baseline": "scoped-v2-schema10-endpoint-forward-v1",
+            "state_schema": 10})
+        self.contract = contract.start()
+        self.addCleanup(contract.stop)
+
     def test_private_sqlite_oracle(self):
         for case in ("ok", "identity", "baseline", "build-schema",
                      "delivery-missing", "delivery-disabled", "delivery-integer", "delivery-string",
@@ -124,6 +131,45 @@ class CandidateBuildTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     gate.build(version, source, arch, Path("candidate"), Path("."))
                 check.assert_not_called()
+
+
+class SourceContractTests(unittest.TestCase):
+    def test_candidate_revision_not_controller_or_worktree(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            def git(*args):
+                return subprocess.check_output(["git", "-C", temp, *args], text=True).strip()
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "fixture")
+            def write(path, content):
+                p = root / path
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content)
+            write("cmd/boxweave/main.go", "BuildIdentity{FilesystemLayout: hostlayout.LayoutV2, Version: version}")
+            write("internal/hostlayout/root.go", "const (\n LayoutV2 = 2\n)\n")
+            write("internal/install/forward_upgrade_plan.go", 'const ForwardBaseline = "old-baseline"\n')
+            write("internal/state/store.go", "const SchemaVersion = 9\n")
+            git("add", ".")
+            git("commit", "-qm", "old")
+            old = git("rev-parse", "HEAD")
+            write("internal/state/store.go", "const SchemaVersion = nextSchemaVersion\n")
+            write("internal/state/schema_next.go", "const nextSchemaVersion = 10\n")
+            write("internal/install/forward_upgrade_plan.go", 'const ForwardBaseline = "new-baseline"\n')
+            git("add", ".")
+            git("commit", "-qm", "new")
+            new = git("rev-parse", "HEAD")
+            write("internal/state/store.go", "const SchemaVersion = 999\n")
+            self.assertEqual(gate.source_contract(root, old), {
+                "filesystem_layout": 2, "forward_baseline": "old-baseline", "state_schema": 9})
+            self.assertEqual(gate.source_contract(root, new), {
+                "filesystem_layout": 2, "forward_baseline": "new-baseline", "state_schema": 10})
+            write("internal/state/schema_next.go", "const nextSchemaVersion = 10 + 1\n")
+            write("internal/state/store.go", "const SchemaVersion = nextSchemaVersion\n")
+            git("add", ".")
+            git("commit", "-qm", "unsupported")
+            with self.assertRaisesRegex(ValueError, "unsupported candidate build contract"):
+                gate.source_contract(root, git("rev-parse", "HEAD"))
 
 
 if __name__ == "__main__":

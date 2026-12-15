@@ -1,4 +1,5 @@
 import os
+import json
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -49,7 +50,10 @@ class PreparationTests(unittest.TestCase):
                     "GITHUB_OUTPUT": str(root / "output"),
                 }
                 if not resume_id:
-                    bundle.write_text("{}", encoding="utf-8")
+                    captured={"format":1,"run_id":123,"source":A,"channel":channel}
+                    if channel=="rc":
+                        captured["rc_origin"]=pinned
+                    bundle.write_text(json.dumps(captured), encoding="utf-8")
                 rows = {}
                 if resume_id:
                     rows[key] = {"intent_id": key, "run_id": 1, "state": "SOURCE_READY",
@@ -67,6 +71,7 @@ class PreparationTests(unittest.TestCase):
                      patch.object(p.planner, "Github") as inventory, \
                      patch("release_rc_source.select_dispatch_origin", return_value=pinned) as select, \
                      patch("release_rc_source.ensure_retained") as retain, \
+                     patch("ci_candidate_build.source_contract") as contract, \
                      patch.object(p, "prepare", return_value={"state": "NO_RELEASE"}) as prepare:
                     self.assertEqual(p.main(), 0)
                 transport.return_value.require_write_access.assert_called_once_with()
@@ -75,7 +80,11 @@ class PreparationTests(unittest.TestCase):
                 args, kwargs = prepare.call_args
                 self.assertEqual(args[:6], (root, A, 123, "fixture", channel, store))
                 self.assertIs(args[7], inventory.return_value)
-                self.assertEqual(args[8:], (None if resume_id else {}, resume_id))
+                self.assertEqual(args[8:], (None if resume_id else captured, resume_id))
+                if resume_id:
+                    contract.assert_not_called()
+                else:
+                    contract.assert_called_once_with(root,C if channel=="rc" else A)
                 self.assertTrue(kwargs["journal_aware"])
                 if channel == "rc" and not resume_id:
                     select.assert_called_once_with(inventory.return_value, root, A, "", "")

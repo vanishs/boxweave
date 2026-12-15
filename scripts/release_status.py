@@ -101,7 +101,7 @@ ACTIONS={
     "EFFECT_UNCERTAIN":"Read back the original journal and external effects before any further mutation. Never blindly retry a write.",
     "CONFLICT":"Inspect original tag, release, assets and journal. Do not adopt, overwrite or delete conflicting resources.",
     "VALIDATION_FAILED":"Inspect the exact evidence and current protected source; fix the validation failure without bypassing required gates.",
-    "ORIGINAL_INTENT_PENDING":"Inspect the listed original intent; resume its correct route, not a new version.",
+    "ORIGINAL_INTENT_PENDING":"Inspect the listed original intent. Resume its correct route or use retire_intent and retire_reason for an eligible unpublished candidate; never replace a published or uncertain effect.",
     "FAILED_UNCLASSIFIED":"Inspect the original job and journal; outcome is not established. Do not blindly rerun or create a competing release.",
 }
 
