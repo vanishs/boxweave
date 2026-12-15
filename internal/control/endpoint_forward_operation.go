@@ -38,6 +38,16 @@ func (s *Service) verifyForwardOriginal(ctx context.Context, original, nativeID 
 		if e != nil {
 			return state.VerificationObservation{Reason: "VERIFY_FORWARD_SOCKET_POSTSTATE_UNVERIFIED", Cause: e}
 		}
+		if !create && socket.Present {
+			claim, e := s.Store.EndpointDeleteCleanupEvidence(ctx, box.Project, original, nativeID)
+			if e != nil || claim.ForwardID != spec.ForwardID || claim.Endpoints != spec.Endpoints || claim.NativeDevice != spec.Device || claim.BoxID != box.UUID || claim.Incarnation != box.Incarnation {
+				return state.VerificationObservation{Reason: "VERIFY_FORWARD_CLEANUP_EVIDENCE_UNVERIFIED", Cause: state.ErrResourceLocked}
+			}
+			socket, e = s.Native.CleanupDeletedEndpoint(ctx, box.Name, box.UUID, spec, nativeID, claim.SocketEvidence.DeleteBefore)
+			if e != nil {
+				return state.VerificationObservation{Reason: "VERIFY_FORWARD_STALE_SOCKET_CLEANUP_UNVERIFIED", Cause: e}
+			}
+		}
 		err = s.Store.FinalizeVerifiedEndpointForward(ctx, original, create, state.EndpointTerminalProof{NativeID: nativeID, Socket: socket})
 	} else {
 		err = s.Store.FinalizeVerifiedForward(ctx, original, create)

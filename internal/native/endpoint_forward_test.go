@@ -207,3 +207,22 @@ func TestEndpointDispatchRequiresOriginalObservation(t *testing.T) {
 		}
 	}
 }
+
+func TestEndpointLifecycleObservationAndArchiveProxyRefusal(t *testing.T) {
+	l, _ := endpoint.ManagedUnixListener(endpointTestID)
+	f := endpointTestSpec(l, endpoint.Endpoint{Type: endpoint.Unix, Path: "@app"}, false)
+	for _, status := range []string{"Stopped", "Frozen", "Error", ""} {
+		if forwardListenerRuntimeObserved(f, status) {
+			t.Fatal("inactive Unix proxy verified", status)
+		}
+	}
+	for _, status := range []string{"Running", "Ready"} {
+		if !forwardListenerRuntimeObserved(f, status) {
+			t.Fatal("active status refused", status)
+		}
+	}
+	d := api.DevicesMap{f.Device: f.nativeDevice()}
+	if !hasInstanceProxy(&api.Instance{InstancePut: api.InstancePut{Devices: d}}) || !hasInstanceProxy(&api.Instance{ExpandedDevices: d}) || hasInstanceProxy(&api.Instance{}) {
+		t.Fatal("proxy metadata classification failed")
+	}
+}

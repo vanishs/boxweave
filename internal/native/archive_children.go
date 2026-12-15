@@ -73,6 +73,9 @@ func archiveRootOnly(inst *api.Instance) bool {
 	if hostshares.VerifyInstance(inst) != nil {
 		return false
 	}
+	if hasInstanceProxy(inst) {
+		return false
+	}
 	roots := 0
 	for name, d := range inst.ExpandedDevices {
 		if name == hostshares.DeviceName {
@@ -362,4 +365,19 @@ func (r Reader) ExportArchiveBackup(ctx context.Context, box, uuid string, a Arc
 		return 0, e
 	}
 	return reply.Size, nil
+}
+
+// Proxies are live Host resources, not root-image/archive metadata.
+func hasInstanceProxy(inst *api.Instance) bool {
+	if inst == nil {
+		return true
+	}
+	for _, devices := range []api.DevicesMap{inst.Devices, inst.ExpandedDevices} {
+		for _, d := range devices {
+			if d["type"] == "proxy" {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -81,6 +81,13 @@ func openEndpointNamespaceAt(root string, rootUID uint32, owner EndpointOwner) (
 		return -1, EndpointIdentity{}, ErrEndpointNamespace
 	}
 	d, err := openEndpointChild(r, filepath.Base(endpoint.HostSocketDir), unix.O_PATH|unix.O_DIRECTORY)
+	if errors.Is(err, unix.EXDEV) && root == V2Root && rootUID == 0 && uint32(os.Geteuid()) == owner.UID {
+		d, err = unix.Openat2(r, filepath.Base(endpoint.HostSocketDir), &unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS})
+		if err == nil && !verifiedEndpointSelfBind(r, d, endpoint.HostSocketDir) {
+			unix.Close(d)
+			return -1, EndpointIdentity{}, ErrEndpointNamespace
+		}
+	}
 	if err != nil {
 		return -1, EndpointIdentity{}, ErrEndpointNamespace
 	}
@@ -126,10 +133,8 @@ func inspectEndpointAt(root string, rootUID uint32, owner EndpointOwner, id stri
 }
 
 // InspectEndpointListener never creates, follows or removes a pathname.
-// Root ancestors must remain trusted; arbitrary mounts, including a bind
-// over endpoints or its leaf, are refused. The installed service currently
-// needs only read access; P5 will review its exact writable self-bind if
-// normal verified cleanup needs one.
+// Root ancestors must remain trusted; only the exact service-local self
+// bind of the fixed directory is allowed. Leaf mount crossings are refused.
 func InspectEndpointListener(owner EndpointOwner, id string) (EndpointObservation, error) {
 	actual, err := EndpointServiceOwner()
 	if err != nil || actual != owner {

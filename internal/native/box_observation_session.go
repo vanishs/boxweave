@@ -66,7 +66,7 @@ func forwardPresenceForInstance(inst *api.Instance, specs []ForwardSpec) ([]bool
 		return nil, ErrNotOwned
 	}
 	for i, f := range specs {
-		if f.Validate() != nil {
+		if f.Validate() != nil || !forwardListenerRuntimeObserved(f, inst.Status) {
 			continue
 		}
 		local, l := inst.Devices[f.Device]

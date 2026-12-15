@@ -326,3 +326,35 @@ func finishEndpointSocketTx(ctx context.Context, tx *sql.Tx, id string, create b
 	}
 	return nil
 }
+
+// EndpointDeleteCleanupEvidence authorizes only the original live worker's
+// remaining local cleanup after its recorded native delete has succeeded.
+// Recovery observation remains read-only and never calls this function.
+func (s *Store) EndpointDeleteCleanupEvidence(ctx context.Context, layer, id, nativeID string) (ForwardClaim, error) {
+	tx, e := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if e != nil {
+		return ForwardClaim{}, e
+	}
+	defer tx.Rollback()
+	var st, ack, action string
+	if e = tx.QueryRowContext(ctx, "SELECT state,native_operation_id,action FROM operations WHERE id=? AND layer=?", id, layer).Scan(&st, &ack, &action); e != nil {
+		return ForwardClaim{}, e
+	}
+	if st != "VERIFYING" || ack == "" || ack != nativeID || action != "port_forward_delete" {
+		return ForwardClaim{}, ErrResourceLocked
+	}
+	f, e := scanForward(tx.QueryRowContext(ctx, "SELECT "+forwardColumns+" FROM forward_claims WHERE project=? AND operation_id=? AND state='PENDING'", layer, id))
+	if e != nil {
+		return ForwardClaim{}, e
+	}
+	if f.Endpoints.Listen.Type != endpoint.Unix || !sameOriginalSocket(f.SocketEvidence.Created, f.SocketEvidence.DeleteBefore) || f.SocketEvidence.Deleted.Present {
+		return ForwardClaim{}, ErrResourceLocked
+	}
+	if e = verifyEndpointOriginal(ctx, tx, id, action, f); e != nil {
+		return ForwardClaim{}, e
+	}
+	if e = tx.Commit(); e != nil {
+		return ForwardClaim{}, e
+	}
+	return f, nil
+}

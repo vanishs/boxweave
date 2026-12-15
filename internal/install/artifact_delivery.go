@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
 )
@@ -15,7 +16,7 @@ import (
 const deliveryRoot = state.LocalArtifactDeliveryDirectory
 
 func legacyDeliveryUnit(p Plan) string {
-	return strings.Replace(unit(p), "ReadWritePaths="+p.StateDir+" -"+deliveryRoot+"\n", "ReadWritePaths="+p.StateDir+"\n", 1)
+	return strings.Replace(unit(p), "ReadWritePaths="+p.StateDir+" -"+deliveryRoot+" "+endpoint.HostSocketDir+"\n", "ReadWritePaths="+p.StateDir+"\n", 1)
 }
 
 func deliveryUnitSHA(p Plan) string       { return diagnosticHash([]byte(unit(p))) }
@@ -164,12 +165,16 @@ func verifyDeliveryUnitLoaded(ctx context.Context, p Plan) error {
 		return errors.New("ARTIFACT_DELIVERY_ROOT_UNVERIFIED")
 	}
 
+	present, err = inspectDeliveryDirectory(endpoint.HostSocketDir, uid, gid)
+	if err != nil || !present {
+		return errors.New("ENDPOINT_NAMESPACE_UNVERIFIED")
+	}
 	observed := diagnosticSystemd(ctx, serviceName, "LoadState", "FragmentPath", "NeedDaemonReload", "ReadWritePaths")
 	if observed["LoadState"] != "loaded" || observed["FragmentPath"] != p.UnitPath || observed["NeedDaemonReload"] != "no" {
 		return errors.New("ARTIFACT_DELIVERY_UNIT_UNVERIFIED")
 	}
 	paths := strings.Fields(observed["ReadWritePaths"])
-	if len(paths) != 2 || paths[0] != p.StateDir || strings.TrimPrefix(paths[1], "-") != deliveryRoot {
+	if len(paths) != 3 || paths[0] != p.StateDir || strings.TrimPrefix(paths[1], "-") != deliveryRoot || paths[2] != endpoint.HostSocketDir {
 		return errors.New("ARTIFACT_DELIVERY_UNIT_UNVERIFIED")
 	}
 	return nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"github.com/vanishs/boxweave/internal/hostshares"
 	"os"
 	"path/filepath"
@@ -83,7 +84,7 @@ func stageRecoveryManifestValid(m Manifest, p Plan) bool {
 		m.StateDir == p.StateDir && m.BinaryPath == p.BinaryPath && m.Socket == p.Socket &&
 		m.ScopedPeerMode == nativePeerFreshMode && m.ForwardBaseline == ForwardBaseline && m.StateSchema == ForwardStateSchema &&
 		m.RestartRequired && !m.ServiceActive && validRetirementReviewSHA(m.BinarySHA256) &&
-		(m.UnitSHA256 == deliveryUnitSHA(p) || m.UnitSHA256 == legacyDeliveryUnitSHA(p)) && exactBuildCommit.MatchString(m.BuildCommit) &&
+		m.UnitSHA256 == deliveryUnitSHA(p) && exactBuildCommit.MatchString(m.BuildCommit) &&
 		m.RetirementUnitSHA256 == "" && m.RetirementBridge == "" && m.RetirementACL == "" && m.RetirementNativeReviewSHA == ""
 }
 
@@ -215,6 +216,21 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 	if !stageRecoveryAbsent(controllerProtectionPath, scopedLifecycleSocket, nativePrepareJournalPath, nativePeerRootUnitPath, nativeRetirementUnitPath) {
 		return refuse("STAGE_UNEXPECTED_LOCAL_ARTIFACT")
 	}
+	endpointMissing := stageRecoveryAbsent(endpoint.HostSocketDir)
+	var endpointDir os.FileInfo
+	if !endpointMissing {
+		present, e := inspectDeliveryDirectory(endpoint.HostSocketDir, uid, gid)
+		var entries []os.DirEntry
+		if e == nil && present {
+			endpointDir, e = os.Lstat(endpoint.HostSocketDir)
+		}
+		if e == nil && present {
+			entries, e = os.ReadDir(endpoint.HostSocketDir)
+		}
+		if e != nil || !present || len(entries) != 0 {
+			return refuse("STAGE_ENDPOINT_DIRECTORY_UNVERIFIED")
+		}
+	}
 	st, err := os.Lstat(p.StateDir)
 	missingDir := errors.Is(err, os.ErrNotExist)
 	var entries []os.DirEntry
@@ -263,10 +279,13 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		files = append(files, w)
 	}
 	missingBinary := stageRecoveryAbsent(p.BinaryPath)
-	if missingDir && !missingBinary || missingBinary && !missingManifest {
+	if endpointMissing && !missingDir || missingDir && !missingBinary || missingBinary && !missingManifest {
 		return refuse("STAGE_LOCAL_PREFIX_CONFLICT")
 	}
 	var exe stageFileWitness
+	if endpointMissing {
+		out.MissingArtifacts = append(out.MissingArtifacts, "endpoint_directory")
+	}
 	if missingDir {
 		out.MissingArtifacts = append(out.MissingArtifacts, "state_directory")
 	}
@@ -336,7 +355,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		!stageRecoveryInactive(ctx, scopedLifecycleUnitName, stageRecoveryAbsent(scopedLifecycleUnitPath)) {
 		return refuse("STAGE_RUNTIME_NOT_PROVEN_INACTIVE")
 	}
-	for _, path := range []string{p.StateDir, p.BinaryPath, p.UnitPath, scopedGuardUnitPath, scopedLifecycleUnitPath, scopedIncusDropIn} {
+	for _, path := range []string{endpoint.HostSocketDir, p.StateDir, p.BinaryPath, p.UnitPath, scopedGuardUnitPath, scopedLifecycleUnitPath, scopedIncusDropIn} {
 		parent := filepath.Dir(path)
 		if path == scopedIncusDropIn && stageRecoveryAbsent(parent) {
 			parent = filepath.Dir(parent)
@@ -350,7 +369,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		return refuse("STAGE_HOST_UNVERIFIED")
 	}
 	pendingQuarantine := stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, "quarantine-verified.json"))
-	if pendingQuarantine && (!missingDir || !missingBinary || !missingManifest || !missing || out.IntentSHA256 == "" ||
+	if pendingQuarantine && (!endpointMissing || !missingDir || !missingBinary || !missingManifest || !missing || out.IntentSHA256 == "" ||
 		len(missingPaths) != len(stageScopedArtifacts())+1) {
 		return refuse("STAGE_NATIVE_RECEIPT_LOCAL_PREFIX_CONFLICT")
 	}
@@ -413,7 +432,22 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		own := st.Sys().(*syscall.Stat_t)
 		directory = []uint64{uint64(own.Dev), own.Ino, uint64(own.Uid), uint64(own.Gid), uint64(st.Mode().Perm())}
 	}
-	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v3", files, directory, gateMissing)
+	var endpointDirectory any
+	if endpointMissing {
+		if !stageRecoveryAbsent(endpoint.HostSocketDir) {
+			return refuse("STAGE_EVIDENCE_CHANGED")
+		}
+	} else {
+		again, e := os.Lstat(endpoint.HostSocketDir)
+		entries, re := os.ReadDir(endpoint.HostSocketDir)
+		present, ve := inspectDeliveryDirectory(endpoint.HostSocketDir, uid, gid)
+		if e != nil || re != nil || ve != nil || !present || !os.SameFile(endpointDir, again) || len(entries) != 0 {
+			return refuse("STAGE_EVIDENCE_CHANGED")
+		}
+		own := again.Sys().(*syscall.Stat_t)
+		endpointDirectory = []uint64{uint64(own.Dev), own.Ino, uint64(own.Uid), uint64(own.Gid), uint64(again.Mode().Perm())}
+	}
+	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v4", files, directory, endpointDirectory, gateMissing)
 	if nativeStep != "" {
 		out.MissingArtifacts = append([]string{nativeStep}, out.MissingArtifacts...)
 	}

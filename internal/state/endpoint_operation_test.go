@@ -240,3 +240,60 @@ func TestEndpointUnknownWithoutDispatchEvidenceIsRetained(t *testing.T) {
 		}
 	}
 }
+
+func TestEndpointDeleteCleanupRequiresVerifyingOriginal(t *testing.T) {
+	ctx := context.Background()
+	s, a, r := typedEndpointFixture(t, true)
+	before, created := endpointObservationFixture()
+	mustUnknownTest(t, s.Claim(ctx, r.ID))
+	mustUnknownTest(t, s.RecordEndpointDispatchEvidence(ctx, r.ID, before))
+	mustUnknownTest(t, s.NativeAck(ctx, r.ID, rNative))
+	mustUnknownTest(t, s.FinalizeVerifiedEndpointForward(ctx, r.ID, true, EndpointTerminalProof{NativeID: rNative, Socket: created}))
+	f, e := s.GetForward(ctx, a.Layer, r.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	d := endpointDeleteFixture(t, s, a, f)
+	if _, e = s.EndpointDeleteCleanupEvidence(ctx, a.Layer, d.ID, rNative); e == nil {
+		t.Fatal("admitted delete authorized cleanup")
+	}
+	mustUnknownTest(t, s.Claim(ctx, d.ID))
+	mustUnknownTest(t, s.RecordEndpointDispatchEvidence(ctx, d.ID, created))
+	if _, e = s.EndpointDeleteCleanupEvidence(ctx, a.Layer, d.ID, rNative); e == nil {
+		t.Fatal("no ack authorized cleanup")
+	}
+	mustUnknownTest(t, s.NativeAck(ctx, d.ID, rNative))
+	if _, e = s.EndpointDeleteCleanupEvidence(ctx, a.Layer, d.ID, "different"); e == nil {
+		t.Fatal("foreign ack authorized cleanup")
+	}
+	proof, e := s.EndpointDeleteCleanupEvidence(ctx, a.Layer, d.ID, rNative)
+	if e != nil || proof.SocketEvidence.DeleteBefore != created || proof.OperationID != d.ID {
+		t.Fatal(proof, e)
+	}
+	mustUnknownTest(t, s.Unknown(ctx, d.ID, "VERIFYING", "A4_TEST_ACK_LOST"))
+	if _, e = s.EndpointDeleteCleanupEvidence(ctx, a.Layer, d.ID, rNative); e == nil {
+		t.Fatal("read-only UNKNOWN authorized mutation")
+	}
+}
+
+func TestEndpointConfirmedUnixBlocksRecyclingLifecycle(t *testing.T) {
+	ctx := context.Background()
+	s, a, r := typedEndpointFixture(t, true)
+	before, created := endpointObservationFixture()
+	mustUnknownTest(t, s.Claim(ctx, r.ID))
+	mustUnknownTest(t, s.RecordEndpointDispatchEvidence(ctx, r.ID, before))
+	mustUnknownTest(t, s.NativeAck(ctx, r.ID, rNative))
+	mustUnknownTest(t, s.FinalizeVerifiedEndpointForward(ctx, r.ID, true, EndpointTerminalProof{NativeID: rNative, Socket: created}))
+	for _, action := range []string{"box_stop", "box_start", "box_restart", "box_update", "box_rebuild", "snapshot_restore"} {
+		next := a
+		next.Action = action
+		next.Key = "typed-endpoint-lifecycle-" + action
+		next.RequestID = next.Key
+		next.ForwardCreate = nil
+		next.ResourceKeys = nil
+		next.SafeIntent = []byte("{}")
+		if _, e := s.AdmitScoped(ctx, next); e == nil {
+			t.Fatal("recycling admitted", action)
+		}
+	}
+}

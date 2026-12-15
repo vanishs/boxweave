@@ -607,6 +607,11 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 				o.ForwardReferences = "UNVERIFIED"
 				continue
 			}
+			spec := native.NewEndpointForwardSpec(f.ID, f.Device, f.Endpoints, true)
+			if !spec.MatchesDevice(found[name].ExpandedDevices[f.Device]) || spec.VerifyForwardSocketIdentity(f.SocketEvidence.Created) != nil || (f.Endpoints.Listen.Type == "unix" && found[name].Status != "Running" && found[name].Status != "Ready") {
+				o.ForwardReferences = "UNVERIFIED"
+				continue
+			}
 			expected[name+"/"+f.Device] = true
 		}
 		for name, v := range found {

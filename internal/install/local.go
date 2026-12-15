@@ -213,6 +213,19 @@ func Status(p Plan) (Manifest, error) {
 			return m, errors.New("installed executable version/commit mismatch")
 		}
 	}
+	if m.ForwardBaseline == ForwardBaseline && m.StateSchema == ForwardStateSchema {
+		if m.UnitSHA256 != deliveryUnitSHA(p) {
+			return m, errors.New("ENDPOINT_BASELINE_UNIT_UNVERIFIED")
+		}
+		uid, gid, e := ServiceIdentity(p)
+		if e != nil {
+			return m, e
+		}
+		present, e := inspectDeliveryDirectory(endpoint.HostSocketDir, uid, gid)
+		if e != nil || !present {
+			return m, hostlayout.ErrEndpointNamespace
+		}
+	}
 	if _, err = controllerProtectionArtifact(); err != nil {
 		return m, err
 	}
@@ -238,7 +251,7 @@ func unit(p Plan) string {
 		"Type=simple\nUser=" + p.User + "\nUMask=0077\n" +
 		"Environment=BOXWEAVE_FORWARD_EXTERNAL_ALLOW=all\n" +
 		"ExecStart=" + p.BinaryPath + " serve -db " + p.StateDir + "/ledger.sqlite -incus-socket " + p.Socket + " -project " + p.Project + " -listen 127.0.0.1:18650" + scopedFlag + "\n" +
-		"Restart=on-failure\nRestartSec=5s\nNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\nProtectSystem=strict\nReadWritePaths=" + p.StateDir + " -" + deliveryRoot + "\n" +
+		"Restart=on-failure\nRestartSec=5s\nNoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\nProtectSystem=strict\nReadWritePaths=" + p.StateDir + " -" + deliveryRoot + " " + endpoint.HostSocketDir + "\n" +
 		"CapabilityBoundingSet=\nAmbientCapabilities=\n\n[Install]\nWantedBy=multi-user.target\n"
 }
 func atomicWrite(path string, data []byte, mode os.FileMode) error {

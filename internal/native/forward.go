@@ -318,6 +318,41 @@ func (f ForwardSpec) ObserveEndpointSocket() (hostlayout.EndpointObservation, er
 	return hostlayout.InspectEndpointListener(f.unixOwner, f.ForwardID)
 }
 
+// CleanupDeletedEndpoint is a local continuation of an already recorded
+// successful original native delete, not another native mutation.
+func (r Reader) CleanupDeletedEndpoint(ctx context.Context, name, uuid string, f ForwardSpec, nativeID string, original hostlayout.EndpointObservation) (hostlayout.EndpointObservation, error) {
+	zero := hostlayout.EndpointObservation{}
+	p, e := f.endpointPair()
+	if e != nil || p.Listen.Type != endpoint.Unix || nativeID == "" || !original.Present {
+		return zero, ErrEndpointEvidenceRequired
+	}
+	op, e := r.NativeOperation(ctx, nativeID)
+	if e != nil || op == nil || op.ID != nativeID || op.StatusCode != api.Success {
+		return zero, ErrUnverified
+	}
+	if e = r.ObserveOwnedForward(ctx, name, uuid, f, false); e != nil {
+		return zero, e
+	}
+	c, _, _, e := r.confinedExactBox(ctx, name, uuid)
+	if e != nil {
+		return zero, e
+	}
+	all, e := c.GetInstances(api.InstanceTypeAny)
+	if e != nil {
+		return zero, e
+	}
+	if e = rejectCompetingUnixListener(all, nativeEndpoint(p.Listen)); e != nil {
+		return zero, e
+	}
+	if e = r.ObserveOwnedForward(ctx, name, uuid, f, false); e != nil {
+		return zero, e
+	}
+	if e = ctx.Err(); e != nil {
+		return zero, e
+	}
+	return hostlayout.RemoveStaleEndpointListener(f.unixOwner, f.ForwardID, original)
+}
+
 // ObserveForwardSocket is the read-only recovery observer seam.
 func (r Reader) ObserveForwardSocket(f ForwardSpec) (hostlayout.EndpointObservation, error) {
 	return f.ObserveEndpointSocket()
@@ -343,6 +378,9 @@ func (r Reader) ObserveOwnedForward(ctx context.Context, name, uuid string, f Fo
 	actual, exists := fresh.Devices[f.Device]
 	expanded, expandedExists := fresh.ExpandedDevices[f.Device]
 	if present {
+		if !forwardListenerRuntimeObserved(f, fresh.Status) {
+			return ErrUnverified
+		}
 		if !exists || !expandedExists || !exactForwardDevice(expanded, f) || !exactForwardDevice(actual, f) {
 			return ErrUnverified
 		}
@@ -409,4 +447,23 @@ func (r Reader) VerifyPinnedDeleteNIC(ctx context.Context, name, uuid, bridge, a
 		return e
 	}
 	return ValidatePeerACLBox(inst, r.Project, bridge, acl, PeerACLBox{Name: name, UUID: uuid, MAC: mac, IPv4: v4, IPv6: v6}, false)
+}
+
+// VerifyForwardSocketIdentity checks a confirmed Unix listener's exact
+// recorded inode without opening a connection to the guest service.
+func (f ForwardSpec) VerifyForwardSocketIdentity(original hostlayout.EndpointObservation) error {
+	if f.Endpoints.Listen.Type != endpoint.Unix {
+		return nil
+	}
+	current, e := f.ObserveEndpointSocket()
+	if e != nil || !original.Present || !current.Present || !original.SameDirectory(current) || current.Socket != original.Socket {
+		return ErrEndpointPathUnverified
+	}
+	return nil
+}
+
+// A stopped Unix proxy may retain its exact old inode without a listener.
+// This is still only metadata/identity evidence, not a connection probe.
+func forwardListenerRuntimeObserved(f ForwardSpec, status string) bool {
+	return f.Endpoints.Listen.Type != endpoint.Unix || status == "Running" || status == "Ready"
 }

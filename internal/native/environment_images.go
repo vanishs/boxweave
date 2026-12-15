@@ -125,7 +125,7 @@ func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, public
 	if err != nil {
 		return "", err
 	}
-	if inst.Status != "Stopped" || inst.Type != "container" {
+	if inst.Status != "Stopped" || inst.Type != "container" || hasInstanceProxy(inst) {
 		return "", ErrNativeUnsupported
 	}
 	if err = hostshares.VerifyInstance(inst); err != nil {
@@ -151,7 +151,7 @@ func (r Reader) publishExactArchiveImage(ctx context.Context, name, uuid, public
 		return "", err
 	}
 	if fresh == nil || fresh.Config["volatile.uuid"] != uuid ||
-		(fresh.Project != "" && fresh.Project != r.Project) || freshETag != etag || fresh.Status != "Stopped" {
+		(fresh.Project != "" && fresh.Project != r.Project) || freshETag != etag || fresh.Status != "Stopped" || hasInstanceProxy(fresh) {
 		return "", ErrNotOwned
 	}
 	if _, ok := observedGPU(fresh); !ok {
@@ -392,7 +392,7 @@ func (r Reader) PrepareRebuild(ctx context.Context, name, uuid string) (string, 
 	if err != nil {
 		return "", err
 	}
-	if inst.Type != "container" || inst.Status != "Stopped" || inst.Stateful {
+	if inst.Type != "container" || inst.Status != "Stopped" || inst.Stateful || hasInstanceProxy(inst) {
 		return "", ErrNativeUnsupported
 	}
 	if !nicPrivate(inst.ExpandedDevices) {
@@ -416,7 +416,7 @@ func (r Reader) RebuildExactBoxFromImage(ctx context.Context, name, uuid, policy
 	if err != nil {
 		return "", err
 	}
-	if !c.HasExtension("instances_rebuild") || inst.Type != "container" || inst.Status != "Stopped" || inst.Stateful {
+	if !c.HasExtension("instances_rebuild") || inst.Type != "container" || inst.Status != "Stopped" || inst.Stateful || hasInstanceProxy(inst) {
 		return "", ErrNativeUnsupported
 	}
 	if !nicPrivate(inst.ExpandedDevices) {

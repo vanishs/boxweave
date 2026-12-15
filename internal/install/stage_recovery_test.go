@@ -16,7 +16,7 @@ func TestStageRecoveryManifestContract(t *testing.T) {
 	}
 	for _, alter := range []func(*Manifest){
 		func(x *Manifest) { x.RestartRequired = false }, func(x *Manifest) { x.ServiceActive = true },
-		func(x *Manifest) { x.UnitSHA256 = "wrong" }, func(x *Manifest) { x.Project = "user-1002" },
+		func(x *Manifest) { x.UnitSHA256 = "wrong" }, func(x *Manifest) { x.UnitSHA256 = legacyDeliveryUnitSHA(p) }, func(x *Manifest) { x.Project = "user-1002" },
 		func(x *Manifest) { x.RetirementUnitSHA256 = x.BinarySHA256 }, func(x *Manifest) { x.ForwardBaseline = "old" },
 	} {
 		x := m

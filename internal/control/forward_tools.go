@@ -105,7 +105,7 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 						continue
 					}
 					for j, i := range g.indices {
-						views[i].NativeVerified = present[j]
+						views[i].NativeVerified = present[j] && g.specs[j].VerifyForwardSocketIdentity(claims[i].SocketEvidence.Created) == nil
 					}
 				}
 			}
