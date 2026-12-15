@@ -2,12 +2,14 @@
 """Read-only candidate capacity parity on independently installed CI fixtures."""
 import json
 import subprocess
+import time
 
 def level(limit, remaining):
     return "EXHAUSTED" if not remaining else "LOW" if remaining*5<=limit else "AVAILABLE"
 
 def check(status, doctor, scoped):
     for key in ("project_capacity","address_capacity"):
+        assert key in status and key in doctor, (key, status.get("address_capacity_status"), doctor.get("address_capacity_status"))
         assert status[key]==doctor[key],(key,status[key],doctor[key])
     a=status["address_capacity"]
     assert a["ipv4_prefix"] and a["blocked_ipv4"]+a["remaining_ipv4_upper_bound"]==a["nominal_ipv4"],a
@@ -34,13 +36,49 @@ def check(status, doctor, scoped):
     else:
         assert "scoped_identity_capacity" not in status and "scoped_peer_capacity" not in status
 
+def address_observation(value, *, doctor=False):
+    """Classify only the documented fail-closed absence, never a mismatch."""
+    state = value.get("address_capacity_status")
+    if "address_capacity" in value:
+        assert state in ("OBSERVED", "EXHAUSTED"), state
+        assert isinstance(value["address_capacity"], dict), state
+        return "OBSERVED"
+    assert state == "UNVERIFIED", ("missing address capacity without explicit uncertainty", state)
+    if doctor:
+        source = value["diagnostic"]["address_capacity"]
+        assert source["state"] == "UNVERIFIED", source
+        assert source["reason"] in ("LEDGER_EPOCH_CHANGED", "ADDRESS_CAPACITY_NOT_OBSERVED"), source
+        return source["reason"]
+    return "UNVERIFIED"
+
+
 def live_check(c, project, expected_owned, expected_retired):
-    status=c.host_status()
-    doctor=json.loads(subprocess.check_output(["/usr/local/bin/boxweave","doctor","-project",project],text=True,timeout=60))
-    check(status,doctor,True)
-    i=status["scoped_identity_capacity"];a=status["address_capacity"]
-    assert i["owned"]==expected_owned and i["retired"]==expected_retired,i
-    # This controlled clean fixture has exactly one held IPv4 per identity;
-    # native leases may overlap but are never counted twice.
-    assert a["durable_held_ipv4"]==expected_owned+expected_retired,a
-    return status
+    # A terminal Delete does not establish an atomic native/SQLite/Doctor
+    # observation. The product deliberately omits capacity if its bounded
+    # read cannot prove the epoch. Re-observe only that explicit uncertainty;
+    # never replay a mutation or retry a contradictory observed capacity.
+    for attempt in range(1, 6):
+        status = c.host_status()
+        doctor = json.loads(subprocess.check_output(
+            ["/usr/local/bin/boxweave", "doctor", "-project", project], text=True, timeout=60))
+        assert status["ready"] and doctor["ready"], "controller not ready"
+        mcp_state = address_observation(status)
+        doctor_state = address_observation(doctor, doctor=True)
+        # Independent durable evidence must already agree with the exact
+        # lifecycle outcome even when address observation is unavailable.
+        for key in ("project_capacity", "scoped_identity_capacity", "scoped_peer_capacity"):
+            assert status[key] == doctor[key], (key, status[key], doctor[key])
+        i = status["scoped_identity_capacity"]
+        assert i["owned"] == expected_owned and i["retired"] == expected_retired, i
+        for value, observed in ((status, mcp_state), (doctor, doctor_state)):
+            if observed == "OBSERVED":
+                a = value["address_capacity"]
+                assert a["durable_held_ipv4"] == expected_owned + expected_retired, a
+        if mcp_state == doctor_state == "OBSERVED":
+            check(status, doctor, True)
+            return status
+        print("PR188_H4B_ADDRESS_OBSERVATION_UNVERIFIED"
+              f" attempt={attempt} mcp={mcp_state} doctor={doctor_state}", flush=True)
+        if attempt < 5:
+            time.sleep(1)
+    raise AssertionError("address capacity still unverified after five independent read-only observations")

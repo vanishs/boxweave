@@ -457,3 +457,30 @@ preservation of original receipts and native ownership, interrupted
 transaction resume, and incompatible-state refusal. Same-schema synthetic
 candidate tests are useful but not a substitute for released-pair
 acceptance. No pre-baseline compatibility promise is reinstated.
+
+### First critical-lane run: bounded capacity observation repair
+
+On source `26b6ceda3e07ef3d0ebdd4ac00ef6deb0310cc11`, native run
+[49470903441](https://github.com/vanishs/boxweave/actions/runs/49470903441),
+critical scoped job
+[152290795288](https://github.com/vanishs/boxweave/actions/runs/49470903441/job/152290795288)
+failed after two successful native Box deletions and independent ACL
+and empty-inventory checks. H4B's Doctor read lacked the
+`address_capacity` member and the fixture raised KeyError. The
+transcript did not capture Doctor's exact reason, so the underlying
+observation failure is not proved. The product intentionally omits
+capacity when the bounded native observation or ledger epoch recheck
+cannot prove it. The same-head complete local Python suite ran 1487
+tests (13 skipped) and 9 OAuth wrapper tests successfully; Schema and
+Forward hosted workflows succeeded.
+
+Repair the installed fixture only: at most five fresh read-only
+host_status/Doctor pairs, one second between attempts, and only on
+explicit UNVERIFIED capacity absence with the existing Doctor reason.
+Preserve readiness, exact durable identity counts, capacity parity,
+root policy and all arithmetic checks. No mutation replay, no retry
+of contradictory observed data, and no success if uncertainty
+persists. Emit sanitized observation state/reason on each uncertain
+pair. Source-only positive/negative fixtures cover both independent
+sources, persistent failure, malformed absence and mismatched counts.
+Actual hosted correctness and performance remain open.
