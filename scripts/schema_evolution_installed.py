@@ -19,6 +19,7 @@ from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
 from install_core import HISTORICAL_PREPARATION, decode_forward_admission, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF
 from layout_v1_rejection import verify_legacy_refusal
 from pr188_scoped_roundtrip import APP, HTTP, PORT, FORWARD, http_status
+from pr177_d4_installed_recovery import wait_mcp_listener
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
 
 INSTALLED = Path("/usr/local/bin/boxweave")
@@ -91,7 +92,7 @@ def peer_transition(client, project, source, target, allow, key, previous):
     return original, history
 
 
-def review(candidate, sha, project, downgrade=False):
+def review(candidate, sha, project, downgrade=False, expected_blockers=None):
     coordinator = INSTALLED if downgrade else candidate
     args = [coordinator, "upgrade-plan", "-project", project, "-source-binary", candidate, "-expect-sha256", sha]
     if downgrade:
@@ -102,7 +103,9 @@ def review(candidate, sha, project, downgrade=False):
     value = json.loads(p.stdout)
     assert value["target"]["sha256"] == sha and value["project"] == project
     assert re.fullmatch("[a-f0-9]{64}", value["review_sha256"])
-    if p.returncode and value.get("blockers") != [HISTORICAL_PREPARATION]:
+    if expected_blockers is not None:
+        assert p.returncode != 0 and value["ready"] is False and value["blockers"] == expected_blockers, value
+    elif p.returncode and value.get("blockers") != [HISTORICAL_PREPARATION]:
         raise RuntimeError("upgrade refused: " + str(value.get("blockers")))
     return value
 
@@ -508,12 +511,116 @@ def fenced_schema_version():
         return rows[0][0]
 
 
+PRIVATE_PROBE_DDL = "CREATE TABLE evolution_probe (box_uuid TEXT NOT NULL PRIMARY KEY REFERENCES owned_boxes(uuid), payload BLOB NOT NULL) WITHOUT ROWID"
+PRIVATE_PROBE_PAYLOAD = b"\x00\xffP7-incompatible\x01"
+PRIVATE_REFUSAL = "DIAGNOSTIC_DB_SCHEMA_OR_INTEGRITY_UNVERIFIED"
+
+
+def private_probe_rows(db):
+    assert db.execute("SELECT version FROM schema_version").fetchall() == [(11,)]
+    assert db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='evolution_probe'").fetchall() == [(PRIVATE_PROBE_DDL,)]
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    return db.execute("SELECT box_uuid, payload FROM evolution_probe ORDER BY box_uuid").fetchall()
+
+
+def edit_private_probe(path, project, box_id, action):
+    """Test-owned row only; no product DDL, generic SQL, or other row changes."""
+    assert action in ("insert", "remove")
+    with closing(sqlite3.connect(Path(path).as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE")
+        assert db.execute("SELECT uuid FROM owned_boxes WHERE project=? AND uuid=? AND deleted_at=0",
+                          (project, box_id)).fetchall() == [(box_id,)]
+        before = private_probe_rows(db)
+        row = [(box_id, PRIVATE_PROBE_PAYLOAD)]
+        if action == "insert":
+            assert before == []
+            db.execute("INSERT INTO evolution_probe VALUES (?, ?)", row[0])
+            assert private_probe_rows(db) == row
+        else:
+            assert before == row
+            assert db.execute("DELETE FROM evolution_probe WHERE box_uuid=? AND payload=?", row[0]).rowcount == 1
+            assert private_probe_rows(db) == []
+
+
+def require_guarded_vm():
+    assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    assert os.environ.get("GITHUB_REPOSITORY") == "vanishs/boxweave"
+    assert os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+    assert os.environ.get("GITHUB_WORKFLOW_REF", "").startswith(
+        "vanishs/boxweave/.github/workflows/v1-schema-evolution-installed.yml@")
+    assert re.fullmatch(r"[a-f0-9]{40}", os.environ["SCHEMA_HEAD"])
+
+
+def edit_cold_private_probe(project, box_id, action, source_sha):
+    """Only on the guarded independent private Schema 11 fixture."""
+    require_guarded_vm()
+    assert os.environ["SCHEMA_SOURCE"] == "fresh-v10"
+    assert LEDGER == Path(LAYOUT_V2_LEDGER) and digest(INSTALLED) == source_sha
+    assert not any(p.exists() for p in (FENCE, STAGED, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF))
+    command(["systemctl", "stop", "boxweave.service"])
+    assert command(["systemctl", "show", "boxweave.service", "-p", "ActiveState", "--value"]).strip() == "inactive"
+    assert command(["systemctl", "show", "boxweave.service", "-p", "MainPID", "--value"]).strip() == "0"
+    command(["systemctl", "is-active", "--quiet", "incus.service",
+             "boxweave-scoped-guard.service", "boxweave-scoped-lifecycle.service"])
+    # Run as the actual service identity, with fixed test-only SQL and no
+    # new product writer/CLI. The test never edits an active controller DB.
+    subprocess.run(["runuser", "-u", "boxweave", "--", sys.executable, "-c",
+                    "import sys; from schema_evolution_installed import edit_private_probe; edit_private_probe(*sys.argv[1:])",
+                    str(LEDGER), project, box_id, action],
+                   cwd=Path(__file__).resolve().parent, check=True, timeout=30)
+    command(["systemctl", "start", "boxweave.service"])
+    wait_mcp_listener(timeout=30)
+
+
+def verify_private_schema_refusal(project, baseline, baseline_sha, source_sha, token, box_id,
+                                  owned_name, owned_pid, peer_name, peer_pid, original,
+                                  project_config, old_project, saved_history, old_inode):
+    # Establish a ready reverse before changing only the test-owned row.
+    clean = review(baseline, baseline_sha, project, downgrade=True)
+    assert clean["ready"] and clean["schema_route"] == schema_route(11, 10)
+    manifest = LEDGER.parent / "install-manifest.json"
+    manifest_wire = manifest.read_bytes()
+    edit_cold_private_probe(project, box_id, "insert", source_sha)
+    with LoopbackMCP(token=token, timeout=60) as client:
+        status = client.host_status()
+        assert status["ready"] and status["schema_version"] == 11
+        assert receipt_identity(client.operation_get(original["operation_id"])) == receipt_identity(original)
+    controller_pid = command(["systemctl", "show", "boxweave.service", "-p", "MainPID", "--value"]).strip()
+    assert int(controller_pid) > 0
+    denied = review(baseline, baseline_sha, project, downgrade=True, expected_blockers=[PRIVATE_REFUSAL])
+    assert denied["schema_route"] == clean["schema_route"] and denied["transition"] == "DOWNGRADE"
+    refused = subprocess.run([str(INSTALLED), "upgrade-apply", "-project", project,
+                              "-source-binary", str(baseline), "-expect-sha256", baseline_sha,
+                              "-allow-schema-downgrade", "-upgrade-review-sha256", clean["review_sha256"],
+                              "-approve-local"], text=True, capture_output=True, timeout=180)
+    assert refused.returncode != 0 and "UPGRADE_REVIEW_CHANGED_OR_BLOCKED: " + PRIVATE_REFUSAL in refused.stderr
+    assert command(["systemctl", "show", "boxweave.service", "-p", "MainPID", "--value"]).strip() == controller_pid
+    with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:
+        assert private_probe_rows(db) == [(box_id, PRIVATE_PROBE_PAYLOAD)]
+    assert digest(INSTALLED) == source_sha and LEDGER.stat().st_ino == old_inode
+    assert manifest.read_bytes() == manifest_wire and project_config() == old_project
+    assert peer_policy_history(project) == saved_history
+    assert pid(project, owned_name) == owned_pid and pid(project, peer_name) == peer_pid
+    assert not any(p.exists() for p in (FENCE, STAGED, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF))
+    # The product refused to erase B-only data; only the fixture removes its
+    # exact own row, cold, before obtaining an entirely new reverse review.
+    edit_cold_private_probe(project, box_id, "remove", source_sha)
+    verify_schema_endpoint(11)
+    assert digest(INSTALLED) == source_sha and LEDGER.stat().st_ino == old_inode
+    assert manifest.read_bytes() == manifest_wire and project_config() == old_project
+    assert peer_policy_history(project) == saved_history
+    assert pid(project, owned_name) == owned_pid and pid(project, peer_name) == peer_pid
+    print("P7_INSTALLED_NONREPRESENTABLE_REFUSAL=PASS", os.environ["SCHEMA_SOURCE"], os.environ["SCHEMA_HEAD"], flush=True)
+
+
 def verify_schema_endpoint(version):
     with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:
         assert db.execute("SELECT version FROM schema_version").fetchall() == [(version,)]
         probe = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='evolution_probe'").fetchall()
         if version == 11:
-            assert probe == [("CREATE TABLE evolution_probe (box_uuid TEXT NOT NULL PRIMARY KEY REFERENCES owned_boxes(uuid), payload BLOB NOT NULL) WITHOUT ROWID",)]
+            assert probe == [(PRIVATE_PROBE_DDL,)]
             assert db.execute("SELECT count(*) FROM evolution_probe").fetchone() == (0,)
         else:
             assert probe == []
@@ -559,8 +666,11 @@ def installed_schema_pair(project, folder, private_dir, baseline, baseline_sha, 
         new = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
             "printf 'schema11-state' > /tmp/schema11-state; cat /tmp/schema11-state"]}, "schema11-write")
         guest_output(client, new, b"schema11-state")
+    verify_private_schema_refusal(project, baseline, baseline_sha, binary_sha, token, box_id,
+                                  create_args["name"], native_pid, peer_args["name"], peer_pid, original,
+                                  project_config, old_project, saved_history, old_inode)
     reverse = review(baseline, baseline_sha, project, downgrade=True)
-    assert reverse["schema_route"] == schema_route(11, 10) and reverse["transition"] == "DOWNGRADE"
+    assert reverse["ready"] and reverse["schema_route"] == schema_route(11, 10) and reverse["transition"] == "DOWNGRADE"
     # Cut after actual migration/activation but before gate release. A cannot
     # decode this migration receipt; its startup is authorized by the header.
     interrupt_same_schema_downgrade(baseline, baseline_sha, project, reverse, folder, wrapper,
@@ -587,8 +697,7 @@ def installed_schema_pair(project, folder, private_dir, baseline, baseline_sha, 
 
 
 def main(project, source_dir, source_sha, first, second, private_dir=""):
-    assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
-    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    require_guarded_vm()
     source = os.environ["SCHEMA_SOURCE"]
     assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v10")
     global FENCE, STAGED, LEDGER

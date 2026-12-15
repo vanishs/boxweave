@@ -138,5 +138,8 @@ test "$(sudo sha256sum /usr/local/bin/boxweave | cut -d' ' -f1)" = "$old_sha"
 sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04
 # Only the authorized disposable actor sees the credential. Keep it out of logs.
-sudo env SCHEMA_SOURCE="$SCHEMA_SOURCE" SCHEMA_HEAD="$SCHEMA_HEAD" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/schema_evolution_installed.py "$project" "$candidate_dir" "$old_sha" "$first" "$second" "$private_dir"
+sudo env SCHEMA_SOURCE="$SCHEMA_SOURCE" SCHEMA_HEAD="$SCHEMA_HEAD" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+  RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+  GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
+  python3 scripts/schema_evolution_installed.py "$project" "$candidate_dir" "$old_sha" "$first" "$second" "$private_dir"
 test "$probe_rc" = 0

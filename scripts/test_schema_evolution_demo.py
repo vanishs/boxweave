@@ -1,13 +1,15 @@
 """Source isolation and installed fixture regression checks."""
 from pathlib import Path
 import os
+import sqlite3
 import shutil
 import tempfile
 import unittest
 
 import schema_evolution_demo as demo
 import schema_evolution_candidate as private
-from schema_evolution_installed import peer_policy_history, schema_route
+from schema_evolution_installed import (peer_policy_history, schema_route, edit_private_probe,
+                                           private_probe_rows, PRIVATE_PROBE_DDL, PRIVATE_PROBE_PAYLOAD)
 from generate_install_wrapper import render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +74,34 @@ class SchemaDemoTests(unittest.TestCase):
             b.write_bytes(b.read_bytes().replace(previous[0][2].encode(), b"0" * 64))
             with self.assertRaises(AssertionError):
                 peer_policy_history("user-1001", root)
+
+    def test_private_probe_only_changes_exact_fixture_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.sqlite"
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE schema_version(version INTEGER)")
+                db.execute("INSERT INTO schema_version VALUES (11)")
+                db.execute("CREATE TABLE owned_boxes(uuid TEXT PRIMARY KEY, project TEXT, deleted_at INTEGER)")
+                db.execute("INSERT INTO owned_boxes VALUES ('owned','user-1001',0),('foreign','user-2002',0)")
+                db.execute(PRIVATE_PROBE_DDL)
+            with self.assertRaises(AssertionError):
+                edit_private_probe(path, "user-1001", "foreign", "insert")
+            edit_private_probe(path, "user-1001", "owned", "insert")
+            with self.assertRaises(AssertionError):
+                edit_private_probe(path, "user-1001", "owned", "insert")
+            with sqlite3.connect(path) as db:
+                self.assertEqual(private_probe_rows(db), [("owned", PRIVATE_PROBE_PAYLOAD)])
+                db.execute("UPDATE evolution_probe SET payload=? WHERE box_uuid='owned'", (b"foreign",))
+            with self.assertRaises(AssertionError):
+                edit_private_probe(path, "user-1001", "owned", "remove")
+            with sqlite3.connect(path) as db:
+                self.assertEqual(private_probe_rows(db), [("owned", b"foreign")])
+                db.execute("UPDATE evolution_probe SET payload=? WHERE box_uuid='owned'", (PRIVATE_PROBE_PAYLOAD,))
+            edit_private_probe(path, "user-1001", "owned", "remove")
+            with sqlite3.connect(path) as db:
+                self.assertEqual(private_probe_rows(db), [])
+                self.assertEqual(db.execute("SELECT uuid,project FROM owned_boxes ORDER BY uuid").fetchall(),
+                                 [("foreign", "user-2002"), ("owned", "user-1001")])
 
     def test_private_candidate_delta_is_bounded(self):
         paths = (private.FIXTURE, private.REGISTRY, private.STORE, private.WRAPPER_CORE)
