@@ -145,7 +145,7 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.Disposition = "INSPECT_REQUIRED"
 		v.NextAction = NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: id, Mode: "inspect"}
 		if released {
-			if dependent || action == "box_peer_set" || action == "port_forward_create" || action == "port_forward_delete" {
+			if dependent || action == "box_peer_set" || action == "endpoint_forward_create" || action == "endpoint_forward_delete" {
 				v.Disposition = "NETWORK_LEGACY_RELEASE_REVIEW_REQUIRED"
 			} else {
 				predicate, err := effectiveClaimReleasedPredicate(ctx, tx)
@@ -351,9 +351,10 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 			}
 		}
 	}
-	if v.OriginalState == "SUCCEEDED" {
+	if v.OriginalState == "SUCCEEDED" || v.OriginalState == "FAILED" && action == "box_create" {
 		for _, link := range v.Recent {
-			if link.Disposition == "SETTLED" && link.Stream == "" {
+			if link.Disposition == "SETTLED" && link.Stream == "" &&
+				(v.OriginalState == "SUCCEEDED" || link.Reason == ScopedCreateStartFailedReason) {
 				v.Disposition = "RECOVERY_SETTLED"
 				break
 			}

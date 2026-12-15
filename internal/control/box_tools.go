@@ -647,7 +647,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_delete",
-		Description: "Delete a Box. With confirmed Forward/Peer dependencies the original reserves the Project and serially cleans linked child Operations before stop/delete; confirmed Scoped Peer directions are cleaned automatically. With no dependencies the Box must already be STOPPED. Unknown/foreign dependencies refuse.",
+		Description: "Delete an owned Box. With confirmed endpoint forwards or Peer dependencies, the original reserves the Project and cleans them through linked child Operations before stop/delete. With no dependencies the Box must already be STOPPED. Unknown or foreign dependencies refuse; independent Volume data is retained.",
 		Annotations: mutationAnnotations(true)},
 		s.operateBoxDelete)
 

@@ -66,7 +66,7 @@ func effectiveClaimReleasedPredicate(ctx context.Context, q credentialRowQuery) 
 		return "", err
 	}
 	local := localClosureSQLForSchema(v9)
-	legacy := `o.state='UNKNOWN' AND o.action NOT IN ('box_peer_set','port_forward_create','port_forward_delete')
+	legacy := `o.state='UNKNOWN' AND o.action NOT IN ('box_peer_set','endpoint_forward_create','endpoint_forward_delete')
  AND NOT EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.resource_key='delete-project:'||o.layer)
  AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision='RELEASED')
  AND NOT EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=o.id AND a.decision IN ('RECOVERY_LOCAL_CLAIM_CLOSED','RECOVERY_UPDATE_CLAIM_RELEASED'))

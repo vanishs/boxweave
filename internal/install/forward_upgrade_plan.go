@@ -19,9 +19,9 @@ import (
 // Older RCs (even Schema 8) are not enrolled retrospectively.
 const legacyForwardBaseline = "scoped-v2-schema8-forward-v2"
 
-// The product UNKNOWN lineage is distinct from the historical label demo.
-const ForwardBaseline = "scoped-v2-schema9-unknown-forward-v1"
-const ForwardStateSchema = 9
+// Endpoint Forward establishes a fresh compatibility lineage.
+const ForwardBaseline = "scoped-v2-schema10-endpoint-forward-v1"
+const ForwardStateSchema = state.SchemaVersion
 
 type ForwardUpgradeIdentity struct {
 	Build  BuildIdentity `json:"build"`

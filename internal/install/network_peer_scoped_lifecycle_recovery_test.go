@@ -65,3 +65,47 @@ func TestP1ScopedCompletedCreateLeaseProject(t *testing.T) {
 		})
 	}
 }
+
+func TestScopedCreateRecoveryPower(t *testing.T) {
+	synthetic := false
+	valid := state.UnknownIncident{Source: "SYSTEM", Reason: "VERIFY_CREATE_START_TERMINAL_FAILURE", Synthetic: &synthetic}
+	for _, tc := range []struct {
+		name, status       string
+		start              bool
+		incident           state.UnknownIncident
+		clone, importBox   bool
+		wantFailed, wantOK bool
+	}{
+		{"running", "Running", true, state.UnknownIncident{}, false, false, false, true},
+		{"ordinary-stopped-create", "Stopped", false, state.UnknownIncident{}, false, false, false, true},
+		{"failed-start", "Stopped", true, valid, false, false, true, true},
+		{"unknown-start", "Stopped", true, state.UnknownIncident{}, false, false, false, false},
+		{"synthetic", "Stopped", true, state.UnknownIncident{Source: "DEV_TOOLS", Reason: valid.Reason, Synthetic: &synthetic}, false, false, false, false},
+		{"clone", "Stopped", true, valid, true, false, false, false},
+		{"import", "Stopped", true, valid, false, true, false, false},
+		{"other-power", "Frozen", true, valid, false, false, false, false},
+		{"running-when-stopped-requested", "Running", false, valid, false, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := scopedLifecycleRecord{Start: tc.start}
+			intent := state.ScopedCreateIntent{Start: tc.start}
+			if tc.clone {
+				intent.CloneSnapshotID = "source"
+			}
+			if tc.importBox {
+				intent.ImportArtifactID = "source"
+			}
+			calls := 0
+			failed, e := scopedCreateRecoveryPower(rec, intent, tc.status, func() (state.UnknownIncident, error) {
+				calls++
+				return tc.incident, nil
+			})
+			if (e == nil) != tc.wantOK || failed != tc.wantFailed {
+				t.Fatal(failed, e)
+			}
+			if (!tc.start || tc.status != "Stopped") && calls != 0 {
+				t.Fatal("unexpected incident read", calls)
+			}
+		})
+	}
+}

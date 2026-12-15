@@ -67,18 +67,17 @@ func readLifecycleRecoveryPin(ctx context.Context, q credentialRowQuery, t Recov
 		return VerifiedCreateBinding{}, "CONFLICT", nil
 	}
 	if modern {
-		if originalState != "SUCCEEDED" {
+		if originalState != "SUCCEEDED" && originalState != "FAILED" {
 			return VerifiedCreateBinding{}, "CONFLICT", nil
 		}
 		// Recovered Create requires its exact linked receipt and audit;
 		// a native ACK or an edited state bit alone is not
 		// provenance sufficient for native lifecycle or Delete.
-		var lineage int
-		e = q.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations c WHERE c.id=? AND c.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=c.id AND e.state='SUCCEEDED') AND "+successfulCreateLineageEvidence, originalID).Scan(&lineage)
+		lineage, e := readOwnedCreateLineage(ctx, q, t.Layer, originalID, originalState)
 		if e != nil {
 			return VerifiedCreateBinding{}, "", e
 		}
-		if lineage != 1 {
+		if !lineage {
 			return VerifiedCreateBinding{}, "CONFLICT", nil
 		}
 		var count int

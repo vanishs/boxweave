@@ -21,6 +21,7 @@ S25 = "v1-pr191-s25-scoped.yml"
 RELEASE = "v1-release.yml"
 DAG = "v1-s2-native.yml"
 PR_ONLY_N2 = {"scoped-pr211-local", "scoped-pr211-mcp", "scoped-pr211-automatic", "scoped-unknown-lab"}
+CRITICAL_N2 = {"scoped", "scoped-s2-native"}
 UNMAPPED_N2 = {"scoped-retirement", "scoped-offline-empty", "scoped-offline-settled",
                "scoped-offline-original", "scoped-update-ack", "scoped-update-ack-receipt", "scoped-noquota"}
 RC_REF = re.compile(r"refs/heads/release/(v1\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*)")
@@ -469,8 +470,10 @@ def collect_receipts(metadata, lanes, source, event_sha, release_ref=None, pr=No
 
 
 def dag_job_name(lane):
-    return ("s25 / s25-scoped-nested-startup-and-lifecycle" if lane == "s25" else
-            "n2-mapped / installed-lifecycle (" + lane + ")")
+    if lane == "s25":
+        return "s25 / s25-scoped-nested-startup-and-lifecycle"
+    prefix = "n2-critical" if lane in CRITICAL_N2 else "n2-mapped"
+    return prefix + " / installed-lifecycle (" + lane + ")"
 
 
 def dag_run(run, source, pr, run_id, attempt):
@@ -660,7 +663,7 @@ def main():
     # No producer is dispatched or retried by this read-only consumer.
     if dag:
         from release_artifact_fetch import Actions
-        if os.environ.get("N2_RESULT") != "success" or os.environ.get("S25_RESULT") != "success":
+        if any(os.environ.get(name) != "success" for name in ("N2_CRITICAL_RESULT", "N2_RESULT", "S25_RESULT")):
             raise ValueError("mapped DAG dependencies did not succeed")
         metadata, report, _ = dag_collect(Actions(os.environ["GH_TOKEN"]), source, pr, event_sha,
                                           int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]), lanes)

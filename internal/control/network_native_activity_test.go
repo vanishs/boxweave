@@ -46,6 +46,19 @@ func TestN3NetworkNativeAuditTypedScopeAndNoAdoption(t *testing.T) {
 	if len(filtered) != 1 || filtered[0].Reason != "NATIVE_NIC_IDENTITY_DRIFT" || filtered[0].OperationID != b.OriginalID {
 		t.Fatal(filtered)
 	}
+	// The ledger's independent ownership proof, not the original's success
+	// bit, authorizes the exact expected pin for a recovered stopped Box.
+	b.OriginalState = "FAILED"
+	ledger.Boxes[0] = b
+	if !DiagnosticNetworkExpected(ledger)[0].HasPin {
+		t.Fatal("verified failed-start ownership lost exact pin")
+	}
+	b.OriginalProof = false
+	ledger.Boxes[0] = b
+	if DiagnosticNetworkExpected(ledger)[0].HasPin {
+		t.Fatal("unproved failed original accepted")
+	}
+	b.OriginalProof, b.OriginalState = true, "SUCCEEDED"
 	b.BindingCount = 0
 	ledger.Boxes[0] = b
 	missing := projectNativeNetworkIssues(ledger, native.NetworkScanResult{Project: "user-1001", Issues: []native.NetworkScanIssue{{BoxID: b.UUID, Reason: "NATIVE_DB_PIN_UNVERIFIED"}}}, b.UUID)

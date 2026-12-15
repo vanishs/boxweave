@@ -472,7 +472,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 		"operation_output_get": true, "operation_cancel": true, "operation_recover": true,
 		"box_file_list": true, "box_file_read": true, "box_file_apply": true, "box_file_search": true, "box_file_transfer": true,
 		"box_peer_set": true, "box_activity_get": true,
-		"port_forward_list": true, "port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
+		"endpoint_forward_list": true, "endpoint_forward_create": true, "endpoint_forward_delete": true, "box_wait_ready": true,
 	}
 	check(len(inv.Tools) == len(expected), "exact 32 public MCP Tools including Activity and native forwards discovery")
 	seenTools := map[string]bool{}
@@ -485,7 +485,7 @@ func verifyToolCatalog(ctx context.Context, admin *mcp.ClientSession) {
 			"host_status": true, "box_list": true, "box_get": true, "box_log_read": true, "image_list": true, "volume_list": true, "artifact_read": true,
 			"operation_get": true, "operation_list": true, "box_activity_get": true,
 			"operation_output_get": true, "box_file_list": true,
-			"box_file_read": true, "box_file_search": true, "port_forward_list": true,
+			"box_file_read": true, "box_file_search": true, "endpoint_forward_list": true,
 		}[t.Name]
 		destructive := !read && t.Name != "box_wait_ready"
 		openWorld := t.Name == "box_create" || t.Name == "box_exec"

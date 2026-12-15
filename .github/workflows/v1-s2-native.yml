@@ -39,9 +39,22 @@ jobs:
           BW_NATIVE_FORCE_FULL: ${{ vars.BOXWEAVE_PR_NATIVE_FULL }}
         run: python3 scripts/ci_change_scope.py --native
 
-  # The mapped dependency set is intentionally separate from the ten
-  # independently required N2 lanes. Neither consumer nor producer polls.
-  # Opt-in PR N3 test binary; original lane checks still execute locally.
+  # Start the longest mapped lanes immediately after exact impact scope.
+  # Local compilation avoids waiting for the optional shared producer.
+  # The final crosswalk still requires every mapped producer.
+  n2-critical:
+    needs: release-version-scope
+    if: ${{ !cancelled() && !(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true') && github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
+    with:
+      local-build: true
+      modes: '["scoped","scoped-s2-native"]'
+
+  # Other mapped/independent lanes may consume the optional immutable
+  # same-run install-test binary; producer failure keeps local fallback.
   native-build:
     needs: release-version-scope
     if: ${{ !cancelled() && !(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true') && github.event_name == 'pull_request' && github.repository == 'vanishs/boxweave' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1' }}
@@ -89,7 +102,7 @@ jobs:
     uses: ./.github/workflows/v1-n2-installed-lifecycle.yml
     with:
       native-build-hint: ${{ needs.native-build.outputs.hint }}
-      modes: '["scoped","scoped-create-ack","scoped-delete-ack","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-s2-native","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]'
+      modes: '["scoped-create-ack","scoped-delete-ack","scoped-create-wal-before","scoped-create-wal-after","scoped-delete-wal-before","scoped-delete-wal-after","scoped-exec-wal-before","scoped-exec-wal-after","scoped-update-ack-wal-before","scoped-update-ack-wal-after","scoped-exec-crash","scoped-sdk-compat","scoped-exec-retention","scoped-update-transport","scoped-physical-quota","scoped-auth-races","scoped-malformed-exec","scoped-stop-ack","scoped-overlap","scoped-altpool"]'
 
   n2-independent:
     needs: [release-version-scope, native-build]
@@ -108,7 +121,7 @@ jobs:
     uses: ./.github/workflows/v1-pr191-s25-scoped.yml
 
   s2-native-blackbox:
-    needs: [release-version-scope, n2-mapped, s25]
+    needs: [release-version-scope, n2-critical, n2-mapped, s25]
     if: ${{ !cancelled() && !(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true') && github.repository == 'vanishs/boxweave' && (github.ref == 'refs/heads/feat/v1-s2-operations-20261110' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'pull_request' && 15 || 90 }}
@@ -119,12 +132,13 @@ jobs:
       RUNNER_ENVIRONMENT: github-hosted
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - name: Require both mapped producer dependencies
+      - name: Require all mapped producer dependencies
         if: github.event_name == 'pull_request'
         env:
+          N2_CRITICAL_RESULT: ${{ needs.n2-critical.result }}
           N2_RESULT: ${{ needs.n2-mapped.result }}
           S25_RESULT: ${{ needs.s25.result }}
-        run: test "$N2_RESULT" = success && test "$S25_RESULT" = success
+        run: test "$N2_CRITICAL_RESULT" = success && test "$N2_RESULT" = success && test "$S25_RESULT" = success
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -164,6 +178,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
           EXACT_PR: ${{ github.event.pull_request.number }}
+          N2_CRITICAL_RESULT: ${{ needs.n2-critical.result }}
           N2_RESULT: ${{ needs.n2-mapped.result }}
           S25_RESULT: ${{ needs.s25.result }}
         run: |

@@ -117,7 +117,7 @@ class LabTests(unittest.TestCase):
     def test_fixture_create_and_injection_receipt_chain(self):
         native=self.native(self.enroll)
         client=SimpleNamespace(allow_mutations=True)
-        client.host_status=lambda:{"commit":COMMIT,"schema_version":9,"native":{"project":PROJECT},
+        client.host_status=lambda:{"commit":COMMIT,"schema_version":10,"native":{"project":PROJECT},
                                    "ready":True,"mcp_ready":True}
         calls=[]
         def call(tool,args):
@@ -172,7 +172,7 @@ class LabTests(unittest.TestCase):
         native=self.native(self.inject)
         injected={"operation":{"operation_id":ORIGINAL}}
         client=SimpleNamespace(allow_mutations=True)
-        client.host_status=lambda:{"commit":COMMIT,"schema_version":9,"native":{"project":PROJECT},
+        client.host_status=lambda:{"commit":COMMIT,"schema_version":10,"native":{"project":PROJECT},
                                    "ready":True,"mcp_ready":True}
         calls=[]
         client.operation_get=lambda oid:{"operation_id":oid,"action":"box_create","state":"SUCCEEDED","box_uuid":BOX}

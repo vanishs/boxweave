@@ -35,7 +35,7 @@ See exact [v1.2.0 MCP schema](https://github.com/vanishs/boxweave/blob/v1.2.0/do
 
 PR [#283](https://github.com/vanishs/boxweave/pull/283) adds instance-local
 `user_metadata` and exact `user_metadata_filter` without adding tool names or
-a production SQL label table. The production schema remains 8. It also
+a production SQL label table. At that historical revision the production schema was 8. It also
 introduces a reusable reviewed migration framework (the Schema 9 example is
 test-only), target-driven Project evolution, thin checkout installer launchers
 and narrowly reviewed maintenance with retained Box-local UNKNOWNs. These
@@ -45,11 +45,13 @@ availability from a source branch or the unchanged tool count. See the
 and [maintenance contract](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline).
 The published Stable record remains the distribution authority.
 
-For the Layout v2 source, only the exact published v1.6.0 -> Layout v2
-forward filesystem route is supported. Older Layout v1 sources and any
-Layout v2 -> v1 downgrade are unsupported. Existing schema evolution code
-does not override filesystem compatibility. See the [Layout v2 plan and
-accepted proof](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
+PR #296 establishes the Schema 10 / Layout v2 fresh-install boundary.
+Pre-baseline release upgrades and downgrades are not supported across it.
+Historical routes remain in source and evidence records, not in the
+current compatibility matrix. After publication, supported newer release
+pairs must have reviewed upgrade and downgrade evidence. The exact
+published Stable record remains authoritative; a source candidate or
+same-schema rehearsal is not a released compatibility promise.
 
 ## Before upgrading
 

@@ -135,7 +135,7 @@ func TestB4NativeOriginalCrashRecovery(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			a := state.Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "b4-fault-create-" + tc.name, Action: "port_forward_create", RequestID: "create-" + tc.name, BoxUUID: uuid, Incarnation: uuid, ResourceKey: "box:s4b4native", ResourceKeys: []string{"box:" + uuid, forwardListenerKey("tcp", "127.0.0.1", tc.port)}, SafeIntent: []byte("native-fault-create-" + tc.name), ForwardCreate: &state.ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: tc.port, GuestPort: 19091}}
+			a := endpointTestNetworkAdmission(state.Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "b4-fault-create-" + tc.name, Action: "endpoint_forward_create", RequestID: "create-" + tc.name, BoxUUID: uuid, Incarnation: uuid, ResourceKey: "box:s4b4native"}, "tcp", "127.0.0.1", tc.port, 19091)
 			creation, e := s.Admit(ctx, a)
 			if e != nil {
 				t.Fatal(e)
@@ -170,7 +170,7 @@ func TestB4NativeOriginalCrashRecovery(t *testing.T) {
 					t.Fatalf("initial native creation %+v %v", init, e)
 				}
 				b4MCPHostEcho(t, "tcp", "127.0.0.1", tc.port, true)
-				a.Action = "port_forward_delete"
+				a.Action = "endpoint_forward_delete"
 				a.Key = "b4-fault-delete-" + tc.name
 				a.RequestID = "delete-" + tc.name
 				a.ForwardCreate = nil

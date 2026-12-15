@@ -78,7 +78,7 @@ def recheck_original(client, original, state, native_id):
     return evidence
 
 def cleanup_legacy(client, ids, fwd):
-    op(client,"port_forward_delete",{"forward_id":fwd},"d4-sibling-forward-delete")
+    op(client,"endpoint_forward_delete",{"forward_id":fwd},"d4-sibling-forward-delete")
     # d4-a was independently verified Stopped; sibling stayed Running
     # for the continuity witness. Never replay the original stop.
     op(client,"box_stop",{"box_id":ids["d4-sibling"]},"d4-sibling-stop")
@@ -150,7 +150,7 @@ def main(project, receipt, testbin, mode):
         time.sleep(1)
         if mode=="LEGACY":
             busy(c,ids["d4-sibling"],mode)
-        fwd=op(c,"port_forward_create",{"box_id":ids["d4-sibling"],"protocol":"tcp","host_bind":"127.0.0.1","host_port":28284,"guest_port":18182},"d4-sibling-forward")["operation_id"]
+        fwd=op(c,"endpoint_forward_create",{"box_id":ids["d4-sibling"],"endpoints": {"listen": {"type": "tcp", "address": "127.0.0.1", "port": 28284}, "connect": {"type": "tcp", "port": 18182}}},"d4-sibling-forward")["operation_id"]
     sock=socket.create_connection(("127.0.0.1",28284),timeout=5)
     sock.settimeout(2)
     stop=threading.Event();errors=[];rounds=[0]

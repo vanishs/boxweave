@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import socket
 import tempfile
 import types
 import unittest
@@ -25,6 +26,7 @@ class FakeHost(unittest.TestCase):
         root = Path(self.t.name)
         self.paths = {
             "STATE": root / "state",
+            "ENDPOINTS": root / "endpoints",
             "UNIT": root / "units" / "boxweave.service",
             "CONTROLLER_PROTECTION": root / "units" / "boxweave.service.d" / "zzzz-boxweave-protection.conf",
             "BINARY": root / "bin" / "boxweave",
@@ -53,7 +55,7 @@ class FakeHost(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.p = mock.patch.object(u.pwd, "getpwnam",
-                                   return_value=types.SimpleNamespace(pw_uid=1001))
+                                   return_value=types.SimpleNamespace(pw_uid=1001, pw_gid=1001))
         self.p.start()
         self.addCleanup(self.p.stop)
         # GitHub Actions runner is intentionally nonroot; tests use a fake
@@ -262,6 +264,71 @@ class FakeHost(unittest.TestCase):
         with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL"):
             u.inspect_sqlite(self.db, guided=True)
         self.assertEqual(self.cmds, [])
+
+    def test_endpoint_schema10_cold_witness(self):
+        self.db.parent.chmod(0o700)
+        with sqlite3.connect(str(self.db)) as db:
+            db.executescript("""
+                UPDATE schema_version SET version=10;
+                CREATE TABLE file_transfers(begin_operation_id TEXT,state TEXT,stage_released INTEGER,final_operation_id TEXT);
+                CREATE TABLE file_transfer_ranges(begin_operation_id TEXT,operation_id TEXT,byte_offset INTEGER,byte_length INTEGER,sha256 TEXT,state TEXT);
+                CREATE TABLE unknown_incidents(operation_id TEXT,source TEXT,reason TEXT,synthetic INTEGER,recorded_at INTEGER);
+                CREATE TABLE unknown_closures(operation_id TEXT,recovery_id TEXT,reviewer TEXT,reason TEXT,claim_key TEXT,original_sha256 TEXT,ledger_sha256 TEXT,native_sha256 TEXT,review_sha256 TEXT,audit_sha256 TEXT,closed_at INTEGER);
+                DROP TABLE forward_claims;
+                CREATE TABLE forward_claims(forward_id TEXT,project TEXT,box_uuid TEXT,incarnation TEXT,native_device TEXT,
+                    listen_type TEXT,listen_address TEXT,listen_port INTEGER,listen_path TEXT,
+                    connect_type TEXT,connect_address TEXT,connect_port INTEGER,connect_path TEXT,
+                    state TEXT,operation_id TEXT,socket_before TEXT,socket_created TEXT,socket_delete_before TEXT,socket_deleted TEXT);
+                INSERT INTO forward_claims VALUES('f','p','b','i','dev','unix','',0,'/managed/f.sock','unix','',0,'@app','REVOKED','d','before','created','delete-before','deleted');
+            """)
+        before = self.db.read_bytes()
+        a = u.inspect_sqlite(self.db, guided=True, scoped=True, cold=True)
+        self.assertEqual(a["version"], 10)
+        self.assertEqual(a["blockers"], [])
+        self.assertEqual(self.db.read_bytes(), before)
+        with sqlite3.connect(str(self.db)) as db:
+            db.execute("UPDATE forward_claims SET socket_created='changed'")
+        b = u.inspect_sqlite(self.db, guided=True, scoped=True, cold=True)
+        self.assertNotEqual(a["operations_sha256"], b["operations_sha256"])
+        with self.assertRaisesRegex(u.UninstallError, "SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL"):
+            u.inspect_sqlite(self.db, guided=True)
+
+    def test_endpoint_retirement_empty_exact_directory_only(self):
+        # Root-owned parent is a required real product invariant. For an
+        # ordinary CI user, mock only the fixture parent's lstat owner.
+        p = u.ENDPOINTS
+        p.mkdir(mode=0o700)
+        uid, gid = os.geteuid(), os.getegid()
+        original_lstat = Path.lstat
+        def fixture_lstat(path):
+            st = original_lstat(path)
+            if path == p.parent:
+                return types.SimpleNamespace(st_mode=st.st_mode, st_uid=0)
+            return st
+        with mock.patch.object(Path, "lstat", fixture_lstat), mock.patch.object(u, "maintenance_mounts", return_value=[]):
+            empty = u.endpoint_directory_inventory(uid, gid)
+            self.assertEqual(empty["entries"], 0)
+            leaf = p / ("a"*32 + ".sock")
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                sock.bind(str(leaf))
+                leaf.chmod(0o660)
+                self.assertEqual(u.endpoint_directory_inventory(uid, gid)["entries"], 1)
+                with self.assertRaisesRegex(u.UninstallError, "ENDPOINT_NAMESPACE_RETIREMENT_CHANGED"):
+                    u.remove_empty_endpoint_directory({"endpoint_directory": empty})
+                self.assertTrue(leaf.exists())
+            finally:
+                sock.close()
+                leaf.unlink()
+            leaf.write_text("foreign")
+            with self.assertRaisesRegex(u.UninstallError, "ENDPOINT_NAMESPACE_FOREIGN_ENTRY"):
+                u.endpoint_directory_inventory(uid, gid)
+            self.assertEqual(leaf.read_text(), "foreign")
+            leaf.unlink()
+            with self.assertRaisesRegex(u.UninstallError, "ENDPOINT_NAMESPACE_MOUNTED"):
+                u.endpoint_directory_inventory(uid, gid, [str(p)])
+            u.remove_empty_endpoint_directory({"endpoint_directory": empty})
+            self.assertFalse(p.exists())
 
     def test_scoped_journal_blocks_every_legacy_retirement_entry(self):
         plan = self.plan()

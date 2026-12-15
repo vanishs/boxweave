@@ -212,7 +212,7 @@ func (s *DiagnosticSnapshot) CheckScopedPlanRecoveryProof(ctx context.Context, t
 			return ErrResourceLocked
 		}
 		switch t.Action {
-		case "port_forward_create", "port_forward_delete":
+		case "endpoint_forward_create", "endpoint_forward_delete":
 			e = checkRecoveryForwardTx(ctx, tx, t, p, parent)
 		case "box_exec":
 			if p.Exit == nil {

@@ -40,7 +40,7 @@ def binding(root, commit, project):
     info = json.loads(subprocess.check_output([binary["path"], "build-info"], timeout=30))
     status = json.loads(subprocess.check_output(
         [binary["path"], "install-status", "-project", project], timeout=30))
-    if (info.get("commit") != commit or info.get("state_schema") != 9 or info.get("unknown_lab_enabled") is not True
+    if (info.get("commit") != commit or info.get("state_schema") != 10 or info.get("unknown_lab_enabled") is not True
             or status.get("build_commit") != commit or status.get("native_project") != project
             or status.get("binary_sha256") != binary["sha256"]
             or status.get("restart_required") is not False):
@@ -206,7 +206,7 @@ def verify_client(client,bound,*,mutating):
     if mutating and not client.allow_mutations:
         raise ValueError("explicit authorized disposable client required")
     status = client.host_status()
-    if (status.get("commit") != bound["source"]["commit"] or status.get("schema_version") != 9
+    if (status.get("commit") != bound["source"]["commit"] or status.get("schema_version") != 10
             or status.get("native",{}).get("project") != bound["project"]
             or status.get("ready") is not True or status.get("mcp_ready") is not True):
         raise ValueError("MCP lab identity differs")

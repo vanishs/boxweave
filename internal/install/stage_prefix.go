@@ -2,6 +2,7 @@ package install
 
 import (
 	"errors"
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
@@ -63,6 +64,8 @@ func stageRecoverOne(p Plan, r StageRecoveryReview, step string) error {
 		return errors.New("STAGE_SERVICE_IDENTITY_UNVERIFIED")
 	}
 	switch step {
+	case "endpoint_directory":
+		return stageRecoverDirectory(endpoint.HostSocketDir, uid, gid, 0700)
 	case "state_directory":
 		// A fully verified original fresh setup proves this fixed target was
 		// absent. Publish an empty owned directory without replacing a target.

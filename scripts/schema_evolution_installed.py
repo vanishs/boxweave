@@ -14,10 +14,7 @@ import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
-from install_core import HISTORICAL_PREPARATION, FORWARD_SCHEMA_ROUTES, FORWARD_BASELINE, CURRENT_FORWARD_BASELINE
-
-ROUTE = FORWARD_SCHEMA_ROUTES[((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9))]
-from n2_installed_lifecycle import tty_run
+from install_core import HISTORICAL_PREPARATION
 from layout_v1_rejection import verify_legacy_refusal
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
 
@@ -260,12 +257,12 @@ def main(project, source_dir, source_sha, first, second):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     source = os.environ["SCHEMA_SOURCE"]
-    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v9")
+    assert source in ("1.0.0", "1.1.0", "1.2.0", "1.3.2", "fresh-v10")
     global FENCE, STAGED, LEDGER
-    if source == "fresh-v9":
+    if source == "fresh-v10":
         FENCE, STAGED, LEDGER = map(Path, (LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER))
-    target_schema = 9
-    first_version, second_version = ("1.4.0-rc.1", "1.4.0-rc.2")
+    target_schema = 10
+    first_version, second_version = ("1.6.1-rc.1", "1.6.1-rc.2")
     wrapper = "install.sh"
     assert project == "user-" + command(["id", "-u", "boxweave"]).strip()
     assert digest(INSTALLED) == source_sha and not FENCE.exists() and not STAGED.exists()
@@ -284,10 +281,11 @@ def main(project, source_dir, source_sha, first, second):
                             "-project", project, "-ttl", "45m"], stdout=output, check=True)
         token = token_from_receipt(actor)
         create_args = {"name": "schema-evolution-owned", "cpu": 1, "memory_mib": 256,
-                       "disk_gib": 2, "internet": False, "start": True}
+                       "disk_gib": 2, "internet": False, "start": True,
+                       "image": "local:boxweave-ubuntu-24.04"}
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             status = client.host_status()
-            assert status["ready"] and status["schema_version"] == (9 if source == "fresh-v9" else 8)
+            assert status["ready"] and status["schema_version"] == (10 if source == "fresh-v10" else 8)
             original = call_op(client, "box_create", create_args, "create")
             box_id = original["box_uuid"]
             call_op(client, "box_wait_ready", {"box_id": box_id}, "ready")
@@ -300,7 +298,7 @@ def main(project, source_dir, source_sha, first, second):
             return json.loads(command(["incus", "query", "/1.0/projects/" + project]))["config"]
         old_project = project_config()
         old_inode = LEDGER.stat().st_ino
-        if source != "fresh-v9":
+        if source != "fresh-v10":
             verify_legacy_refusal(a, first, project, wrapper)
             assert digest(INSTALLED) == source_sha and LEDGER.stat().st_ino == old_inode
             assert project_config() == old_project and pid(project, create_args["name"]) == native_pid
@@ -323,6 +321,7 @@ def main(project, source_dir, source_sha, first, second):
         assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == target_schema
         wrapped_upgrade(b, second, project, planned, wrapper)
         assert digest(INSTALLED) == second and LEDGER.stat().st_ino == old_inode
+        assert project_config() == old_project
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")

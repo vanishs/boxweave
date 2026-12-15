@@ -47,7 +47,7 @@ func TestS4B2NativeNetworkDependenciesBlockAllRecyclingLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.db.ExecContext(ctx,
-		"INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,protocol,host_bind,host_port,guest_port,guest_ip,state) VALUES(?,?,?,?,?,'tcp','127.0.0.1',8089,8080,'10.0.0.3','UNKNOWN')",
+		"INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_port,connect_address,connect_path,state) VALUES(?,?,?,?,?,'tcp','127.0.0.1',8089,'','tcp',8080,'127.0.0.1','','UNKNOWN')",
 		"fwd-1", project, "uuid-b", "uuid-b", "proxy-1"); err != nil {
 		t.Fatal(err)
 	}

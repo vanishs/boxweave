@@ -52,8 +52,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Historical cross-layout refusal probes are retained for manual investigation only.
-        mode: [fresh, legacy-unset, legacy-exact]
+        # Pre-baseline release modes are NOT_RUN; see the compatibility baseline record.
+        mode: [fresh]
     env:
       RUNNER_ENVIRONMENT: github-hosted
       FORWARD_INSTALL_MODE: ${{ matrix.mode }}
@@ -65,7 +65,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Real staged service and exact upgrade rollback policy
+      - name: Real staged service and current endpoint policy
         shell: bash
         run: |
           set -euo pipefail

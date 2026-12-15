@@ -132,6 +132,36 @@ def main(argv=None):
     p.add_argument("--kind",choices=("install","upgrade","upgrade-preparation"),required=True)
     p.add_argument("--installed-root",type=Path)
     p.add_argument("--installed-commit")
+    for action in ("fixture-create","fixture-handoff"):
+        p=subs.add_parser(action,help="create and retain, or record already-created disposable Boxes")
+        if action=="fixture-create":
+            p.add_argument("--args-file",type=Path,action="append",required=True)
+            p.add_argument("--allow-mutations",action="store_true",required=True)
+        else:
+            p.add_argument("--original",action="append",required=True)
+        p.add_argument("--project",required=True)
+        p.add_argument("--commit",required=True)
+        p.add_argument("--output-dir",type=Path,required=True)
+        p.add_argument("--url",default="http://127.0.0.1:18650/mcp")
+        auth=p.add_mutually_exclusive_group(required=True)
+        auth.add_argument("--token-env")
+        auth.add_argument("--token-file",type=Path)
+        p.add_argument("--ack-disposable",action="store_true",required=True)
+    p=subs.add_parser("fixture-acceptance",help="run selected portable acceptance using custom disposable fixtures")
+    fixtures=p.add_mutually_exclusive_group(required=True)
+    fixtures.add_argument("--args-file",type=Path,action="append")
+    fixtures.add_argument("--fixture-handoff",type=Path)
+    p.add_argument("--case",action="append",default=[])
+    p.add_argument("--tag",action="append",default=[])
+    p.add_argument("--endpoint-matrix",action="store_true")
+    p.add_argument('--revoke-forward',action='append',default=[])
+    p.add_argument("--commit",required=True)
+    p.add_argument("--output-dir",type=Path,required=True)
+    p.add_argument("--url",default="http://127.0.0.1:18650/mcp")
+    auth=p.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--token-env")
+    auth.add_argument("--token-file",type=Path)
+    p.add_argument("--ack-disposable",action="store_true",required=True)
     subs.add_parser("pipeline-catalog")
     p=subs.add_parser("pipeline-plan")
     p.add_argument("manifest",type=Path)
@@ -152,7 +182,46 @@ def main(argv=None):
     p.add_argument("--plan-sha256",required=True)
     a=parser.parse_args(argv)
     try:
-        if a.action.startswith("pipeline-"):
+        if a.action=="fixture-acceptance":
+            # Delegate the complete workflow; no second authentication or runner.
+            from mcp_acceptance import main as acceptance_main
+            argv=["--affected","--ack-disposable","--expected-head",a.commit,
+                  "--output-dir",str(a.output_dir),"--url",a.url]
+            for name in a.case:
+                argv.extend(["--case",name])
+            for tag in a.tag:
+                argv.extend(["--tag",tag])
+            if a.endpoint_matrix:
+                argv.append("--endpoint-matrix")
+            for fid in a.revoke_forward:
+                argv.extend(['--revoke-forward',fid])
+            if a.fixture_handoff:
+                argv.extend(["--fixture-handoff",str(a.fixture_handoff)])
+            else:
+                for path in a.args_file:
+                    argv.extend(["--fixture-request",str(path)])
+            argv.extend(["--token-file",str(a.token_file)] if a.token_file else ["--token-env",a.token_env])
+            return acceptance_main(argv)
+        if a.action in ("fixture-create","fixture-handoff"):
+            from bob_fixture_handoff import create_handoff, provision_fixtures, fixture_create_case
+            from mcp_suite import read_json
+            from mcp_testkit import LoopbackMCP, token_from_env, token_from_file
+            creating=a.action=="fixture-create"
+            if creating:
+                if not 1<=len(a.args_file)<=2 or any(p.stat().st_size>65536 for p in a.args_file):
+                    raise ValueError("one or two bounded fixture arguments required")
+                requests=[read_json(p) for p in a.args_file]
+                fixture_create_case(requests)
+            token=token_from_file(a.token_file) if a.token_file else token_from_env(a.token_env)
+            with LoopbackMCP(a.url,token=token,timeout=60,allow_mutations=creating) as client:
+                if creating:
+                    result=provision_fixtures(client,requests,project=a.project,commit=a.commit,
+                                              output_dir=a.output_dir,disposable=a.ack_disposable)
+                else:
+                    result=create_handoff(client,a.original,project=a.project,commit=a.commit,output_dir=a.output_dir)
+            print(json.dumps(result,indent=2,sort_keys=True))
+            return 0 if not creating or result["verdict"]=="PASS" else 1
+        elif a.action.startswith("pipeline-"):
             from bob_pipeline import catalog,compile_pipeline,read_manifest,run_pipeline,inspect_pipeline
             if a.action=="pipeline-catalog":
                 result=catalog()

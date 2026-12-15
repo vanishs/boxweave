@@ -465,7 +465,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -1081,7 +1139,65 @@
                       "duplicate": {
                         "type": "boolean"
                       },
+                      "endpoints": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "connect": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "port": {
+                                "type": "integer"
+                              },
+                              "type": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "type": "object"
+                          },
+                          "listen": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              },
+                              "port": {
+                                "type": "integer"
+                              },
+                              "type": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "listen",
+                          "connect"
+                        ],
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
                       "error_class": {
+                        "type": "string"
+                      },
+                      "forward_id": {
                         "type": "string"
                       },
                       "image_id": {
@@ -1740,7 +1856,65 @@
                     "duplicate": {
                       "type": "boolean"
                     },
+                    "endpoints": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "connect": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "address": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "port": {
+                              "type": "integer"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "type": "object"
+                        },
+                        "listen": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "address": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "port": {
+                              "type": "integer"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "listen",
+                        "connect"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "error_class": {
+                      "type": "string"
+                    },
+                    "forward_id": {
                       "type": "string"
                     },
                     "image_id": {
@@ -2011,7 +2185,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -2129,7 +2361,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Clone a stopped Box root or owned snapshot into a fresh Box with independent identity, network and resource defaults. No attached Volumes, snapshots, metadata or grants inherited; supply metadata explicitly. Guest files and credentials are copied unchanged. Private intermediate Image retained under original Operation; internet defaults false. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Clone a stopped Box root or owned snapshot into a fresh Box with independent identity, network and resource defaults. No attached Volumes, snapshots, metadata, Peer grants or endpoint forwards inherited; supply metadata explicitly. Guest files and credentials are copied unchanged. Private intermediate Image retained under original Operation; internet defaults false. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2440,7 +2672,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -2870,7 +3160,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -2988,7 +3336,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Delete a Box. With confirmed Forward/Peer dependencies the original reserves the Project and serially cleans linked child Operations before stop/delete; confirmed Scoped Peer directions are cleaned automatically. With no dependencies the Box must already be STOPPED. Unknown/foreign dependencies refuse. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Delete an owned Box. With confirmed endpoint forwards or Peer dependencies, the original reserves the Project and cleans them through linked child Operations before stop/delete. With no dependencies the Box must already be STOPPED. Unknown or foreign dependencies refuse; independent Volume data is retained. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3084,7 +3432,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -3351,7 +3757,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -3890,7 +4354,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -6236,7 +6758,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -6867,7 +7447,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Import a sealed instance_backup, unified gzip/zstd Image or verified native split Image into a new Box via a private root-only Image. Old config, metadata, native devices, snapshots, grants and independent Volume data are not imported; supply metadata explicitly. Guest root contents may include credentials. New resource/network defaults; internet defaults false. Intermediate Image retained under original Operation. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Import a sealed instance_backup, unified gzip/zstd Image or verified native split Image into a new Box via a private root-only Image. Old config, metadata, native devices, snapshots, Peer grants, endpoint forwards and independent Volume data are not imported; supply metadata explicitly. Guest root contents may include credentials. New resource/network defaults; internet defaults false. Intermediate Image retained under original Operation. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7175,7 +7755,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -7929,7 +8567,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -8149,7 +8845,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -8385,7 +9139,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -8610,7 +9422,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -8831,7 +9701,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -9302,7 +10230,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -9536,7 +10522,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -9643,6 +10687,1099 @@
           "tracking_id",
           "state",
           "next_action"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Publish an owned Running/Ready Box service to the current Host using one non-NAT instance proxy. Listen/connect independently select tcp, udp or unix (stream); UDP listen requires UDP connect. Network addresses default to 127.0.0.1; network connect is guest IPv4 loopback only. Unix listen accepts only type (managed Host path); Unix connect uses an absolute canonical guest path or @abstract name. External IP listen requires confirm_external_exposure and Host policy; see host_status. Verified operation_get returns forward_id and resolved endpoints. Verify live identity with endpoint_forward_list and reachability separately. No reverse or arbitrary Host path. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_ref": {
+            "type": "string"
+          },
+          "box_id": {
+            "type": "string"
+          },
+          "confirm_external_exposure": {
+            "type": "boolean"
+          },
+          "endpoints": {
+            "description": "Independent Host listen and Box connect. Host Unix path is allocated by BW.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "enum": [
+                          "127.0.0.1"
+                        ],
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "tcp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "tcp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "enum": [
+                          "127.0.0.1"
+                        ],
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "udp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "tcp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "description": "Canonical absolute guest socket path or @abstract name (Linux byte limit also checked).",
+                        "maxLength": 107,
+                        "minLength": 2,
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "unix"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "path"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "tcp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "enum": [
+                          "127.0.0.1"
+                        ],
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "udp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "udp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "enum": [
+                          "127.0.0.1"
+                        ],
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "tcp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "unix"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "description": "Omit for 127.0.0.1; canonical IP only.",
+                        "enum": [
+                          "127.0.0.1"
+                        ],
+                        "type": "string"
+                      },
+                      "port": {
+                        "maximum": 65535,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "type": {
+                        "enum": [
+                          "udp"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "port"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "unix"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "description": "Canonical absolute guest socket path or @abstract name (Linux byte limit also checked).",
+                        "maxLength": 107,
+                        "minLength": 2,
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "unix"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "path"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "unix"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": "object"
+              }
+            ],
+            "type": "object"
+          },
+          "idempotency_key": {
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
+            "maxLength": 128,
+            "minLength": 16,
+            "type": "string"
+          },
+          "work_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "box_id",
+          "endpoints",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "name": "endpoint_forward_create",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "agent_ref": {
+            "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "backup_id": {
+            "type": "string"
+          },
+          "box_id": {
+            "type": "string"
+          },
+          "box_uuid": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "created_at_ns": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
+            "type": "string"
+          },
+          "image_id": {
+            "type": "string"
+          },
+          "incarnation": {
+            "type": "string"
+          },
+          "native_operation_id": {
+            "type": "string"
+          },
+          "next_action": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "operation_id": {
+                "type": "string"
+              },
+              "stream": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "wait_ms": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "box_id": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "incarnation": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "id",
+                "role"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "tracking_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "updated_at_ns": {
+            "type": "string"
+          },
+          "volume_id": {
+            "type": "string"
+          },
+          "work_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "tracking_id",
+          "state",
+          "next_action"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Remove an exact same-Project endpoint forward by forward_id, including verified stale managed Unix pathname cleanup after native success. Native ambiguity remains UNKNOWN; no foreign or arbitrary pathname deletion. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_ref": {
+            "type": "string"
+          },
+          "forward_id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
+            "maxLength": 128,
+            "minLength": 16,
+            "type": "string"
+          },
+          "work_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "forward_id",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "name": "endpoint_forward_delete",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "agent_ref": {
+            "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "backup_id": {
+            "type": "string"
+          },
+          "box_id": {
+            "type": "string"
+          },
+          "box_uuid": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "created_at_ns": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
+            "type": "string"
+          },
+          "image_id": {
+            "type": "string"
+          },
+          "incarnation": {
+            "type": "string"
+          },
+          "native_operation_id": {
+            "type": "string"
+          },
+          "next_action": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "operation_id": {
+                "type": "string"
+              },
+              "stream": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "wait_ms": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "box_id": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "incarnation": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "id",
+                "role"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "tracking_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "updated_at_ns": {
+            "type": "string"
+          },
+          "volume_id": {
+            "type": "string"
+          },
+          "work_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "tracking_id",
+          "state",
+          "next_action"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List owned endpoint forwards, optionally by Box. Rows report independent TCP/UDP/Unix stream listen/connect endpoints; Unix listen paths are managed and Host-local. native_verified proves observed exact device and applicable socket identity, not application reachability. Page limit 1..50 (default 20).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "box_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "endpoint_forward_list",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "forwards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "box_id": {
+                  "type": "string"
+                },
+                "endpoints": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "connect": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "integer"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    },
+                    "listen": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "integer"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "listen",
+                    "connect"
+                  ],
+                  "type": "object"
+                },
+                "forward_id": {
+                  "type": "string"
+                },
+                "incarnation": {
+                  "type": "string"
+                },
+                "native_device": {
+                  "type": "string"
+                },
+                "native_verified": {
+                  "type": "boolean"
+                },
+                "operation_id": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "endpoints",
+                "forward_id",
+                "box_id",
+                "incarnation",
+                "native_device",
+                "state",
+                "operation_id",
+                "native_verified"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "tracking_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tracking_id",
+          "forwards"
         ],
         "type": "object"
       }
@@ -10553,7 +12690,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {
@@ -11023,7 +13218,65 @@
               "duplicate": {
                 "type": "boolean"
               },
+              "endpoints": {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "error_class": {
+                "type": "string"
+              },
+              "forward_id": {
                 "type": "string"
               },
               "image_id": {
@@ -11159,7 +13412,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Created IDs require verified success; historical IDs/output metadata do not prove live availability. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect read-only post-state or request Host review.",
+      "description": "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Successful creation receipts require verified effects; historical IDs/output metadata do not prove live availability. FAILED alone proves neither ownership nor absence. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect read-only post-state or request Host review.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -11478,7 +13731,65 @@
                         "duplicate": {
                           "type": "boolean"
                         },
+                        "endpoints": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "connect": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "address": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "type": "string"
+                                },
+                                "port": {
+                                  "type": "integer"
+                                },
+                                "type": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "type": "object"
+                            },
+                            "listen": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "address": {
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "type": "string"
+                                },
+                                "port": {
+                                  "type": "integer"
+                                },
+                                "type": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "listen",
+                            "connect"
+                          ],
+                          "type": [
+                            "null",
+                            "object"
+                          ]
+                        },
                         "error_class": {
+                          "type": "string"
+                        },
+                        "forward_id": {
                           "type": "string"
                         },
                         "image_id": {
@@ -12082,7 +14393,65 @@
               "duplicate": {
                 "type": "boolean"
               },
+              "endpoints": {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "error_class": {
+                "type": "string"
+              },
+              "forward_id": {
                 "type": "string"
               },
               "image_id": {
@@ -12744,7 +15113,65 @@
                     "duplicate": {
                       "type": "boolean"
                     },
+                    "endpoints": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "connect": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "address": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "port": {
+                              "type": "integer"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "type": "object"
+                        },
+                        "listen": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "address": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "port": {
+                              "type": "integer"
+                            },
+                            "type": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "listen",
+                        "connect"
+                      ],
+                      "type": [
+                        "null",
+                        "object"
+                      ]
+                    },
                     "error_class": {
+                      "type": "string"
+                    },
+                    "forward_id": {
                       "type": "string"
                     },
                     "image_id": {
@@ -13111,7 +15538,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Inspect an exact authorized original (read-only) or reconcile with verified original native/journal/post-state proof. Scoped Create/Delete need original native ID and completed Root lifecycle journal; scoped Peer needs Root journal and policy proof; pinned lifecycle verifies NIC identity; Forward needs native success and dependency proof. Unsupported or incomplete effects remain UNKNOWN. Inspect unknown_incident and recovery_navigation; LOCAL_REVIEW_CONTAINED_UNKNOWN requires Host-local Doctor/Recover for contained power or metadata-only Update, not remote reconcile. Read-only *_plan modes: project_repair (operation_id empty), discard_create (exact abandoned Create), gc_release (original Exec stream/Actor/native observation). *_apply requires matching review_sha256 and its own key: repair only reviewed policy, discard explicitly abandons Create and may delete verified stopped quarantine, GC release frees only the reviewed claim despite uncertain original DELETE (never retries DELETE or infers expiry). project_repair_apply uses empty operation_id. Mutating modes admit separate recovery/review Operations, not completion; inspect/plan admit none. Repeat identical reviewed request after uncertainty to observe/settle, never replay native effects or blanket unlock. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
+      "description": "Inspect an exact authorized original (read-only) or reconcile with verified original native/journal/post-state proof. Scoped Create/Delete need original native ID and completed Root lifecycle journal; scoped Peer needs Root journal and policy proof; pinned lifecycle verifies NIC identity; endpoint forwarding needs native success and dependency proof. An eligible failed-Start Create can settle FAILED with independently proved stopped ownership, never SUCCEEDED or native replay. FAILED alone is not ownership proof. Unsupported or incomplete effects remain UNKNOWN. Inspect unknown_incident and recovery_navigation; LOCAL_REVIEW_CONTAINED_UNKNOWN requires Host-local Doctor/Recover for contained power or metadata-only Update, not remote reconcile. Read-only *_plan modes: project_repair (operation_id empty), discard_create (exact abandoned Create), gc_release (original Exec stream/Actor/native observation). *_apply requires matching review_sha256 and its own key: repair only reviewed policy, discard explicitly abandons Create and may delete verified stopped quarantine, GC release frees only the reviewed claim despite uncertain original DELETE (never retries DELETE or infers expiry). project_repair_apply uses empty operation_id. Mutating modes admit separate recovery/review Operations, not completion; inspect/plan admit none. Repeat identical reviewed request after uncertainty to observe/settle, never replay native effects or blanket unlock. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -13513,7 +15940,65 @@
                   "duplicate": {
                     "type": "boolean"
                   },
+                  "endpoints": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "connect": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "type": "integer"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "listen": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "type": "integer"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "listen",
+                      "connect"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  },
                   "error_class": {
+                    "type": "string"
+                  },
+                  "forward_id": {
                     "type": "string"
                   },
                   "image_id": {
@@ -13710,7 +16195,65 @@
               "duplicate": {
                 "type": "boolean"
               },
+              "endpoints": {
+                "additionalProperties": false,
+                "properties": {
+                  "connect": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "listen": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "address": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "port": {
+                        "type": "integer"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "listen",
+                  "connect"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
               "error_class": {
+                "type": "string"
+              },
+              "forward_id": {
                 "type": "string"
               },
               "image_id": {
@@ -13827,555 +16370,6 @@
         "required": [
           "diagnosis",
           "native_retried"
-        ],
-        "type": "object"
-      }
-    },
-    {
-      "annotations": {
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "Create one TCP/UDP instance-native proxy to guest 127.0.0.1:guest_port on a Running/Ready Box (not readiness proof). Host bind defaults to loopback 127.0.0.1. Requires restricted.devices.proxy=allow; check host_status.native.project_permissions and external_forward_policy. External binds require confirm_external_exposure and trusted Host-local policy. Fresh installer defaults all; unset/empty denies external binds. all permits assigned Host IPs and wildcard 0.0.0.0/::, possibly public; legacy exact allowlists supported. Expose only with operator authorization. Receipt is not reachability: verify operation_get, port_forward_list and packet checks. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "agent_ref": {
-            "type": "string"
-          },
-          "box_id": {
-            "type": "string"
-          },
-          "confirm_external_exposure": {
-            "type": "boolean"
-          },
-          "guest_port": {
-            "type": "integer"
-          },
-          "host_bind": {
-            "type": "string"
-          },
-          "host_port": {
-            "type": "integer"
-          },
-          "idempotency_key": {
-            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
-            "maxLength": 128,
-            "minLength": 16,
-            "type": "string"
-          },
-          "protocol": {
-            "type": "string"
-          },
-          "work_ref": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "box_id",
-          "guest_port",
-          "protocol",
-          "host_port",
-          "idempotency_key"
-        ],
-        "type": "object"
-      },
-      "name": "port_forward_create",
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "type": "string"
-          },
-          "agent_ref": {
-            "type": "string"
-          },
-          "artifact_delivery": {
-            "additionalProperties": false,
-            "properties": {
-              "artifact_id": {
-                "type": "string"
-              },
-              "method": {
-                "type": "string"
-              },
-              "observed_at": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "sha256": {
-                "type": "string"
-              },
-              "size": {
-                "type": "integer"
-              },
-              "status": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "status",
-              "method",
-              "artifact_id",
-              "size",
-              "sha256",
-              "path",
-              "observed_at"
-            ],
-            "type": [
-              "null",
-              "object"
-            ]
-          },
-          "artifact_id": {
-            "type": "string"
-          },
-          "backup_id": {
-            "type": "string"
-          },
-          "box_id": {
-            "type": "string"
-          },
-          "box_uuid": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "integer"
-          },
-          "created_at_ns": {
-            "type": "string"
-          },
-          "duplicate": {
-            "type": "boolean"
-          },
-          "error_class": {
-            "type": "string"
-          },
-          "image_id": {
-            "type": "string"
-          },
-          "incarnation": {
-            "type": "string"
-          },
-          "native_operation_id": {
-            "type": "string"
-          },
-          "next_action": {
-            "additionalProperties": false,
-            "properties": {
-              "kind": {
-                "type": "string"
-              },
-              "mode": {
-                "type": "string"
-              },
-              "operation_id": {
-                "type": "string"
-              },
-              "stream": {
-                "type": "string"
-              },
-              "tool": {
-                "type": "string"
-              },
-              "view": {
-                "type": "string"
-              },
-              "wait_ms": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          "operation_id": {
-            "type": "string"
-          },
-          "resources": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "box_id": {
-                  "type": "string"
-                },
-                "id": {
-                  "type": "string"
-                },
-                "incarnation": {
-                  "type": "string"
-                },
-                "path": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "type",
-                "id",
-                "role"
-              ],
-              "type": "object"
-            },
-            "type": [
-              "null",
-              "array"
-            ]
-          },
-          "snapshot_id": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "tracking_id": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "integer"
-          },
-          "updated_at_ns": {
-            "type": "string"
-          },
-          "volume_id": {
-            "type": "string"
-          },
-          "work_ref": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation_id",
-          "tracking_id",
-          "state",
-          "next_action"
-        ],
-        "type": "object"
-      }
-    },
-    {
-      "annotations": {
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "Remove a previously verified same-Project instance-owned proxy by forward_id. Requires original Operation, exact native device/ETag mutation and post-read; native ambiguity remains UNKNOWN. No arbitrary network or foreign device deletion. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "agent_ref": {
-            "type": "string"
-          },
-          "forward_id": {
-            "type": "string"
-          },
-          "idempotency_key": {
-            "description": "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent.",
-            "maxLength": 128,
-            "minLength": 16,
-            "type": "string"
-          },
-          "work_ref": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "forward_id",
-          "idempotency_key"
-        ],
-        "type": "object"
-      },
-      "name": "port_forward_delete",
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "type": "string"
-          },
-          "agent_ref": {
-            "type": "string"
-          },
-          "artifact_delivery": {
-            "additionalProperties": false,
-            "properties": {
-              "artifact_id": {
-                "type": "string"
-              },
-              "method": {
-                "type": "string"
-              },
-              "observed_at": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "sha256": {
-                "type": "string"
-              },
-              "size": {
-                "type": "integer"
-              },
-              "status": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "status",
-              "method",
-              "artifact_id",
-              "size",
-              "sha256",
-              "path",
-              "observed_at"
-            ],
-            "type": [
-              "null",
-              "object"
-            ]
-          },
-          "artifact_id": {
-            "type": "string"
-          },
-          "backup_id": {
-            "type": "string"
-          },
-          "box_id": {
-            "type": "string"
-          },
-          "box_uuid": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "integer"
-          },
-          "created_at_ns": {
-            "type": "string"
-          },
-          "duplicate": {
-            "type": "boolean"
-          },
-          "error_class": {
-            "type": "string"
-          },
-          "image_id": {
-            "type": "string"
-          },
-          "incarnation": {
-            "type": "string"
-          },
-          "native_operation_id": {
-            "type": "string"
-          },
-          "next_action": {
-            "additionalProperties": false,
-            "properties": {
-              "kind": {
-                "type": "string"
-              },
-              "mode": {
-                "type": "string"
-              },
-              "operation_id": {
-                "type": "string"
-              },
-              "stream": {
-                "type": "string"
-              },
-              "tool": {
-                "type": "string"
-              },
-              "view": {
-                "type": "string"
-              },
-              "wait_ms": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          "operation_id": {
-            "type": "string"
-          },
-          "resources": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "box_id": {
-                  "type": "string"
-                },
-                "id": {
-                  "type": "string"
-                },
-                "incarnation": {
-                  "type": "string"
-                },
-                "path": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "type",
-                "id",
-                "role"
-              ],
-              "type": "object"
-            },
-            "type": [
-              "null",
-              "array"
-            ]
-          },
-          "snapshot_id": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "tracking_id": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "integer"
-          },
-          "updated_at_ns": {
-            "type": "string"
-          },
-          "volume_id": {
-            "type": "string"
-          },
-          "work_ref": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation_id",
-          "tracking_id",
-          "state",
-          "next_action"
-        ],
-        "type": "object"
-      }
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      },
-      "description": "List authorized same-Project instance-owned TCP/UDP proxy claims, optionally by Box. native_verified means independent exact-device observation, not packet/LAN reachability; incomplete checks are false. Page limit 1..50 (default 20).",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "box_id": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "limit": {
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "name": "port_forward_list",
-      "outputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "forwards": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "box_id": {
-                  "type": "string"
-                },
-                "forward_id": {
-                  "type": "string"
-                },
-                "guest_ip": {
-                  "type": "string"
-                },
-                "guest_port": {
-                  "type": "integer"
-                },
-                "host_bind": {
-                  "type": "string"
-                },
-                "host_port": {
-                  "type": "integer"
-                },
-                "incarnation": {
-                  "type": "string"
-                },
-                "native_device": {
-                  "type": "string"
-                },
-                "native_verified": {
-                  "type": "boolean"
-                },
-                "operation_id": {
-                  "type": "string"
-                },
-                "protocol": {
-                  "type": "string"
-                },
-                "state": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "forward_id",
-                "box_id",
-                "incarnation",
-                "native_device",
-                "protocol",
-                "host_bind",
-                "host_port",
-                "guest_port",
-                "guest_ip",
-                "state",
-                "operation_id",
-                "native_verified"
-              ],
-              "type": "object"
-            },
-            "type": [
-              "null",
-              "array"
-            ]
-          },
-          "next_cursor": {
-            "type": "string"
-          },
-          "tracking_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "tracking_id",
-          "forwards"
         ],
         "type": "object"
       }
@@ -14587,7 +16581,65 @@
           "duplicate": {
             "type": "boolean"
           },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
           "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
             "type": "string"
           },
           "image_id": {

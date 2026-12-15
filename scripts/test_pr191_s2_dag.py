@@ -122,6 +122,12 @@ class DagFixture(unittest.TestCase):
         self.jobs.append({**consumer, "id": 600, "run_attempt": 2, "status": "in_progress", "conclusion": None})
         return self.add_lane(LANES[1], 601, 701, 2)
 
+    def test_critical_lane_cannot_be_substituted_by_old_mapped_job(self):
+        job = next(j for j in self.jobs if j["name"] == gate.dag_job_name("scoped"))
+        job["name"] = "n2-mapped / installed-lifecycle (scoped)"
+        with self.assertRaisesRegex(ValueError, "missing DAG producer: scoped"):
+            self.locations()
+
     def test_all_original_archives_and_72_markers_without_independent_wait(self):
         locs, report, receipts = self.collect()
         self.assertEqual(len(locs), 23)
@@ -330,8 +336,12 @@ class RouteContract(unittest.TestCase):
         n2 = (wf / gate.N2).read_text()
         s25 = (wf / gate.S25).read_text()
         groups = [json.loads(x) for x in re.findall(r"^      modes: '(\[.*\])'$", caller, re.M)]
-        self.assertEqual(len(groups), 2)
-        mapped, independent = groups
+        self.assertEqual(len(groups), 3)
+        critical, rest, independent = groups
+        self.assertEqual(set(critical), gate.CRITICAL_N2)
+        self.assertEqual(len(rest), 20)
+        self.assertFalse(set(critical) & set(rest))
+        mapped = critical + rest
         self.assertEqual(len(mapped), 22)
         self.assertEqual(len(independent), 11)
         self.assertEqual(set(mapped), set(LANES)-{"s25"})
@@ -340,9 +350,15 @@ class RouteContract(unittest.TestCase):
         release = json.loads(re.search(r"mode: .*?\|\| '(\[.*?\])'", n2)[1])
         self.assertEqual(len(release), 29)
         self.assertEqual(set(release), set(mapped) | gate.UNMAPPED_N2)
-        self.assertIn("needs: [release-version-scope, n2-mapped, s25]", caller)
+        self.assertIn("needs: [release-version-scope, n2-critical, n2-mapped, s25]", caller)
+        critical_block = caller.split("  n2-critical:\n", 1)[1].split("  native-build:", 1)[0]
+        self.assertIn("needs: release-version-scope", critical_block)
+        self.assertIn("local-build: true", critical_block)
+        self.assertIn("!inputs.local-build", n2)
+        self.assertEqual(gate.dag_job_name("scoped"), "n2-critical / installed-lifecycle (scoped)")
+        self.assertEqual(gate.dag_job_name("scoped-s2-native"), "n2-critical / installed-lifecycle (scoped-s2-native)")
         self.assertIn("needs.release-version-scope.outputs.defer == 'true'", caller)
-        self.assertIn('test "$N2_RESULT" = success && test "$S25_RESULT" = success', caller)
+        self.assertIn('test "$N2_CRITICAL_RESULT" = success && test "$N2_RESULT" = success && test "$S25_RESULT" = success', caller)
         self.assertIn("pr191_s2_ci_gate.py --dag", caller)
         for producer in (n2, s25):
             self.assertNotIn("  pull_request:", producer)

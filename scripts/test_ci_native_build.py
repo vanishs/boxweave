@@ -51,11 +51,12 @@ class LanePlan(unittest.TestCase):
         for mode in pr:
             row = lanes.describe(mode, "pr")
             self.assertEqual(lanes.verify_env(dict(row["env"], GITHUB_EVENT_NAME="pull_request")), row)
-            self.assertEqual(row["candidate_b"], "n2-b")
+            self.assertEqual(row["candidate_b"], "n2-b" if mode == "scoped-retirement" else None)
             if mode in release:
                 row = lanes.describe(mode, "release")
                 self.assertEqual(lanes.verify_env(dict(row["env"], GITHUB_EVENT_NAME="push")), row)
                 self.assertEqual(row["candidate_a"], "original-sealed-release")
+                self.assertEqual(row["candidate_b"], "n2-b")
 
     def test_unknown_conflicting_and_pr_only_release_rejected(self):
         for lane in ("unknown", "scoped-pr211-local", "scoped-unknown-lab"):
@@ -199,7 +200,7 @@ class OriginalBuild(unittest.TestCase):
         self.assertIn("id: retain", caller)
         self.assertEqual(caller.count("native-build-hint: "), 2)
         self.assertEqual(caller.count("needs: [release-version-scope, native-build]"), 2)
-        self.assertEqual(caller.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 5)
+        self.assertEqual(caller.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 6)
         self.assertIn("python3 scripts/ci_change_scope.py --native", caller)
         # Setup, checkout, timeout, or either optional step failure all mean
         # absent output; it must not cause API calls or accept an artifact.

@@ -55,10 +55,13 @@ func ReadNativeObservation(ctx context.Context, r native.Reader, st native.Statu
 			out.Forward = Source{State: "UNVERIFIED", Reason: "FORWARD_SCAN_DEADLINE"}
 			break
 		}
-		spec := native.ForwardSpec{Device: f.Device, Protocol: f.Protocol, HostBind: f.Bind, HostPort: f.HostPort, GuestPort: f.GuestPort, ExternalAcknowledged: true}
+		spec := native.NewEndpointForwardSpec(f.ID, f.Device, f.Endpoints, true)
 		if f.Name == "" || r.ObserveOwnedForward(ctx, f.Name, f.UUID, spec, true) != nil {
 			out.Issues = append(out.Issues, state.ActivityIssue{Reason: "FORWARD_DEVICE_UNVERIFIED", Disposition: "NATIVE_VERIFICATION_REQUIRED", State: "UNVERIFIED", BoxUUID: f.UUID, ResourceRef: "forward:" + f.ID})
 			out.Forward = Source{State: "PARTIAL", Reason: "FORWARD_DEVICE_PROOF_INCOMPLETE"}
+		} else if spec.VerifyForwardSocketIdentity(f.SocketEvidence.Created) != nil {
+			out.Issues = append(out.Issues, state.ActivityIssue{Reason: "FORWARD_SOCKET_IDENTITY_UNVERIFIED", Disposition: "NATIVE_VERIFICATION_REQUIRED", State: "UNVERIFIED", BoxUUID: f.UUID, ResourceRef: "forward:" + f.ID})
+			out.Forward = Source{State: "PARTIAL", Reason: "FORWARD_SOCKET_PROOF_INCOMPLETE"}
 		} else {
 			out.ForwardVerified++
 		}

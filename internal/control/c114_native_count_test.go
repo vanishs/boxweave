@@ -280,7 +280,7 @@ func TestC114NativeCounts(t *testing.T) {
 		}
 		port := 23001 + i
 		key := fmt.Sprintf("c114-forward-original-%d", i)
-		a, e := st.AdmitScoped(ctx, state.Admission{Layer: testScopedProject, ActorID: tok.ID, TokenID: tok.ID, Key: key, Action: "port_forward_create", RequestID: key, BoxUUID: box, Incarnation: box, ResourceKey: "box:" + name, ResourceKeys: []string{"box:" + box, "listener:tcp:127.0.0.1:" + strconv.Itoa(port)}, SafeIntent: []byte("{}"), ForwardCreate: &state.ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: port, GuestPort: 8080}})
+		a, e := st.AdmitScoped(ctx, endpointTestNetworkAdmission(state.Admission{Layer: testScopedProject, ActorID: tok.ID, TokenID: tok.ID, Key: key, Action: "endpoint_forward_create", RequestID: key, BoxUUID: box, Incarnation: box, ResourceKey: "box:" + name}, "tcp", "127.0.0.1", port, 8080))
 		must(e)
 		must(st.Claim(ctx, a.ID))
 		must(st.NativeAck(ctx, a.ID, nid))
@@ -291,7 +291,7 @@ func TestC114NativeCounts(t *testing.T) {
 		mu.Unlock()
 	}
 	forwards := func(args map[string]any) forwardListResult {
-		result := call("port_forward_list", args)
+		result := call("endpoint_forward_list", args)
 		if result.IsError {
 			t.Fatal(result)
 		}

@@ -69,7 +69,7 @@ func validDrainStep(s control.ScopedDrainStep) bool {
 	switch s.Action {
 	case "box_peer_set":
 		return drainUUID.MatchString(s.Target) && s.Target != s.Box && s.Forward == ""
-	case "port_forward_delete":
+	case "endpoint_forward_delete":
 		return drainHex(s.Forward, 32) && s.Target == ""
 	case "box_stop", "box_delete":
 		return s.Target == "" && s.Forward == ""

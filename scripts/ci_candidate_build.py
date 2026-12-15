@@ -28,7 +28,7 @@ def smoke(binary, version, source, temp_root):
     require(isinstance(actual, dict) and actual.get("artifact_host_delivery") is True
             and type(actual.get("filesystem_layout")) is int
             and actual == {"filesystem_layout": 2, "version": version, "commit": source,
-                           "forward_baseline": "scoped-v2-schema9-unknown-forward-v1", "state_schema": 9,
+                           "forward_baseline": "scoped-v2-schema10-endpoint-forward-v1", "state_schema": 10,
                            "artifact_host_delivery": True},
             "candidate build-info mismatch")
     # The runner's temp root need not satisfy SQLite's private-parent policy.
@@ -41,7 +41,7 @@ def smoke(binary, version, source, temp_root):
             "-incus-socket", "/unavailable-incus"]))
         require(status["ready"] is False, "unexpected native host readiness in isolated CI")
         with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
-            require(db.execute("SELECT version FROM schema_version").fetchall() == [(9,)],
+            require(db.execute("SELECT version FROM schema_version").fetchall() == [(10,)],
                     "candidate schema mismatch")
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             require(REQUIRED.issubset(tables), "candidate tables missing")

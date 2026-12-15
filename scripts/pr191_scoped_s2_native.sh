@@ -233,24 +233,34 @@ sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 scripts/pr
 
 echo "N2_STAGE_END=s2-final-ledger-and-foreign elapsed_s=$(($(date +%s)-s2_stage_started))"
 s2_stage_started="$(date +%s)"
-# P2 research is independent of the completed S2 product oracle. The
-# restricted service identity creates only stopped, quarantined lab fixtures
-# on this disposable runner. Record failure without replaying unknown effects.
-CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p2-native-research" ./scripts/pr204_p2_native_research.go
-chmod 0755 "$work/pr204-p2-native-research"
-if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p2-native-research" "$project"; then
-  echo PR204_P2_R02_PROBE_EXIT=0
-else
-  echo PR204_P2_R02_PROBE_EXIT=FAILED
-fi
+# Historical advisory research is not part of the product oracle. Keep
+# the original probes runnable for explicit development and release routes.
+research="$(python3 scripts/ci_native_modes.py advisory-research)"
+echo "N2_S2_ADVISORY_RESEARCH=$research"
+case "$research" in
+  NOT_RUN) ;;
+  RUN)
+    # P2 research is independent of the completed S2 product oracle. The
+    # restricted service identity creates only stopped, quarantined lab fixtures
+    # on this disposable runner. Record failure without replaying unknown effects.
+    CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p2-native-research" ./scripts/pr204_p2_native_research.go
+    chmod 0755 "$work/pr204-p2-native-research"
+    if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p2-native-research" "$project"; then
+      echo PR204_P2_R02_PROBE_EXIT=0
+    else
+      echo PR204_P2_R02_PROBE_EXIT=FAILED
+    fi
 
-# P4 native research is independent of the product acceptance oracle.
-CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p4-native-research" ./scripts/pr204_p4_native_research.go
-chmod 0755 "$work/pr204-p4-native-research"
-if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p4-native-research" "$project"; then
-  echo PR204_P4_R02_PROBE_EXIT=0
-else
-  echo PR204_P4_R02_PROBE_EXIT=FAILED
-fi
+    # P4 native research is independent of the product acceptance oracle.
+    CGO_ENABLED=1 go build -trimpath -o "$work/pr204-p4-native-research" ./scripts/pr204_p4_native_research.go
+    chmod 0755 "$work/pr204-p4-native-research"
+    if sudo runuser -u boxweave -- env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted "$work/pr204-p4-native-research" "$project"; then
+      echo PR204_P4_R02_PROBE_EXIT=0
+    else
+      echo PR204_P4_R02_PROBE_EXIT=FAILED
+    fi
 
+    ;;
+  *) exit 1 ;;
+esac
 echo "N2_STAGE_END=s2-advisory-native-research elapsed_s=$(($(date +%s)-s2_stage_started))"

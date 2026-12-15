@@ -168,14 +168,19 @@
       "discard_create_plan",
       "discard_create_apply"
     ],
-    "port_forward_create": [
-      "tcp",
-      "udp"
+    "endpoint_forward_create": [
+      "tcp:tcp",
+      "tcp:udp",
+      "tcp:unix",
+      "udp:udp",
+      "unix:tcp",
+      "unix:udp",
+      "unix:unix"
     ],
-    "port_forward_delete": [
+    "endpoint_forward_delete": [
       "default"
     ],
-    "port_forward_list": [
+    "endpoint_forward_list": [
       "default"
     ],
     "volume_apply": [

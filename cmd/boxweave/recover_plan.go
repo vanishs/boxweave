@@ -250,7 +250,7 @@ func collectRecoverPlan(ctx context.Context, a doctorArgs, id string) diagnostic
 				// from the redacted observation. A restricted policy requires MCP's
 				// actual running policy and is conservatively blocked here.
 				policyReady := true
-				if o.Target.Action == "port_forward_create" {
+				if o.Target.Action == "endpoint_forward_create" {
 					p.EffectiveForwardPolicy = report.ForwardPolicy.Reason
 					if report.ForwardPolicy.State != "OBSERVED" || report.ForwardPolicy.Reason != "all" && report.ForwardPolicy.Reason != "disabled" {
 						policyReady = false
@@ -281,7 +281,7 @@ func collectRecoverPlan(ctx context.Context, a doctorArgs, id string) diagnostic
 							}
 						}
 						identity := install.ObserveDiagnosticInstallation(ctx, doctorInstallPlan(a), a.DB)
-						if o.Target.Action == "port_forward_create" {
+						if o.Target.Action == "endpoint_forward_create" {
 							policy, ok := install.ObserveDiagnosticForwardPolicy(ctx, doctorInstallPlan(a), identity)
 							if !ok || policy != report.ForwardPolicy.Reason {
 								same = false

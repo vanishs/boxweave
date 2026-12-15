@@ -49,3 +49,13 @@ fixtures. Candidate artifacts stamp the exact checked-out source on both
 architectures. An earlier successful run is evidence for its own source
 only; the final candidate must pass its independent CI again. No merge,
 physical Host acceptance or release is implied.
+
+
+### Endpoint-forward clean compatibility baseline
+
+For PR #296, pre-Schema-10 release compatibility fixtures are historical
+NOT_RUN evidence, not PASS. Preserve current installed lifecycle, native
+and schema refusal proofs. The first published Schema 10 / Layout v2
+release starts the supported upgrade/downgrade matrix; subsequent release
+pairs require both reviewed directions and actual state preservation.
+See the [baseline implementation record](../development/ENDPOINT_FORWARD_FRESH_BASELINE_PLAN.md#p8-implementation-record).

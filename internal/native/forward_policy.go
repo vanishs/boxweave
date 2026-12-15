@@ -1,7 +1,11 @@
 package native
 
 import (
+	"errors"
+	"fmt"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -52,10 +56,17 @@ func ParseExternalForwardAllow(raw string) (map[string]string, error) {
 // local interface address. This is NOT an ingress ACL or public reachability proof.
 // Existing exact-owned forwards remain observable/deletable after policy removal.
 func (r Reader) AuthorizeForwardCreate(f ForwardSpec) error {
-	if err := f.Validate(); err != nil {
+	p, err := f.endpointPair()
+	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(f.HostBind)
+	l := p.Listen
+	// Unix publication is independent of operator IP exposure policy.
+	if l.Type == "unix" {
+		_, err := authorizeUnixForwardCreate(f)
+		return err
+	}
+	ip := net.ParseIP(l.Address)
 	if ip.IsLoopback() {
 		return nil
 	}
@@ -70,7 +81,7 @@ func (r Reader) AuthorizeForwardCreate(f ForwardSpec) error {
 		}
 		return ErrForwardPolicyDenied
 	}
-	iface, allowed := rules[f.Protocol+"/"+net.JoinHostPort(f.HostBind, strconv.Itoa(f.HostPort))]
+	iface, allowed := rules[string(l.Type)+"/"+net.JoinHostPort(l.Address, strconv.Itoa(l.Port))]
 	if !all && !allowed {
 		return ErrForwardPolicyDenied
 	}
@@ -98,4 +109,28 @@ func (r Reader) AuthorizeForwardCreate(f ForwardSpec) error {
 		return ErrForwardAddressUnverified
 	}
 	return nil
+}
+
+// No mutation or unlink is performed by authorization.
+var (
+	ErrEndpointPathUnverified   = fmt.Errorf("FORWARD_ENDPOINT_PATH_UNVERIFIED: %w", ErrNativeUnsupported)
+	ErrEndpointPathOccupied     = fmt.Errorf("FORWARD_ENDPOINT_PATH_OCCUPIED: %w", ErrNativeDependents)
+	ErrEndpointEvidenceRequired = fmt.Errorf("FORWARD_ENDPOINT_ORIGINAL_EVIDENCE_REQUIRED: %w", ErrNativeUnsupported)
+)
+
+func authorizeUnixForwardCreate(f ForwardSpec) (hostlayout.EndpointObservation, error) {
+	if os.Geteuid() != int(f.unixOwner.UID) {
+		return hostlayout.EndpointObservation{}, ErrEndpointPathUnverified
+	}
+	o, err := hostlayout.InspectEndpointListener(f.unixOwner, f.ForwardID)
+	if err != nil {
+		if errors.Is(err, hostlayout.ErrEndpointOccupied) || errors.Is(err, hostlayout.ErrEndpointSocket) {
+			return o, ErrEndpointPathOccupied
+		}
+		return o, ErrEndpointPathUnverified
+	}
+	if err = o.RequireAbsent(); err != nil {
+		return o, ErrEndpointPathOccupied
+	}
+	return o, nil
 }

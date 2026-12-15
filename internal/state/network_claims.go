@@ -10,6 +10,14 @@ import (
 // one-Box resource lock for compatibility, and makes cross-Box+ACL operations
 // reserve all relevant resources in the same SQLite admission transaction.
 func normalizeAdmissionResourceKeys(a Admission) ([]string, error) {
+	if a.ForwardCreate != nil {
+		if a.Action != "endpoint_forward_create" || a.ForwardDeleteID != "" {
+			return nil, ErrInvalid
+		}
+		if _, err := typedForwardRequest(a, "00000000000000000000000000000000"); err != nil {
+			return nil, err
+		}
+	}
 	if len(a.ResourceKeys) > 8 {
 		return nil, ErrInvalid
 	}

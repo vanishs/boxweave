@@ -32,7 +32,7 @@ flowchart TB
     U["Application client<br/>Browser · CLI · Service"]:::client
     subgraph H["Your self-hosted Linux host"]
         M["BoxWeave controller<br/>Ownership · Tools · Operations"]:::controller
-        F["Host port forward<br/>Optional TCP / UDP"]:::forward
+        F["Host endpoint forward<br/>TCP / UDP / Unix stream"]:::forward
         X["Sealed Artifacts<br/>Transfer · Delivery"]:::data
         subgraph P["Restricted Incus Project"]
             W["Workspace Box<br/>Shell · Files · Toolchains"]:::workspace
@@ -96,7 +96,7 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
 | Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
 | Host Shares (Layout v2) | Trusted Host operators can publish selected files or mounted directories into a new Box's read-only `/mnt/shares`; no arbitrary Host path is accepted from MCP. [Guide](docs/getting-started/HOST_SHARES.md). |
-| Connectivity | Control guest internet access, grant specific directional peer access, or map an owned guest service to an authorized host TCP/UDP port. |
+| Connectivity | Control guest internet access, grant specific directional peer access, or map an owned guest service to an authorized host TCP/UDP listener or managed Unix stream socket. |
 | GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices or run nested container workloads. Verify the actual workload. |
 | Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |
 
@@ -204,7 +204,7 @@ For more operational detail, see [Use BoxWeave](docs/getting-started/USE_BOXWEAV
 
 One BoxWeave controller manages registered resources in its restricted Incus Project. Each Box is a Linux system container with a normal userspace, files, package manager and applications, not a full VM.
 
-The agent connects through authenticated Streamable HTTP MCP. Ordinary Boxes have outbound internet by default, while private Box-to-Box access is denied until explicitly granted. Managed port forwarding can make a guest service reachable from an approved client network.
+The agent connects through authenticated Streamable HTTP MCP. Ordinary Boxes have outbound internet by default, while private Box-to-Box access is denied until explicitly granted. Managed endpoint forwarding can publish a guest service to an approved Host network listener or a private, controller-managed Unix stream socket.
 
 MCP listens on loopback by default; remote access is optional. A management credential can control **all owned resources of its controller**, including guest-root commands, not just one Box. Only connect clients you trust.
 
@@ -217,7 +217,7 @@ flowchart LR
     A["AI / MCP client"] -->|"Authenticated MCP"| T["Local HTTP, private forward, or HTTPS"]
     T --> M["BoxWeave controller"]
     M -->|"Managed operations"| B["Owned Linux Boxes"]
-    U["Application client"] -->|"Application protocol"| F["Optional host port forward"]
+    U["Application client"] -->|"Application protocol"| F["Optional host endpoint forward"]
     F --> W["Application in an owned Box"]
     B -.-> W
 ```

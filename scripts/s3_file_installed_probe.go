@@ -570,7 +570,7 @@ func cleanupS3GuestGitPhase3(ctx context.Context, admin *mcp.ClientSession) {
 
 func s5b1ExactCatalog(ctx context.Context, admin *mcp.ClientSession, tools []*mcp.Tool) {
 	want := map[string]bool{}
-	for _, name := range strings.Fields("host_status box_create box_list box_get box_update box_start box_stop box_delete box_exec operation_get operation_list operation_output_get operation_cancel operation_recover box_file_list box_file_read box_file_apply box_file_search box_file_transfer box_peer_set box_activity_get port_forward_list port_forward_create port_forward_delete box_wait_ready") {
+	for _, name := range strings.Fields("host_status box_create box_list box_get box_update box_start box_stop box_delete box_exec operation_get operation_list operation_output_get operation_cancel operation_recover box_file_list box_file_read box_file_apply box_file_search box_file_transfer box_peer_set box_activity_get endpoint_forward_list endpoint_forward_create endpoint_forward_delete box_wait_ready") {
 		want[name] = true
 	}
 	need(len(tools) == len(want), "S5B1 exact catalog mismatch")
@@ -591,7 +591,7 @@ func s5b1ExactCatalog(ctx context.Context, admin *mcp.ClientSession, tools []*mc
 	fmt.Println("S5B1_STAGE=initialize")
 	init := admin.InitializeResult()
 	need(init != nil && strings.Contains(init.Instructions, "UNKNOWN") && strings.Contains(init.Instructions, "idempotency_key"), "S5B1 initialize instructions missing")
-	for _, name := range []string{"box_list", "operation_list", "box_activity_get", "port_forward_list"} {
+	for _, name := range []string{"box_list", "operation_list", "box_activity_get", "endpoint_forward_list"} {
 		fmt.Println("S5B1_STAGE=typed_text_" + name)
 		result, e := admin.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: map[string]any{}})
 		need(e == nil && result != nil && !result.IsError && result.StructuredContent != nil && len(result.Content) > 0, "S5B1 typed and text result missing "+name)
@@ -615,8 +615,8 @@ func s5b1ExactCatalog(ctx context.Context, admin *mcp.ClientSession, tools []*mc
 	fmt.Println("S5B1_STAGE=missing_targets")
 	const missingBox = "00000000-0000-4000-8000-000000000001"
 	need(rejects(ctx, admin, "box_peer_set", map[string]any{"source_box_id": missingBox, "target_box_id": "00000000-0000-4000-8000-000000000002", "allow": false, "idempotency_key": "s5b1-exact-missing-peer"}), "S5B1 missing peer unexpectedly admitted")
-	need(rejects(ctx, admin, "port_forward_create", map[string]any{"box_id": missingBox, "protocol": "tcp", "guest_port": 19091, "host_port": 23093, "host_bind": "127.0.0.1", "idempotency_key": "s5b1-exact-missing-forward"}), "S5B1 missing forward owner unexpectedly admitted")
-	need(rejects(ctx, admin, "port_forward_delete", map[string]any{"forward_id": "00000000000000000000000000000001", "idempotency_key": "s5b1-exact-missing-proxy"}), "S5B1 missing forward unexpectedly deleted")
+	need(rejects(ctx, admin, "endpoint_forward_create", map[string]any{"box_id": missingBox, "endpoints": map[string]any{"listen": map[string]any{"type": "tcp", "port": 23093}, "connect": map[string]any{"type": "tcp", "port": 19091}}, "idempotency_key": "s5b1-exact-missing-forward"}), "S5B1 missing forward owner unexpectedly admitted")
+	need(rejects(ctx, admin, "endpoint_forward_delete", map[string]any{"forward_id": "00000000000000000000000000000001", "idempotency_key": "s5b1-exact-missing-proxy"}), "S5B1 missing forward unexpectedly deleted")
 	need(rejects(ctx, admin, "operation_cancel", map[string]any{"target_operation_id": "00000000000000000000000000000001", "idempotency_key": "s5b1-exact-missing-cancel"}), "S5B1 missing cancellation unexpectedly admitted")
 	fmt.Println("S5B1_EXACT_24_SCHEMA_CACHE_TYPED_TEXT_AND_REFUSALS=PASS")
 }
@@ -640,7 +640,7 @@ func s5b1ExactOwned(ctx context.Context, admin *mcp.ClientSession, uuid, createI
 	need(e == nil, "S5B1 fresh loopback port unavailable")
 	port := listener.Addr().(*net.TCPAddr).Port
 	need(listener.Close() == nil, "S5B1 loopback reservation release")
-	fwd := call(ctx, admin, "port_forward_create", map[string]any{"box_id": uuid, "protocol": "tcp", "guest_port": 19091, "host_port": port, "host_bind": "127.0.0.1", "idempotency_key": "s5b1-exact-loopback-forward"})
+	fwd := call(ctx, admin, "endpoint_forward_create", map[string]any{"box_id": uuid, "endpoints": map[string]any{"listen": map[string]any{"type": "tcp", "port": port}, "connect": map[string]any{"type": "tcp", "port": 19091}}, "idempotency_key": "s5b1-exact-loopback-forward"})
 	original := originalID(fwd)
 	fmt.Println("S5B1_STAGE=forward_terminal")
 	policy := requiredEnv("BW_S5B1_PROXY_POLICY")
@@ -655,7 +655,7 @@ func s5b1ExactOwned(ctx context.Context, admin *mcp.ClientSession, uuid, createI
 			wantClass = "PROJECT_PROXY_DENIED"
 		}
 		need(field(op, "error_class") == wantClass && field(op, "native_operation_id") == "", "S5B1 default proxy refusal lacks exact predispatch proof")
-		listed := call(ctx, admin, "port_forward_list", map[string]any{"box_id": uuid})
+		listed := call(ctx, admin, "endpoint_forward_list", map[string]any{"box_id": uuid})
 		items, ok := listed["forwards"].([]any)
 		need(ok && len(items) == 0, "S5B1 refused proxy retained live claim")
 		fmt.Printf("S5B1_DEFAULT_PROXY_POLICY_REFUSAL=PASS original=%s ready=%s\n", original, readyID)
@@ -664,16 +664,16 @@ func s5b1ExactOwned(ctx context.Context, admin *mcp.ClientSession, uuid, createI
 	}
 	op := await(ctx, admin, original, "SUCCEEDED")
 	need(field(op, "native_operation_id") != "", "S5B1 native forward receipt missing")
-	listed := call(ctx, admin, "port_forward_list", map[string]any{"box_id": uuid})
+	listed := call(ctx, admin, "endpoint_forward_list", map[string]any{"box_id": uuid})
 	items, ok := listed["forwards"].([]any)
 	need(ok && len(items) == 1, "S5B1 forward inventory mismatch")
 	entry, ok := items[0].(map[string]any)
 	need(ok && field(entry, "forward_id") == original && field(entry, "state") == "CONFIRMED" && entry["native_verified"] == true, "S5B1 forward exact device not verified")
-	del := call(ctx, admin, "port_forward_delete", map[string]any{"forward_id": original, "idempotency_key": "s5b1-exact-loopback-forward-delete"})
+	del := call(ctx, admin, "endpoint_forward_delete", map[string]any{"forward_id": original, "idempotency_key": "s5b1-exact-loopback-forward-delete"})
 	delID := originalID(del)
 	removed := await(ctx, admin, delID, "SUCCEEDED")
 	need(field(removed, "native_operation_id") != "", "S5B1 native forward delete receipt missing")
-	after := call(ctx, admin, "port_forward_list", map[string]any{"box_id": uuid})
+	after := call(ctx, admin, "endpoint_forward_list", map[string]any{"box_id": uuid})
 	empty, ok := after["forwards"].([]any)
 	need(ok && len(empty) == 0, "S5B1 removed forward remains")
 	fmt.Printf("S5B1_EXACT_READINESS_RECOVERY_ACTIVITY_FORWARD=PASS ready=%s forward=%s delete=%s\n", readyID, original, delID)

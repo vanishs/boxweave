@@ -81,6 +81,10 @@ func TestShareRestoreRequiresOwnedCompletedCreate(t *testing.T) {
 			t.Fatal("untrusted receipt accepted")
 		}
 	}
+	ledger.Boxes[0].OriginalState = "FAILED"
+	if e = check(ledger, receipt, []string{uuid}, nil); e != nil {
+		t.Fatal("verified failed-start share ownership refused", e)
+	}
 	ledger.Boxes[0].OriginalProof = false
 	if e = check(ledger, receipt, []string{uuid}, nil); e == nil {
 		t.Fatal("unproved original accepted")

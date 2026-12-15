@@ -371,7 +371,7 @@ func (s *Service) readRelatedBoxSection(ctx context.Context, p RequestPrincipal,
 		views := make([]forwardView, 0, len(rows))
 		for i, f := range rows {
 			v := forwardView{ForwardClaim: f}
-			v.NativeVerified = err == nil && present[i] && f.Incarnation == b.Incarnation && f.State == "CONFIRMED"
+			v.NativeVerified = err == nil && present[i] && f.Incarnation == b.Incarnation && f.State == "CONFIRMED" && specs[i].VerifyForwardSocketIdentity(f.SocketEvidence.Created) == nil
 			if !v.NativeVerified {
 				sec.Coverage = "PARTIAL"
 			}

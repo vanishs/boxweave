@@ -118,7 +118,7 @@ func TestS5A2DomainProofMatrix(t *testing.T) {
 		}, "BLOCKED", "SCOPED_ORIGINAL_REQUIRED"},
 		{"dependent delete", func(t *state.RecoveryTarget, w *witness) { t.Action = "box_delete"; t.DependentDelete = true }, "BLOCKED", "SCOPED_ORIGINAL_REQUIRED"},
 		{"peer", func(t *state.RecoveryTarget, w *witness) { t.Action = "box_peer_set" }, "BLOCKED", "SCOPED_ORIGINAL_REQUIRED"},
-		{"forward", func(t *state.RecoveryTarget, w *witness) { t.Action = "port_forward_create" }, "BLOCKED", "FORWARD_ORIGINAL_CLAIM_UNVERIFIED"},
+		{"forward", func(t *state.RecoveryTarget, w *witness) { t.Action = "endpoint_forward_create" }, "BLOCKED", "FORWARD_ORIGINAL_CLAIM_UNVERIFIED"},
 		{"readiness", func(t *state.RecoveryTarget, w *witness) { t.Action = state.ReadinessAction }, "APPROVAL_REQUIRED", "READINESS_HISTORICAL_OUTCOME_UNPROVED"},
 		{"matching file", func(t *state.RecoveryTarget, w *witness) {
 			t.Action = "box_file_apply"
@@ -153,7 +153,7 @@ func TestS5A2DomainProofMatrix(t *testing.T) {
 }
 
 func TestS5A4GenericReleaseAuditDoesNotOverrideNetworkBarrier(t *testing.T) {
-	for _, action := range []string{"box_peer_set", "port_forward_create", "port_forward_delete", "box_delete"} {
+	for _, action := range []string{"box_peer_set", "endpoint_forward_create", "endpoint_forward_delete", "box_delete"} {
 		t.Run(action, func(t *testing.T) {
 			target := original(action)
 			target.Released = true

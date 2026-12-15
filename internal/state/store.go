@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,11 +21,11 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const SchemaVersion = 9
+const SchemaVersion = endpointSchemaVersion
 
 // Ordinary startup continues to use the active version only. Historical
 // definitions are obtained independently through schemaDefinitionFor.
-var schemaDDL, schemaIndexes = schemaUnknownV9()
+var schemaDDL, schemaIndexes = schemaEndpointV10()
 
 var (
 	ErrConflict       = errors.New("idempotency key conflicts with original intent")
@@ -93,6 +94,8 @@ type Admission struct {
 }
 
 type Receipt struct {
+	ForwardID        string         `json:"forward_id,omitempty"`
+	ForwardEndpoints *endpoint.Pair `json:"endpoints,omitempty"`
 	// Public derived resource IDs are populated at the MCP response boundary;
 	// these are not separate persisted ledger fields.
 	CreatedAtNS       string                   `json:"created_at_ns,omitempty"`
@@ -253,6 +256,9 @@ func validateExactSchemaContext(ctx context.Context, q schemaQuerier, expectedVe
 		return err
 	}
 	if version != expectedVersion {
+		if expectedVersion >= endpointSchemaVersion && version < endpointSchemaVersion {
+			return fmt.Errorf("unsupported pre-baseline schema %d (expected %d): preserve original ledger; fresh installation required, no automatic migration or deletion", version, expectedVersion)
+		}
 		if version == 8 && expectedVersion == 9 {
 			return fmt.Errorf("unsupported schema 8 (expected 9): preserve original ledger and use reviewed forward upgrade for a verified released source; no automatic migration or deletion")
 		}

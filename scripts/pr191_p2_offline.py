@@ -508,7 +508,7 @@ def reviewed_closed_drain(project, receipt, digest, original, box, native_before
                 return conn.execute(sql, params).fetchall()
             assert read("PRAGMA integrity_check") == [("ok",)]
             assert read("PRAGMA foreign_key_check") == []
-            assert read("SELECT version FROM schema_version") == [(9,)]
+            assert read("SELECT version FROM schema_version") == [(10,)]
             assert closed_history(read, original, recovery) == witness
             assert read("SELECT id FROM operations WHERE state='UNKNOWN'") == [(original,)]
             assert read("SELECT uuid,incarnation,state,deleted_by_operation_id FROM owned_boxes WHERE uuid=?",

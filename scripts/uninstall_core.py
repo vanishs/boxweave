@@ -73,6 +73,9 @@ LAYOUT_V1_RETIRED_DIR = "/var/lib/boxweave-retired"
 LAYOUT_V2_RETIRED_DIR = "/var/lib/boxweave/retired"
 LAYOUT_V2_ROOT = "/var/lib/boxweave"
 LAYOUT_V2_SHARES_DIR = "/var/lib/boxweave/shares"
+LAYOUT_V2_ENDPOINT_DIR = "/var/lib/boxweave/endpoints"
+ENDPOINTS = Path(LAYOUT_V2_ENDPOINT_DIR)
+CURRENT_ENDPOINT_BASELINE = "scoped-v2-schema10-endpoint-forward-v1"
 LAYOUT_V2_MAINTENANCE_DIR = "/var/lib/boxweave/maintenance"
 LAYOUT_V2_UPGRADE_DIR = "/var/lib/boxweave/upgrade"
 
@@ -428,17 +431,17 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
         conn.execute("PRAGMA query_only=ON")
         conn.execute("BEGIN")
         version = [x[0] for x in conn.execute("SELECT version FROM schema_version")]
-        if len(version) != 1 or version[0] not in (4, 5, 6, 7, 8, 9):
+        if len(version) != 1 or version[0] not in (4, 5, 6, 7, 8, 9, 10):
             raise UninstallError("unrecognized controller database schema")
         if scoped:
-            if version not in ([8], [9]):
+            if version not in ([8], [9], [10]):
                 raise UninstallError("SCOPED_LEDGER_SCHEMA_UNVERIFIED")
             # Schema 8 has no Legacy tables, even empty ones.
             for table in ("network_ipv4_retirements", "network_ipv4_retirement_queue",
                           "network_ipv4_compactions"):
                 if conn.execute("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?)", (table,)).fetchone() != (0,):
                     raise UninstallError("SCOPED_LEGACY_RETIREMENT_PRESENT:" + table)
-        elif version in ([7], [8], [9]):
+        elif version in ([7], [8], [9], [10]):
             raise UninstallError("SCOPED_LEDGER_REQUIRES_SCOPED_UNINSTALL")
         operation_hash = hashlib.sha256()
         operation_count = 0
@@ -455,7 +458,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                 # For full retirement, exact successful *later* Box Delete
                 # and an earlier local release audit must prove that no live
                 # Box is being abandoned. Network/foreign UNKNOWNs remain blocked.
-                if guided and version[0] in (5, 6, 7, 8, 9) and state == "UNKNOWN":
+                if guided and version[0] in (5, 6, 7, 8, 9, 10) and state == "UNKNOWN":
                     witness = conn.execute("""
                         SELECT o.id, b.uuid, d.id, r.seq, r.evidence_digest, o.action
                         FROM operations o
@@ -466,7 +469,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                            AND d.box_uuid=b.uuid AND d.incarnation=b.incarnation
                         JOIN recovery_audit r ON r.operation_id=o.id AND r.decision='RELEASED'
                         WHERE o.id=? AND (o.action IN
-                            ('box_exec','box_start','box_stop','box_update','box_wait_ready') OR (?=9 AND o.action='box_restart'))
+                            ('box_exec','box_start','box_stop','box_update','box_wait_ready') OR (?>=9 AND o.action='box_restart'))
                             AND r.at<=b.deleted_at
                         ORDER BY r.seq
                     """, (op, version[0])).fetchall()
@@ -503,7 +506,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                 operation_hash.update(canonical(list(row)) + b"\n")
             for row in conn.execute("SELECT begin_operation_id,operation_id,byte_offset,byte_length,sha256,state FROM file_transfer_ranges ORDER BY begin_operation_id,operation_id"):
                 operation_hash.update(canonical(list(row)) + b"\n")
-        if version == [9]:
+        if version in ([9], [10]):
             for table, columns in (
                 ("unknown_incidents", "operation_id,source,reason,synthetic,recorded_at"),
                 ("unknown_closures", "operation_id,recovery_id,reviewer,reason,claim_key,original_sha256,ledger_sha256,native_sha256,review_sha256,audit_sha256,closed_at"),
@@ -511,6 +514,15 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                 operation_hash.update(canonical([table]) + b"\n")
                 for row in conn.execute("SELECT " + columns + " FROM " + table + " ORDER BY operation_id"):
                     operation_hash.update(canonical(list(row)) + b"\n")
+        if version == [10]:
+            # Include the independent endpoint pair and original filesystem
+            # evidence in the cold/online witness, even for revoked history.
+            for row in conn.execute("SELECT forward_id,project,box_uuid,incarnation,native_device,"
+                                    "listen_type,listen_address,listen_port,listen_path,"
+                                    "connect_type,connect_address,connect_port,connect_path,"
+                                    "state,operation_id,socket_before,socket_created,socket_delete_before,socket_deleted "
+                                    "FROM forward_claims ORDER BY forward_id"):
+                operation_hash.update(canonical(list(row)) + b"\n")
         if not scoped and version[0] == 6:
             # An uncertain root ACL update is not an ordinary terminal Delete.
             # Its project fence must survive; do not uninstall away recovery evidence.
@@ -1127,6 +1139,53 @@ def cleanup_retirement_stages(plan, cleanup):
         scoped_sync_dir(STATE)
 
 
+def endpoint_directory_inventory(uid, gid, points=None):
+    points = maintenance_mounts() if points is None else points
+    if maintenance_under_mount(ENDPOINTS, points):
+        raise UninstallError("ENDPOINT_NAMESPACE_MOUNTED")
+    parent = ENDPOINTS.parent.lstat()
+    if (ENDPOINTS.parent.resolve() != ENDPOINTS.parent
+            or not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0
+            or stat.S_IMODE(parent.st_mode) & 0o022):
+        raise UninstallError("ENDPOINT_NAMESPACE_PARENT_UNVERIFIED")
+    fd = os.open(ENDPOINTS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != uid or st.st_gid != gid or stat.S_IMODE(st.st_mode) != 0o700:
+            raise UninstallError("ENDPOINT_NAMESPACE_UNVERIFIED")
+        count = 0
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                count += 1
+                if count > 8192:
+                    raise UninstallError("ENDPOINT_NAMESPACE_INVENTORY_BOUND")
+                v = entry.stat(follow_symlinks=False)
+                if (not re.fullmatch(r"[0-9a-f]{32}\.sock", entry.name)
+                        or not stat.S_ISSOCK(v.st_mode) or v.st_uid != uid or v.st_gid != gid
+                        or stat.S_IMODE(v.st_mode) != 0o660 or v.st_nlink != 1):
+                    raise UninstallError("ENDPOINT_NAMESPACE_FOREIGN_ENTRY")
+        after = os.fstat(fd)
+        if not os.path.samestat(st, after) or st.st_ctime_ns != after.st_ctime_ns or not os.path.samestat(after, ENDPOINTS.lstat()):
+            raise UninstallError("ENDPOINT_NAMESPACE_CHANGED")
+        return {"state": "OBSERVED", "device": st.st_dev, "inode": st.st_ino,
+                "uid": uid, "gid": gid, "entries": count}
+    finally:
+        os.close(fd)
+
+
+def remove_empty_endpoint_directory(plan):
+    proof = plan.get("endpoint_directory")
+    if proof is None:
+        return  # retained historical receipt; never adopt a new path
+    if not os.path.lexists(ENDPOINTS):
+        return  # exact already-completed retirement prefix
+    current = endpoint_directory_inventory(proof["uid"], proof["gid"])
+    if current != proof or current["entries"] != 0:
+        raise UninstallError("ENDPOINT_NAMESPACE_RETIREMENT_CHANGED")
+    ENDPOINTS.rmdir()
+    scoped_sync_dir(ENDPOINTS.parent)
+
+
 def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, offline_observer=None, offline=False, scoped_empty_lxc=False):
     if not scoped:
         refuse_scoped_retirement()
@@ -1197,6 +1256,11 @@ def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, o
             raise UninstallError("controller state file has unsafe permissions: " + entry.name)
         files.append({"name": entry.name, "info": file_fingerprint(entry)})
     snapshot = inspect_sqlite(STATE / "ledger.sqlite", guided=guided, cold=offline, scoped=scoped)
+    endpoint_directory = None
+    if scoped and (snapshot["version"] == 10 or manifest.get("forward_baseline") == CURRENT_ENDPOINT_BASELINE):
+        if snapshot["version"] != 10 or manifest.get("forward_baseline") != CURRENT_ENDPOINT_BASELINE or manifest.get("state_schema") != 10:
+            raise UninstallError("ENDPOINT_BASELINE_MANIFEST_UNVERIFIED")
+        endpoint_directory = endpoint_directory_inventory(owner.pw_uid, owner.pw_gid)
     if any(x["project"] != project for x in snapshot["boxes"]):
         raise UninstallError("foreign Layer in owned Box inventory")
     native = prepare_record()
@@ -1206,6 +1270,8 @@ def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, o
         # Scriptlet has its own root-local journal; never hand-edit global ACL.
         raise UninstallError("active/unknown global Scriptlet journal: rollback separately")
     blockers = list(snapshot["blockers"])
+    if endpoint_directory is not None and endpoint_directory["entries"]:
+        blockers.append("ENDPOINT_NAMESPACE_NOT_EMPTY:" + str(endpoint_directory["entries"]))
     audit = audit_status()
     if audit["status"] == "STARTED":
         blockers.append("PRIOR_UNINSTALL_INTERRUPTED_REVIEW_ORIGINAL_AUDIT")
@@ -1255,6 +1321,8 @@ def inspect(scope, project, box_uuids, native_sha, guided=False, scoped=False, o
         "incus_instances": incus, "allowlist": expected if scope == "full" else [],
         "native_approval": native_sha or "", "blockers": sorted(set(blockers)),
     }
+    if endpoint_directory is not None:
+        inputs["endpoint_directory"] = endpoint_directory
     if stage_dirs:
         inputs["stage_dirs"] = stage_dirs
     review = sha(canonical(inputs))
@@ -1910,7 +1978,7 @@ def scoped_offline_review(plan):
         ack = x.get("native_receipt") is True and (
             x.get("retirement_scope") == "EXACT_OWNED_LOCAL_ORIGINAL" or
             (x.get("retirement_scope") == "EXACT_OWNED_POWER_ORIGINAL" and x.get("action") == "box_stop"))
-        missing = (sql["version"] == 9 and x.get("native_receipt") is False and
+        missing = (sql["version"] in (9, 10) and x.get("native_receipt") is False and
                    x.get("retirement_scope") == "EXACT_OWNED_LOCAL_MISSING_ACK_ORIGINAL" and
                    x.get("action") in ("box_start", "box_stop", "box_restart", "box_update"))
         if (x["state"] != "UNKNOWN" or x["claim_protection"] != "RETAINED" or
@@ -2456,6 +2524,7 @@ def scoped_cleanup(record):
             exact_unlink(STATE / SERVE_LOCK_NAME, expected[SERVE_LOCK_NAME])
         STATE.rmdir()
         scoped_sync_dir(STATE.parent)
+    remove_empty_endpoint_directory(plan)
     original = archive / "scoped-original"
     if os.path.lexists(SCOPED_JOURNAL):
         if os.path.lexists(original) or scoped_tree(SCOPED_JOURNAL) != plan["scoped_journal"]:
@@ -2474,6 +2543,8 @@ def scoped_cleanup(record):
     for path in (STATE, BINARY, UNIT, SCOPED_JOURNAL, SCOPED_GUARD_UNIT, SCOPED_LIFECYCLE_UNIT, SCOPED_INCUS_DROPIN, SCOPED_SOCKET, CONTROLLER_PROTECTION):
         if os.path.lexists(path):
             raise UninstallError("scoped retirement postflight path remains")
+    if plan.get("endpoint_directory") is not None and os.path.lexists(ENDPOINTS):
+        raise UninstallError("ENDPOINT_NAMESPACE_RETIREMENT_REMAINS")
     result = {"outcome": "COMPLETE", "mode": SCOPED_MODE, "scope": "full",
               "approved_review_sha256": plan["review_sha256"], "retirement_archive": str(archive),
               "host_machine_id_sha256": plan["host_machine_id_sha256"], "retained": plan["retained"]}
@@ -2563,6 +2634,9 @@ def scoped_continue(record):
             if scoped_tree(SCOPED_JOURNAL) != plan["scoped_journal"] or inspect_sqlite(STATE / "ledger.sqlite", guided=True, scoped=True,
                                     cold=True) != plan["sqlite"]:
                 raise UninstallError("original scoped journal or ledger changed after archive")
+            proof = plan.get("endpoint_directory")
+            if proof is not None and endpoint_directory_inventory(proof["uid"], proof["gid"]) != proof:
+                raise UninstallError("ENDPOINT_NAMESPACE_CHANGED_AFTER_ARCHIVE")
             if inspect_retirement_stages(plan["service_user_uid"]) != plan.get("stage_dirs", {}):
                 raise UninstallError("original controller stages changed after archive")
             if file_fingerprint(BINARY) != plan["binary"] or file_fingerprint(UNIT) != plan["unit"]:
@@ -3411,7 +3485,7 @@ def maintenance_local_inventory(project, uid):
         points = maintenance_mounts()
     except (UninstallError, OSError, ValueError):
         return {"capture": {"state": "UNVERIFIED", "reason": "MOUNT_INVENTORY_UNAVAILABLE"}}
-    roots = {"state": STATE, "scoped_journal": SCOPED_JOURNAL, "backup": BACKUP,
+    roots = {"state": STATE, "endpoints": ENDPOINTS, "scoped_journal": SCOPED_JOURNAL, "backup": BACKUP,
              "retired": RETIRED, "audit": AUDIT, "legacy_journal": NATIVE,
              "scriptlet": SCRIPTLET, "scoped_fence": SCOPED_FENCE,
              "purge_fence": PURGE_FENCE, "drain_fence": SCOPED_DRAIN, "offline_fence": OFFLINE_FENCE, "controller_binary": BINARY, "controller_unit": UNIT,
@@ -3430,6 +3504,8 @@ def maintenance_local_inventory(project, uid):
         except (UninstallError, OSError, ValueError, KeyError, TypeError):
             out[key] = {"state": "UNVERIFIED", "reason": "LOCAL_EVIDENCE_UNAVAILABLE"}
     observe("state", lambda: maintenance_state_inventory(uid))
+    observe("endpoints", lambda: endpoint_directory_inventory(uid, pwd.getpwnam("boxweave").pw_gid, points)
+            if os.path.lexists(ENDPOINTS) else {"state": "ABSENT"})
     def scoped():
         if not os.path.lexists(SCOPED_JOURNAL):
             return {"state": "ABSENT"}
@@ -3799,11 +3875,11 @@ def scoped_drain_sql_blockers(sql, scope):
     for blocker in sql["blockers"]:
         parts = blocker.split(":", 2)
         if (len(parts) == 3 and parts[0] == "OPERATION_UNKNOWN" and
-                parts[1] in pending and parts[2].startswith("native=") and (parts[2] != "native=unverified" or (sql["version"] == 9 and parts[1] in local))):
+                parts[1] in pending and parts[2].startswith("native=") and (parts[2] != "native=unverified" or (sql["version"] in (9, 10) and parts[1] in local))):
             matched.add(parts[1])
         elif not blocker.startswith(allowed):
             blockers.append("DRAIN_" + blocker)
-    if sql["version"] not in (8, 9) or (local and sql["version"] != 9) or sql["unresolved_operations"] != len(matched) or pending != matched:
+    if sql["version"] not in (8, 9, 10) or (local and sql["version"] not in (9, 10)) or sql["unresolved_operations"] != len(matched) or pending != matched:
         blockers.append("DRAIN_UNSETTLED_ORIGINALS")
     return blockers
 
@@ -3818,7 +3894,7 @@ def scoped_drain_steps(scope):
     for f in scope["forwards"]:
         if f["state"] != "CONFIRMED" or f["box"] != f["incarnation"]:
             raise UninstallError("unverified original Forward")
-        steps.append({"action": "port_forward_delete", "box": f["box"], "forward": f["id"]})
+        steps.append({"action": "endpoint_forward_delete", "box": f["box"], "forward": f["id"]})
     for b in scope["boxes"]:
         if b["uuid"] != b["incarnation"] or not b["create_proof"] or b["binding_state"] != "PINNED":
             raise UninstallError("unverified original Box")
@@ -4076,7 +4152,7 @@ def scoped_drain_expected(record, extra=None):
         action, box = step["action"], step["box"]
         if action == "box_peer_set":
             scope["peers"] = [p for p in scope["peers"] if not (p["source"] == box and p["target"] == step["target"])]
-        elif action == "port_forward_delete":
+        elif action == "endpoint_forward_delete":
             scope["forwards"] = [f for f in scope["forwards"] if f["id"] != step["forward"]]
         elif action == "box_stop":
             scope["power"][box] = "Stopped"
@@ -4110,7 +4186,7 @@ def scoped_drain_verify(record, active=False, extra=None, exact=True):
             matches = [p for p in l["peers"] if p["source"] == step["box"] and p["target"] == step["target"]]
             if len(matches) != 1 or matches[0]["state"] != "REVOKED" or matches[0].get("last_verified_original") != extra["id"]:
                 raise UninstallError("SCOPED_DRAIN_PEER_ORIGINAL_POSTSTATE_UNVERIFIED")
-        if step["action"] == "port_forward_delete":
+        if step["action"] == "endpoint_forward_delete":
             matches = [f for f in l["forwards"] if f["id"] == step["forward"]]
             if len(matches) != 1 or matches[0]["state"] != "REVOKED" or matches[0].get("original") != extra["id"]:
                 raise UninstallError("SCOPED_DRAIN_FORWARD_ORIGINAL_POSTSTATE_UNVERIFIED")
@@ -4176,7 +4252,7 @@ def scoped_drain_cancel_actor_proof(actor):
             conn.execute("BEGIN")
             if (conn.execute("PRAGMA quick_check").fetchall() != [("ok",)] or
                     conn.execute("PRAGMA foreign_key_check").fetchone() is not None or
-                    conn.execute("SELECT version FROM schema_version").fetchall() not in ([(8,)], [(9,)])):
+                    conn.execute("SELECT version FROM schema_version").fetchall() not in ([(8,)], [(9,)], [(10,)])):
                 raise UninstallError("DRAIN_CANCEL_LEDGER_UNVERIFIED")
             operations = conn.execute("SELECT count(*) FROM operations").fetchone()[0]
             actor_operations = conn.execute(

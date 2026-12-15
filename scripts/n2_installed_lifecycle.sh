@@ -6,6 +6,9 @@ set -eu
 test "${PR178_SCOPED_N2:-0}" = 1
 test "${PR188_OFFLINE_RETIREMENT:-0}" = 0
 python3 scripts/ci_native_modes.py verify-env >/dev/null
+common_profile="$(python3 scripts/ci_native_modes.py common-fixtures)"
+case "$common_profile" in FULL|LANE_PREFLIGHT) ;; *) exit 1 ;; esac
+echo "N2_COMMON_FIXTURES=$common_profile"
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 case "${GITHUB_JOB:-}" in
@@ -61,23 +64,33 @@ if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   CGO_ENABLED=1 go build -tags boxweave_lab -trimpath -buildvcs=false \
     -ldflags "-X main.version=1.0.0-dev.unknown-lab -X main.commit=$commit -buildid=" \
     -o "$work/candidate-a" ./cmd/boxweave
-  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-v2-schema9-unknown-forward-v1","state_schema":9,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
-  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
+  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-v2-schema10-endpoint-forward-v1","state_schema":10,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
   echo PR287_P6_TAGGED_BUILD_ONLY=PASS
 elif test -n "$release_version"; then
   python3 scripts/release_native_input.py --directory "${BW_RELEASE_ASSETS:?}" --seal "${BW_RELEASE_SEAL:?}" --tag "v$release_version" --source "$commit" --destination "$work/candidate-a"
-  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
 else
   # PR development: only the expensive N3 test binary is shared.
   python3 scripts/ci_native_build.py build --profile n2-a --source "$commit" --path "$work/candidate-a" --temp-root "$work"
-  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
 fi
-echo "N2_STAGE_END=candidate-build elapsed_s=$(($(date +%s)-build_started))"
 first="$(sha256sum "$work/candidate-a" | cut -d' ' -f1)"
-next="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
-test "$first" != "$next"
+# The retirement lane exercises a distinct candidate and reviewed upgrade.
+# Other PR lanes still test all refusal entrypoints with the installed bytes.
+# Prepared/release lanes keep their original distinct-candidate requirements.
+negative_candidate="$work/candidate-a"
+negative_sha="$first"
+if test -n "$release_version" || test "${PR182_SCOPED_RETIREMENT:-0}" = 1; then
+  python3 scripts/ci_native_build.py build --profile n2-b --source "$commit" --path "$work/candidate-b" --temp-root "$work"
+  next="$(sha256sum "$work/candidate-b" | cut -d' ' -f1)"
+  test "$first" != "$next"
+  negative_candidate="$work/candidate-b"
+  negative_sha="$next"
+  echo N2_SECOND_CANDIDATE=BUILT
+else
+  echo N2_SECOND_CANDIDATE=NOT_RUN
+fi
+echo "N2_STAGE_END=candidate-build elapsed_s=$(($(date +%s)-build_started))"
 echo "N2_INSTALL_CANDIDATE_SHA256=$first"
 # CI package selection: unrelated optional repository is not needed.
 # Required repository signatures and exact package checks are unchanged.
@@ -220,7 +233,7 @@ x=json.load(open(sys.argv[1]))
 assert x["scoped_peer_mode"]=="SCOPED_PEER_FRESH_V2" and x["service_active"] and not x["restart_required"],x
 CHECK
   echo PR178_N2_INSTALL=PASS
-  if sudo "$installed" upgrade -project "$project" -source-binary "$work/candidate-b" -expect-sha256 "$next" -approve-local; then
+  if sudo "$installed" upgrade -project "$project" -source-binary "$negative_candidate" -expect-sha256 "$negative_sha" -approve-local; then
     echo "scoped upgrade unexpectedly accepted" >&2
     exit 1
   fi
@@ -232,12 +245,12 @@ CHECK
   grep -Fq "scoped v2 retirement requires" "$work/scoped-uninstall.log"
   # The unified wrapper supports reviewed forward upgrades. Keep the
   # historical negative witness for legacy and fresh-only entrypoints.
-  if sudo sh install.sh --plan --guided-fresh-plan --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-legacy.log" 2>&1; then
+  if sudo sh install.sh --plan --guided-fresh-plan --local-binary "$negative_candidate" --sha256 "$negative_sha" > "$work/scoped-legacy.log" 2>&1; then
     echo "scoped legacy wrapper unexpectedly accepted" >&2
     exit 1
   fi
   grep -Fq "legacy installation and upgrade unsupported" "$work/scoped-legacy.log"
-  if sudo sh install.sh --plan --fresh --local-binary "$work/candidate-b" --sha256 "$next" > "$work/scoped-upgrade.log" 2>&1; then
+  if sudo sh install.sh --plan --fresh --local-binary "$negative_candidate" --sha256 "$negative_sha" > "$work/scoped-upgrade.log" 2>&1; then
     echo "scoped fresh-only wrapper unexpectedly accepted existing install" >&2
     exit 1
   fi
@@ -279,14 +292,18 @@ assert x["service_active"] and not x["restart_required"] and len(x["retirement_u
 print("N2_INSTALLED_HELPER_ACTIVATION=PASS",flush=True)
 PY
 fi
-# H3A: real installed CLI with a private disposable DB, no live auth change.
-h3a_pid="$(sudo systemctl show boxweave.service -p MainPID --value)"
-sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-before.json"
-sudo python3 scripts/pr188_h3a_oauth.py --binary "$installed" --project "$project"
-sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-after.json"
-cmp "$work/h3a-before.json" "$work/h3a-after.json"
-test "$(sudo systemctl show boxweave.service -p MainPID --value)" = "$h3a_pid"
-echo PR188_H3A_INSTALLED_NO_EFFECT=PASS
+common_started="$(date +%s)"
+if test "$common_profile" = FULL; then
+  # H3A: real installed CLI with a private disposable DB, no live auth change.
+  h3a_pid="$(sudo systemctl show boxweave.service -p MainPID --value)"
+  sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-before.json"
+  sudo python3 scripts/pr188_h3a_oauth.py --binary "$installed" --project "$project"
+  sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-after.json"
+  cmp "$work/h3a-before.json" "$work/h3a-after.json"
+  test "$(sudo systemctl show boxweave.service -p MainPID --value)" = "$h3a_pid"
+  echo PR188_H3A_INSTALLED_NO_EFFECT=PASS
+fi
+echo "N2_STAGE_END=common-oauth-fixtures elapsed_s=$(($(date +%s)-common_started))"
 phase_started="$(date +%s)"
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04 >/dev/null
 echo "N2_STAGE_END=image-copy elapsed_s=$(($(date +%s)-phase_started))"
@@ -304,7 +321,7 @@ import json,sys
 root,svc=(json.load(open(p)) for p in sys.argv[1:3])
 for x in (root,svc):
     d=x["diagnostic"]
-    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==9
+    assert x["ready"] and x["native"]["ready"] and x["schema_version"]==10
     assert d["version"]==1 and d["database"]["state"]=="OBSERVED" and d["database"]["epoch_ns"]>0
     assert d["coverage"]=="PARTIAL_D2_DIAGNOSIS" and not d["cross_source_atomic"] and d["mcp"]["reason"]=="LOCAL_HTTP_401_ONLY_AUTHENTICATED_MCP_NOT_CHECKED"
     assert d["installation"]["installed_identity"]=="VERIFIED" and d["installation"]["runtime"]=="VERIFIED"
@@ -367,14 +384,20 @@ print("PR177_D3_INSTALLED_ABSENT_ISSUE_NO_EFFECT=PASS",flush=True)
 D3ABSENT
 test "$d1_pid" = "$(sudo systemctl show boxweave.service -p MainPID --value)"
 # H1A uses the installed exact-head observer, without requiring controller runtime.
-sudo python3 scripts/pr188_h1a_observe.py "$project" active-empty
-sudo python3 scripts/pr188_h1b_plan.py "$project" active-empty
+common_started="$(date +%s)"
+if test "$common_profile" = FULL; then
+  sudo python3 scripts/pr188_h1a_observe.py "$project" active-empty
+  sudo python3 scripts/pr188_h1b_plan.py "$project" active-empty
+fi
+# Keep the original stop/start initial condition in every lane.
 sudo systemctl stop boxweave.service
-sudo python3 scripts/pr188_h1a_observe.py "$project" offline-empty
-sudo python3 scripts/pr188_h1b_plan.py "$project" offline-empty --negative-fixtures
+if test "$common_profile" = FULL; then
+  sudo python3 scripts/pr188_h1a_observe.py "$project" offline-empty
+  sudo python3 scripts/pr188_h1b_plan.py "$project" offline-empty --negative-fixtures
+fi
 sudo systemctl start boxweave.service
 sudo systemctl is-active --quiet boxweave.service
-
+echo "N2_STAGE_END=common-maintenance-fixtures elapsed_s=$(($(date +%s)-common_started))"
 
 phase_started="$(date +%s)"
 (umask 077; sudo runuser -u boxweave -- "$installed" token-create -project "$project" -ttl 30m > "$work/actor.receipt")
@@ -382,7 +405,11 @@ if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" N2_EXACT_HEAD="$N2_EXACT_HEAD" N2_EVIDENCE_LANE="$N2_EVIDENCE_LANE" python3 scripts/pr287_unknown_lab_installed.py "$project" "$work/actor.receipt" "$first"
   exit 0
 fi
-sudo python3 scripts/pr188_h3b_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
+if test "$common_profile" = FULL; then
+  sudo python3 scripts/pr188_h3b_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
+else
+  echo N2_COMMON_EXTENDED=NOT_RUN
+fi
 sudo python3 scripts/pr188_h4a_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
 echo "N2_STAGE_END=common-installed-fixtures elapsed_s=$(($(date +%s)-phase_started))"
 lane_started="$(date +%s)"

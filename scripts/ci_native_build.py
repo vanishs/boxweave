@@ -302,8 +302,9 @@ def base_sha(env):
 
 def current_lane_name(lane):
     modes.describe(lane, "pr")
-    prefix = "n2-independent" if lane in dag.UNMAPPED_N2 | dag.PR_ONLY_N2 else "n2-mapped"
-    return prefix + " / installed-lifecycle (" + lane + ")"
+    if lane in dag.UNMAPPED_N2 | dag.PR_ONLY_N2:
+        return "n2-independent / installed-lifecycle (" + lane + ")"
+    return dag.dag_job_name(lane)
 
 
 def shared_run(run, source, pr, run_id, base):

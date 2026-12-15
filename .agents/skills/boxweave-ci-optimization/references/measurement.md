@@ -36,3 +36,5 @@ runner time. Record receipt retention and fixed refusal reasons, and
 independently verify the original producer for reuse. A missing receipt
 or unreviewed input executes; do not infer the cause or broaden a pin
 from a skipped optional upload alone.
+
+For a baseline or scheduling change, check complete paginated original jobs and unique identities before computing runner seconds and execution window. A first-page-only connector result or jobs without timestamps can support limited conclusion inspection, not a complete cost comparison. Use the existing [exact-run reporter](../../../../docs/development/CI_DEVELOPER_TOOLS.md#compare-native-cohorts-and-effective-n3-adoption); if its required inputs cannot be obtained, leave performance unmeasured and distinguish workflow correctness from cost benefit.

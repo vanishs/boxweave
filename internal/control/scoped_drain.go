@@ -72,7 +72,7 @@ func (s *Service) RunScopedDrainStep(ctx context.Context, actor state.ScopedDrai
 			return zero, state.ErrConflict
 		}
 		_, r, e = s.operatePeerSet(ctx, req, peerSetInput{SourceBoxID: step.Box, TargetBoxID: step.Target, Allow: false, IdempotencyKey: step.Key, WorkRef: work})
-	case "port_forward_delete":
+	case "endpoint_forward_delete":
 		if step.Forward == "" || step.Target != "" {
 			return zero, state.ErrInvalid
 		}

@@ -61,7 +61,7 @@ func readScopedDeleteOriginalTxPhase(ctx context.Context, tx *sql.Tx, id, projec
 	if err != nil || p.Binding.ACL != acl {
 		return zero, ErrResourceLocked
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_create' AND state='SUCCEEDED'", project, p.Box.UUID, p.Box.Incarnation).Scan(&p.CreateID); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_create' AND state IN ('SUCCEEDED','FAILED')", project, p.Box.UUID, p.Box.Incarnation).Scan(&p.CreateID); err != nil {
 		return zero, err
 	}
 	schema, err := scopedCreateIntentSchema(ctx, tx, p.CreateID)

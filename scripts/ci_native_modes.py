@@ -11,12 +11,36 @@ DEV_WORKFLOW = "vanishs/boxweave/.github/workflows/v1-native-development.yml"
 DEV_REF = re.compile(r"refs/heads/(?:ci|dev|docs|feat|fix|test)/[A-Za-z0-9][A-Za-z0-9._/-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 
+# Full common-suite witnesses stay on distinct environments, maintenance
+# routes, auth/SDK routes, and the principal product lifecycle. Ordinary
+# PR fault lanes retain their own install, Doctor and authenticated checks.
+PR_FULL_COMMON_MODES = frozenset({
+    "scoped", "scoped-retirement", "scoped-offline-empty",
+    "scoped-offline-settled", "scoped-offline-original", "scoped-noquota",
+    "scoped-physical-quota", "scoped-altpool", "scoped-unknown-lab",
+    "scoped-sdk-compat", "scoped-auth-races",
+})
+
+
+def common_fixtures(lane, stage):
+    if stage not in ("pr", "release", "development") or lane not in modes(stage):
+        raise ValueError("unknown common fixture scope")
+    return "FULL" if stage != "pr" or lane in PR_FULL_COMMON_MODES else "LANE_PREFLIGHT"
+
+
+def advisory_research(lane, stage):
+    if stage not in ("pr", "release", "development") or lane not in modes(stage):
+        raise ValueError("unknown advisory research scope")
+    return "NOT_RUN" if stage == "pr" else "RUN"
+
 
 def manifest():
     data = json.loads((ROOT / "scripts/ci_native_modes.json").read_text())
     if data["format"] != 1 or len(data["release_modes"]) != 29 or len(data["pr_only_modes"]) != 4:
         raise ValueError("native mode inventory mismatch")
     modes = data["release_modes"] + data["pr_only_modes"]
+    if not PR_FULL_COMMON_MODES <= set(modes):
+        raise ValueError("unknown full common fixture lane")
     if len(set(modes)) != 33:
         raise ValueError("duplicate native mode")
     choices = [m for row in data["mode_env"].values() for m in row["modes"]]
@@ -40,11 +64,13 @@ def describe(mode, stage):
     return {"lane": mode, "stage": stage, "env": env,
             "candidate_a": ("unknown-lab" if mode == "scoped-unknown-lab" else
                             "n2-a" if stage != "release" else "original-sealed-release"),
-            "candidate_b": "n2-b",
+            "candidate_b": "n2-b" if stage == "release" or mode == "scoped-retirement" else None,
             "host": "fresh non-root Ubuntu 24.04 hosted VM with sudo and independent Incus",
             "storage": {"scoped-noquota": "independent ext4 without quota/project",
                         "scoped-physical-quota": "real ext4 project quota",
                         "scoped-altpool": "real quota and alternate pool"}.get(mode, "original isolated native pool"),
+            "common_fixtures": common_fixtures(mode, stage),
+            "advisory_research": advisory_research(mode, stage),
             "proof": "PLAN_ONLY"}
 
 
@@ -98,7 +124,7 @@ def verify_env(env):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=("list", "describe", "verify-env", "development-plan"))
+    p.add_argument("command", choices=("list", "describe", "verify-env", "development-plan", "common-fixtures", "advisory-research"))
     p.add_argument("--stage", choices=("pr", "release", "development"), default="pr")
     p.add_argument("--lane")
     a = p.parse_args()
@@ -109,6 +135,10 @@ def main():
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
                 out.write("modes=" + json.dumps([row["lane"]], separators=(",", ":")) + "\n")
             print(json.dumps(row, sort_keys=True, indent=2))
+            return
+        if a.command in ("common-fixtures", "advisory-research"):
+            row = verify_env(os.environ)
+            print(row[a.command.replace("-", "_")])
             return
         result = modes(a.stage) if a.command == "list" else describe(a.lane, a.stage) if a.command == "describe" else verify_env(os.environ)
         print(json.dumps(result, sort_keys=True, indent=2))

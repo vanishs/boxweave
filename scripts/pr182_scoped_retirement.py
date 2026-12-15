@@ -103,7 +103,7 @@ def main(project, receipt, candidate=None, digest=None):
         before = pid("boxweave.service")
         p, plan = check_plan(project)
         assert p.returncode == 0 and plan["ready"] and plan["mode"] == u.DRAIN_MODE, (p.stderr, plan)
-        assert [x["action"] for x in plan["steps"]] == ["box_peer_set", "port_forward_delete", "box_stop", "box_delete", "box_stop", "box_delete"]
+        assert [x["action"] for x in plan["steps"]] == ["box_peer_set", "endpoint_forward_delete", "box_stop", "box_delete", "box_stop", "box_delete"]
         assert {x["box"] for x in plan["steps"]} == {uuid, second}
         assert pid("boxweave.service") == before and not u.AUDIT.exists() and not u.SCOPED_FENCE.exists()
         print("PR182_SCOPED_LIVE_PLAN=PASS", flush=True)

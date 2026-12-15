@@ -167,7 +167,7 @@ def forward_echo(proto, port):
         assert reply == b"S5B", proto
 
 def observe_forwards(m):
-    rows = m.call("port_forward_list", {"box_id": boxes["b"]}).structured["forwards"]
+    rows = m.call("endpoint_forward_list", {"box_id": boxes["b"]}).structured["forwards"]
     assert len(rows) == 2
     for row in rows:
         p = row["protocol"]
@@ -264,8 +264,8 @@ with open_client(actor1, True) as m:
     print("S5B_PROD_REAL_CREATE_TO_PEER_GRANT_REVOKE_REGRANT=PASS", flush=True)
     # Both confirmed peer and two real Forward claims are now active.
     for proto, port, guest in (("tcp", 23191, 19091), ("udp", 23192, 19092)):
-        oid = admit(m, "port_forward_create", "forward-" + proto, box_id=boxes["b"],
-                    protocol=proto, host_port=port, guest_port=guest, host_bind="127.0.0.1")
+        oid = admit(m, "endpoint_forward_create", "forward-" + proto, box_id=boxes["b"],
+                    endpoints={"listen": {"type": proto, "port": port}, "connect": {"type": proto, "port": guest}})
         wait(m, oid, native_required=True)
     observe_forwards(m)
     packet_matrix(True)

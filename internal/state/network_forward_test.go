@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"testing"
 	"time"
 )
@@ -26,13 +27,12 @@ func TestB4ForwardAtomicAdmissionConfirmDeleteAndUnknownFence(t *testing.T) {
 	bID := "22222222-2222-4222-8222-222222222222"
 	b4OwnedFixture(t, s, project, "forward-a", aID)
 	b4OwnedFixture(t, s, project, "forward-b", bID)
-	f := &ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: 23001, GuestPort: 8080}
 	a := Admission{
-		Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "s4b4-forward-create-original-001", Action: "port_forward_create",
+		Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "s4b4-forward-create-original-001", Action: "endpoint_forward_create",
 		RequestID: "request-1", BoxUUID: aID, Incarnation: aID,
 		ResourceKey: "box:forward-a", ResourceKeys: []string{"box:" + aID, "listener:tcp:127.0.0.1:23001"},
-		SafeIntent: []byte("forward-create-001"), ForwardCreate: f,
 	}
+	a = testNetworkForward(a, "tcp", "127.0.0.1", 23001, 8080)
 	created, err := s.AdmitScoped(ctx, a)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestB4ForwardAtomicAdmissionConfirmDeleteAndUnknownFence(t *testing.T) {
 	collide.BoxUUID = bID
 	collide.Incarnation = bID
 	collide.ResourceKey = "box:forward-b"
-	collide.ResourceKeys = []string{"box:" + bID, "listener:tcp:127.0.0.1:23001"}
+	collide = testNetworkForward(collide, "tcp", "127.0.0.1", 23001, 8080)
 	if _, err := s.AdmitScoped(ctx, collide); !errors.Is(err, ErrResourceLocked) {
 		t.Fatalf("listener collision admitted %v", err)
 	}
@@ -79,7 +79,7 @@ func TestB4ForwardAtomicAdmissionConfirmDeleteAndUnknownFence(t *testing.T) {
 		t.Fatalf("list %+v %q %v", all, next, err)
 	}
 	del := Admission{
-		Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "s4b4-forward-delete-original-003", Action: "port_forward_delete",
+		Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: "s4b4-forward-delete-original-003", Action: "endpoint_forward_delete",
 		RequestID: "request-3", BoxUUID: aID, Incarnation: aID, ResourceKey: "box:forward-a",
 		ResourceKeys: []string{"box:" + aID, "listener:tcp:127.0.0.1:23001"},
 		SafeIntent:   []byte("forward-delete-003"), ForwardDeleteID: created.ID,
@@ -112,9 +112,7 @@ func TestB4ForwardAtomicAdmissionConfirmDeleteAndUnknownFence(t *testing.T) {
 	unknown := a
 	unknown.Key = "s4b4-forward-unknown-original-004"
 	unknown.RequestID = "request-4"
-	unknown.SafeIntent = []byte("forward-create-004")
-	unknown.ForwardCreate = &ForwardCreateAdmission{Protocol: "udp", HostBind: "127.0.0.1", HostPort: 23002, GuestPort: 9000}
-	unknown.ResourceKeys = []string{"box:" + aID, "listener:udp:127.0.0.1:23002"}
+	unknown = testNetworkForward(unknown, "udp", "127.0.0.1", 23002, 9000)
 	uncertain, err := s.AdmitScoped(ctx, unknown)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +144,8 @@ func TestB4ForwardQueuedCancellationAndRestartRelease(t *testing.T) {
 	const project = "user-1001"
 	const uuid = "33333333-3333-4333-8333-333333333333"
 	b4OwnedFixture(t, s, project, "forward-recovery", uuid)
-	a := Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Action: "port_forward_create", Key: "b4-cancel-before-dispatch-01", RequestID: "r-1", BoxUUID: uuid, Incarnation: uuid, ResourceKey: "box:forward-recovery", ResourceKeys: []string{"box:" + uuid, "listener:tcp:127.0.0.1:23051"}, SafeIntent: []byte("b4-recover"), ForwardCreate: &ForwardCreateAdmission{Protocol: "tcp", HostBind: "127.0.0.1", HostPort: 23051, GuestPort: 8080}}
+	a := Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Action: "endpoint_forward_create", Key: "b4-cancel-before-dispatch-01", RequestID: "r-1", BoxUUID: uuid, Incarnation: uuid, ResourceKey: "box:forward-recovery", ResourceKeys: []string{"box:" + uuid, "listener:tcp:127.0.0.1:23051"}}
+	a = testNetworkForward(a, "tcp", "127.0.0.1", 23051, 8080)
 	makeClaim := func(key string) Receipt {
 		t.Helper()
 		a.Key = key
@@ -197,7 +196,7 @@ func TestB4ForwardQueuedCancellationAndRestartRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	del := a
-	del.Action = "port_forward_delete"
+	del.Action = "endpoint_forward_delete"
 	del.Key = "b4-delete-queued-restart-05"
 	del.RequestID = del.Key
 	del.ForwardCreate = nil
@@ -239,9 +238,7 @@ func TestForwardWildcardReservation(t *testing.T) {
 			b4OwnedFixture(t, s, project, "forward-a", a)
 			b4OwnedFixture(t, s, project, "forward-b", b)
 			makeAdmission := func(name, uuid, bind, proto, key string) Admission {
-				return Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: key, Action: "port_forward_create", RequestID: key, BoxUUID: uuid, Incarnation: uuid,
-					ResourceKey: "box:" + name, ResourceKeys: []string{"box:" + uuid, "listener:" + proto + ":" + bind + ":23051"}, SafeIntent: []byte(key),
-					ForwardCreate: &ForwardCreateAdmission{Protocol: proto, HostBind: bind, HostPort: 23051, GuestPort: 8080}}
+				return testNetworkForward(Admission{Layer: project, ActorID: tok.ID, TokenID: tok.ID, Key: key, Action: "endpoint_forward_create", RequestID: key, BoxUUID: uuid, Incarnation: uuid, ResourceKey: "box:" + name}, proto, bind, 23051, 8080)
 			}
 			first := makeAdmission("forward-a", a, pair[0], "tcp", "wildcard-original-001")
 			r, err := s.AdmitScoped(ctx, first)
@@ -268,4 +265,13 @@ func TestForwardWildcardReservation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testNetworkForward(a Admission, proto, bind string, hp, gp int) Admission {
+	var e error
+	a.ForwardCreate, a.SafeIntent, a.ResourceKeys, e = EndpointForwardAdmission(EndpointForwardIntent{BoxID: a.BoxUUID, Endpoints: endpoint.NetworkPair(proto, bind, hp, gp), ExternalAcknowledged: bind != "127.0.0.1" && bind != "::1"})
+	if e != nil {
+		panic(e)
+	}
+	return a
 }

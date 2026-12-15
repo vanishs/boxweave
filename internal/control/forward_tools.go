@@ -3,7 +3,7 @@ package control
 import (
 	"context"
 	"errors"
-	"strconv"
+	"github.com/vanishs/boxweave/internal/endpoint"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/vanishs/boxweave/internal/native"
@@ -11,15 +11,12 @@ import (
 )
 
 type forwardCreateInput struct {
-	BoxID                   string `json:"box_id"`
-	GuestPort               int    `json:"guest_port"`
-	Protocol                string `json:"protocol"`
-	HostPort                int    `json:"host_port"`
-	HostBind                string `json:"host_bind,omitempty"`
-	ConfirmExternalExposure bool   `json:"confirm_external_exposure,omitempty"`
-	IdempotencyKey          string `json:"idempotency_key"`
-	WorkRef                 string `json:"work_ref,omitempty"`
-	AgentRef                string `json:"agent_ref,omitempty"`
+	BoxID                   string        `json:"box_id"`
+	Endpoints               endpoint.Pair `json:"endpoints"`
+	ConfirmExternalExposure bool          `json:"confirm_external_exposure,omitempty"`
+	IdempotencyKey          string        `json:"idempotency_key"`
+	WorkRef                 string        `json:"work_ref,omitempty"`
+	AgentRef                string        `json:"agent_ref,omitempty"`
 }
 type forwardDeleteInput struct {
 	ForwardID      string `json:"forward_id"`
@@ -42,19 +39,29 @@ type forwardListResult struct {
 	NextCursor string        `json:"next_cursor,omitempty"`
 }
 
-func forwardListenerKey(proto, bind string, port int) string {
-	return "listener:" + proto + ":" + bind + ":" + strconv.Itoa(port)
+// Normalize only omitted network addresses. All endpoint types/ports and
+// Unix paths are validated by the same canonical admission contract.
+func forwardCreateIntent(in forwardCreateInput) state.EndpointForwardIntent {
+	p := in.Endpoints
+	if p.Listen.Type == endpoint.TCP || p.Listen.Type == endpoint.UDP {
+		if p.Listen.Address == "" {
+			p.Listen.Address = "127.0.0.1"
+		}
+	}
+	if p.Connect.Type == endpoint.TCP || p.Connect.Type == endpoint.UDP {
+		if p.Connect.Address == "" {
+			p.Connect.Address = "127.0.0.1"
+		}
+	}
+	return state.EndpointForwardIntent{BoxID: in.BoxID, Endpoints: p, ExternalAcknowledged: in.ConfirmExternalExposure}
 }
 func specForClaim(f state.ForwardClaim) native.ForwardSpec {
-	return native.ForwardSpec{
-		Device: f.NativeDevice, Protocol: f.Protocol, HostBind: f.HostBind,
-		HostPort: f.HostPort, GuestPort: f.GuestPort, ExternalAcknowledged: true,
-	}
+	return native.NewEndpointForwardSpec(f.ForwardID, f.NativeDevice, f.Endpoints, true)
 }
 func (s *Service) registerForwardTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
-		Name:        "port_forward_list",
-		Description: "List authorized same-Project instance-owned TCP/UDP proxy claims, optionally by Box. native_verified means independent exact-device observation, not packet/LAN reachability; incomplete checks are false. Page limit 1..50 (default 20).",
+		Name:        "endpoint_forward_list",
+		Description: "List owned endpoint forwards, optionally by Box. Rows report independent TCP/UDP/Unix stream listen/connect endpoints; Unix listen paths are managed and Host-local. native_verified proves observed exact device and applicable socket identity, not application reachability. Page limit 1..50 (default 20).",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in forwardListInput) (*mcp.CallToolResult, forwardListResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -108,7 +115,7 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 						continue
 					}
 					for j, i := range g.indices {
-						views[i].NativeVerified = present[j]
+						views[i].NativeVerified = present[j] && g.specs[j].VerifyForwardSocketIdentity(claims[i].SocketEvidence.Created) == nil
 					}
 				}
 			}
@@ -122,36 +129,28 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 	})
 
 	addStrictTool(server, &mcp.Tool{
-		Name:        "port_forward_create",
-		Description: "Create one TCP/UDP instance-native proxy to guest 127.0.0.1:guest_port on a Running/Ready Box (not readiness proof). Host bind defaults to loopback 127.0.0.1. Requires restricted.devices.proxy=allow; check host_status.native.project_permissions and external_forward_policy. External binds require confirm_external_exposure and trusted Host-local policy. Fresh installer defaults all; unset/empty denies external binds. all permits assigned Host IPs and wildcard 0.0.0.0/::, possibly public; legacy exact allowlists supported. Expose only with operator authorization. Receipt is not reachability: verify operation_get, port_forward_list and packet checks.",
+		Name:        "endpoint_forward_create",
+		Description: "Publish an owned Running/Ready Box service to the current Host using one non-NAT instance proxy. Listen/connect independently select tcp, udp or unix (stream); UDP listen requires UDP connect. Network addresses default to 127.0.0.1; network connect is guest IPv4 loopback only. Unix listen accepts only type (managed Host path); Unix connect uses an absolute canonical guest path or @abstract name. External IP listen requires confirm_external_exposure and Host policy; see host_status. Verified operation_get returns forward_id and resolved endpoints. Verify live identity with endpoint_forward_list and reachability separately. No reverse or arbitrary Host path.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in forwardCreateInput) (*mcp.CallToolResult, state.Receipt, error) {
 		principal, err := s.requestPrincipal(req)
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
-		if in.HostBind == "" {
-			in.HostBind = "127.0.0.1"
-		}
-		spec := native.ForwardSpec{Device: "bwpf-0123456789abcdef", Protocol: in.Protocol,
-			HostBind: in.HostBind, HostPort: in.HostPort, GuestPort: in.GuestPort,
-			ExternalAcknowledged: in.ConfirmExternalExposure}
-		if in.IdempotencyKey == "" || in.BoxID == "" || spec.Validate() != nil {
+		intent := forwardCreateIntent(in)
+		if in.IdempotencyKey == "" || in.BoxID == "" {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
-		work, agent, err := boundedWorkLabels(req, in.WorkRef, in.AgentRef)
+		admission, safe, keys, err := state.EndpointForwardAdmission(intent)
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
-		intent := struct {
-			BoxID     string `json:"box_id"`
-			Protocol  string `json:"protocol"`
-			HostBind  string `json:"host_bind"`
-			HostPort  int    `json:"host_port"`
-			GuestPort int    `json:"guest_port"`
-			External  bool   `json:"confirm_external_exposure"`
-		}{in.BoxID, in.Protocol, in.HostBind, in.HostPort, in.GuestPort, in.ConfirmExternalExposure}
-		safe, err := safeJSON(intent)
+		const placeholder = "00000000000000000000000000000000"
+		pair, err := endpoint.ResolveRequest(placeholder, intent.Endpoints)
+		if err != nil {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		work, agent, err := boundedWorkLabels(req, in.WorkRef, in.AgentRef)
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
@@ -160,14 +159,9 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 			return nil, state.Receipt{}, err
 		}
 		newRequest := func() state.Admission {
-			return state.Admission{
-				Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID,
-				Key: in.IdempotencyKey, Action: "port_forward_create", BoxUUID: box.UUID, Incarnation: box.Incarnation,
-				ResourceKey:  "box:" + box.Name,
-				ResourceKeys: []string{"box:" + box.UUID, forwardListenerKey(in.Protocol, in.HostBind, in.HostPort)},
-				SafeIntent:   safe, WorkRef: work, AgentRef: agent,
-				ForwardCreate: &state.ForwardCreateAdmission{Protocol: in.Protocol, HostBind: in.HostBind, HostPort: in.HostPort, GuestPort: in.GuestPort},
-			}
+			return state.Admission{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID,
+				Key: in.IdempotencyKey, Action: "endpoint_forward_create", BoxUUID: box.UUID, Incarnation: box.Incarnation,
+				ResourceKey: "box:" + box.Name, ResourceKeys: keys, SafeIntent: safe, WorkRef: work, AgentRef: agent, ForwardCreate: admission}
 		}
 		a := newRequest()
 		previous, err := s.Store.Replay(ctx, a)
@@ -177,8 +171,14 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 		if !errors.Is(err, state.ErrNotFound) {
 			return nil, state.Receipt{}, err
 		}
-		if err = s.Native.AuthorizeForwardCreate(spec); err != nil {
-			return nil, state.Receipt{}, err
+		// Network policy is checked before admission and again at dispatch.
+		// Never inspect a synthetic Unix pathname; only the allocated original
+		// can be checked for absence, immediately before native dispatch.
+		if pair.Listen.Type != endpoint.Unix {
+			spec := native.NewEndpointForwardSpec(placeholder, "bwpf-"+placeholder[:16], pair, in.ConfirmExternalExposure)
+			if err = s.Native.AuthorizeForwardCreate(spec); err != nil {
+				return nil, state.Receipt{}, err
+			}
 		}
 		if _, err = s.readOwned(ctx, req, box.UUID); err != nil {
 			return nil, state.Receipt{}, err
@@ -192,32 +192,30 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
-		spec.Device = "bwpf-" + r.ID[:16]
+		if r.Duplicate {
+			return &mcp.CallToolResult{}, r, nil
+		}
+		resolved, e := endpoint.ResolveRequest(r.ID, intent.Endpoints)
+		if e != nil {
+			return nil, r, e
+		}
+		spec := native.NewEndpointForwardSpec(r.ID, "bwpf-"+r.ID[:16], resolved, in.ConfirmExternalExposure)
 		var nativeID string
 		effect := func(ctx context.Context) (string, error) {
-			id, e := s.Native.UpdateOwnedForward(ctx, box.Name, box.UUID, spec, true)
+			id, e := s.dispatchForwardOriginal(ctx, r.ID, box, spec, true)
 			nativeID = id
 			return id, preflightNative(e)
 		}
 		verify := func(ctx context.Context) error {
-			if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-				return err
-			}
-			if err := s.Native.ObserveOwnedForward(ctx, box.Name, box.UUID, spec, true); err != nil {
-				return state.VerificationObservation{Reason: "VERIFY_FORWARD_POSTSTATE_UNVERIFIED", Cause: err}
-			}
-			if err := s.Store.FinalizeVerifiedForward(ctx, r.ID, true); err != nil {
-				return state.VerificationObservation{Reason: "VERIFY_FORWARD_FINAL_DURABILITY_UNVERIFIED", Cause: err}
-			}
-			return state.ErrVerifiedForwardCommitted
+			return s.verifyForwardOriginal(ctx, r.ID, nativeID, box, spec, true)
 		}
 		r, err = s.submitNative(r, effect, verify)
 		return &mcp.CallToolResult{}, r, err
 	})
 
 	addStrictTool(server, &mcp.Tool{
-		Name:        "port_forward_delete",
-		Description: "Remove a previously verified same-Project instance-owned proxy by forward_id. Requires original Operation, exact native device/ETag mutation and post-read; native ambiguity remains UNKNOWN. No arbitrary network or foreign device deletion.",
+		Name:        "endpoint_forward_delete",
+		Description: "Remove an exact same-Project endpoint forward by forward_id, including verified stale managed Unix pathname cleanup after native success. Native ambiguity remains UNKNOWN; no foreign or arbitrary pathname deletion.",
 		Annotations: mutationAnnotations(true),
 	}, s.operateForwardDelete)
 }
@@ -244,6 +242,10 @@ func (s *Service) operateForwardDelete(ctx context.Context, req *mcp.CallToolReq
 	if box.Incarnation != claim.Incarnation {
 		return nil, state.Receipt{}, state.ErrResourceLocked
 	}
+	listenerKey, err := claim.Endpoints.ListenerKey(claim.ForwardID)
+	if err != nil {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
 	safe, err := safeJSON(struct {
 		ForwardID string `json:"forward_id"`
 	}{in.ForwardID})
@@ -251,9 +253,9 @@ func (s *Service) operateForwardDelete(ctx context.Context, req *mcp.CallToolReq
 		return nil, state.Receipt{}, err
 	}
 	a := state.Admission{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID,
-		Key: in.IdempotencyKey, Action: "port_forward_delete", BoxUUID: box.UUID, Incarnation: box.Incarnation,
+		Key: in.IdempotencyKey, Action: "endpoint_forward_delete", BoxUUID: box.UUID, Incarnation: box.Incarnation,
 		ResourceKey:  "box:" + box.Name,
-		ResourceKeys: []string{"box:" + box.UUID, forwardListenerKey(claim.Protocol, claim.HostBind, claim.HostPort)},
+		ResourceKeys: []string{"box:" + box.UUID, listenerKey},
 		SafeIntent:   safe, WorkRef: work, AgentRef: agent, ForwardDeleteID: in.ForwardID}
 	previous, err := s.Store.Replay(ctx, a)
 	if err == nil {
@@ -283,21 +285,12 @@ func (s *Service) operateForwardDelete(ctx context.Context, req *mcp.CallToolReq
 	}
 	var nativeID string
 	effect := func(ctx context.Context) (string, error) {
-		id, e := s.Native.UpdateOwnedForward(ctx, box.Name, box.UUID, spec, false)
+		id, e := s.dispatchForwardOriginal(ctx, r.ID, box, spec, false)
 		nativeID = id
 		return id, preflightNative(e)
 	}
 	verify := func(ctx context.Context) error {
-		if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-			return err
-		}
-		if err := s.Native.ObserveOwnedForward(ctx, box.Name, box.UUID, spec, false); err != nil {
-			return state.VerificationObservation{Reason: "VERIFY_FORWARD_POSTSTATE_UNVERIFIED", Cause: err}
-		}
-		if err := s.Store.FinalizeVerifiedForward(ctx, r.ID, false); err != nil {
-			return state.VerificationObservation{Reason: "VERIFY_FORWARD_FINAL_DURABILITY_UNVERIFIED", Cause: err}
-		}
-		return state.ErrVerifiedForwardCommitted
+		return s.verifyForwardOriginal(ctx, r.ID, nativeID, box, spec, false)
 	}
 	r, err = s.submitNative(r, effect, verify)
 	return &mcp.CallToolResult{}, r, err

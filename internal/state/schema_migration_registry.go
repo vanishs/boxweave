@@ -24,6 +24,9 @@ func schemaDefinitionFor(version int) (schemaDefinition, error) {
 	case 9:
 		d.ddl, d.indexes = schemaUnknownV9()
 		expected = unknownSchemaV9Fingerprint
+	case endpointSchemaVersion:
+		d.ddl, d.indexes = schemaEndpointV10()
+		expected = endpointSchemaV10Fingerprint
 	default:
 		return schemaDefinition{}, fmt.Errorf("unsupported schema version %d", version)
 	}

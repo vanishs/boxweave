@@ -158,7 +158,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 				wantAction, reason = "image_publish", "ATOMIC_IMAGE_TERMINAL_UNVERIFIED"
 
 			case errors.Is(err, ErrVerifiedForwardCommitted):
-				wantAction, reason = "port_forward_create", "ATOMIC_FORWARD_TERMINAL_UNVERIFIED"
+				wantAction, reason = "endpoint_forward_create", "ATOMIC_FORWARD_TERMINAL_UNVERIFIED"
 			}
 			rec, readErr := w.Store.Get(context.Background(), operationID)
 			if errors.Is(err, ErrVerifiedImageCommitted) && readErr == nil && (rec.Action == "image_import" || rec.Action == "image_promote") {
@@ -166,7 +166,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 			}
 			if errors.Is(err, ErrVerifiedForwardCommitted) && readErr == nil {
 				wantAction = rec.Action
-				if wantAction != "port_forward_create" && wantAction != "port_forward_delete" {
+				if wantAction != "endpoint_forward_create" && wantAction != "endpoint_forward_delete" {
 					wantAction = ""
 				}
 			}

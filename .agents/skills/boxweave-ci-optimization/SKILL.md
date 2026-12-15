@@ -13,3 +13,14 @@ Use when CI/CD performance or cost is the requested outcome. For an actual faile
 - Check the affected behavior, negative/fallback paths and unchanged required evidence. Compare observed outcomes and added costs; retain regressions and uncertainty. If no net benefit is established, defer or roll back the bounded change rather than force an adoption target.
 
 No new gate, automatic CI dispatch, polling service or release authority. Optional existing-note tag: `skill.ci-optimization` + material evidence.
+
+
+## Clean compatibility baseline
+
+For PR #296 and later, distinguish the Schema 10 clean baseline from
+pre-baseline release compatibility history. Preserve historical fixtures
+and exact reproduction references; do not count them as PASS or repeat
+old-version-only jobs. Preserve current refusal, lifecycle and release
+gates. For subsequent supported release pairs, require both reviewed
+upgrade and downgrade proof. See the baseline plan and compare actual
+exact-head job durations, not configured timeouts.

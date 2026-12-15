@@ -52,10 +52,8 @@ func TestSameVersionSQLiteDDLDriftAndTriggersFailClosed(t *testing.T) {
 				t.Fatalf("refused neither version drift nor foreign schema: %s", tc.name)
 			}
 			if tc.name == "unsupported-old-version" {
-				// A version marker alone does not prove a valid historical
-				// schema. The known old number must direct to reviewed
-				// upgrade, not recommend destroying an existing ledger.
-				if !strings.Contains(err.Error(), "preserve original ledger") || !strings.Contains(err.Error(), "reviewed forward upgrade") {
+				// The pre-baseline ledger must be preserved, not adopted.
+				if !strings.Contains(err.Error(), "preserve original ledger") || !strings.Contains(err.Error(), "fresh installation required") {
 					t.Fatalf("old database refusal omitted preservation and review advice: %v", err)
 				}
 			}

@@ -186,6 +186,11 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 			t.Fatalf("official MCP initialize did not deliver current recovery instructions: %+v", init)
 		}
 		firstParagraph, _, _ := strings.Cut(init.Instructions, "\n")
+		for _, hint := range []string{"box_peer_set", "endpoint_forward_create/list/delete", "managed Host paths", "reverse publication", "application reachability"} {
+			if !strings.Contains(init.Instructions, hint) {
+				t.Fatalf("MCP initialize missing endpoint guidance: %q", hint)
+			}
+		}
 		if len(firstParagraph) > 512 || !strings.Contains(firstParagraph, "UNKNOWN or missing records") || !strings.Contains(firstParagraph, "operation_list") || !strings.Contains(firstParagraph, "operation_get") {
 			t.Fatalf("MCP first-paragraph recovery hint is not compact and self-contained: %q", firstParagraph)
 		}
@@ -199,7 +204,7 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 			"image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true, "box_import": true,
 			"box_update": true, "box_delete": true, "box_exec": true,
 			"box_file_apply": true, "box_file_transfer": true, "box_peer_set": true, "operation_cancel": true, "operation_recover": true,
-			"port_forward_create": true, "port_forward_delete": true, "box_wait_ready": true,
+			"endpoint_forward_create": true, "endpoint_forward_delete": true, "box_wait_ready": true,
 		}
 		hinted := 0
 		for _, tool := range tools.Tools {
@@ -248,7 +253,7 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 			"box_start", "box_stop", "box_delete", "box_exec", "box_peer_set",
 			"operation_get", "operation_list", "box_activity_get", "operation_output_get", "operation_cancel", "operation_recover",
 			"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_file_transfer",
-			"port_forward_list", "port_forward_create", "port_forward_delete", "box_wait_ready",
+			"endpoint_forward_list", "endpoint_forward_create", "endpoint_forward_delete", "box_wait_ready",
 		}
 		if len(gotNames) != len(expected) {
 			t.Fatalf("v1 requires exact 37-tool inventory: %+v", tools.Tools)

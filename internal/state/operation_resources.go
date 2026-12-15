@@ -1,6 +1,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"strconv"
@@ -90,8 +91,8 @@ var operationRelations = []relationSpec{
 	{"artifact", "source", "artifact_export_local", "artifact_id", false},
 	{"transfer", "affected", "box_file_transfer", "request.transfer_id", false},
 	{"artifact", "source", "box_file_transfer", "request.artifact_id", false},
-	{"forward", "affected", "port_forward_delete", "forward_id", false},
-	{"forward", "created", "port_forward_create", "", true},
+	{"forward", "affected", "endpoint_forward_delete", "forward_id", false},
+	{"forward", "created", "endpoint_forward_create", "", true},
 }
 
 func validOperationResource(kind, id string) bool {
@@ -205,6 +206,17 @@ func decorateOperationResources(r *Receipt, raw []byte) {
 			}
 		} else {
 			add(rel.kind, value(rel.path), rel.role)
+		}
+	}
+	if r.Action == "endpoint_forward_create" && r.State == "SUCCEEDED" {
+		var in EndpointForwardIntent
+		if json.Unmarshal(raw, &in) == nil && in.BoxID == r.BoxUUID {
+			canonical, e := json.Marshal(in)
+			pair, pe := in.resolve(r.ID)
+			if e == nil && pe == nil && bytes.Equal(raw, canonical) {
+				r.ForwardID = r.ID
+				r.ForwardEndpoints = &pair
+			}
 		}
 	}
 	if r.Action == "artifact_export_local" && r.State == "SUCCEEDED" {

@@ -24,7 +24,7 @@ class RoundtripTest(unittest.TestCase):
         with patch.object(fixture,"guest"), patch.object(fixture,"binding",return_value={"ipv4":"10.0.0.2"}), patch.object(fixture,"op") as op, patch.object(fixture,"http_status",return_value=503):
             with self.assertRaises(AssertionError):
                 fixture.network(Mock(),"a","b","first")
-            self.assertEqual([call.args[1] for call in op.call_args_list],["box_peer_set","port_forward_create"])
+            self.assertEqual([call.args[1] for call in op.call_args_list],["box_peer_set","endpoint_forward_create"])
 
     def test_roundtrip_never_applies_on_unapproved_runner(self):
         with patch.dict(fixture.os.environ,{"GITHUB_ACTIONS":"false","RUNNER_ENVIRONMENT":"github-hosted"}), patch.object(fixture.os,"geteuid",return_value=0), patch.object(fixture,"tty_run") as tty:

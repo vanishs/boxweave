@@ -337,8 +337,7 @@ def main(project, receipt, candidate_sha, cut):
             acl = verify(project, NAME, uuid, "true")
             guest(project, NAME, "python3", "-c",
                   "import subprocess,sys;subprocess.Popen(['python3','-u','-c',sys.argv[1]],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)", SERVER)
-            forward = op(c, "port_forward_create", {"box_id": uuid, "protocol": "tcp",
-                         "host_bind": "127.0.0.1", "host_port": 28286, "guest_port": 18182},
+            forward = op(c, "endpoint_forward_create", {"box_id": uuid, "endpoints": {"listen": {"type": "tcp", "address": "127.0.0.1", "port": 28286}, "connect": {"type": "tcp", "port": 18182}}},
                          "p1b-ack-forward")["operation_id"]
             echo()
             original, request = ack_cut(c, "box_delete", {"box_id": uuid})
@@ -352,7 +351,7 @@ def main(project, receipt, candidate_sha, cut):
                     ("RESERVED", created["operation_id"]), ("RESERVED", created["operation_id"])]
                 assert rows("SELECT state FROM forward_claims WHERE forward_id=?", (forward,)) == [("REVOKED",)]
                 children = rows("SELECT o.action,o.state,o.native_operation_id,o.layer FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE c.resource_key=? ORDER BY o.action", ("delete-parent:" + original["operation_id"],))
-                assert [(a, st, layer) for a, st, nid, layer in children] == [("box_stop", "SUCCEEDED", project), ("port_forward_delete", "SUCCEEDED", project)], children
+                assert [(a, st, layer) for a, st, nid, layer in children] == [("box_stop", "SUCCEEDED", project), ("endpoint_forward_delete", "SUCCEEDED", project)], children
                 assert all(nid for a, st, nid, layer in children), children
                 assert_forward_absent()
                 return uuid, acl, forward

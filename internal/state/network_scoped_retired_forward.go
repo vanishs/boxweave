@@ -3,24 +3,24 @@ package state
 import (
 	"context"
 	"database/sql"
+
+	"github.com/vanishs/boxweave/internal/endpoint"
 )
 
 // Retain the old exact-forward history oracle without the retired IPv4
 // allocation tables. A revoked bit alone is not proof of settlement.
 // The caller separately verifies complete native retirement.
 const scopedRetiredForwardInvalid = `(
- f.incarnation!=b.incarnation OR f.state!='REVOKED' OR f.guest_ip!='127.0.0.1'
+ f.incarnation!=b.incarnation OR f.state!='REVOKED'
  OR length(f.forward_id)!=32 OR f.forward_id GLOB '*[^0-9a-f]*'
  OR f.native_device!='bwpf-'||substr(f.forward_id,1,16)
  OR NOT EXISTS (SELECT 1 FROM operations c WHERE c.id=f.forward_id AND c.layer=f.project AND c.box_uuid=f.box_uuid AND c.incarnation=f.incarnation
-  AND c.action='port_forward_create' AND c.resource_key='box:'||b.name
+  AND c.action='endpoint_forward_create' AND c.resource_key='box:'||b.name
   AND json_valid(c.safe_intent) AND json_extract(c.safe_intent,'$.box_id')=f.box_uuid
-  AND json_extract(c.safe_intent,'$.protocol')=f.protocol AND json_extract(c.safe_intent,'$.host_bind')=f.host_bind
-  AND json_extract(c.safe_intent,'$.host_port')=f.host_port AND json_extract(c.safe_intent,'$.guest_port')=f.guest_port
   AND ((c.state IN ('FAILED','CANCELLED') AND c.native_operation_id='' AND f.operation_id=c.id)
        OR (c.state='SUCCEEDED' AND c.native_operation_id!=''
           AND EXISTS (SELECT 1 FROM operations d WHERE d.id=f.operation_id AND d.layer=f.project AND d.box_uuid=f.box_uuid AND d.incarnation=f.incarnation
-           AND d.action='port_forward_delete' AND d.state='SUCCEEDED' AND d.native_operation_id!=''
+           AND d.action='endpoint_forward_delete' AND d.state='SUCCEEDED' AND d.native_operation_id!=''
            AND d.resource_key='box:'||b.name AND json_valid(d.safe_intent) AND json_extract(d.safe_intent,'$.forward_id')=f.forward_id)))
  ))`
 
@@ -61,8 +61,19 @@ func checkScopedForwardHistory(ctx context.Context, tx *sql.Tx, project string, 
 		if e != nil {
 			return e
 		}
-		if !validHexID(f.OperationID) || !validForwardCreate(ForwardCreateAdmission{f.Protocol, f.HostBind, f.HostPort, f.GuestPort}) {
+		var raw, originalState string
+		if !validHexID(f.OperationID) || tx.QueryRowContext(ctx, "SELECT safe_intent,state FROM operations WHERE id=?", f.ForwardID).Scan(&raw, &originalState) != nil || !matchesForwardCreateIntent(raw, f) {
 			return ErrResourceLocked
+		}
+		if f.Endpoints.Listen.Type == endpoint.Unix {
+			v := f.SocketEvidence
+			if originalState == "SUCCEEDED" {
+				if !sameOriginalSocket(v.Created, v.DeleteBefore) || !validSocketObservation(v.Deleted, false) || !v.DeleteBefore.SameDirectory(v.Deleted) {
+					return ErrResourceLocked
+				}
+			} else if v.Created.Present || v.DeleteBefore.Present || v.Deleted.Directory.Inode != 0 {
+				return ErrResourceLocked
+			}
 		}
 	}
 	return rows.Err()

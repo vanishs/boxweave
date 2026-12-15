@@ -10,6 +10,8 @@ import (
 	"net/http"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/endpoint"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 )
@@ -87,7 +89,7 @@ type Result struct {
 // legacy RELEASED audit row. Preserve the row as history but report the
 // retained protection and require explicit review; never infer settlement.
 func protectedNetworkRecovery(t state.RecoveryTarget) bool {
-	return state.IsVolumeAction(t.Action) || state.IsEnvironmentRecoveryAction(t.Action) || t.ScopedLifecycle || t.DependentDelete || (t.Action == "box_create" && (t.CreatePinStaged || t.CreatePinRequired)) || t.Action == "box_peer_set" || t.Action == "port_forward_create" || t.Action == "port_forward_delete"
+	return state.IsVolumeAction(t.Action) || state.IsEnvironmentRecoveryAction(t.Action) || t.ScopedLifecycle || t.DependentDelete || (t.Action == "box_create" && (t.CreatePinStaged || t.CreatePinRequired)) || t.Action == "box_peer_set" || t.Action == "endpoint_forward_create" || t.Action == "endpoint_forward_delete"
 }
 func base(t state.RecoveryTarget, stream string) View {
 	v := View{OriginalID: t.ID, OriginalAction: t.Action, OriginalState: t.State, BoxID: t.UUID, Incarnation: t.Incarnation, OriginalNativeID: t.NativeID, ClaimProtection: "NOT_UNKNOWN", NativeObservation: "NOT_CHECKED", EvidenceSource: "SQLITE_DURABLE", GCStream: stream}
@@ -324,7 +326,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if t.DependentDelete && (s.reader() == nil || s.reader().CheckDependentDeleteRecovery(ctx, t) != nil) {
 		return finish(state.RecoveryBlocked, "DEPENDENT_DELETE_FINAL_PROOF_REQUIRED")
 	}
-	if t.Action == "port_forward_create" || t.Action == "port_forward_delete" {
+	if t.Action == "endpoint_forward_create" || t.Action == "endpoint_forward_delete" {
 		if !t.ForwardReady {
 			return finish(state.RecoveryBlocked, "FORWARD_ORIGINAL_CLAIM_UNVERIFIED")
 		}
@@ -343,9 +345,9 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			return finish(state.RecoveryBlocked, "FORWARD_ORIGINAL_TERMINAL_UNVERIFIED")
 		}
 		f := t.Forward
-		spec := native.ForwardSpec{Device: f.NativeDevice, Protocol: f.Protocol, HostBind: f.HostBind, HostPort: f.HostPort, GuestPort: f.GuestPort, ExternalAcknowledged: true}
-		create := t.Action == "port_forward_create"
-		if create && observer.AuthorizeForwardCreate(spec) != nil {
+		spec := native.NewEndpointForwardSpec(f.ForwardID, f.NativeDevice, f.Endpoints, true)
+		create := t.Action == "endpoint_forward_create"
+		if create && f.Endpoints.Listen.Type != endpoint.Unix && observer.AuthorizeForwardCreate(spec) != nil {
 			return finish(state.RecoveryBlocked, "FORWARD_CURRENT_EXPOSURE_UNVERIFIED")
 		}
 		if e = observer.ObserveOwnedForward(ctx, t.Name, t.UUID, spec, create); e != nil {
@@ -355,7 +357,25 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		v.EvidenceSource = "SQLITE_AND_NATIVE"
 		view, p := finish(state.RecoverySettle, "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED")
 		p.UUID, p.NativeID, p.Forward = t.UUID, t.NativeID, f
-		p.Fingerprint = fingerprint(t.ID, t.NativeID, t.UUID, f.NativeDevice, f.Protocol, f.HostBind, fmt.Sprint(f.HostPort), fmt.Sprint(f.GuestPort), fmt.Sprint(create))
+		if f.Endpoints.Listen.Type == endpoint.Unix {
+			socketObserver, ok := s.Native.(interface {
+				ObserveForwardSocket(native.ForwardSpec) (hostlayout.EndpointObservation, error)
+			})
+			if !ok {
+				return finish(state.RecoveryBlocked, "FORWARD_SOCKET_OBSERVER_UNAVAILABLE")
+			}
+			socket, e := socketObserver.ObserveForwardSocket(spec)
+			p.EndpointTerminal = state.EndpointTerminalProof{NativeID: t.NativeID, Socket: socket}
+			if e != nil || !state.ValidEndpointTerminalProof(f, create, p.EndpointTerminal) {
+				return finish(state.RecoveryBlocked, "FORWARD_SOCKET_POSTSTATE_UNVERIFIED")
+			}
+		}
+		canonical, _ := json.Marshal(struct {
+			Pair     endpoint.Pair
+			Evidence state.EndpointSocketEvidence
+			Terminal state.EndpointTerminalProof
+		}{f.Endpoints, f.SocketEvidence, p.EndpointTerminal})
+		p.Fingerprint = fingerprint(t.ID, t.NativeID, t.UUID, f.NativeDevice, string(canonical), fmt.Sprint(create))
 		return view, p
 	}
 	if t.Action == "operation_cancel" {

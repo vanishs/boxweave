@@ -38,6 +38,10 @@ class HostLayoutPathsTests(unittest.TestCase):
                         self.assertNotIn(target.id, actual)
                         actual[target.id] = ast.literal_eval(node.value)
             with self.subTest(wrapper=name):
+                if name == "uninstall_core.py":
+                    endpoint = (ROOT / "internal/endpoint/endpoint.go").read_text()
+                    canonical = re.search(r'(?m)^\s*HostSocketDir\s*=\s*("[^"]+")', endpoint)[1]
+                    self.assertEqual(actual.pop("LAYOUT_V2_ENDPOINT_DIR"), ast.literal_eval(canonical))
                 self.assertEqual(actual, expected)
 
 

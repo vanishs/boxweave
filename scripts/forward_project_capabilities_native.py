@@ -88,7 +88,7 @@ def mutate(m, tool, key, want="SUCCEEDED", **args):
     return op
 
 def forward_list(m, uuid):
-    return m.call("port_forward_list", {"box_id": uuid}).structured["forwards"]
+    return m.call("endpoint_forward_list", {"box_id": uuid}).structured["forwards"]
 
 def listener_rows():
     # Incus/Go may represent a wildcard listener as a dual-stack socket.
@@ -139,10 +139,10 @@ try:
         "/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/bw-http; "
         "sleep 1; systemctl is-active --quiet bw-http"], timeout_ms=15000)
     assert m.operation_output(setup["operation_id"])["exit_code"] == 0
-    args = {"box_id": uuid, "guest_port": 8080, "host_port": port,
-            "host_bind": "0.0.0.0", "protocol": "tcp", "confirm_external_exposure": True}
+    args = {"box_id": uuid, "endpoints": {"listen": {"type": "tcp", "address": "0.0.0.0", "port": port},
+            "connect": {"type": "tcp", "port": 8080}}, "confirm_external_exposure": True}
     try:
-        m.call("port_forward_create", dict(args, idempotency_key="project-capability-disabled"))
+        m.call("endpoint_forward_create", dict(args, idempotency_key="project-capability-disabled"))
     except MCPToolError:
         pass
     else:
@@ -160,27 +160,27 @@ command("sudo", "systemctl", "restart", unit)
 m = connect("all")
 try:
     assert not listener_rows(), "test port already occupied"
-    original = mutate(m, "port_forward_create", "wildcard", **args)
+    original = mutate(m, "endpoint_forward_create", "wildcard", **args)
     assert original["native_operation_id"]
     rows = forward_list(m, uuid)
     assert len(rows) == 1 and rows[0]["state"] == "CONFIRMED" and rows[0]["native_verified"]
     row = rows[0]
-    assert row["forward_id"] == original["operation_id"] and row["host_bind"] == "0.0.0.0"
+    assert row["forward_id"] == original["operation_id"] and row["endpoints"]["listen"]["address"] == "0.0.0.0"
     assert command("sudo", "incus", "--project", project, "config", "device", "get", name,
                    row["native_device"], "listen") == f"tcp:0.0.0.0:{port}"
     wait_listener(True)
     http_check("127.0.0.1")
     http_check(host)
     print("FORWARD_INSTALL_WILDCARD_HTTP_PACKET=PASS", flush=True)
-    mutate(m, "port_forward_delete", "remove", forward_id=row["forward_id"])
+    mutate(m, "endpoint_forward_delete", "remove", forward_id=row["forward_id"])
     assert not forward_list(m, uuid)
     wait_listener(False)
     # Native policy denial is separate from the service policy. With no
     # active forwards, temporarily tighten the exact owned test Project.
     command("sudo", "incus", "project", "set", project, "restricted.devices.proxy=block")
     status(m, "all", "block")
-    denied = mutate(m, "port_forward_create", "proxy-blocked", want="FAILED",
-                    box_id=uuid, guest_port=8080, host_port=port, host_bind="127.0.0.1", protocol="tcp")
+    denied = mutate(m, "endpoint_forward_create", "proxy-blocked", want="FAILED",
+                    box_id=uuid, endpoints={"listen": {"type": "tcp", "port": port}, "connect": {"type": "tcp", "port": 8080}})
     assert denied["error_class"] == "PROJECT_PROXY_DENIED" and not denied.get("native_operation_id")
     assert not forward_list(m, uuid)
     command("sudo", "incus", "project", "set", project, "restricted.devices.proxy=allow")
