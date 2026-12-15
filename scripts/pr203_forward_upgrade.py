@@ -244,21 +244,73 @@ def main(project, source, first, candidate, target_sha):
                     time.sleep(0.05)
                 assert FENCE.exists() and STAGED.exists(), "apply receipt and exact candidate were not observed"
                 assert hashlib.sha256(STAGED.read_bytes()).hexdigest() == target_sha
-                original_receipt = cli("upgrade-status", project)
+                original_receipt = cli("upgrade-status", project, binary=new)
                 assert original_receipt["phase"] == "DRAINING" and "native_before" not in original_receipt
                 with held_native_shell(project, "scoped-retirement-live") as (shell_alive, native_id):
                     fcntl.lockf(lock, fcntl.LOCK_UN, 1, 0, os.SEEK_SET)
                     _, stderr = p.communicate(timeout=90)
                     assert p.returncode != 0 and "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in stderr, stderr
-                    assert cli("upgrade-status", project) == original_receipt and shell_alive()
+                    assert cli("upgrade-status", project, binary=new) == original_receipt and shell_alive()
                     assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == first
                     assert pid("boxweave.service") == controller_pid and pid("incus.service") == incus_pid
             finally:
                 if p.poll() is None:
                     p.terminate()
                     p.communicate(timeout=15)
-        assert cli("upgrade-status", project) == original_receipt
+        assert cli("upgrade-status", project, binary=new) == original_receipt
         print("P210_FORWARD_NATIVE_LATE_BLOCKER=PASS", flush=True)
+        assert "UPGRADE_EXACT_COORDINATOR_REQUIRED" in cli("upgrade-status", project, success=False)
+        # Test-only interruption of the reviewed DRAINING stage publication/
+        # removal. No native effect or receipt is fabricated. Exact external
+        # coordinator remains available independently of the protected stage.
+        staged_bytes = STAGED.read_bytes()
+        assert hashlib.sha256(staged_bytes).hexdigest() == target_sha
+        original_wire = FENCE.read_bytes()
+        STAGED.unlink()
+        status = cli("upgrade-status", project, binary=new)
+        assert status["phase"] == "DRAINING" and status["review"] == reviewed
+        assert status["staged_candidate"] == "MISSING"
+        assert status["recovery_hint"] == "RESUME_WITH_EXACT_ORIGINAL_CANDIDATE_OR_CANCEL"
+        _, _, refusal = wrapper(project, "--upgrade-status", success=False)
+        assert "UPGRADE_ORIGINAL_CANDIDATE_MISSING" in refusal
+        assert "UPGRADE_ORIGINAL_STAGED_CANDIDATE_MISSING" in cli(
+            "upgrade-resume", project, *resume, success=False, binary=new)
+        assert "UPGRADE_EXACT_ORIGINAL_CANDIDATE_REQUIRED" in cli(
+            "upgrade-resume", project, "-source-binary", str(new), "-expect-sha256", first,
+            *resume, success=False, binary=new)
+        assert FENCE.read_bytes() == original_wire and not STAGED.exists()
+        assert "UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED" in cli("upgrade-cancel-before-activation",
+            project, "-upgrade-review-sha256", "0"*64, "-approve-local", success=False, binary=new)
+        cancelled = cli("upgrade-cancel-before-activation", project, *resume, binary=new)
+        assert cancelled["phase"] == "CANCELLED_BEFORE_ACTIVATION"
+        assert not FENCE.exists() and not STAGED.exists()
+        assert cli("upgrade-status", project)["phase"] == "IDLE"
+        assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == first
+        assert exact_native(project, ids) == native and pid("incus.service") == incus_pid
+        # Re-admit a newly reviewed original only after verified cancellation.
+        # Cut after receipt/stage publication but before request dispatch.
+        reviewed = cli("upgrade-plan", project, *plan_args, binary=new)
+        assert reviewed["ready"]
+        review = reviewed["review_sha256"]
+        apply_args = [*plan_args, "-upgrade-review-sha256", review, "-approve-local"]
+        resume = ["-upgrade-review-sha256", review, "-approve-local"]
+        with GATE.open("rb") as lock:
+            fcntl.lockf(lock, fcntl.LOCK_SH, 1, 0, os.SEEK_SET)
+            p = subprocess.Popen([str(new), "upgrade-apply", "-project", project, *apply_args],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                deadline = time.monotonic() + 20
+                while not (FENCE.exists() and STAGED.exists()) and time.monotonic() < deadline:
+                    assert p.poll() is None
+                    time.sleep(0.05)
+                assert FENCE.exists() and STAGED.exists()
+            finally:
+                p.terminate()
+                p.communicate(timeout=15)
+                assert p.returncode != 0
+        assert cli("upgrade-status", project, binary=new)["phase"] == "DRAINING"
+        STAGED.unlink()
+        print("P1_FORWARD_MISSING_STAGE_CANCEL=PASS", flush=True)
         stop = threading.Event()
         checks = []
 
@@ -277,15 +329,15 @@ def main(project, source, first, candidate, target_sha):
             # preactivation interruption. Never fake a receipt or native effect.
             with GATE.open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_SH)
-                p = subprocess.Popen([str(STAGED), "upgrade-resume", "-project", project, *resume], stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE, text=True)
+                p = subprocess.Popen([str(new), "upgrade-resume", "-project", project, *plan_args, *resume],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 try:
                     deadline = time.monotonic() + 100
                     while time.monotonic() < deadline:
                         if p.poll() is not None:
                             raise AssertionError(("forward apply exited before interruption", p.communicate()))
                         if FENCE.exists():
-                            original_receipt = cli("upgrade-status", project)
+                            original_receipt = cli("upgrade-status", project, binary=new)
                             inactive = run("systemctl", "show", "boxweave.service", "-p", "MainPID", "--value") == "0"
                             helper_inactive = run("systemctl", "show", "boxweave-scoped-lifecycle.service", "-p", "MainPID", "--value") == "0"
                             if original_receipt["phase"] == "DRAINING" and original_receipt.get("native_before") and inactive and helper_inactive:
@@ -300,9 +352,11 @@ def main(project, source, first, candidate, target_sha):
                     if p.poll() is None:
                         p.terminate()
                         p.wait(timeout=15)
-                assert cli("upgrade-status", project) == original_receipt
+                assert cli("upgrade-status", project, binary=new) == original_receipt
                 assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == first
                 assert exact_native(project, ids) == native
+                assert hashlib.sha256(STAGED.read_bytes()).hexdigest() == target_sha
+                print("P1_FORWARD_EXACT_RESTAGE=PASS", flush=True)
                 print("P2_FORWARD_PREACTIVATION_INTERRUPTION=PASS", flush=True)
             # Cut the same original again, this time after the exact target
             # binary and manifest have been activated, before final admission.
@@ -330,7 +384,7 @@ def main(project, source, first, candidate, target_sha):
                 if p.poll() is None:
                     p.terminate()
                     p.communicate(timeout=15)
-            observed = cli("upgrade-status", project)
+            observed = cli("upgrade-status", project, binary=new)
             assert observed == checkpoint and observed["phase"] == "STARTING"
             assert observed["review"]["review_sha256"] == review
             assert hashlib.sha256(Path(BIN).read_bytes()).hexdigest() == target_sha
@@ -340,7 +394,7 @@ def main(project, source, first, candidate, target_sha):
             assert manifest["version"] == reviewed["target"]["build"]["version"]
             assert "UPGRADE_ACTIVATION_STARTED" in cli("upgrade-cancel-before-activation", project,
                                                        *resume, success=False)
-            assert cli("upgrade-status", project) == observed
+            assert cli("upgrade-status", project, binary=new) == observed
             assert exact_native(project, ids) == native and pid("incus.service") == incus_pid
             print("P2_FORWARD_POSTACTIVATION_INTERRUPTION=PASS", flush=True)
             _, rows, _ = wrapper(project, "--upgrade-status")

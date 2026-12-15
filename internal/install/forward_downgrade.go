@@ -40,8 +40,30 @@ func readForwardDowngradeHandoff() (ForwardUpgradeReceipt, error) {
 	return r, nil
 }
 
+// Reject an older executable before decoding a future transaction body.
+// Both status and mutating recovery use the stable header to select the
+// exact original coordinator, not the installed executable by default.
+func readExactForwardCoordinatorReceipt(path string) (ForwardUpgradeReceipt, error) {
+	e, err := readForwardAdmissionPath(path)
+	if err != nil {
+		return ForwardUpgradeReceipt{}, err
+	}
+	self, err := sha("/proc/self/exe")
+	if err != nil || self != e.Admission.CoordinatorSHA256 {
+		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_EXACT_COORDINATOR_REQUIRED")
+	}
+	host, err := migrationHostDigest()
+	if err != nil || host != e.Admission.HostSHA256 {
+		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+	}
+	return decodeForwardReceiptBody(e)
+}
+
 func readForwardCoordinatorReceipt() (ForwardUpgradeReceipt, bool, error) {
-	r, err := readForwardReceipt()
+	if forwardLayoutOriginalPresent() {
+		return ForwardUpgradeReceipt{}, false, errors.New("UPGRADE_UNSUPPORTED_BASELINE: preserve original")
+	}
+	r, err := readExactForwardCoordinatorReceipt(forwardFencePath)
 	if !errors.Is(err, os.ErrNotExist) {
 		return r, false, err
 	}
@@ -50,8 +72,11 @@ func readForwardCoordinatorReceipt() (ForwardUpgradeReceipt, bool, error) {
 	} else if e != nil {
 		return r, false, e
 	}
-	r, err = readForwardDowngradeHandoff()
+	r, err = readExactForwardCoordinatorReceipt(forwardDowngradeHandoffPath)
 	if err != nil {
+		return r, false, err
+	}
+	if r.Phase != "COMPLETE" || r.Review.Transition != "DOWNGRADE" {
 		return r, false, errors.New("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
 	}
 	if err = verifyForwardDowngradeSource(r); err != nil {

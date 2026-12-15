@@ -515,14 +515,16 @@ sudo sh install.sh --upgrade-resume --project "$PROJECT" \
 
 Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation.
 
-#### Explicit reviewed schema downgrade
+#### Explicit reviewed downgrade
 
-Reviewed downgrade machinery and historical tests are retained for
-reference. There is no supported released downgrade pair crossing the
-Schema 10 baseline. Future supported pairs must independently prove the
-reverse route, including data and native identity preservation, refusal,
-and interrupted-transaction recovery; no automatic rollback is implied.
-Consult the matching historical release for the old Schema 9 -> 8 contract.
+The new compatibility baseline excludes v1.7.0 and earlier regardless of
+schema number. The newer executable coordinates both directions. A
+downgrade is an explicit reviewed conversion, not an automatic rollback.
+For a supported release pair use the matching newer wrapper with
+`--downgrade --plan` and `--downgrade --apply`, selecting the exact older
+target. The current private candidates exercise same-schema reversal;
+there is no supported released pair yet. Every future supported pair must
+independently prove the reverse route, preservation, refusal and recovery.
 
 #### Advanced local CLI
 
@@ -532,12 +534,12 @@ For an eligible existing controller, download the exact matching architecture bi
 sudo "$CANDIDATE" upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
 # Inspect the plan and all blockers; set REVIEW only from this exact reviewed plan.
 sudo "$CANDIDATE" upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
-sudo /usr/local/bin/boxweave upgrade-status -project "$PROJECT"
+sudo "$CANDIDATE" upgrade-status -project "$PROJECT"
 /usr/local/bin/boxweave build-info
 sha256sum /usr/local/bin/boxweave
 ```
 
-The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. After successful activation, verify the running build and the authenticated MCP client. A new X in `1.X.Y` indicates MCP contract changes; rediscover tools as needed, whereas a Y-only change normally preserves the catalog. Candidate iterations can change the contract even with the same numeric core. Follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade); the version number alone does not establish forward eligibility. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
+The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. After successful activation, verify the running build and the authenticated MCP client. A new X in `1.X.Y` indicates MCP contract changes; rediscover tools as needed, whereas a Y-only change normally preserves the catalog. Candidate iterations can change the contract even with the same numeric core. Follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade); the version number alone does not establish forward eligibility. Review `upgrade-status -project ...` using the exact original newer coordinator after interruption (the installed binary may be the older endpoint); `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
 
 A forward review reports active native operations even if no BoxWeave original is pending. For `UPGRADE_NATIVE_OPERATIONS_ACTIVE`, inspect `sudo incus operation list --project <reviewed-project>` and the exact operation with `incus operation show`. A disconnected interactive shell may still be running. Finish the session or, only after verifying its purpose and obtaining local authority, cancel that exact native operation. Do not automatically cancel sessions or expose operation metadata, environment or WebSocket credentials. If no upgrade receipt exists, obtain a fresh plan; if an original remains in DRAINING or a later phase, preserve it and use its reviewed `upgrade-resume` only after resolving the blocker. A successful plan is an observation, not a reservation; fenced checks still refuse new activity or unverified continuity.
 

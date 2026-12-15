@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
-from install_core import HISTORICAL_PREPARATION, decode_forward_admission
+from install_core import HISTORICAL_PREPARATION, decode_forward_admission, DOWNGRADE_COORDINATOR
 from layout_v1_rejection import verify_legacy_refusal
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
 
@@ -85,6 +85,57 @@ def wrapped_upgrade(candidate, sha, project, planned, wrapper="install.sh", down
                    "--local-binary", candidate, "--sha256", sha,
                    "--confirm-host-sha256", host,
                    "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
+
+
+def interrupt_same_schema_downgrade(candidate, sha, project, planned, folder, wrapper):
+    # Exercise the real newer coordinator across an interruption after the
+    # older exact target has been installed but before fence release.
+    preview = command(["sh", wrapper, "--downgrade", "--plan", "--project", project,
+                       "--local-binary", candidate, "--sha256", sha])
+    assert "upgrade_review_sha256=" + planned["review_sha256"] in preview.splitlines()
+    host = wrapper_host_digest(preview)
+    args = [INSTALLED, "upgrade-apply", "-project", project, "-source-binary", candidate,
+            "-expect-sha256", sha, "-allow-schema-downgrade",
+            "-upgrade-review-sha256", planned["review_sha256"], "-approve-local"]
+    with (folder / "downgrade-interrupted.log").open("w") as output:
+        proc = subprocess.Popen([str(x) for x in args], stdout=output, stderr=output)
+        try:
+            deadline = time.monotonic() + 120
+            while proc.poll() is None and time.monotonic() < deadline:
+                try:
+                    h, _ = decode_forward_admission(json.loads(FENCE.read_bytes()))
+                except FileNotFoundError:
+                    time.sleep(0.005)
+                    continue
+                assert h["review_sha256"] == planned["review_sha256"]
+                if h["phase"] == "STARTING":
+                    proc.kill()
+                    assert proc.wait(timeout=30) == -signal.SIGKILL
+                    break
+                time.sleep(0.005)
+            else:
+                raise AssertionError("durable reverse STARTING cut not observed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=30)
+    assert digest(INSTALLED) == sha
+    assert digest(DOWNGRADE_COORDINATOR) == planned["source"]["sha256"]
+    assert digest(STAGED) == sha
+    original_wire = FENCE.read_bytes()
+    refused = subprocess.run([str(INSTALLED), "upgrade-status", "-project", project],
+                             text=True, capture_output=True, timeout=60)
+    assert refused.returncode != 0 and "UPGRADE_EXACT_COORDINATOR_REQUIRED" in refused.stderr
+    status = command(["sh", wrapper, "--upgrade-status", "--project", project])
+    assert wrapper_host_digest(status) == host
+    observed = [json.loads(line) for line in status.splitlines() if line.startswith("{")][-1]
+    assert observed["phase"] == "STARTING" and observed["review"] == planned
+    assert FENCE.read_bytes() == original_wire
+    print(command(["sh", wrapper, "--upgrade-resume", "--project", project,
+                   "--confirm-host-sha256", host,
+                   "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
+    assert not FENCE.exists() and not STAGED.exists() and not DOWNGRADE_COORDINATOR.exists()
+    print("E3A_INSTALLED_REVERSE_RESUME=PASS", os.environ["SCHEMA_SOURCE"], os.environ["SCHEMA_HEAD"], flush=True)
 
 
 def interrupt_migration(candidate, sha, project, planned, folder, wrapper="install.sh"):
@@ -330,10 +381,13 @@ def main(project, source_dir, source_sha, first, second):
             verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")
             guest_output(client, read, b"schema-evolution-proof")
+            new_original = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
+                "printf 'newer-state' > /tmp/schema-evolution-newer; cat /tmp/schema-evolution-newer"]}, "newer-write")
+            guest_output(client, new_original, b"newer-state")
         assert not FENCE.exists() and not STAGED.exists()
         reverse = review(a, first, project, downgrade=True)
         assert reverse["transition"] == "DOWNGRADE" and not reverse.get("schema_route")
-        wrapped_upgrade(a, first, project, reverse, wrapper, downgrade=True)
+        interrupt_same_schema_downgrade(a, first, project, reverse, folder, wrapper)
         assert digest(INSTALLED) == first and LEDGER.stat().st_ino == old_inode
         assert project_config() == old_project and pid(project, create_args["name"]) == native_pid
         assert not FENCE.exists() and not STAGED.exists()
@@ -341,6 +395,9 @@ def main(project, source_dir, source_sha, first, second):
             verify(client, project, first_version, target_schema, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-downgrade")
             guest_output(client, read, b"schema-evolution-proof")
+            guest_output(client, new_original, b"newer-state")
+            new_read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-newer"]}, "newer-read-after-downgrade")
+            guest_output(client, new_read, b"newer-state")
         print("E3A_INSTALLED_SAME_SCHEMA_DOWNGRADE=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
         # Independent SQLite observation after actual coordinator completion.
         with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:

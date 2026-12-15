@@ -175,11 +175,11 @@ def checked_tag(tag):
     return tag
 
 
-def current_host_digest():
+def current_host_digest(domain=""):
     machine_id = Path("/etc/machine-id").read_text(encoding="ascii").strip()
     if not re.fullmatch(r"[0-9a-f]{32}", machine_id):
         raise InstallError("untrusted or missing /etc/machine-id")
-    return hashlib.sha256(machine_id.encode("ascii")).hexdigest()
+    return hashlib.sha256((domain + machine_id).encode("ascii")).hexdigest()
 
 
 def asset_from_release(release, name, tag):
@@ -1070,7 +1070,7 @@ def original_layout_upgrade(args, host_digest):
     upgrade_postflight(args, receipt, review)
 
 
-def decode_forward_admission(value):
+def decode_forward_admission(value, wire_sha=None):
     # Stable v1 startup projection. The wrapper selects fixed trusted paths
     # using this header; only the Go coordinator validates the opaque body.
     try:
@@ -1095,6 +1095,18 @@ def decode_forward_admission(value):
         if (not body or len(body) > 65536 or digest(body) != h["body_sha256"]
                 or base64.b64encode(body).decode("ascii") != value["body"]):
             raise ValueError("body digest")
+        if wire_sha is not None:
+            # Identical field order and compact encoding as Go v1. Bind the
+            # actual file digest to canonical bytes so duplicate keys or
+            # ambiguous spellings cannot be accepted by the Python reader.
+            fields = ("version", "lineage", "phase", "host_sha256", "project",
+                      "review_sha256", "source_sha256", "target_sha256",
+                      "coordinator_sha256", "target_manifest_sha256",
+                      "target_schema", "target_layout", "body_sha256")
+            canonical = (json.dumps({"admission": {k: h[k] for k in fields},
+                                     "body": value["body"]}, separators=(",", ":"))+"\n").encode("ascii")
+            if len(canonical) > 96*1024 or digest(canonical) != wire_sha:
+                raise ValueError("noncanonical wire")
         return h, body
     except (KeyError, ValueError, TypeError, AttributeError) as exc:
         raise InstallError("UPGRADE_ADMISSION_HEADER_UNVERIFIED") from exc
@@ -1113,9 +1125,9 @@ def original_upgrade(args, host_digest):
     if handoff and not path_present(receipt_path):
         raise InstallError("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
     if path_present(receipt_path):
-        original, _ = private_json(receipt_path, 0, mode=0o644)
-        h, _ = decode_forward_admission(original)
-        if (h["host_sha256"] != host_digest or h["project"] != args.project
+        original, wire_sha = private_json(receipt_path, 0, mode=0o644)
+        h, _ = decode_forward_admission(original, wire_sha)
+        if (h["host_sha256"] != current_host_digest("boxweave-native-host-v1|") or h["project"] != args.project
                 or installed_sha not in (h["source_sha256"], h["target_sha256"])):
             raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
         down = h["coordinator_sha256"] == h["source_sha256"]
@@ -1135,7 +1147,7 @@ def original_upgrade(args, host_digest):
                     raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
                 observer = FORWARD_STAGED
             elif installed_sha != h["coordinator_sha256"] or h["phase"] != "COMPLETE":
-                raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING: exact original coordinator required")
+                raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING: run upgrade-status with the exact original newer coordinator; see Doctor/Recover")
     elif path_present(FORWARD_STAGED):
         raise InstallError("UPGRADE_ORPHAN_STAGE: preserve original candidate; local review required")
     status = upgrade_command(observer, args, "upgrade-status")

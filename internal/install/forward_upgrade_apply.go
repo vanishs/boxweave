@@ -34,7 +34,10 @@ func ForwardUpgradeStatus(p Plan) (ForwardUpgradeReceipt, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return ForwardUpgradeReceipt{Phase: "IDLE"}, nil
 	}
-	if err != nil || r.Review.Project != p.Project {
+	if err != nil {
+		return ForwardUpgradeReceipt{}, err
+	}
+	if r.Review.Project != p.Project {
 		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_ORIGINAL_UNVERIFIED")
 	}
 	var present bool
@@ -61,6 +64,8 @@ func forwardStageStatus(phase string, present bool, err error) (string, string) 
 	switch phase {
 	case "DRAINING":
 		return "MISSING", "RESUME_WITH_EXACT_ORIGINAL_CANDIDATE_OR_CANCEL"
+	case "SEALED":
+		return "MISSING", "CANCEL_WITH_EXACT_ORIGINAL_COORDINATOR"
 	case "COMPLETE":
 		return "NOT_REQUIRED", "RESUME_FINALIZATION"
 	default:
@@ -347,7 +352,10 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 			return r, fmt.Errorf("UPGRADE_STAGE_ORIGINAL_REVIEW: %w; inspect upgrade-status before any retry", e)
 		}
 	} else if err != nil {
-		return zero, errors.New("UPGRADE_ORIGINAL_NOT_AVAILABLE")
+		if errors.Is(err, os.ErrNotExist) {
+			return zero, errors.New("UPGRADE_ORIGINAL_NOT_AVAILABLE")
+		}
+		return zero, err
 	}
 	if err = forwardOriginal(p, r, reviewed); err != nil {
 		return r, err
@@ -390,10 +398,10 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if e = forwardRelease(r); e != nil {
 			return r, e
 		}
-		if e = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); e != nil {
-			return r, e
-		}
 		r.Phase = "CANCELLED_BEFORE_ACTIVATION"
+		if e = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); e != nil {
+			return r, fmt.Errorf("UPGRADE_CANCELLED_SOURCE_START_PENDING: %w; verify unchanged installed source and service health; do not replay upgrade", e)
+		}
 		return r, nil
 	}
 	if command != "upgrade-apply" && command != "upgrade-resume" {

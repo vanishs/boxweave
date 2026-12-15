@@ -62,3 +62,4 @@ jobs:
           sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SAME_SCHEMA_DOWNGRADE=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "E3A_INSTALLED_REVERSE_RESUME=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"

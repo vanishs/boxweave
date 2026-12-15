@@ -568,15 +568,14 @@ def activate_fault_fixture(c, project, candidate, sha, retain_create=False):
             f.write(raw)
         target.chmod(0o700)
         args = ["-source-binary", str(target), "-expect-sha256", sha]
-        coordinator = BIN
+        coordinator = str(target)
         if retain_create:
             oid, name = prepare_upgrade_unknown_create(c, project)
             saved = upgrade_original_evidence(oid)
             assert len(saved[1]) == 5 and not saved[3]
             blocked = command(BIN, "upgrade-plan", *args, "-project", project, ok=False)
-            assert any("UPGRADE_UNSETTLED_ORIGINALS" in v for v in json.loads(blocked.stdout)["blockers"])
+            assert "UPGRADE_EXACT_COORDINATOR_REQUIRED" in blocked.stderr and not blocked.stdout
             # Even the new coordinator must refuse a present native instance.
-            coordinator = str(target)
             before_native = native(project, name)
             for _ in range(2):
                 blocked = command(coordinator, "upgrade-plan", *args, "-project", project, ok=False)
@@ -606,7 +605,7 @@ def activate_fault_fixture(c, project, candidate, sha, retain_create=False):
             assert upgrade_original_evidence(oid) == saved
             print("PR212_FORWARD_RETAINED_CREATE_REVIEW=PASS", flush=True)
         else:
-            reviewed = cli(project, "upgrade-plan", *args)
+            reviewed = json.loads(command(coordinator, "upgrade-plan", *args, "-project", project).stdout)
         assert reviewed["ready"] and reviewed["target"]["build"]["version"] == "1.0.0-dev.n2-fault"
         assert reviewed["source"]["sha256"] == source["binary_sha256"]
         assert reviewed["target"]["build"]["commit"] == source["commit"]

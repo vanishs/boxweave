@@ -74,7 +74,7 @@ func TestForwardStageStatusDoesNotSuggestReplacementAfterActivation(t *testing.T
 		{"DRAINING", false, nil, "MISSING", "RESUME_WITH_EXACT_ORIGINAL_CANDIDATE_OR_CANCEL"},
 		{"DRAINING", true, nil, "", ""},
 		{"DRAINING", false, errors.New("drift"), "UNVERIFIED", "REVIEW_ORIGINAL_STAGED_CANDIDATE_LOCALLY"},
-		{"SEALED", false, nil, "MISSING", "REVIEW_ORIGINAL_STAGED_CANDIDATE_LOCALLY"},
+		{"SEALED", false, nil, "MISSING", "CANCEL_WITH_EXACT_ORIGINAL_COORDINATOR"},
 		{"STARTING", false, nil, "MISSING", "REVIEW_ORIGINAL_STAGED_CANDIDATE_LOCALLY"},
 		{"COMPLETE", false, nil, "NOT_REQUIRED", "RESUME_FINALIZATION"},
 	} {

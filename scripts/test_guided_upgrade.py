@@ -21,6 +21,13 @@ ERR = NS["InstallError"]
 SHA, OLD, PREV = "a"*64, "b"*64, "c"*64
 
 class FreshInstallerTests(unittest.TestCase):
+    def test_host_confirmation_and_upgrade_transaction_are_separate_domains(self):
+        machine = "1234567890abcdef"*2
+        with patch("pathlib.Path.read_text", return_value=machine+"\n"):
+            self.assertEqual(NS["current_host_digest"](), hashlib.sha256(machine.encode()).hexdigest())
+            self.assertEqual(NS["current_host_digest"]("boxweave-native-host-v1|"),
+                             hashlib.sha256(("boxweave-native-host-v1|"+machine).encode()).hexdigest())
+
     def test_inherited_dropin_preflight_is_advisory_and_read_only(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -191,7 +198,7 @@ class UpgradeInstallerTests(unittest.TestCase):
         target = dict(sha256=SHA, build=dict(version="1.1.0", commit="2"*40,
                       forward_baseline=NS["CURRENT_FORWARD_BASELINE"], state_schema=10, filesystem_layout=2))
         review = dict(schema=1, baseline=NS["CURRENT_FORWARD_BASELINE"], project="user-1001",
-                      ready=True, blockers=[], transition="FORWARD", review_sha256=PREV, host_sha256=OLD,
+                      ready=True, blockers=[], transition="FORWARD", review_sha256=PREV, host_sha256=PREV,
                       source=dict(sha256=OLD, build=dict(version=manifest["version"],
                                                         commit=manifest["build_commit"], forward_baseline=NS["CURRENT_FORWARD_BASELINE"], state_schema=10)), target=target)
         return manifest, review
@@ -485,6 +492,18 @@ class UpgradeInstallerTests(unittest.TestCase):
             target_layout=review["target"]["build"]["filesystem_layout"],
             body_sha256=hashlib.sha256(body).hexdigest()), body=base64.b64encode(body).decode())
 
+    def admission_wire_sha(self, wire):
+        return hashlib.sha256((json.dumps(wire, separators=(",", ":"))+"\n").encode()).hexdigest()
+
+    def test_admission_rejects_noncanonical_wire(self):
+        _, review = self.identities()
+        wire = self.admission_wire(dict(schema=2, phase="DRAINING", review=review))
+        self.assertEqual(NS["decode_forward_admission"](wire, self.admission_wire_sha(wire))[0], wire["admission"])
+        raw = json.dumps(wire, separators=(",", ":"))+"\n"
+        for changed in (raw.replace('"version":1', '"version":1,"version":1'), json.dumps(wire)+"\n"):
+            with self.assertRaisesRegex(ERR, "ADMISSION_HEADER_UNVERIFIED"):
+                NS["decode_forward_admission"](json.loads(changed), hashlib.sha256(changed.encode()).hexdigest())
+
     def test_resume_exact_staged_original_and_refuses_missing_or_changed_candidate(self):
         _, review = self.identities()
         args = self.args(confirm_host_sha256=OLD, upgrade_review_sha256=PREV)
@@ -495,9 +514,10 @@ class UpgradeInstallerTests(unittest.TestCase):
             post = Mock()
             # A future body format is deliberately opaque to the wrapper.
             wire = self.admission_wire(original, b'{"future":true}')
-            with patch.dict(NS, {"private_json": Mock(return_value=(wire, OLD)),
+            with patch.dict(NS, {"private_json": Mock(return_value=(wire, self.admission_wire_sha(wire))),
+                                 "current_host_digest": lambda domain="": PREV if domain else OLD,
                                  "upgrade_command": runner, "root_binary_sha": Mock(side_effect=[OLD, SHA, SHA]),
-                                 "current_host_digest": Mock(return_value=OLD), "upgrade_postflight": post}), redirect_stdout(io.StringIO()):
+                                 "upgrade_postflight": post}), redirect_stdout(io.StringIO()):
                 NS["FORWARD_RECEIPT"].touch()
                 NS["FORWARD_STAGED"].touch()
                 NS["original_upgrade"](args, OLD)
@@ -510,7 +530,8 @@ class UpgradeInstallerTests(unittest.TestCase):
                 else:
                     NS["FORWARD_STAGED"].unlink()
                 runner = Mock(return_value=original)
-                with patch.dict(NS, {"private_json": Mock(return_value=(wire, OLD)), "upgrade_command": runner,
+                with patch.dict(NS, {"private_json": Mock(return_value=(wire, self.admission_wire_sha(wire))),
+                                 "current_host_digest": lambda domain="": PREV if domain else OLD, "upgrade_command": runner,
                                      "root_binary_sha": Mock(side_effect=[OLD,digest])}), redirect_stdout(io.StringIO()):
                     with self.assertRaisesRegex(ERR, "CANDIDATE_MISSING|STAGED_CANDIDATE_UNVERIFIED"):
                         NS["original_upgrade"](args, OLD)
@@ -521,6 +542,22 @@ class UpgradeInstallerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ERR, "ORPHAN_STAGE"):
                     NS["original_upgrade"](args, OLD)
                 NS["upgrade_command"].assert_not_called()
+
+    def test_original_host_domain_mismatch_refuses_before_observer(self):
+        _, review = self.identities()
+        original = dict(schema=2, phase="DRAINING", review=review)
+        wire = self.admission_wire(original)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)):
+            NS["FORWARD_RECEIPT"].touch()
+            NS["FORWARD_STAGED"].touch()
+            runner = Mock()
+            with patch.dict(NS, {"private_json": Mock(return_value=(wire, self.admission_wire_sha(wire))),
+                                 "root_binary_sha": Mock(return_value=OLD),
+                                 "current_host_digest": Mock(return_value=OLD),
+                                 "upgrade_command": runner}), redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(ERR, "EXACT_ORIGINAL_REVIEW_REQUIRED"):
+                    NS["original_upgrade"](self.args(upgrade_status=True), OLD)
+                runner.assert_not_called()
 
     def test_admission_header_tamper_refuses_before_observer(self):
         _, review = self.identities()
@@ -579,9 +616,9 @@ class UpgradeInstallerTests(unittest.TestCase):
             NS["FORWARD_STAGED"].touch()
             runner = Mock(side_effect=[original, complete])
             wire = self.admission_wire(original)
-            with patch.dict(NS, {"private_json": Mock(return_value=(wire, OLD)),
+            with patch.dict(NS, {"private_json": Mock(return_value=(wire, self.admission_wire_sha(wire))),
+                                 "current_host_digest": lambda domain="": PREV if domain else OLD,
                                 "root_binary_sha": Mock(side_effect=[OLD, SHA, SHA]),
-                                "current_host_digest": Mock(return_value=OLD),
                                 "upgrade_command": runner,
                                 "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()):
                 NS["original_upgrade"](args, OLD)
@@ -589,14 +626,16 @@ class UpgradeInstallerTests(unittest.TestCase):
                 self.assertEqual([c.args[2] for c in runner.call_args_list], ["upgrade-status", "upgrade-resume"])
             changed = dict(original, review=dict(review, review_sha256="d"*64))
             runner = Mock(return_value=changed)
-            with patch.dict(NS, {"private_json": Mock(return_value=(wire, OLD)),
+            with patch.dict(NS, {"private_json": Mock(return_value=(wire, self.admission_wire_sha(wire))),
+                                 "current_host_digest": lambda domain="": PREV if domain else OLD,
                                 "root_binary_sha": Mock(side_effect=[OLD,SHA]),
                                 "upgrade_command": runner}), redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(ERR, "ORIGINAL_RECEIPT_CHANGED"):
                     NS["original_upgrade"](args, OLD)
                 runner.assert_called_once()
             runner = Mock()
-            with patch.dict(NS, {"private_json": Mock(return_value=(wire, OLD)),
+            with patch.dict(NS, {"private_json": Mock(return_value=(wire, self.admission_wire_sha(wire))),
+                                 "current_host_digest": lambda domain="": PREV if domain else OLD,
                                 "root_binary_sha": Mock(side_effect=[OLD,OLD]),
                                 "upgrade_command": runner}), redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(ERR, "STAGED_CANDIDATE_UNVERIFIED"):
@@ -695,9 +734,9 @@ class UpgradeInstallerTests(unittest.TestCase):
                 NS[key].touch()
             wire = self.admission_wire(original)
             runner = Mock(side_effect=[original,result])
-            with patch.dict(NS, {"private_json": Mock(return_value=(wire,OLD)),
+            with patch.dict(NS, {"private_json": Mock(return_value=(wire,self.admission_wire_sha(wire))),
+                                 "current_host_digest": lambda domain="": PREV if domain else OLD,
                                  "root_binary_sha": lambda path: OLD if path == NS["DOWNGRADE_COORDINATOR"] else SHA,
-                                 "current_host_digest": Mock(return_value=OLD),
                                  "upgrade_command": runner, "upgrade_postflight": Mock()}), redirect_stdout(io.StringIO()):
                 NS["original_upgrade"](args, OLD)
                 self.assertEqual([c.args[0] for c in runner.call_args_list], [NS["DOWNGRADE_COORDINATOR"]]*2)
