@@ -46,10 +46,7 @@ func forwardListenerKey(proto, bind string, port int) string {
 	return "listener:" + proto + ":" + bind + ":" + strconv.Itoa(port)
 }
 func specForClaim(f state.ForwardClaim) native.ForwardSpec {
-	return native.ForwardSpec{
-		Device: f.NativeDevice, Protocol: f.Protocol, HostBind: f.HostBind,
-		HostPort: f.HostPort, GuestPort: f.GuestPort, ExternalAcknowledged: true,
-	}
+	return native.NewEndpointForwardSpec(f.ForwardID, f.NativeDevice, f.Endpoints, true)
 }
 func (s *Service) registerForwardTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{

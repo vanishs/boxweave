@@ -2,17 +2,21 @@ package native
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/endpoint"
 )
 
-// ForwardSpec is an instance-owned TCP/UDP proxy, never a network-scoped
-// forward, arbitrary guest destination, host command or firewall edit.
+// ForwardSpec is an instance-owned non-NAT endpoint proxy. Its direction is
+// always Host listen to Box connect; it has no raw native options.
+// Protocol/HostBind/HostPort/GuestPort are a temporary same-network adapter
+// for the unchanged Port Forward admission path, not a second native model.
 type ForwardSpec struct {
+	ForwardID            string
+	Endpoints            endpoint.Pair
 	Device               string
 	Protocol             string
 	HostBind             string
@@ -21,53 +25,75 @@ type ForwardSpec struct {
 	ExternalAcknowledged bool
 }
 
-func (f ForwardSpec) Validate() error {
-	if !strings.HasPrefix(f.Device, "bwpf-") || len(f.Device) != 21 {
-		return ErrNativeUnsupported
+// NewEndpointForwardSpec binds the canonical ledger identity and pair.
+func NewEndpointForwardSpec(id, device string, pair endpoint.Pair, acknowledged bool) ForwardSpec {
+	return ForwardSpec{ForwardID: id, Device: device, Endpoints: pair, ExternalAcknowledged: acknowledged}
+}
+
+// endpointPair is the single structural and caller-intent validation path.
+// Old flat callers are converted once; ambiguous mixed representations fail.
+func (f ForwardSpec) endpointPair() (endpoint.Pair, error) {
+	if !strings.HasPrefix(f.Device, "bwpf-") || len(f.Device) != 21 ||
+		strings.Trim(f.Device[5:], "0123456789abcdef") != "" {
+		return endpoint.Pair{}, ErrNativeUnsupported
 	}
-	for _, ch := range f.Device[5:] {
-		if !strings.ContainsRune("0123456789abcdef", ch) {
-			return ErrNativeUnsupported
+	p := f.Endpoints
+	if f.ForwardID != "" || p != (endpoint.Pair{}) {
+		if len(f.ForwardID) != 32 || strings.Trim(f.ForwardID, "0123456789abcdef") != "" ||
+			f.Device != "bwpf-"+f.ForwardID[:16] ||
+			f.Protocol != "" || f.HostBind != "" || f.HostPort != 0 || f.GuestPort != 0 {
+			return endpoint.Pair{}, ErrNativeUnsupported
 		}
+	} else {
+		p = endpoint.NetworkPair(f.Protocol, f.HostBind, f.HostPort, f.GuestPort)
 	}
-	if (f.Protocol != "tcp" && f.Protocol != "udp") || f.HostPort < 1 || f.HostPort > 65535 ||
-		f.GuestPort < 1 || f.GuestPort > 65535 {
-		return ErrNativeUnsupported
+	if p.Validate(f.ForwardID) != nil {
+		return endpoint.Pair{}, ErrNativeUnsupported
 	}
-	ip := net.ParseIP(f.HostBind)
-	if ip == nil || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.Equal(net.IPv4bcast) {
-		return ErrNativeUnsupported
+	// Host exposure is defined exclusively by the listen endpoint.
+	// AuthorizeForwardCreate separately checks trusted operator policy.
+	if p.Listen.Type != endpoint.Unix && !net.ParseIP(p.Listen.Address).IsLoopback() && !f.ExternalAcknowledged {
+		return endpoint.Pair{}, ErrNativeUnsupported
 	}
-	// Structural and caller-intent check only. Reader separately enforces host policy before create.
-	if !ip.IsLoopback() && !f.ExternalAcknowledged {
-		return ErrNativeUnsupported
+	return p, nil
+}
+
+func (f ForwardSpec) Validate() error {
+	_, err := f.endpointPair()
+	return err
+}
+
+func nativeEndpoint(e endpoint.Endpoint) string {
+	if e.Type == endpoint.Unix {
+		return "unix:" + e.Path
 	}
-	if f.HostBind != ip.String() {
-		return ErrNativeUnsupported
-	}
-	// Reject all nonstandard loopbacks, so an unintended alias cannot silently
-	// make a listener reachable from a different host network namespace.
-	if ip.IsLoopback() && f.HostBind != "127.0.0.1" && f.HostBind != "::1" {
-		return ErrNativeUnsupported
-	}
-	return nil
+	return string(e.Type) + ":" + net.JoinHostPort(e.Address, strconv.Itoa(e.Port))
 }
 
 func (f ForwardSpec) nativeDevice() map[string]string {
-	listenIP := f.HostBind
-	if strings.Contains(listenIP, ":") {
-		listenIP = "[" + listenIP + "]"
+	p, err := f.endpointPair()
+	if err != nil {
+		return nil
 	}
-	return map[string]string{
+	// An omitted nat key is Incus non-NAT, preserving exact TCP/UDP
+	// device configuration. No arbitrary native options are accepted.
+	d := map[string]string{
 		"type":    "proxy",
 		"bind":    "host",
-		"listen":  fmt.Sprintf("%s:%s:%d", f.Protocol, listenIP, f.HostPort),
-		"connect": f.Protocol + ":127.0.0.1:" + strconv.Itoa(f.GuestPort),
+		"listen":  nativeEndpoint(p.Listen),
+		"connect": nativeEndpoint(p.Connect),
 	}
+	if p.Listen.Type == endpoint.Unix {
+		// Provisional closed mode. P3 must bind the trusted Host ownership
+		// policy and managed path guard before enabling Unix mutations.
+		d["mode"] = "0660"
+	}
+	return d
 }
+
 func exactForwardDevice(d map[string]string, f ForwardSpec) bool {
 	expected := f.nativeDevice()
-	if len(d) != len(expected) {
+	if expected == nil || len(d) != len(expected) {
 		return false
 	}
 	for k, v := range expected {
@@ -78,7 +104,7 @@ func exactForwardDevice(d map[string]string, f ForwardSpec) bool {
 	return true
 }
 
-// MatchesDevice is the existing exact proxy predicate for read-only maintenance.
+// MatchesDevice proves only the exact device configuration, not listener reachability.
 func (f ForwardSpec) MatchesDevice(device map[string]string) bool {
 	return f.Validate() == nil && exactForwardDevice(device, f)
 }
@@ -115,12 +141,35 @@ func forwardDeviceChange(original api.DevicesMap, f ForwardSpec, create bool) (a
 	return result, nil
 }
 
+// Check both the local and expanded maps from the same ETag observation.
+// Never overwrite an inherited device or delete a drifted effective proxy.
+func forwardInstanceDeviceChange(local, expanded api.DevicesMap, f ForwardSpec, create bool) (api.DevicesMap, error) {
+	if err := f.Validate(); err != nil {
+		return nil, err
+	}
+	effective, exists := expanded[f.Device]
+	if create {
+		if exists {
+			return nil, ErrNativeDependents
+		}
+	} else if !exists || !exactForwardDevice(effective, f) {
+		return nil, ErrNativeDependents
+	}
+	return forwardDeviceChange(local, f, create)
+}
+
 // UpdateOwnedForward uses only the confined instance SDK handle. Conditional
 // ETag update and an independent caller-side native terminal + postread are
 // mandatory; any ambiguous Incus error remains UNKNOWN at the Worker boundary.
 func (r Reader) UpdateOwnedForward(ctx context.Context, name, uuid string, f ForwardSpec, create bool) (string, error) {
-	if err := f.Validate(); err != nil {
+	p, err := f.endpointPair()
+	if err != nil {
 		return "", err
+	}
+	// Incus can unlink a colliding Host pathname. Until P3 introduces
+	// trusted path/identity checks, no Unix listener mutation may dispatch.
+	if p.Listen.Type == endpoint.Unix {
+		return "", ErrNativeUnsupported
 	}
 	if create {
 		if err := r.AuthorizeForwardCreate(f); err != nil {
@@ -151,15 +200,9 @@ func (r Reader) UpdateOwnedForward(ctx context.Context, name, uuid string, f For
 	if inst.Status != "Running" && inst.Status != "Ready" && (create || inst.Status != "Stopped") {
 		return "", ErrNativeUnsupported
 	}
-	devices, err := forwardDeviceChange(inst.Devices, f, create)
+	devices, err := forwardInstanceDeviceChange(inst.Devices, inst.ExpandedDevices, f, create)
 	if err != nil {
 		return "", err
-	}
-	// Fail if the reserved device name is occupied by a profile device.
-	if _, occupied := inst.ExpandedDevices[f.Device]; occupied {
-		if _, local := inst.Devices[f.Device]; !local {
-			return "", ErrNativeDependents
-		}
 	}
 	put := inst.InstancePut
 	put.Devices = devices

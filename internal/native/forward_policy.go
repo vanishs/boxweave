@@ -52,10 +52,16 @@ func ParseExternalForwardAllow(raw string) (map[string]string, error) {
 // local interface address. This is NOT an ingress ACL or public reachability proof.
 // Existing exact-owned forwards remain observable/deletable after policy removal.
 func (r Reader) AuthorizeForwardCreate(f ForwardSpec) error {
-	if err := f.Validate(); err != nil {
+	p, err := f.endpointPair()
+	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(f.HostBind)
+	l := p.Listen
+	// Unix publication requires the separate trusted filesystem policy (P3).
+	if l.Type == "unix" {
+		return ErrNativeUnsupported
+	}
+	ip := net.ParseIP(l.Address)
 	if ip.IsLoopback() {
 		return nil
 	}
@@ -70,7 +76,7 @@ func (r Reader) AuthorizeForwardCreate(f ForwardSpec) error {
 		}
 		return ErrForwardPolicyDenied
 	}
-	iface, allowed := rules[f.Protocol+"/"+net.JoinHostPort(f.HostBind, strconv.Itoa(f.HostPort))]
+	iface, allowed := rules[string(l.Type)+"/"+net.JoinHostPort(l.Address, strconv.Itoa(l.Port))]
 	if !all && !allowed {
 		return ErrForwardPolicyDenied
 	}

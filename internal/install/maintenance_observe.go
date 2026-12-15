@@ -603,7 +603,7 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 					break
 				}
 			}
-			if name == "" || owners[name] != f.Box || f.State != "CONFIRMED" || !(native.ForwardSpec{Device: f.Device, Protocol: f.Protocol, HostBind: f.Bind, HostPort: f.HostPort, GuestPort: f.GuestPort, ExternalAcknowledged: true}).MatchesDevice(found[name].Devices[f.Device]) {
+			if name == "" || owners[name] != f.Box || f.State != "CONFIRMED" || !(native.NewEndpointForwardSpec(f.ID, f.Device, f.Endpoints, true)).MatchesDevice(found[name].Devices[f.Device]) {
 				o.ForwardReferences = "UNVERIFIED"
 				continue
 			}

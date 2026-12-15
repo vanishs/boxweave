@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0 and P1 complete (native primitive investigation and scoped source acceptance); P2–P9 pending. No BW implementation or installed-candidate acceptance claimed.
+Status: P0–P2 complete (native primitive investigation and scoped source acceptance); P3–P9 pending. No BW implementation or installed-candidate acceptance claimed.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -90,6 +90,37 @@ P1 complete at scoped source acceptance; no new UDS native or MCP admission is e
 
 Initial implementation commit `bcb5afc720ff9a16788fd52567ad47684ae5c89e`; Doctor/recovery repair commit `e72f1322da315e88004e210506ba951a4ddfe13a`. Current test fixture changes remove duplicate pre-baseline variants while keeping positive and corrupt-history controls. No second complete state run claimed; historical installer tests/CI expectations remain to be inventoried in P5/P8, and full source/native acceptance is P9.
 
+## P2 — native adapter
+
+P2 complete at scoped source acceptance. Native device compilation and exact observation use the same canonical endpoint pair. No new public endpoint admission or installed candidate acceptance is claimed.
+
+- [Native adapter](../../internal/native/forward.go): normalize the remaining flat TCP/UDP callers into one typed pair. A typed claim binds the full Forward ID to the reserved native device name; mixed old/new fields are invalid. Compile independent listen and connect addresses into the exact instance proxy map, fixed `bind=host`, implicit non-NAT (unchanged TCP/UDP configuration), and no caller-supplied native options. Unix pathname and abstract guest targets are supported by compilation; a managed Host Unix listener has provisional mode 0660.
+- [Policy](../../internal/native/forward_policy.go): external exposure acknowledgement and trusted Host IP policy apply to the **listen** endpoint, irrespective of the connect protocol. Both create and delete of a Host Unix listener remain refused before native dispatch until P3 binds trusted ownership, path and collision checks. No Unix listener mutation is enabled in this phase.
+- Mutation retains exact owned Box and Restricted Project checks, conditional ETag and original operation/postread contracts. Check both local and expanded device maps before updating: refuse inherited-only occupied names, missing effective devices, or local/expanded drift. Existing profile shadowing and filesystem identity/cleanup require P3/P5 checks; metadata equality is not reachability proof.
+- Control claim-based observations/deletion, Doctor and offline maintenance now construct the typed Native spec directly from canonical ledger fields. The old Port Forward admission adapter and old recovery intent remain temporary; P4/P6 replace them. No additional daemon or raw native API.
+- [Adapter tests](../../internal/native/endpoint_forward_test.go): all seven native-supported protocol pairs (including both forms of guest Unix target), two refused protocol directions, exact map equality, IPv6 formatting, old TCP/UDP parity, full ID binding, acknowledgement/policy, arbitrary Host path refusal, provisional Unix mutation refusal, local and expanded device mismatch and extra native options.
+
+### P2 verification
+
+Source lab: L0-owned `pr276-s1-source-lab` UUID `2b4bbe5f-4f3c-4b10-bb4d-680012cce070`, independent checkout `/tmp/pr296-p2.BtDCUy/repo`, exact starting commit `1cea4da2f5fea8e419b136de1130c2e96f3f7220`, Go 1.26.10.
+
+| Original Exec | Result |
+| --- | --- |
+| `985ba860044b801fb3432b29ffbc6345` | Exact starting source and compiler checked |
+| `6e59990d287bacf9fbdba44f9d1af8a5` | Targeted endpoint/native matrix and previous TCP/UDP policy tests PASS; control/diagnostic/install/recovery compile PASS |
+| `9a7ff06640dece93b18e53f4234274f0` | Full native and endpoint source packages PASS (3.167s/0.005s); selected control/diagnostic/recovery Forward/DependentDelete/Observation/Doctor tests PASS; diff check PASS; code tree `84d42ccf4135271a1a997d274e840ad4b78b5699` independently matched remote Git tree before documentation addition |
+
+Native runtime and installed-candidate tests gated by disposable runner prerequisites are not counted as PASS. P0 primitive evidence is not a substitute for P7.
+
+### Known prior-head CI failures (retained work, not P2 acceptance)
+
+Inspected the completed P1-head runs and representative failing original job logs. The PR is not merge-ready; do not retire current-version safety assertions along with historical lanes.
+
+- [Required quality gate 49425094957](https://github.com/vanishs/boxweave/actions/runs/49425094957): [Python job 152135254782](https://github.com/vanishs/boxweave/actions/runs/49425094957/job/152135254782) fails historical demo source anchors, installer review expectations, Doctor witness/CLI fixtures and receipt tests. [amd64 Go job 152135488352](https://github.com/vanishs/boxweave/actions/runs/49425094957/job/152135488352) fails historical migration/downgrade/layout expectations and UNKNOWN tests with historical fixtures (`no such column: f.listen_type`); arm64 job 152135488215 also failed full regression. P4 must retain/port current UNKNOWN witness tests; P5/P8 must distinguish current installer/refusal/CLI invariants from obsolete compatibility tests.
+- [Schema workflow 49425094897](https://github.com/vanishs/boxweave/actions/runs/49425094897), job 152135405197: candidate build-info mismatch in historical fresh-v9 lane. P8 must fix current build-info consumers and replace pre-baseline lanes.
+- [Forward install 49425094752](https://github.com/vanishs/boxweave/actions/runs/49425094752), fresh job 152135509651: candidate staged/active manifest and Doctor reported Schema 10, but uninstall refused with `unrecognized controller database schema`. This is a current fresh lifecycle regression, not a historical-only gate; P5 must fix it and P7 verify it. Both historical policy rows succeeded; no claim of current candidate installed acceptance.
+- [S2 native 49425094713](https://github.com/vanishs/boxweave/actions/runs/49425094713): representative jobs 152135794723 and 152135423430 failed preflight because `test_pr191_s2_witness_map.py` expects a literal numeric `const SchemaVersion` declaration. This is a current invariant; update the version witness in P8 rather than bypass it. Other failing jobs remain to be classified from their own logs.
+
 ## Implementation and acceptance
 
 | Stage | Work | Exit evidence |
@@ -121,4 +152,5 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 ## Evidence log
 
 - P0 COMPLETE: native findings and caveats retained above.
-- P1 COMPLETE at scoped source acceptance: typed endpoints, fresh Schema 10, baseline identity and affected regressions; P2 next. No new external endpoint capability or installed candidate acceptance yet.
+- P1 COMPLETE at scoped source acceptance: typed endpoints, fresh Schema 10, baseline identity and affected regressions.
+- P2 COMPLETE at scoped source acceptance: canonical native adapter and exact device guards; P3 next. Host Unix listener mutation remains closed. Prior-head CI failures are tracked above; no installed candidate acceptance yet.
