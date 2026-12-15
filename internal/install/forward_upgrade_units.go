@@ -1,13 +1,17 @@
 package install
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"syscall"
 )
 
 // A drop-in is not itself an incompatibility. Prove understood assignments
@@ -251,4 +255,120 @@ func forwardEffectiveUnitsSource(ctx context.Context, p Plan, sourceFragment []b
 		return "", blockers
 	}
 	return nativePrepareStateDigest("boxweave-forward-unit-overlays-v1", digests), blockers
+}
+
+// Only reviewed source and target fragments may occur during activation.
+// The target may be on disk before daemon-reload; STARTING requires target.
+func forwardUnitArtifactEndpoint(phase, observed, source, target string, sourceArtifacts bool) (bool, error) {
+	if !forwardReceiptPhaseValid(phase, true) || source == target || !validRetirementReviewSHA(source) || !validRetirementReviewSHA(target) {
+		return false, errors.New("UPGRADE_UNIT_DRIFT")
+	}
+	if observed == target {
+		if phase == "ACTIVATING" || phase == "STARTING" || phase == "COMPLETE" {
+			return true, nil
+		}
+	} else if observed == source && sourceArtifacts && phase != "STARTING" && phase != "COMPLETE" {
+		return false, nil
+	}
+	return false, errors.New("UPGRADE_UNIT_DRIFT")
+}
+
+func forwardReadOwnedUnitFragment(path string) ([]byte, error) {
+	if err := stageTrustedRootDirectory(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	raw, st, err := diagnosticReadFile(path, 0, false, 65536)
+	if err != nil {
+		return nil, errors.New("UPGRADE_UNIT_DRIFT")
+	}
+	own, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || own.Gid != 0 || st.Mode() != os.FileMode(0644) {
+		return nil, errors.New("UPGRADE_UNIT_DRIFT")
+	}
+	return raw, nil
+}
+
+// The coordinator selects fixed, code-owned bodies and checks phase/receipt
+// before this write. The callbacks retain the actual independent artifact,
+// overlay, and loaded-systemd checks. No new caller-facing unit editor.
+func reconcileForwardUnitFragment(ctx context.Context, path string, source, target []byte, preflight, reload, verify func() error) error {
+	if len(source) == 0 || len(target) == 0 || bytes.Equal(source, target) || ctx.Err() != nil {
+		return errors.New("UPGRADE_UNIT_DRIFT")
+	}
+	if err := preflight(); err != nil {
+		return err
+	}
+	raw, err := forwardReadOwnedUnitFragment(path)
+	if err != nil {
+		return err
+	}
+	switch {
+	case bytes.Equal(raw, source):
+		if err = forwardAtomicWrite(path, target, 0644, 0, 0); err != nil {
+			return err
+		}
+	case bytes.Equal(raw, target):
+		// Resume after the original rename, including a lost reload ack.
+		// Durably acknowledge the directory entry, never rewrite it.
+		if err = forwardSyncParent(path); err != nil {
+			return err
+		}
+	default:
+		return errors.New("UPGRADE_UNIT_DRIFT")
+	}
+	check := func() error {
+		current, e := forwardReadOwnedUnitFragment(path)
+		if e != nil || !bytes.Equal(current, target) {
+			return errors.New("UPGRADE_UNIT_DRIFT")
+		}
+		return nil
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	if err := reload(); err != nil {
+		return err
+	}
+	if err := verify(); err != nil {
+		return err
+	}
+	return check()
+}
+
+// Compare independent loaded-manager observations; on disk bytes alone
+// cannot demonstrate a completed reload or effective unit properties.
+func forwardLoadedUnitObservation(ctx context.Context, name, path string, properties ...string) (map[string]string, error) {
+	props := append([]string{"LoadState", "FragmentPath", "NeedDaemonReload"}, properties...)
+	observe := func() map[string]string {
+		m := diagnosticSystemd(ctx, name, props...)
+		// systemd exposes these as unordered dependency sets. Preserve
+		// every member, but not the manager's unstable iteration order.
+		for _, key := range []string{"After", "Wants", "Before", "Requires"} {
+			if value, ok := m[key]; ok {
+				parts := strings.Fields(value)
+				slices.Sort(parts)
+				m[key] = strings.Join(parts, " ")
+			}
+		}
+		return m
+	}
+	observed := observe()
+	if observed["LoadState"] != "loaded" || observed["FragmentPath"] != path || observed["NeedDaemonReload"] != "no" {
+		return nil, errors.New("UNIT_OBSERVATION_UNVERIFIED")
+	}
+	for _, prop := range props {
+		if _, ok := observed[prop]; !ok {
+			return nil, errors.New("UNIT_OBSERVATION_UNVERIFIED")
+		}
+	}
+	again := observe()
+	if !reflect.DeepEqual(observed, again) {
+		for _, prop := range props {
+			if observed[prop] != again[prop] {
+				return nil, fmt.Errorf("UNIT_OBSERVATION_CHANGED:%s", prop)
+			}
+		}
+		return nil, errors.New("UNIT_OBSERVATION_CHANGED")
+	}
+	return observed, nil
 }

@@ -29,8 +29,8 @@ func TestSchemaMigrationPairedRoundTripAndRollback(t *testing.T) {
 	if err := s.RegisterOwnedBox(ctx, uuid, "user-1001", "migration-box", uuid); err != nil {
 		t.Fatal(err)
 	}
-	if p := registeredSchemaPairs(); len(p) != 1 || p[0].edge.id != unknownV8V9ID {
-		t.Fatal("wrong production registry")
+	if p := historicalSchemaCatalog().pairs; len(p) != 1 || p[0].edge.id != unknownV8V9ID {
+		t.Fatal("wrong historical fixture registry")
 	}
 	for _, endpoints := range [][2]int{{8, 10}, {10, 8}} {
 		if _, err := ForwardSchemaRoute(endpoints[0], endpoints[1]); err == nil {

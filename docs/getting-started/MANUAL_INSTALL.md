@@ -424,17 +424,19 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**Schema 10 / Layout v2 fresh baseline (PR #296, not a publication claim):**
-the endpoint-forward release requires a fresh installation. Schema 8/9
-and pre-baseline filesystem upgrades and downgrades are not supported
-across this boundary. Preserve existing state and native resources; do not
+**Schema 10 / Layout v2, `scoped-evolution-v1` (PR #301, not a publication claim):**
+the first release in this compatibility lineage requires a fresh
+installation. v1.7.0 and earlier are outside it even when their
+schema/layout numbers match. Schema 8/9 and pre-baseline filesystem
+upgrades and downgrades are not supported across this boundary. Preserve existing state and native resources; do not
 manually convert SQLite or delete an installation to force compatibility.
 Host Shares remains available by default for new Boxes in the new layout.
 See [Host Shares](HOST_SHARES.md) and the
 [historical Layout v2 record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md)
 for the earlier contract. After the baseline is published, subsequent
 releases must declare and test their supported upgrade and downgrade
-pairs; the current same-schema rehearsal does not qualify an older release.
+pairs. The private same-contract and adjacent-schema rehearsals do not
+qualify any older published release.
 
 A recovery-capable target can review a narrowly scoped forward upgrade with
 one retained pre-lifecycle UNKNOWN Create, if the original native instance,
@@ -464,8 +466,9 @@ profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
 This observation-only compatibility does not change retirement approval.
 
 
-The current product lineage is Schema 10,
-`scoped-v2-schema10-endpoint-forward-v1`. Only explicitly recognized
+The current development foundation uses Schema 10, Layout 2 and lineage
+`scoped-evolution-v1`. Its first formal release is a fresh-install boundary;
+v1.7.0 and earlier are excluded. This is not a claim of a new published release. Only explicitly recognized
 post-baseline source/target pairs are eligible for reviewed maintenance.
 The migration framework and historical schema definitions remain available
 for future engineering, not as permission to migrate pre-baseline ledgers.
@@ -490,7 +493,7 @@ sudo sh install.sh --upgrade --plan --version "$RELEASE"
 sudo sh install.sh --upgrade --interactive --version "$RELEASE"
 ```
 
-The plan is read-only with temporary verified candidate acquisition. The wrapper prints the source/target, review digest, blockers and Project. Review them before entering the displayed terminal confirmation; no approval is inferred. An eligible exact same build is a verified no-op. A downgrade, equal-version different build, unknown lineage, incomplete original or conflicting flags refuse.
+The plan is read-only with temporary verified candidate acquisition. The wrapper prints the source/target, review digest, blockers and Project. Review them before entering the displayed terminal confirmation; no approval is inferred. An eligible exact same build is a verified no-op. A downgrade without explicit `--downgrade`, equal-version different build, unknown lineage, incomplete original or conflicting flags refuses. The new development coordinator admits reviewed same-schema downgrades with an exact target and explicit intent; the newer source remains the transaction coordinator until completion. Changed-schema, project and delivery-unit downgrade routes require separate compatibility proof. This is development behavior, not a published-release compatibility claim.
 
 For automation without a trusted interactive terminal, preserve the exact host and upgrade review digests printed by the plan:
 
@@ -512,16 +515,24 @@ sudo sh install.sh --upgrade-resume --project "$PROJECT" \
   --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
 ```
 
-Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation.
+Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation. A host reboot
+during a committed but not yet activated schema change is not qualified for
+every phase: the strict Guard may refuse native startup. Preserve the
+original and seek local diagnosis; do not bypass the Guard, edit SQLite,
+or activate a different candidate to make progress.
 
-#### Explicit reviewed schema downgrade
+#### Explicit reviewed downgrade
 
-Reviewed downgrade machinery and historical tests are retained for
-reference. There is no supported released downgrade pair crossing the
-Schema 10 baseline. Future supported pairs must independently prove the
-reverse route, including data and native identity preservation, refusal,
-and interrupted-transaction recovery; no automatic rollback is implied.
-Consult the matching historical release for the old Schema 9 -> 8 contract.
+The new compatibility baseline excludes v1.7.0 and earlier regardless of
+schema number. The newer executable coordinates both directions. A
+downgrade is an explicit reviewed conversion, not an automatic rollback.
+For a supported release pair use the matching newer wrapper with
+`--downgrade --plan` and `--downgrade --apply`, selecting the exact older
+target. The private candidates exercise same-contract and test-only changed-schema
+reversal; there is no supported released pair yet. Every future supported
+pair must independently prove its exact forward/reverse route, preservation
+and refusal. A changed filesystem, Project or unit contract requires its
+own reviewed transformation and qualification.
 
 #### Advanced local CLI
 
@@ -531,12 +542,12 @@ For an eligible existing controller, download the exact matching architecture bi
 sudo "$CANDIDATE" upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
 # Inspect the plan and all blockers; set REVIEW only from this exact reviewed plan.
 sudo "$CANDIDATE" upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
-sudo /usr/local/bin/boxweave upgrade-status -project "$PROJECT"
+sudo "$CANDIDATE" upgrade-status -project "$PROJECT"
 /usr/local/bin/boxweave build-info
 sha256sum /usr/local/bin/boxweave
 ```
 
-The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. After successful activation, verify the running build and the authenticated MCP client. A new X in `1.X.Y` indicates MCP contract changes; rediscover tools as needed, whereas a Y-only change normally preserves the catalog. Candidate iterations can change the contract even with the same numeric core. Follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade); the version number alone does not establish forward eligibility. Review `upgrade-status -project ...` after interruption; `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
+The local `boxweave upgrade-plan` command is read-only; pass the exact project, candidate path (`-source-binary`) and digest (`-expect-sha256`). Review all blockers and the printed review SHA. The matching `upgrade-apply` also requires `-upgrade-review-sha256` and `-approve-local`. The coordinator fences MCP and local writers, stops only the controller and its Root lifecycle helper, retains the active Guard and Incus, and activates the exact newer binary. Ordinary upgrades have control-plane downtime, not an intended guest restart. After successful activation, verify the running build and the authenticated MCP client. A new X in `1.X.Y` indicates MCP contract changes; rediscover tools as needed, whereas a Y-only change normally preserves the catalog. Candidate iterations can change the contract even with the same numeric core. Follow [versioning and client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade); the version number alone does not establish forward eligibility. Review `upgrade-status -project ...` using the exact original newer coordinator after interruption (the installed binary may be the older endpoint); `upgrade-resume` requires the same project, original review SHA and explicit local approval. It resumes the same forward target from the protected staged candidate. Never remove the original receipt or substitute a candidate to make progress. A blocked pre-activation original can be explicitly cancelled with `upgrade-cancel-before-activation` and the same reviewed identity only if no artifact activation has begun. No cancellation returns a replaced version to an older build.
 
 A forward review reports active native operations even if no BoxWeave original is pending. For `UPGRADE_NATIVE_OPERATIONS_ACTIVE`, inspect `sudo incus operation list --project <reviewed-project>` and the exact operation with `incus operation show`. A disconnected interactive shell may still be running. Finish the session or, only after verifying its purpose and obtaining local authority, cancel that exact native operation. Do not automatically cancel sessions or expose operation metadata, environment or WebSocket credentials. If no upgrade receipt exists, obtain a fresh plan; if an original remains in DRAINING or a later phase, preserve it and use its reviewed `upgrade-resume` only after resolving the blocker. A successful plan is an observation, not a reservation; fenced checks still refuse new activity or unverified continuity.
 

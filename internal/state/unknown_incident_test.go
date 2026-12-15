@@ -12,12 +12,12 @@ import (
 func migrateUnknownFixture(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := t.Context()
-	route, e := planSchemaMigration(8, 9)
+	route, e := historicalSchemaCatalog().plan(8, 9)
 	if e != nil {
 		t.Fatal(e)
 	}
 	if e = labelTx(t, s, func(tx *sql.Tx) error {
-		return applyVerifiedSchemaRouteTx(ctx, tx, route, schemaDefinitionFor, registeredSchemaPairs())
+		return applyVerifiedSchemaRouteTx(ctx, tx, route, schemaDefinitionFor, historicalSchemaCatalog().pairs)
 	}); e != nil {
 		t.Fatal(e)
 	}

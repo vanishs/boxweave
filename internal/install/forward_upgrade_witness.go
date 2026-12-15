@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
 
@@ -186,6 +187,9 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 	orig, err := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, "")
 	if err != nil {
 		return "", "", errors.New("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
+	}
+	if _, err = native.DecodeRecordedInstanceOptionsV1(orig.Original.Intent.Options); err != nil {
+		return "", "", errors.New("UPGRADE_RETAINED_CREATE_INTENT_UNREPRESENTABLE")
 	}
 	c, err := prepareClient(ctx)
 	if err != nil {
@@ -425,7 +429,7 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 			// preparation or completed historical migration. Do not detach
 			// active views or rewrite native devices during Forward.
 			var e error
-			shares, e = hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+			shares, e = hostshares.ObserveContinuity(forwardShareLineageObserver(ctx, r, version))
 			if e != nil {
 				return zero, e
 			}
@@ -529,7 +533,7 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 	}
 	structureSHA := n.forwardStructureSHA256
 	if layoutShares == nil && layout == hostlayout.LayoutV2 && pre.defaultShares() {
-		again, e := hostshares.ObserveContinuity(shareLineageObserver(ctx, r))
+		again, e := hostshares.ObserveContinuity(forwardShareLineageObserver(ctx, r, version))
 		if e != nil || again != shares {
 			return zero, errors.New("UPGRADE_SHARES_CONTINUITY_CHANGED")
 		}

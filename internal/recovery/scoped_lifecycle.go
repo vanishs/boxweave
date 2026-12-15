@@ -1,6 +1,7 @@
 package recovery
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -43,8 +44,12 @@ func (s Service) observeScopedLifecycle(ctx context.Context, t state.RecoveryTar
 			return block("SCOPED_LIFECYCLE_ROOT_PROOF_REQUIRED")
 		}
 		var intent state.ScopedCreateIntent
-		var options native.InstanceOptions
-		if json.Unmarshal([]byte(t.SafeIntent), &intent) != nil || json.Unmarshal(intent.Options, &options) != nil || intent.Schema != 2 || !usermetadata.Valid(intent.UserMetadata) || intent.Project != t.Layer || intent.Name != t.Name || intent.Bridge != r.Binding.Bridge || intent.Start != r.Start || intent.Internet != r.Internet || intent.BootAutostart != r.BootAutostart {
+		if json.Unmarshal([]byte(t.SafeIntent), &intent) != nil {
+			return block("SCOPED_CREATE_INTENT_UNVERIFIED")
+		}
+		canonical, marshalErr := json.Marshal(intent)
+		options, optionErr := native.DecodeRecordedInstanceOptionsV1(intent.Options)
+		if marshalErr != nil || !bytes.Equal(canonical, []byte(t.SafeIntent)) || optionErr != nil || intent.Schema != 2 || !usermetadata.Valid(intent.UserMetadata) || intent.Project != t.Layer || intent.Name != t.Name || intent.Bridge != r.Binding.Bridge || intent.Start != r.Start || intent.Internet != r.Internet || intent.BootAutostart != r.BootAutostart {
 			return block("SCOPED_CREATE_INTENT_UNVERIFIED")
 		}
 		options = options.ForCreate()

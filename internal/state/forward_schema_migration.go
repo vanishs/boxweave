@@ -19,7 +19,11 @@ type ForwardSchemaStep struct {
 // ForwardSchemaRoute supplies the exact ordered route for the installed
 // upgrade review. An empty route means identical schema versions.
 func ForwardSchemaRoute(from, to int) ([]ForwardSchemaStep, error) {
-	route, err := planSchemaMigration(from, to)
+	return productionSchemaCatalog().route(from, to)
+}
+
+func (c schemaMigrationCatalog) route(from, to int) ([]ForwardSchemaStep, error) {
+	route, err := c.plan(from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +41,11 @@ func ForwardSchemaRoute(from, to int) ([]ForwardSchemaStep, error) {
 // private snapshot of the exact expected endpoint. A migration receipt
 // stores this digest separately from historical same-schema witnesses.
 func (s *DiagnosticSnapshot) ForwardMigrationDigest(ctx context.Context, step ForwardSchemaStep, expectedVersion int, retained ...LocalOriginalSeal) (string, error) {
-	route, err := ForwardSchemaRoute(step.From, step.To)
+	return productionSchemaCatalog().snapshotDigest(ctx, s, step, expectedVersion, retained...)
+}
+
+func (c schemaMigrationCatalog) snapshotDigest(ctx context.Context, s *DiagnosticSnapshot, step ForwardSchemaStep, expectedVersion int, retained ...LocalOriginalSeal) (string, error) {
+	route, err := c.route(step.From, step.To)
 	if err != nil || len(route) != 1 || route[0] != step {
 		return "", ErrInvalid
 	}
@@ -49,7 +57,7 @@ func (s *DiagnosticSnapshot) ForwardMigrationDigest(ctx context.Context, step Fo
 		return "", err
 	}
 	defer tx.Rollback()
-	digest, err := registeredMigrationDigestTx(ctx, tx, step, expectedVersion, retained...)
+	digest, err := c.digestTx(ctx, tx, step, expectedVersion, retained...)
 	if err != nil {
 		return "", err
 	}
@@ -61,33 +69,30 @@ func (s *DiagnosticSnapshot) ForwardMigrationDigest(ctx context.Context, step Fo
 
 // A sealed installed edge may be read from either exact endpoint. The
 // coordinator retains its original review and exclusive lifetime fence.
-func registeredMigrationDigestTx(ctx context.Context, tx *sql.Tx, step ForwardSchemaStep, version int, retained ...LocalOriginalSeal) (string, error) {
+func (c schemaMigrationCatalog) digestTx(ctx context.Context, tx *sql.Tx, step ForwardSchemaStep, version int, retained ...LocalOriginalSeal) (string, error) {
 	if version != step.From && version != step.To {
 		return "", ErrInvalid
 	}
-	definition, err := schemaDefinitionFor(version)
+	definition, err := c.definition(version)
 	if err != nil {
 		return "", err
 	}
 	if err := validateMigrationSchemaTx(ctx, tx, definition); err != nil {
 		return "", err
 	}
-	// The product v8 Stable lineage never emitted the new typed local
-	// closure. An experimental v8 closure has no v9 witness to preserve;
-	// do not accept a plan whose endpoint would silently re-lock it.
-	if version == 8 {
-		var experimental int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM operations o WHERE "+reviewedLocalClosedSQL).Scan(&experimental); err != nil {
-			return "", err
-		}
-		if experimental != 0 {
-			return "", ErrResourceLocked
-		}
+	ctx = withMigrationSchemaEndpoint(ctx, tx, definition)
+	route, err := c.plan(step.From, step.To)
+	if err != nil || len(route) != 1 || route[0].Edge.id != step.ID ||
+		route[0].SourceFingerprint != step.SourceFingerprint || route[0].TargetFingerprint != step.TargetFingerprint {
+		return "", ErrInvalid
 	}
-	if step.From == 9 && step.To == 8 {
-		if err := unknownDowngradeCompatibilityTx(ctx, tx, version); err != nil {
-			return "", err
-		}
+	direction, err := migrationDirectionFor(route[0], c.pairs)
+	if err != nil {
+		return "", err
+	}
+	digest, err := direction.witness(ctx, tx, version)
+	if err != nil {
+		return "", err
 	}
 	ids, err := validateMigrationRetainedLocal(ctx, tx, retained)
 	if err != nil {
@@ -96,19 +101,6 @@ func registeredMigrationDigestTx(ctx context.Context, tx *sql.Tx, step ForwardSc
 	blockers, err := forwardPersistentBlockersForRetained(ctx, tx, ids)
 	if err != nil || len(blockers) != 0 {
 		return "", ErrResourceLocked
-	}
-	route, err := planSchemaMigration(step.From, step.To)
-	if err != nil || len(route) != 1 || route[0].Edge.id != step.ID ||
-		route[0].SourceFingerprint != step.SourceFingerprint || route[0].TargetFingerprint != step.TargetFingerprint {
-		return "", ErrInvalid
-	}
-	direction, err := migrationDirectionFor(route[0], registeredSchemaPairs())
-	if err != nil {
-		return "", err
-	}
-	digest, err := direction.witness(ctx, tx, version)
-	if err != nil {
-		return "", err
 	}
 	if !scopedPeerSHA(digest) {
 		return "", ErrDiagnosticInvalid
@@ -146,12 +138,12 @@ func validateMigrationRetainedLocal(ctx context.Context, tx *sql.Tx, retained []
 	return ids, nil
 }
 
-func applyRegisteredMigrationTx(ctx context.Context, tx *sql.Tx, step ForwardSchemaStep, sealed string, retained ...LocalOriginalSeal) error {
+func (c schemaMigrationCatalog) applyTx(ctx context.Context, tx *sql.Tx, step ForwardSchemaStep, sealed string, retained ...LocalOriginalSeal) error {
 	var version int
 	if err := tx.QueryRowContext(ctx, "SELECT version FROM schema_version").Scan(&version); err != nil {
 		return err
 	}
-	before, err := registeredMigrationDigestTx(ctx, tx, step, version, retained...)
+	before, err := c.digestTx(ctx, tx, step, version, retained...)
 	if err != nil {
 		return err
 	}
@@ -161,14 +153,14 @@ func applyRegisteredMigrationTx(ctx context.Context, tx *sql.Tx, step ForwardSch
 	if version == step.To {
 		return nil
 	}
-	route, err := planSchemaMigration(step.From, step.To)
+	route, err := c.plan(step.From, step.To)
 	if err != nil {
 		return err
 	}
-	if err := applyVerifiedSchemaRouteTx(ctx, tx, route, schemaDefinitionFor, registeredSchemaPairs()); err != nil {
+	if err := applyVerifiedSchemaRouteTx(ctx, tx, route, c.definition, c.pairs); err != nil {
 		return err
 	}
-	after, err := registeredMigrationDigestTx(ctx, tx, step, step.To, retained...)
+	after, err := c.digestTx(ctx, tx, step, step.To, retained...)
 	if err != nil {
 		return err
 	}
@@ -176,4 +168,18 @@ func applyRegisteredMigrationTx(ctx context.Context, tx *sql.Tx, step ForwardSch
 		return ErrConflict
 	}
 	return nil
+}
+
+// These private values are set only after validating exact endpoint DDL and
+// version in the same transaction. They cannot authorize an ordinary Store,
+// a different transaction, or an unregistered numeric version.
+type migrationSchemaEndpointKey struct{}
+type migrationSchemaEndpoint struct {
+	tx              *sql.Tx
+	version         int
+	unknownContract unknownSchemaContract
+}
+
+func withMigrationSchemaEndpoint(ctx context.Context, tx *sql.Tx, d schemaDefinition) context.Context {
+	return context.WithValue(ctx, migrationSchemaEndpointKey{}, migrationSchemaEndpoint{tx, d.version, d.unknownContract})
 }

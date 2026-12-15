@@ -19,6 +19,7 @@ func TestEndpointFreshBaselineIdentity(t *testing.T) {
 		{StateSchema: 8, ForwardBaseline: legacyForwardBaseline},
 		{StateSchema: 9, ForwardBaseline: "scoped-v2-schema9-unknown-forward-v1"},
 		{StateSchema: 9, ForwardBaseline: ForwardBaseline},
+		{StateSchema: 10, ForwardBaseline: "scoped-v2-schema10-endpoint-forward-v1"},
 	} {
 		if forwardKnownSchemaLineage(old) || forwardManifestSchemaMatches(manifest, old) {
 			t.Fatal("pre-baseline identity accepted", old)
@@ -28,6 +29,11 @@ func TestEndpointFreshBaselineIdentity(t *testing.T) {
 				t.Fatal("pre-baseline route accepted", route)
 			}
 		}
+	}
+	missing := manifest
+	missing.StateSchema = 0
+	if forwardManifestSchemaMatches(missing, current) {
+		t.Fatal("missing schema accepted")
 	}
 	if route, err := forwardSchemaRouteFor(ForwardUpgradeIdentity{Build: current}, ForwardUpgradeIdentity{Build: current}); err != nil || len(route) != 0 {
 		t.Fatal(route, err)

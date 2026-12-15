@@ -62,6 +62,9 @@ func (v View) continuity(raw, rows string) (continuityView, error) {
 		return out, err
 	}
 	defer d.close()
+	if err = v.checkChildJournalFormat(d.root); err != nil {
+		return out, err
+	}
 	fd, mounted, err := v.check(d)
 	if err != nil {
 		return out, err

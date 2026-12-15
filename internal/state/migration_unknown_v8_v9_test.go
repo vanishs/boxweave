@@ -6,6 +6,11 @@ import (
 	"fmt"
 )
 
+// Source-only historical fixture. Not part of the production evolution lineage.
+func historicalSchemaCatalog() schemaMigrationCatalog {
+	return schemaMigrationCatalog{definition: schemaDefinitionFor, pairs: []schemaMigrationPair{unknownV8V9Pair()}}
+}
+
 const unknownV8V9ID = "schema-8-to-9-unknown-incidents-v1"
 
 // The forward migration adds empty typed adjuncts. Historical originals
@@ -15,6 +20,13 @@ func unknownV8V9Pair() schemaMigrationPair {
 	witness := func(ctx context.Context, tx *sql.Tx, version int) (string, error) {
 		switch version {
 		case 8:
+			var experimental int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM operations o WHERE "+reviewedLocalClosedSQL).Scan(&experimental); err != nil {
+				return "", err
+			}
+			if experimental != 0 {
+				return "", ErrResourceLocked
+			}
 			return migrationProjectedWitnessTx(ctx, tx, unknownV8V9ID, version, 8, nil)
 		case 9:
 			return migrationProjectedWitnessTx(ctx, tx, unknownV8V9ID, version, 8, []string{"unknown_incidents", "unknown_closures"})

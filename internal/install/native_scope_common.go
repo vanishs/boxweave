@@ -84,11 +84,16 @@ func compressionOnlyProjectPreparationPolicy() projectPreparationPolicy {
 }
 
 func currentProjectPreparationPolicy() projectPreparationPolicy {
+	return baselineProjectPreparationPolicy()
+}
+
+// Frozen new-baseline policy. Later changes select a new explicitly
+// versioned contract instead of reinterpreting the original fresh proof.
+func baselineProjectPreparationPolicy() projectPreparationPolicy {
 	// Materialize only absent preferences. Explicit operator choices and
 	// the original native preimage remain authoritative. Project permission
 	// does not enable any individual instance interception option.
 	policy := compressionOnlyProjectPreparationPolicy()
-	policy.capabilities = scopedProjectCapabilities()
 	policy.defaults["restricted.containers.interception"] = "allow"
 	return policy
 }

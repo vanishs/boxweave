@@ -627,6 +627,7 @@ class ChangeScopeTests(unittest.TestCase):
             self.assertNotIn(version, schema)
         self.assertNotIn("LAYOUT_V1_INSTALLED_REFUSAL=PASS", schema)
         self.assertIn("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", schema)
+        self.assertIn("E3A_INSTALLED_SAME_SCHEMA_DOWNGRADE=PASS", schema)
         forward = (root / "v1-forward-install-policy.yml").read_text()
         self.assertIn("mode: [fresh]", forward)
         self.assertNotIn("compression-upgrade", forward)

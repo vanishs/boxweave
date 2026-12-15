@@ -83,7 +83,7 @@ flowchart TB
 | 开发软件、预览服务、分析数据或保留成果 | [实用项目工作流](docs/getting-started/PROJECT_RECIPES.md) |
 | 确认已安装版本真正支持哪些功能 | [版本兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md) · [已验证的 Stable 发行版](CURRENT_STABLE_RELEASE.md) |
 
-**版本提示：** 当前源码引入 Schema 10 / Layout v2 全新安装基线和 Endpoint Forward。尚未正式发布并安装的源码功能不能视为已发布能力。旧 Stable 使用其匹配版本的契约，不支持跨越新基线进行升级或降级。
+**版本提示：** 当前源码定义 `scoped-evolution-v1` 全新安装兼容谱系，采用 Schema 10 / Layout v2 和 Endpoint Forward。v1.7.0 及以前版本不属于该谱系，即使数据格式编号一致。该谱系尚不代表已正式发布的版本；未来受支持的版本对须独立验证升级和降级。参见[发行版兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md)。
 
 ## 为什么选择 BoxWeave？
 

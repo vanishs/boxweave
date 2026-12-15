@@ -31,7 +31,7 @@ func TestEndpointSchemaFreshAndFrozen(t *testing.T) {
 		t.Fatal(v, err)
 	}
 	for _, v := range []int{8, 9} {
-		for _, pair := range [][2]int{{v, SchemaVersion}, {SchemaVersion, v}} {
+		for _, pair := range [][2]int{{v, SchemaVersion}, {SchemaVersion, v}, {v, 8}, {v, 9}, {8, v}, {9, v}} {
 			if route, err := ForwardSchemaRoute(pair[0], pair[1]); err == nil {
 				t.Fatal("pre-baseline route accepted", route)
 			}
@@ -82,6 +82,14 @@ func TestEndpointExactHistoricalRefusal(t *testing.T) {
 			before, err := os.ReadFile(p)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if snap, e := OpenForwardSchemaSnapshot(ctx, p, version); e == nil {
+				snap.Close()
+				t.Fatal("historical forward snapshot accepted")
+			}
+			if db, e := OpenForwardNetworkAuditReadOnly(p, version); e == nil {
+				db.Close()
+				t.Fatal("historical forward audit accepted")
 			}
 			for _, entry := range []struct {
 				name string

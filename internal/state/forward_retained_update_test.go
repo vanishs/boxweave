@@ -17,6 +17,8 @@ func TestForwardRetainableUpdateIntent(t *testing.T) {
 		{`{"Description":"owned","Options":{}}`, true},
 		{`{"GPUDevices":[],"Options":{}}`, true},
 		{`{"Options":{"boot.autostart":false}}`, true},
+		{`{"Description":"first","Description":"second","Options":{}}`, false},
+		{`{"Options":{"boot.autostart":true,"boot.autostart":false}}`, false},
 		{`{"Options":{}}`, false},
 		{`{"GPUDevices":null}`, false},
 		{`{"GPUDevices":[{"pci":"0000:00:02.0","vendor_id":"8086","product_id":"1912","id":"1"}]}`, false},

@@ -6,31 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"runtime"
 
 	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
-// The old binary cannot negotiate a reverse reader contract or understand
-// a new receipt. This explicit adapter is for the frozen, actually
-// published v1.4.0 executable, not a generic version allowlist. Add a new
-// compatibility adapter (or a negotiated contract) for a different target.
-func schemaDowngradeTarget(t ForwardUpgradeIdentity) bool {
-	if t.Build.Version != "1.4.0" || t.Build.Commit != "47f383dc0ad5bd5759fca607fd9d19a06ab4d146" ||
-		t.Build.StateSchema != 8 || t.Build.ForwardBaseline != legacyForwardBaseline || !t.Build.ArtifactHostDelivery {
-		return false
-	}
-	switch runtime.GOARCH {
-	case "amd64":
-		return t.SHA256 == "d3934380b50f9f64916730963120ff023cedc32361961f691add700e0f0cf504"
-	case "arm64":
-		return t.SHA256 == "00ece68130bd319b01c1696e0d3d2eb26f588bf2cdcf0d6f9c9735681b1aec75"
-	default:
-		return false
-	}
-}
 func forwardCoordinatorDigest(from, to ForwardUpgradeIdentity) string {
-	if from.Build.StateSchema > to.Build.StateSchema {
+	direction, err := forwardSoftwareDirection(from, to)
+	if err != nil {
+		return ""
+	}
+	if direction == "DOWNGRADE" {
 		return from.SHA256
 	}
 	return to.SHA256
@@ -41,10 +26,9 @@ const (
 	forwardDowngradeHandoffPath = hostlayout.V2DowngradeHandoff
 )
 
-// The old reader must not see the v9-aware admission fence. Atomically
-// move the cold COMPLETE receipt to an independent Root-owned handoff
-// record, retaining the exact new source until old-reader startup succeeds.
-// With no source coordinator the last handoff is historical, not a fence.
+// After fenced target health and continuity are verified, move COMPLETE
+// to an independent root-owned cleanup record before dropping the retained
+// coordinator. With no coordinator the last handoff is historical.
 func readForwardDowngradeHandoff() (ForwardUpgradeReceipt, error) {
 	r, err := readForwardReceiptPath(forwardDowngradeHandoffPath)
 	if err != nil {
@@ -56,8 +40,30 @@ func readForwardDowngradeHandoff() (ForwardUpgradeReceipt, error) {
 	return r, nil
 }
 
+// Reject an older executable before decoding a future transaction body.
+// Both status and mutating recovery use the stable header to select the
+// exact original coordinator, not the installed executable by default.
+func readExactForwardCoordinatorReceipt(path string) (ForwardUpgradeReceipt, error) {
+	e, err := readForwardAdmissionPath(path)
+	if err != nil {
+		return ForwardUpgradeReceipt{}, err
+	}
+	self, err := sha("/proc/self/exe")
+	if err != nil || self != e.Admission.CoordinatorSHA256 {
+		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_EXACT_COORDINATOR_REQUIRED")
+	}
+	host, err := migrationHostDigest()
+	if err != nil || host != e.Admission.HostSHA256 {
+		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+	}
+	return decodeForwardReceiptBody(e)
+}
+
 func readForwardCoordinatorReceipt() (ForwardUpgradeReceipt, bool, error) {
-	r, err := readForwardReceipt()
+	if forwardLayoutOriginalPresent() {
+		return ForwardUpgradeReceipt{}, false, errors.New("UPGRADE_UNSUPPORTED_BASELINE: preserve original")
+	}
+	r, err := readExactForwardCoordinatorReceipt(forwardFencePath)
 	if !errors.Is(err, os.ErrNotExist) {
 		return r, false, err
 	}
@@ -66,8 +72,11 @@ func readForwardCoordinatorReceipt() (ForwardUpgradeReceipt, bool, error) {
 	} else if e != nil {
 		return r, false, e
 	}
-	r, err = readForwardDowngradeHandoff()
+	r, err = readExactForwardCoordinatorReceipt(forwardDowngradeHandoffPath)
 	if err != nil {
+		return r, false, err
+	}
+	if r.Phase != "COMPLETE" || r.Review.Transition != "DOWNGRADE" {
 		return r, false, errors.New("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
 	}
 	if err = verifyForwardDowngradeSource(r); err != nil {
@@ -76,19 +85,44 @@ func readForwardCoordinatorReceipt() (ForwardUpgradeReceipt, bool, error) {
 	return r, true, nil
 }
 
-func clearPriorForwardDowngradeHandoff() error {
-	if _, err := readForwardDowngradeHandoff(); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
+func clearPriorForwardDowngradeHandoff(review ForwardUpgradeReview) error {
+	if err := hostlayout.RequireV2Root(); err != nil {
 		return err
 	}
-	if _, err := os.Lstat(forwardDowngradeSourcePath); !errors.Is(err, os.ErrNotExist) {
+	host, err := migrationHostDigest()
+	if err != nil || host != review.HostSHA256 {
+		return errors.New("DOWNGRADE_HANDOFF_RECEIPT_UNVERIFIED")
+	}
+	return clearCompletedForwardHandoffAt(forwardFencePath, forwardDowngradeSourcePath, forwardDowngradeHandoffPath, host, review)
+}
+
+// Caller holds the root maintenance lock and has revalidated the next
+// original's source binary and manifest. A complete historical handoff can
+// be retired without decoding a possibly newer body, but only when its
+// exact target is that reviewed source and no active original remains.
+func clearCompletedForwardHandoffAt(fence, retained, handoff, host string, review ForwardUpgradeReview) error {
+	if _, err := os.Lstat(fence); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("DOWNGRADE_ACTIVE_ORIGINAL_PRESENT")
+	}
+	if _, err := os.Lstat(retained); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("DOWNGRADE_SOURCE_COORDINATOR_ORIGINAL_PRESENT")
 	}
-	if err := os.Remove(forwardDowngradeHandoffPath); err != nil {
+	e, err := readForwardAdmissionFile(handoff)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	return forwardSyncParent(forwardDowngradeHandoffPath)
+	h := e.Admission
+	if h.Phase != "COMPLETE" || h.CoordinatorSHA256 != h.SourceSHA256 ||
+		!h.permitsStartup(host, review.Project, review.Source.SHA256, review.ManifestSHA, review.Source.Build.StateSchema, review.Source.Build.FilesystemLayout) {
+		return errors.New("DOWNGRADE_HANDOFF_RECEIPT_UNVERIFIED")
+	}
+	if err := os.Remove(handoff); err != nil {
+		return err
+	}
+	return forwardSyncParent(handoff)
 }
 
 // Compare the persisted representation, including omitted empty fields.
@@ -101,7 +135,7 @@ func sameForwardDowngradeReceipt(a, b ForwardUpgradeReceipt) bool {
 func releaseForwardDowngradeHandoff(r ForwardUpgradeReceipt) error {
 	original, err := readForwardReceipt()
 	if err != nil || r.Phase != "COMPLETE" || r.Review.Transition != "DOWNGRADE" || !sameForwardDowngradeReceipt(original, r) {
-		return errors.New("DOWNGRADE_COLD_HANDOFF_UNVERIFIED")
+		return errors.New("DOWNGRADE_COMPLETE_HANDOFF_UNVERIFIED")
 	}
 	if err := verifyForwardDowngradeSource(r); err != nil {
 		return err
@@ -118,7 +152,7 @@ func releaseForwardDowngradeHandoff(r ForwardUpgradeReceipt) error {
 	return forwardSyncParent(forwardDowngradeHandoffPath)
 }
 
-func finishForwardDowngradeStartup(ctx context.Context, p Plan, r ForwardUpgradeReceipt) error {
+func finishForwardDowngradeCleanup(ctx context.Context, p Plan, r ForwardUpgradeReceipt) error {
 	if _, err := os.Lstat(forwardFencePath); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("DOWNGRADE_HANDOFF_FENCE_NOT_RELEASED")
 	}
@@ -138,9 +172,9 @@ func finishForwardDowngradeStartup(ctx context.Context, p Plan, r ForwardUpgrade
 	if err != nil || e != nil || b != r.Review.Target.SHA256 || m != diagnosticHash(raw) {
 		return errors.New("DOWNGRADE_TARGET_ARTIFACTS_UNVERIFIED")
 	}
-	// The original fence has been released. The target may already be
-	// running and serving fresh work. Never replay or rebase migration or
-	// claim the post-release ledger is the original cold witness.
+	// The target was verified healthy before release and may have served
+	// fresh work. Never replay conversion or compare a now-live ledger
+	// to the original cold witness.
 	if err = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); err != nil {
 		return err
 	}
@@ -183,60 +217,4 @@ func removeForwardDowngradeSource(r ForwardUpgradeReceipt) error {
 		return e
 	}
 	return forwardSyncParent(forwardDowngradeSourcePath)
-}
-
-// v1.4.0 cannot start against a v9-aware fence, and must never be taught
-// a fabricated old receipt. Under both exclusive locks verify a coherent
-// cold v8 installation and durably publish COMPLETE. Only then release
-// the admission fence. After release normal old-reader startup owns the
-// target; no rollback or migration retry is permitted. A cut before
-// release resumes from the exact cold COMPLETE receipt.
-func finishForwardDowngrade(ctx context.Context, p Plan, r *ForwardUpgradeReceipt, gate *os.File, attempt *ForwardNativeWitness) error {
-	if r.Review.Transition != "DOWNGRADE" || gate == nil || (r.Phase != "ACTIVATING" && r.Phase != "COMPLETE") {
-		return errors.New("DOWNGRADE_HANDOFF_PHASE_UNVERIFIED")
-	}
-	if err := verifyForwardSchemaWorkerGate(gate); err != nil {
-		return err
-	}
-	if err := scopedRetirementInactive(ctx, serviceName, scopedLifecycleUnitName); err != nil {
-		return err
-	}
-	target := forwardTargetManifest(*r)
-	b, m, err := forwardArtifacts(p, *r)
-	raw, e := forwardManifestBytes(target)
-	if err != nil || e != nil || b != r.Review.Target.SHA256 || m != diagnosticHash(raw) {
-		return errors.New("DOWNGRADE_TARGET_ARTIFACTS_UNVERIFIED")
-	}
-	if _, err = Status(p); err != nil {
-		return err
-	}
-	l, ledger, err := forwardLedgerVersion(ctx, p, true, r.Review, r.Review.Target.Build.StateSchema)
-	if err != nil || ledger != r.LedgerSHA256 {
-		return errors.New("DOWNGRADE_TARGET_LEDGER_UNVERIFIED")
-	}
-	files, err := forwardFiles(ctx, p)
-	if err != nil || files != r.FilesSHA256 {
-		return errors.New("DOWNGRADE_TARGET_FILES_UNVERIFIED")
-	}
-	n, err := forwardNativeObservedProject(ctx, p, l, false, r.Review.Target.Build.StateSchema, nil, "target")
-	if err != nil || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) || attempt != nil && *attempt != n {
-		return errors.New("DOWNGRADE_TARGET_NATIVE_UNVERIFIED")
-	}
-	if r.Phase == "COMPLETE" {
-		if r.NativeAfter == nil || !forwardNativeMatches(*r.NativeAfter, n) {
-			return errors.New("DOWNGRADE_COMPLETE_WITNESS_CHANGED")
-		}
-	} else {
-		r.Phase, r.NativeAfter = "COMPLETE", &n
-		if err = writeForwardReceipt(*r); err != nil {
-			return err
-		}
-	}
-	if err = releaseForwardDowngradeHandoff(*r); err != nil {
-		return err
-	}
-	if err = gate.Close(); err != nil {
-		return err
-	}
-	return finishForwardDowngradeStartup(ctx, p, *r)
 }

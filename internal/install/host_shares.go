@@ -15,8 +15,11 @@ import (
 // preparation. Existing managed installations are never switched by this helper.
 const freshSharesDefaultContract = "fixed-generation-readonly-v1"
 
+// The schema-2 fresh preimage and new baseline share this frozen policy.
+// A future fresh-install policy needs a separate contract; changing this
+// helper would reinterpret old immutable installation records.
 func freshSharesProjectPolicy() projectPreparationPolicy {
-	p := currentProjectPreparationPolicy()
+	p := baselineProjectPreparationPolicy()
 	p.capabilities[hostshares.DiskPolicyKey] = "allow"
 	p.capabilities[hostshares.DiskPathsKey] = hostshares.ViewPrefix
 	return p
@@ -119,8 +122,23 @@ func boolShareCount(has bool) int {
 // supplies no authority. Ordinary installations with no views do not open
 // the ledger during early boot.
 func shareLineageObserver(ctx context.Context, r nativePeerFreshJournalRecord) func([]string) error {
+	return shareLineageObserverWithOpen(ctx, r, func() (*state.Store, error) {
+		return state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+	})
+}
+
+// Only the verified Forward witness selects an exact source or target schema.
+// Ordinary startup and Shares restoration retain their strict current-schema
+// reader; no schema discovery or fallback is authorized here.
+func forwardShareLineageObserver(ctx context.Context, r nativePeerFreshJournalRecord, version int) func([]string) error {
+	return shareLineageObserverWithOpen(ctx, r, func() (*state.Store, error) {
+		return state.OpenForwardNetworkAuditReadOnly(nativePeerRootInstalledDB, version)
+	})
+}
+
+func shareLineageObserverWithOpen(ctx context.Context, r nativePeerFreshJournalRecord, open func() (*state.Store, error)) func([]string) error {
 	return func(names []string) error {
-		db, err := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
+		db, err := open()
 		if err != nil {
 			return err
 		}

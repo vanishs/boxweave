@@ -48,7 +48,11 @@ func forwardMigrationSidecars(path string, uid int) error {
 }
 
 func applyForwardSchemaMigrationExisting(ctx context.Context, path string, uid int, step ForwardSchemaStep, sealed string, retained ...LocalOriginalSeal) error {
-	route, err := ForwardSchemaRoute(step.From, step.To)
+	return productionSchemaCatalog().applyExisting(ctx, path, uid, step, sealed, retained...)
+}
+
+func (c schemaMigrationCatalog) applyExisting(ctx context.Context, path string, uid int, step ForwardSchemaStep, sealed string, retained ...LocalOriginalSeal) error {
+	route, err := c.route(step.From, step.To)
 	if err != nil || len(route) != 1 || route[0] != step || !scopedPeerSHA(sealed) {
 		return ErrInvalid
 	}
@@ -87,7 +91,7 @@ func applyForwardSchemaMigrationExisting(ctx context.Context, path string, uid i
 	if err := tx.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&syncMode); err != nil || syncMode != 2 {
 		return ErrDiagnosticInvalid
 	}
-	if err := applyRegisteredMigrationTx(ctx, tx, step, sealed, retained...); err != nil {
+	if err := c.applyTx(ctx, tx, step, sealed, retained...); err != nil {
 		return err
 	}
 	if err := connector.verifyIdentity(); err != nil {

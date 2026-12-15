@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -109,15 +110,11 @@ func AcquireForwardCommand(command string) (func(), error) {
 		return nil, errForwardBusy
 	}
 	if CheckForwardFence() != nil {
-		r, e := readForwardReceipt()
-		if e != nil || r.Phase != "STARTING" && r.Phase != "COMPLETE" ||
-			command != "serve" && command != "native-scoped-lifecycle-serve" {
+		if command != "serve" && command != "native-scoped-lifecycle-serve" {
 			f.Close()
 			return nil, errForwardBusy
 		}
-		exe, _ := os.Readlink("/proc/self/exe")
-		h, e := sha("/proc/self/exe")
-		if exe != "/usr/local/bin/boxweave" || e != nil || h != r.Review.Target.SHA256 {
+		if _, e := readForwardStartingAdmission(); e != nil {
 			f.Close()
 			return nil, errForwardBusy
 		}
@@ -183,9 +180,48 @@ func AcquireForwardRequest() (func(), error) {
 	return func() { _ = f.Close() }, nil
 }
 
+// Defer retention whenever an admission fence exists. A malformed fence is
+// never permission to run normal startup recovery.
 func ForwardStarting() bool {
-	r, err := readForwardReceipt()
-	return err == nil && (r.Phase == "STARTING" || r.Phase == "COMPLETE")
+	return CheckForwardFence() != nil
+}
+
+// The exact target must not deserialize a future migration body in order
+// to start. Independently bind local scope, process bytes and target manifest.
+func readForwardStartingAdmission() (forwardAdmissionV1, error) {
+	var zero forwardAdmissionV1
+	if forwardLayoutOriginalPresent() {
+		return zero, errForwardBusy
+	}
+	e, err := readForwardAdmissionPath(forwardFencePath)
+	if err != nil {
+		return zero, err
+	}
+	h := e.Admission
+	host, err := migrationHostDigest()
+	if err != nil {
+		return zero, err
+	}
+	exe, err := os.Readlink("/proc/self/exe")
+	if err != nil || exe != "/usr/local/bin/boxweave" {
+		return zero, errForwardBusy
+	}
+	self, err := sha("/proc/self/exe")
+	if err != nil {
+		return zero, err
+	}
+	p := Plan{User: "boxweave", Version: "maintenance", Project: h.Project,
+		StateDir: hostlayout.V2StateDir, BinaryPath: "/usr/local/bin/boxweave",
+		UnitPath: "/etc/systemd/system/boxweave.service", Socket: "/var/lib/incus/unix.socket.user"}
+	uid, _, err := ServiceIdentity(p)
+	if err != nil || p.Project != fmt.Sprintf("user-%d", uid) {
+		return zero, errForwardBusy
+	}
+	manifest, _, err := diagnosticReadFile(manifestPath(p), uint32(uid), true, 65536)
+	if err != nil || !h.permitsStartup(host, p.Project, self, diagnosticHash(manifest), ForwardStateSchema, hostlayout.LayoutV2) {
+		return zero, errForwardBusy
+	}
+	return h, nil
 }
 
 // Even an exact target executable may only start the fixed installed service
@@ -194,9 +230,9 @@ func CheckForwardStartingServe(db, project, socket, listener string) error {
 	if CheckForwardFence() == nil {
 		return nil
 	}
-	r, err := readForwardReceipt()
-	if err != nil || !ForwardStarting() || db != hostlayout.V2Ledger ||
-		project != r.Review.Project || socket != "/var/lib/incus/unix.socket.user" ||
+	h, err := readForwardStartingAdmission()
+	if err != nil || db != hostlayout.V2Ledger ||
+		project != h.Project || socket != "/var/lib/incus/unix.socket.user" ||
 		listener != "127.0.0.1:18650" {
 		return errForwardBusy
 	}

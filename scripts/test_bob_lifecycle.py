@@ -136,10 +136,10 @@ class LifecycleTests(unittest.TestCase):
     def test_upgrade_exact_predecessor_and_target(self):
         installed = {"path":"/usr/local/bin/boxweave","sha256":"7"*64,"size":123}
         bound = {**self.bound,"action":"upgrade","installed":installed,"installed_commit":"8"*40}
-        native = {"schema":1,"baseline":"scoped-v2-schema10-endpoint-forward-v1","project":PROJECT,
+        native = {"schema":1,"baseline":"scoped-evolution-v1","project":PROJECT,
                   "review_sha256":REVIEW,"ready":True,"blockers":[],"transition":"FORWARD",
-                  "source":{"sha256":installed["sha256"],"build":{"commit":bound["installed_commit"],"forward_baseline":"scoped-v2-schema10-endpoint-forward-v1","state_schema":10}},
-                  "target":{"sha256":self.sha,"build":{"commit":COMMIT,"forward_baseline":"scoped-v2-schema10-endpoint-forward-v1","state_schema":10}}}
+                  "source":{"sha256":installed["sha256"],"build":{"commit":bound["installed_commit"],"forward_baseline":"scoped-evolution-v1","state_schema":10}},
+                  "target":{"sha256":self.sha,"build":{"commit":COMMIT,"forward_baseline":"scoped-evolution-v1","state_schema":10}}}
         def text(value):
             return ("operation=forward upgrade\nproject="+PROJECT+"\nbinary_sha256="+self.sha+
                     "\nhost_machine_id_sha256="+HOST+"\n"+json.dumps(value)+

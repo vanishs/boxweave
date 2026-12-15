@@ -136,7 +136,7 @@ func openProtectedReadOnly(path string) (*Store, error) {
 // for the forward coordinator. It preserves query-only and inode pinning.
 // No recovery or migration write authority follows from this handle.
 func OpenForwardNetworkAuditReadOnly(path string, version int) (*Store, error) {
-	if _, err := schemaDefinitionFor(version); err != nil {
+	if _, err := productionSchemaCatalog().definition(version); err != nil {
 		return nil, ErrDiagnosticInvalid
 	}
 	return openProtectedReadOnlyVersion(path, version)

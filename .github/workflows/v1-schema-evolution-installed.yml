@@ -61,3 +61,10 @@ jobs:
           set -euo pipefail
           sh scripts/schema_evolution_installed.sh | tee "$RUNNER_TEMP/schema-evolution.log"
           grep -Fxq "E3A_INSTALLED_SCHEMA_EVOLUTION=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "E3A_INSTALLED_SAME_SCHEMA_DOWNGRADE=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "E3A_INSTALLED_REVERSE_RESUME=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "P7_NATIVE_PROJECT_PAIR_PROBE=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "P7_INSTALLED_RECORD_ROUNDTRIP=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "P7_INSTALLED_NONREPRESENTABLE_REFUSAL=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "P7_INSTALLED_SCHEMA_REVERSE_RESUME=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"
+          grep -Fxq "P7_INSTALLED_CHANGED_SCHEMA_ROUNDTRIP=PASS $SCHEMA_SOURCE $SCHEMA_HEAD" "$RUNNER_TEMP/schema-evolution.log"

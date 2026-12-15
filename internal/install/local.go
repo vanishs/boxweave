@@ -243,6 +243,12 @@ func Status(p Plan) (Manifest, error) {
 // except for the explicitly reviewed fixed delivery-directory transition.
 // Manual serve stays local.
 func unit(p Plan) string {
+	return baselineControllerUnit(p)
+}
+
+// Freeze the new-lineage controller fragment. A future version with a
+// different fragment must explicitly describe both reviewed endpoints.
+func baselineControllerUnit(p Plan) string {
 	header := "[Unit]\nDescription=BoxWeave v1 local MCP controller\nAfter=network.target incus.service\n"
 	// Keep read/recovery available when the privileged helper refuses an effect.
 	header += "Wants=" + scopedLifecycleUnitName + "\nAfter=" + scopedLifecycleUnitName + "\n"

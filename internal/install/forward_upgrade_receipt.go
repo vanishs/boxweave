@@ -1,6 +1,7 @@
 package install
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -31,13 +32,19 @@ type ForwardUpgradeReceipt struct {
 }
 
 func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
+	// The only active production layout is V2. A future explicitly
+	// registered layout pair supplies its exact compiled target path.
+	return forwardTargetManifestAt(r, hostlayout.V2StateDir)
+}
+
+func forwardTargetManifestAt(r ForwardUpgradeReceipt, targetStateDir string) Manifest {
 	m := r.SourceManifest
+	m.StateDir = targetStateDir
 	m.Version = r.Review.Target.Build.Version
 	m.BuildCommit = r.Review.Target.Build.Commit
 	m.BinarySHA256 = r.Review.Target.SHA256
 	m.UnitSHA256 = targetDeliveryUnitSHA(r.Review)
 	if r.Review.LayoutUpgrade != nil {
-		m.StateDir = hostlayout.V2StateDir
 		m.UnitSHA256 = r.Review.LayoutUpgrade.TargetUnitSHA256
 	}
 	m.RestartRequired = false
@@ -72,7 +79,7 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 		!forwardReceiptPhaseValid(r.Phase, len(route) != 0 || r.Review.ProjectEvolution != nil) {
 		return errors.New("UPGRADE_RECEIPT_IDENTITY_UNVERIFIED")
 	}
-	if transition == "DOWNGRADE" && (r.Review.ProjectEvolution != nil || r.Review.DeliveryUnitSHA256 != "" || r.Phase == "STARTING") {
+	if transition == "DOWNGRADE" && (r.Review.ProjectEvolution != nil || r.Review.DeliveryUnitSHA256 != "") {
 		return errors.New("DOWNGRADE_INCOMPATIBLE_RECEIPT")
 	}
 	if r.Review.ProjectEvolution != nil && !r.Review.ProjectEvolution.valid() {
@@ -116,14 +123,7 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 
 func readForwardReceipt() (ForwardUpgradeReceipt, error) {
 	if forwardLayoutOriginalPresent() {
-		if _, err := os.Lstat(forwardFencePath); !errors.Is(err, os.ErrNotExist) {
-			return ForwardUpgradeReceipt{}, errForwardBusy
-		}
-		r, err := readForwardReceiptPath(hostlayout.V1ForwardFence)
-		if err != nil || r.Schema != forwardLayoutReceiptSchema {
-			return ForwardUpgradeReceipt{}, errors.New("UPGRADE_LAYOUT_ORIGINAL_UNVERIFIED")
-		}
-		return r, nil
+		return ForwardUpgradeReceipt{}, errors.New("UPGRADE_UNSUPPORTED_BASELINE: preserve original")
 	}
 	r, err := readForwardReceiptPath(forwardFencePath)
 	if err == nil && r.Schema == forwardLayoutReceiptSchema {
@@ -132,38 +132,109 @@ func readForwardReceipt() (ForwardUpgradeReceipt, error) {
 	return r, err
 }
 
-func readForwardReceiptPath(path string) (ForwardUpgradeReceipt, error) {
-	var r ForwardUpgradeReceipt
-	raw, st, err := diagnosticReadFile(path, 0, false, 65536)
+// The full receipt reader belongs to the exact coordinator. The target
+// startup path reads only the stable admission envelope.
+func forwardAdmissionForReceipt(r ForwardUpgradeReceipt, body []byte) (forwardAdmissionV1, error) {
+	manifest, err := forwardManifestBytes(forwardTargetManifest(r))
 	if err != nil {
-		return r, err
+		return forwardAdmissionV1{}, err
 	}
-	if st.Mode().Perm() != 0644 || json.Unmarshal(raw, &r) != nil {
+	h := forwardAdmissionV1{
+		Version: forwardAdmissionVersion, Lineage: r.Review.Baseline, Phase: r.Phase,
+		HostSHA256: r.Review.HostSHA256, Project: r.Review.Project, ReviewSHA256: r.Review.ReviewSHA256,
+		SourceSHA256: r.Review.Source.SHA256, TargetSHA256: r.Review.Target.SHA256,
+		CoordinatorSHA256:    forwardCoordinatorDigest(r.Review.Source, r.Review.Target),
+		TargetManifestSHA256: diagnosticHash(manifest), TargetSchema: r.Review.Target.Build.StateSchema,
+		TargetLayout: r.Review.Target.Build.FilesystemLayout, BodySHA256: diagnosticHash(body),
+	}
+	if !h.valid() {
+		return forwardAdmissionV1{}, errForwardAdmission
+	}
+	return h, nil
+}
+
+func encodeForwardReceiptWire(r ForwardUpgradeReceipt) ([]byte, error) {
+	if r.Schema == forwardLayoutReceiptSchema || r.Review.LayoutUpgrade != nil || r.LayoutMove != nil {
+		return nil, errors.New("UPGRADE_LAYOUT_RECEIPT_PATH_UNVERIFIED")
+	}
+	if err := validateForwardReceipt(r); err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
+	h, err := forwardAdmissionForReceipt(r, body)
+	if err != nil {
+		return nil, err
+	}
+	return encodeForwardAdmission(h, body)
+}
+
+func decodeForwardReceiptBody(e forwardAdmissionEnvelope) (ForwardUpgradeReceipt, error) {
+	var r ForwardUpgradeReceipt
+	if json.Unmarshal(e.Body, &r) != nil {
 		return r, errors.New("UPGRADE_UNTRUSTED_RECEIPT")
+	}
+	canonical, err := json.Marshal(r)
+	if err != nil || !bytes.Equal(canonical, e.Body) {
+		return r, errors.New("UPGRADE_UNTRUSTED_RECEIPT")
+	}
+	if r.Schema == forwardLayoutReceiptSchema || r.Review.LayoutUpgrade != nil || r.LayoutMove != nil {
+		return r, errors.New("UPGRADE_LAYOUT_RECEIPT_PATH_UNVERIFIED")
 	}
 	if len(r.Review.SchemaRoute) != 0 && !forwardSchemaCoordinatorIntegrated {
 		return r, errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
 	}
-	return r, validateForwardReceipt(r)
+	if err := validateForwardReceipt(r); err != nil {
+		return r, err
+	}
+	h, err := forwardAdmissionForReceipt(r, e.Body)
+	if err != nil || h != e.Admission {
+		return r, errForwardAdmission
+	}
+	return r, nil
 }
 
-// A root-owned, service-readable intent contains only digests and install
-// identity, not credentials. Sync file before publication and parent after.
+func readForwardAdmissionPath(path string) (forwardAdmissionEnvelope, error) {
+	if path != forwardFencePath && path != forwardDowngradeHandoffPath {
+		return forwardAdmissionEnvelope{}, errForwardAdmission
+	}
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return forwardAdmissionEnvelope{}, err
+	}
+	return readForwardAdmissionFile(path)
+}
+
+// Caller selected the fixed trusted path; this private seam also permits
+// source-only fixtures to exercise the actual owned-file decoder.
+func readForwardAdmissionFile(path string) (forwardAdmissionEnvelope, error) {
+	raw, st, err := diagnosticReadFile(path, 0, false, forwardAdmissionWireLimit)
+	if err != nil {
+		return forwardAdmissionEnvelope{}, err
+	}
+	if st.Mode().Perm() != 0644 {
+		return forwardAdmissionEnvelope{}, errForwardAdmission
+	}
+	return decodeForwardAdmission(raw)
+}
+
+func readForwardReceiptPath(path string) (ForwardUpgradeReceipt, error) {
+	e, err := readForwardAdmissionPath(path)
+	if err != nil {
+		return ForwardUpgradeReceipt{}, err
+	}
+	return decodeForwardReceiptBody(e)
+}
+
+// A single root-owned, service-readable atomic publication binds the
+// admission projection and original body. No credentials are included.
 func writeForwardReceipt(r ForwardUpgradeReceipt) error {
-	if r.Schema == forwardLayoutReceiptSchema || r.Review.LayoutUpgrade != nil || r.LayoutMove != nil {
-		return errors.New("UPGRADE_LAYOUT_RECEIPT_PATH_UNVERIFIED")
-	}
-	if len(r.Review.SchemaRoute) != 0 && !forwardSchemaCoordinatorIntegrated {
-		return errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
-	}
-	if err := validateForwardReceipt(r); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(r, "", "  ")
+	raw, err := encodeForwardReceiptWire(r)
 	if err != nil {
 		return err
 	}
-	return forwardAtomicWrite(forwardFencePath, append(raw, '\n'), 0644, 0, 0)
+	return forwardAtomicWrite(forwardFencePath, raw, 0644, 0, 0)
 }
 
 func forwardSyncParent(path string) error {

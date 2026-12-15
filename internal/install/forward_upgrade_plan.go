@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vanishs/boxweave/internal/hostlayout"
-	"github.com/vanishs/boxweave/internal/hostshares"
 	"os"
 	"path/filepath"
 
@@ -19,8 +18,9 @@ import (
 // Older RCs (even Schema 8) are not enrolled retrospectively.
 const legacyForwardBaseline = "scoped-v2-schema8-forward-v2"
 
-// Endpoint Forward establishes a fresh compatibility lineage.
-const ForwardBaseline = "scoped-v2-schema10-endpoint-forward-v1"
+// The evolution foundation establishes a new clean-install compatibility
+// lineage independent of the current SQLite schema or filesystem layout.
+const ForwardBaseline = "scoped-evolution-v1"
 const ForwardStateSchema = state.SchemaVersion
 
 type ForwardUpgradeIdentity struct {
@@ -59,50 +59,56 @@ type ForwardUpgradeReview struct {
 	NativeOperations *ForwardNativeOperationSummary `json:"native_operations,omitempty"`
 }
 
+// Software direction is independent of any schema/layout direction. The
+// higher software endpoint owns maintenance, including same-schema reverse.
+func forwardSoftwareDirection(from, to ForwardUpgradeIdentity) (string, error) {
+	old, err := semver.Parse(from.Build.Version)
+	if err != nil || old.Major != 1 {
+		return "", errors.New("UPGRADE_INVALID_SOURCE_VERSION")
+	}
+	next, err := semver.Parse(to.Build.Version)
+	if err != nil || next.Major != 1 {
+		return "", errors.New("UPGRADE_INVALID_TARGET_VERSION")
+	}
+	if from == to {
+		return "EXACT_NOOP", nil
+	}
+	if !next.GT(old) && !next.LT(old) {
+		return "", errors.New("UPGRADE_EQUAL_VERSION_DIFFERENT_BUILD")
+	}
+	if from.SHA256 == to.SHA256 {
+		return "", errors.New("UPGRADE_INCONSISTENT_BUILD_IDENTITY")
+	}
+	if next.LT(old) {
+		return "DOWNGRADE", nil
+	}
+	return "FORWARD", nil
+}
+
 func forwardUpgradeTransition(from, to ForwardUpgradeIdentity) (string, error) {
 	for _, v := range []ForwardUpgradeIdentity{from, to} {
 		if !forwardKnownSchemaLineage(v.Build) ||
 			!exactBuildCommit.MatchString(v.Build.Commit) || !validRetirementReviewSHA(v.SHA256) {
 			return "", errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 		}
+		if v.Build.FilesystemLayout != hostlayout.LayoutV2 {
+			return "", errors.New("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
+		}
 	}
 	if _, err := forwardSchemaRouteFor(from, to); err != nil {
 		return "", err
 	}
-	old, err := semver.Parse(from.Build.Version)
-	if err != nil {
-		return "", errors.New("UPGRADE_INVALID_SOURCE_VERSION")
+	return forwardSoftwareDirection(from, to)
+}
+
+func forwardDirectionApproved(transition string, reverse bool) error {
+	if transition == "DOWNGRADE" && !reverse {
+		return errors.New("UPGRADE_DOWNGRADE_EXPLICIT_REQUIRED")
 	}
-	next, err := semver.Parse(to.Build.Version)
-	if err != nil {
-		return "", errors.New("UPGRADE_INVALID_TARGET_VERSION")
+	if reverse && transition != "DOWNGRADE" {
+		return errors.New("DOWNGRADE_DIRECTION_REQUIRED")
 	}
-	// Schema direction is independent of semver direction. A published
-	// older reader has no reverse coordinator; only the explicit adapter
-	// can accept it, and the live source must own that coordinator.
-	if from.Build.StateSchema > to.Build.StateSchema {
-		if from.Build.StateSchema != 9 || !schemaDowngradeTarget(to) || old.Major != 1 ||
-			next.Major != 1 || len(next.Pre) != 0 || from.SHA256 == to.SHA256 {
-			return "", errors.New("DOWNGRADE_TARGET_COMPATIBILITY_UNVERIFIED")
-		}
-		return "DOWNGRADE", nil
-	}
-	if from.Build.StateSchema != to.Build.StateSchema && (old.Major != 1 || len(old.Pre) != 0) {
-		return "", errors.New("UPGRADE_UNSUPPORTED_SCHEMA_SOURCE_RELEASE")
-	}
-	if from == to {
-		return "EXACT_NOOP", nil
-	}
-	if next.LT(old) {
-		return "", errors.New("UPGRADE_DOWNGRADE_UNSUPPORTED")
-	}
-	if !next.GT(old) {
-		return "", errors.New("UPGRADE_EQUAL_VERSION_DIFFERENT_BUILD")
-	}
-	if from.SHA256 == to.SHA256 {
-		return "", errors.New("UPGRADE_INCONSISTENT_BUILD_IDENTITY")
-	}
-	return "FORWARD", nil
+	return nil
 }
 
 // Read the root-reviewed bytes and probe a private immutable temporary copy
@@ -210,8 +216,8 @@ func forwardReviewDigest(r ForwardUpgradeReview) string {
 // independently fence/verify every state writer and in-flight native effect.
 func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, error) {
 	var r ForwardUpgradeReview
-	if forwardLegacyInstallationPresent() {
-		return reviewForwardLayoutUpgrade(ctx, p)
+	if forwardLegacyInstallationPresent() || forwardLayoutOriginalPresent() {
+		return r, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	if os.Geteuid() != 0 || !fixedMaintenancePlan(p, filepath.Join(p.StateDir, "ledger.sqlite")) ||
 		state.SchemaVersion != ForwardStateSchema {
@@ -234,7 +240,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if err != nil {
 		return r, err
 	}
-	if (m.ForwardBaseline != legacyForwardBaseline && m.ForwardBaseline != ForwardBaseline) || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
+	if m.ForwardBaseline != ForwardBaseline || m.ScopedPeerMode != nativePeerFreshMode || m.RestartRequired {
 		return r, errors.New("UPGRADE_UNSUPPORTED_BASELINE: fresh compatible baseline required")
 	}
 	raw, _, err := diagnosticReadFile(p.BinaryPath, 0, false, 128<<20)
@@ -252,35 +258,27 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if source.FilesystemLayout != hostlayout.LayoutV2 || target.Build.FilesystemLayout != hostlayout.LayoutV2 {
 		return r, errors.New("UPGRADE_FILESYSTEM_LAYOUT_ROUTE_REQUIRED")
 	}
-	// Do not enroll a candidate before the current binary, ordinary
-	// readers and installer agree on its active schema/lineage.
-	if p.AllowSchemaDowngrade {
-		if source.StateSchema != ForwardStateSchema || !schemaDowngradeTarget(target) {
-			return r, errors.New("DOWNGRADE_TARGET_COMPATIBILITY_UNVERIFIED")
-		}
-		if _, e := os.Lstat(forwardDowngradeSourcePath); !errors.Is(e, os.ErrNotExist) {
-			return r, errors.New("DOWNGRADE_SOURCE_COORDINATOR_ORIGINAL_PRESENT")
-		}
-	} else if target.Build.StateSchema != ForwardStateSchema || target.Build.ForwardBaseline != ForwardBaseline {
-		return r, errors.New("UPGRADE_TARGET_SCHEMA_NOT_ACTIVE: explicit reviewed schema downgrade required")
-	}
 	from := ForwardUpgradeIdentity{Build: source, SHA256: m.BinarySHA256}
 	transition, err := forwardUpgradeTransition(from, target)
 	if err != nil {
 		return r, err
 	}
+	if err = forwardDirectionApproved(transition, p.AllowSchemaDowngrade); err != nil {
+		return r, err
+	}
+	if _, e := os.Lstat(forwardDowngradeSourcePath); !errors.Is(e, os.ErrNotExist) {
+		return r, errors.New("DOWNGRADE_SOURCE_COORDINATOR_ORIGINAL_PRESENT")
+	}
 	route, err := forwardSchemaRouteFor(from, target)
 	if err != nil {
 		return r, err
 	}
-	if len(route) != 0 {
-		if !forwardSchemaCoordinatorIntegrated {
-			return r, errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
-		}
-		self, e := sha("/proc/self/exe")
-		if e != nil || self != forwardCoordinatorDigest(from, target) {
-			return r, errors.New("UPGRADE_SCHEMA_EXACT_COORDINATOR_REQUIRED")
-		}
+	if len(route) != 0 && !forwardSchemaCoordinatorIntegrated {
+		return r, errors.New("UPGRADE_SCHEMA_COORDINATOR_NOT_INTEGRATED")
+	}
+	self, e := sha("/proc/self/exe")
+	if e != nil || self != forwardCoordinatorDigest(from, target) {
+		return r, errors.New("UPGRADE_EXACT_COORDINATOR_REQUIRED")
 	}
 	host, err := migrationHostDigest()
 	if err != nil {
@@ -326,11 +324,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if r.Transition != "EXACT_NOOP" {
 			r.PersistentBlockers, workErr = snapshot.ReviewForwardPersistentWork(ctx)
 		}
-		if r.Transition == "DOWNGRADE" {
-			if e := snapshot.CheckUnknownDowngradeCompatibility(ctx); e != nil {
-				r.Blockers = append(r.Blockers, e.Error())
-			}
-		}
+		// Representability of changed schema formats belongs to the
+		// registered edge. The historical Schema 9 -> 8 predicate is
+		// not a same-schema downgrade restriction.
 		closeErr := snapshot.Close()
 		if workErr != nil {
 			r.Blockers = append(r.Blockers, "UPGRADE_PERSISTENT_WORK_UNVERIFIED")
@@ -416,13 +412,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if _, err := forwardFiles(ctx, p); err != nil {
 			r.Blockers = append(r.Blockers, "UPGRADE_EXTERNAL_STATE_UNVERIFIED")
 		}
-		// Active Shares continuity is a Forward-only extension. Do not
-		// send an older target a native publication contract it cannot prove.
-		if r.Transition == "DOWNGRADE" {
-			if e := hostshares.ViewsEmpty(); e != nil {
-				r.Blockers = append(r.Blockers, e.Error())
-			}
-		}
+		// Unchanged active Shares are independently witnessed in both
+		// directions. A changed native policy still requires a reviewed
+		// representable route; do not withdraw views just for downgrade.
 		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {

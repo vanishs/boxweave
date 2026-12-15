@@ -43,9 +43,11 @@ func TestProductSchemaDowngradeRefusesUnknownHistory(t *testing.T) {
 			if e := snap.CheckUnknownDowngradeCompatibility(ctx); e == nil || !strings.Contains(e.Error(), "DOWNGRADE_UNKNOWN_HISTORY_NOT_REPRESENTABLE") {
 				t.Fatal(e)
 			}
-			route, e := ForwardSchemaRoute(9, 8)
+			route, e := historicalSchemaCatalog().route(9, 8)
 			mustUnknownTest(t, e)
-			if e := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, route[0], strings.Repeat("b", 64)) }); e == nil || !strings.Contains(e.Error(), "DOWNGRADE_UNKNOWN_HISTORY_NOT_REPRESENTABLE") {
+			if e := labelTx(t, s, func(tx *sql.Tx) error {
+				return historicalSchemaCatalog().applyTx(ctx, tx, route[0], strings.Repeat("b", 64))
+			}); e == nil || !strings.Contains(e.Error(), "DOWNGRADE_UNKNOWN_HISTORY_NOT_REPRESENTABLE") {
 				t.Fatal(e)
 			}
 			var v, n int

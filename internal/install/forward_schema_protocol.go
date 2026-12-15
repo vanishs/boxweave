@@ -13,18 +13,18 @@ import (
 const forwardSchemaCoordinatorIntegrated = true
 
 func forwardKnownSchemaLineage(b BuildIdentity) bool {
-	return b.StateSchema == ForwardStateSchema && b.ForwardBaseline == ForwardBaseline
+	if b.ForwardBaseline != ForwardBaseline {
+		return false
+	}
+	_, err := state.ForwardSchemaRoute(b.StateSchema, b.StateSchema)
+	return err == nil
 }
 
 func forwardManifestSchemaMatches(m Manifest, b BuildIdentity) bool {
 	if !forwardKnownSchemaLineage(b) || m.ForwardBaseline != b.ForwardBaseline {
 		return false
 	}
-	// Published v8 manifests did not have a state_schema member. Do not
-	// reinterpret absence for any future lineage.
-	if b.StateSchema == 8 {
-		return m.StateSchema == 0 || m.StateSchema == 8
-	}
+	// A missing schema is never evidence of an enrolled installation.
 	return m.StateSchema == b.StateSchema
 }
 
@@ -34,9 +34,6 @@ func forwardSchemaRouteFor(from, to ForwardUpgradeIdentity) ([]state.ForwardSche
 	}
 	if from.Build.StateSchema == to.Build.StateSchema {
 		return nil, nil
-	}
-	if from.Build.StateSchema > to.Build.StateSchema && !schemaDowngradeTarget(to) {
-		return nil, errors.New("DOWNGRADE_TARGET_COMPATIBILITY_UNVERIFIED")
 	}
 	route, err := state.ForwardSchemaRoute(from.Build.StateSchema, to.Build.StateSchema)
 	if err != nil || len(route) != 1 {

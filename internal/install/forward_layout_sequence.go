@@ -191,6 +191,21 @@ func tightenForwardLayoutHome(path string, original forwardLayoutMoveIdentity, o
 	if !forwardLayoutSequenceMode(1, original.Mode) {
 		return errors.New("LAYOUT_MOVE_HOME_AUTHORITY_UNVERIFIED")
 	}
+	return reconcileForwardLayoutDirectoryMode(path, original, 0700, owner)
+}
+
+// An explicitly reviewed mode change is its own replayable effect. Both
+// identities are identical except for mode. A new layout may use this
+// small primitive in either direction, without accepting arbitrary chmod,
+// recursive ownership changes, or a replacement inode. Only private
+// target modes are supported here.
+func reconcileForwardLayoutDirectoryMode(path string, original forwardLayoutMoveIdentity, targetMode uint16, owner uint32) error {
+	if original.Inode == 0 ||
+		(!forwardLayoutSequenceMode(1, original.Mode) && original.Mode != unix.S_IFDIR|0500) ||
+		(targetMode != 0700 && targetMode != 0500) ||
+		targetMode == 0500 && original.Mode != unix.S_IFDIR|0700 && original.Mode != unix.S_IFDIR|0500 {
+		return errors.New("LAYOUT_MOVE_MODE_UNVERIFIED")
+	}
 	parent, mount, err := forwardLayoutMoveParent(path, owner)
 	if err != nil {
 		return err
@@ -206,13 +221,13 @@ func tightenForwardLayoutHome(path string, original forwardLayoutMoveIdentity, o
 	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
 	target := original
-	target.Mode = unix.S_IFDIR | 0700
+	target.Mode = unix.S_IFDIR | targetMode
 	before, observedMount, err := forwardLayoutStat(fd, "", unix.AT_EMPTY_PATH)
 	if err != nil || observedMount != mount || before != original && before != target {
-		return errors.New("LAYOUT_MOVE_HOME_IDENTITY_CHANGED")
+		return errors.New("LAYOUT_MOVE_MODE_IDENTITY_CHANGED")
 	}
 	if before != target {
-		if err = f.Chmod(0700); err != nil {
+		if err = f.Chmod(os.FileMode(targetMode)); err != nil {
 			return err
 		}
 	}
@@ -221,7 +236,7 @@ func tightenForwardLayoutHome(path string, original forwardLayoutMoveIdentity, o
 	}
 	after, present, err := forwardLayoutMoveLeaf(parent, filepath.Base(path), mount)
 	if err != nil || !present || after != target {
-		return errors.New("LAYOUT_MOVE_HOME_POSTIMAGE_UNVERIFIED")
+		return errors.New("LAYOUT_MOVE_MODE_POSTIMAGE_UNVERIFIED")
 	}
 	return nil
 }
