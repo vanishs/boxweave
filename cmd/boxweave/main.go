@@ -138,7 +138,7 @@ func run() error {
 	sourceBinary := f.String("source-binary", "", "source executable at approved exact digest")
 	digest := f.String("expect-sha256", "", "locally reviewed binary sha256")
 	forwardReview := f.String("upgrade-review-sha256", "", "exact reviewed maintenance identity")
-	allowSchemaDowngrade := f.Bool("allow-schema-downgrade", false, "explicitly review a supported reverse schema transition using the installed source coordinator")
+	allowSchemaDowngrade := f.Bool("allow-schema-downgrade", false, "explicitly review a supported downgrade using the installed source coordinator")
 	protectionReview := f.String("protection-review-sha256", "", "exact reviewed controller protection restoration")
 	scopedFresh := f.Bool("scoped-peer-fresh", true, "assert fresh-only scoped Peer v2")
 	scopedReview := f.String("scoped-fresh-review-sha256", "", "exact local scoped fresh review digest")

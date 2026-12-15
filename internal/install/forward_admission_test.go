@@ -2,6 +2,7 @@ package install
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -86,5 +87,34 @@ func TestForwardAdmissionRejectsAmbiguousAndDamagedWire(t *testing.T) {
 		if _, err := encodeForwardAdmission(h, body); err == nil {
 			t.Fatal("accepted invalid body size")
 		}
+	}
+}
+
+func TestForwardReceiptWireBindsFullOriginal(t *testing.T) {
+	r := testForwardReceipt()
+	raw, err := encodeForwardReceiptWire(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := decodeForwardAdmission(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeForwardReceiptBody(e)
+	if err != nil || got.Review.ReviewSHA256 != r.Review.ReviewSHA256 {
+		t.Fatal(err)
+	}
+	// A correctly encoded but inconsistent header must not authorize the
+	// coordinator to reinterpret an original.
+	e.Admission.ReviewSHA256 = strings.Repeat("f", 64)
+	if _, err := decodeForwardReceiptBody(e); err == nil {
+		t.Fatal("mismatched header accepted")
+	}
+	old, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeForwardAdmission(old); err == nil {
+		t.Fatal("pre-baseline flat receipt accepted")
 	}
 }

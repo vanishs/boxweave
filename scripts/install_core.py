@@ -1,4 +1,5 @@
 import argparse
+import base64
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -678,15 +679,16 @@ def forward_build_schema(build):
     if not isinstance(build, dict):
         return None
     baseline, version = build.get("forward_baseline"), build.get("state_schema")
-    if type(baseline) is str and type(version) is int and (baseline, version) in FORWARD_SCHEMA_PAIRS:
+    # Schema numbers identify formats, not software versions. Go determines
+    # whether these endpoints and the proposed route are supported.
+    if baseline == CURRENT_FORWARD_BASELINE and type(version) is int and version > 0:
         return baseline, version
     return None
 
 
 def forward_manifest_schema(manifest):
-    baseline = manifest.get("forward_baseline")
-    version = manifest.get("state_schema", 8 if baseline == FORWARD_BASELINE else None)
-    return forward_build_schema({"forward_baseline": baseline, "state_schema": version})
+    return forward_build_schema({"forward_baseline": manifest.get("forward_baseline"),
+                                 "state_schema": manifest.get("state_schema")})
 
 
 def valid_downgrade_target(target):
@@ -711,46 +713,42 @@ def valid_layout_shares_default(value):
             and value["source_sha256"] != value["target_sha256"])
 
 
+def valid_forward_route_shape(route, source, target):
+    if not isinstance(route, list) or len(route) > 64:
+        return False
+    if source == target:
+        return route == []
+    if not route:
+        return False
+    current = source
+    direction = 1 if target > source else -1
+    for step in route:
+        if (not isinstance(step, dict)
+                or set(step) != {"from", "to", "id", "source_fingerprint", "target_fingerprint"}
+                or type(step["from"]) is not int or type(step["to"]) is not int
+                or step["from"] != current or step["to"] - current != direction
+                or not isinstance(step["id"], str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", step["id"])
+                or any(not isinstance(step[k], str) or not SHA_RE.fullmatch(step[k])
+                       for k in ("source_fingerprint", "target_fingerprint"))):
+            return False
+        current = step["to"]
+    return current == target
+
+
 def valid_forward_review_schema(review):
     try:
         source = forward_build_schema(review["source"]["build"])
         target = forward_build_schema(review["target"]["build"])
         route = review.get("schema_route", [])
-        if source is None or target is None or review.get("baseline") != source[0]:
+        if (source is None or target is None or review.get("baseline") != source[0]
+                or review.get("layout_upgrade") is not None
+                or not valid_forward_route_shape(route, source[1], target[1])):
+            return False
+        direction = review.get("transition")
+        if direction not in ("FORWARD", "DOWNGRADE", "EXACT_NOOP"):
             return False
         project = review.get("project_evolution")
-        if review.get("layout_upgrade") is not None:
-            layout = review["layout_upgrade"]
-            old = review["source"]
-            new = review["target"]
-            expected = {
-                "x86_64": "b000e39dd1e06520576c2ab0b78784fdccc4629c09bb4d7b7fa289b9a1e2a8c8",
-                "aarch64": "0853871dffd0889b96df146f1a5a1432b3df18467b2c543b91ae8ea29a1dc108",
-            }.get(platform.machine())
-            return (review.get("schema") == 3 and source == target == (HISTORICAL_SCHEMA9_FORWARD_BASELINE, 9)
-                    and project is None and route == [] and review.get("transition") == "FORWARD"
-                    and old.get("sha256") == expected and expected is not None
-                    and old["build"].get("version") == "1.6.0"
-                    and old["build"].get("commit") == "7c9efce62d0a153e3ed16b9da7690a15cb56316c"
-                    and old["build"].get("filesystem_layout", 0) == 0
-                    and new["build"].get("filesystem_layout") == 2
-                    and old["build"].get("artifact_host_delivery") is True
-                    and new["build"].get("artifact_host_delivery") is True
-                    and not old["build"].get("unknown_lab_enabled")
-                    and not new["build"].get("unknown_lab_enabled")
-                    and isinstance(layout, dict)
-                    and set(layout) in ({"legacy_review_sha256", "target_unit_sha256"},
-                                        {"legacy_review_sha256", "target_unit_sha256", "shares_default"})
-                    and all(SHA_RE.fullmatch(str(layout[k])) for k in ("legacy_review_sha256", "target_unit_sha256"))
-                    and ("shares_default" not in layout or valid_layout_shares_default(layout["shares_default"]))
-                    and review.get("pending_originals") == 0
-                    and not any(review.get(key) for key in ("delivery_unit_sha256", "retained_create_id",
-                        "retained_create_sha256", "retained_update_id", "retained_update_sha256",
-                        "retained_local", "persistent_blockers")))
-        down = source[1] > target[1]
-        direction = "DOWNGRADE" if down else "FORWARD"
-        if down and (not valid_downgrade_target(review["target"]) or project is not None
-                     or review.get("delivery_unit_sha256")):
+        if direction == "EXACT_NOOP" and (review["source"] != review["target"] or project is not None or route):
             return False
         if project is not None:
             if (not isinstance(project, dict)
@@ -764,7 +762,7 @@ def valid_forward_review_schema(review):
             if (not isinstance(local, list) or len(local) > 128
                     or type(review.get("pending_originals")) is not int
                     or review.get("pending_originals") != len(local)
-                    or review.get("transition") != direction
+                    or direction == "EXACT_NOOP"
                     or any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
                         "retained_update_id", "retained_update_sha256", "persistent_blockers"))):
                 return False
@@ -776,21 +774,12 @@ def valid_forward_review_schema(review):
                         or not isinstance(item["sha256"], str) or not SHA_RE.fullmatch(item["sha256"])):
                     return False
                 ids.append(item["id"])
-            if ids != sorted(set(ids)):
-                return False
-            return (review.get("schema") == (2 if project is not None or route else 1)
-                    and ((source == target and route == []) or (source[1] != target[1] and route and route == FORWARD_SCHEMA_ROUTES.get((source, target)))))
+            return ids == sorted(set(ids)) and review.get("schema") == (2 if project is not None or route else 1)
         if local != []:
             return False
-        if source == target and project is None:
-            return review.get("schema") == 1 and route == []
-        schema_change = (source[1] != target[1] and bool(route)
-                         and route == FORWARD_SCHEMA_ROUTES.get((source, target)))
-        native_change = (source == target
-                         and project is not None and route == [])
-        return ((schema_change or native_change)
-                and review.get("schema") == 2
-                and review.get("transition") == direction
+        if not route and project is None:
+            return review.get("schema") == 1
+        return (review.get("schema") == 2 and direction != "EXACT_NOOP"
                 and review.get("pending_originals") == 0
                 and not any(review.get(key) for key in ("retained_create_id", "retained_create_sha256",
                     "retained_update_id", "retained_update_sha256", "persistent_blockers")))
@@ -1004,7 +993,7 @@ def run_historical_preparation(args, candidate, common, review, sha, version, so
 
 def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided):
     down = getattr(args,"downgrade",False)
-    print("operation=" + ("reviewed schema downgrade" if down else "forward upgrade"))
+    print("operation=" + ("reviewed downgrade" if down else "forward upgrade"))
     print("host_machine_id_sha256=" + host_digest)
     print("project=" + args.project)
     print("binary_sha256=" + sha, flush=True)
@@ -1020,14 +1009,7 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
             common += ("-allow-schema-downgrade",)
             if root_binary_sha(coordinator) != manifest["binary_sha256"]:
                 raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
-        review = upgrade_command(coordinator, args, "upgrade-plan", *common, allow_preparation=not down)
-        if review.get("blockers") == [HISTORICAL_PREPARATION]:
-            verify_upgrade_review(review, args, manifest, sha, version, source, preparation=True)
-            if not guided or args.apply:
-                raise InstallError(HISTORICAL_PREPARATION + ": use --upgrade --interactive for separate "
-                                   "controller pause and Project review, or the documented offline preparation")
-            run_historical_preparation(args, candidate, common, review, sha, version, source, manifest, host_digest)
-            review = upgrade_command(candidate, args, "upgrade-plan", *common)
+        review = upgrade_command(coordinator, args, "upgrade-plan", *common)
         verify_upgrade_review(review, args, manifest, sha, version, source)
         reviewed = review["review_sha256"]
         print("upgrade_review_sha256=" + reviewed, flush=True)
@@ -1088,98 +1070,103 @@ def original_layout_upgrade(args, host_digest):
     upgrade_postflight(args, receipt, review)
 
 
+def decode_forward_admission(value):
+    # Stable v1 startup projection. The wrapper selects fixed trusted paths
+    # using this header; only the Go coordinator validates the opaque body.
+    try:
+        if set(value) != {"admission", "body"}:
+            raise ValueError("envelope shape")
+        h = value["admission"]
+        hashes = {"host_sha256", "review_sha256", "source_sha256", "target_sha256",
+                  "coordinator_sha256", "target_manifest_sha256", "body_sha256"}
+        if (not isinstance(h, dict) or set(h) != hashes | {"version", "lineage", "phase",
+                    "project", "target_schema", "target_layout"}
+                or type(h["version"]) is not int or h["version"] != 1
+                or h["lineage"] != CURRENT_FORWARD_BASELINE
+                or h["phase"] not in ("DRAINING", "SEALED", "MIGRATING", "ACTIVATING", "STARTING", "COMPLETE")
+                or not re.fullmatch(r"user-[1-9][0-9]{0,9}", h["project"])
+                or any(not isinstance(h[k], str) or not SHA_RE.fullmatch(h[k]) for k in hashes)
+                or h["source_sha256"] == h["target_sha256"]
+                or h["coordinator_sha256"] not in (h["source_sha256"], h["target_sha256"])
+                or any(type(h[k]) is not int or h[k] <= 0 for k in ("target_schema", "target_layout"))
+                or not isinstance(value["body"], str) or len(value["body"]) > 87384):
+            raise ValueError("header shape")
+        body = base64.b64decode(value["body"], validate=True)
+        if (not body or len(body) > 65536 or digest(body) != h["body_sha256"]
+                or base64.b64encode(body).decode("ascii") != value["body"]):
+            raise ValueError("body digest")
+        return h, body
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        raise InstallError("UPGRADE_ADMISSION_HEADER_UNVERIFIED") from exc
+
+
 def original_upgrade(args, host_digest):
     if path_present(Path(LAYOUT_V1_FORWARD_FENCE)):
         raise InstallError("UPGRADE_UNSUPPORTED_BASELINE: preserve original")
-    # No release lookup, restaging or candidate download in recovery mode.
+    # Status/resume never acquire a replacement release or rebase an original.
     installed_sha = root_binary_sha(INSTALLED_BINARY)
     print("host_machine_id_sha256=" + host_digest, flush=True)
-    # An older binary cannot validate new migration or retained-local receipts.
-    # Select the exact protected target before asking Go to validate/status it.
     observer = INSTALLED_BINARY
-    original = None
-    target_observer_required = False
-    down = False
-    receipt_path = FORWARD_RECEIPT
+    h = None
     handoff = not path_present(FORWARD_RECEIPT) and path_present(DOWNGRADE_COORDINATOR)
-    if handoff:
-        receipt_path = DOWNGRADE_HANDOFF
-        if not path_present(receipt_path):
-            raise InstallError("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
+    receipt_path = DOWNGRADE_HANDOFF if handoff else FORWARD_RECEIPT
+    if handoff and not path_present(receipt_path):
+        raise InstallError("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
     if path_present(receipt_path):
         original, _ = private_json(receipt_path, 0, mode=0o644)
-        review = original.get("review", {})
-        down = isinstance(review, dict) and review.get("transition") == "DOWNGRADE"
-        if handoff and (not down or original.get("phase") != "COMPLETE"
-                        or installed_sha != review.get("target", {}).get("sha256")
-                        or path_present(FORWARD_STAGED)):
+        h, _ = decode_forward_admission(original)
+        if (h["host_sha256"] != host_digest or h["project"] != args.project
+                or installed_sha not in (h["source_sha256"], h["target_sha256"])):
+            raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+        down = h["coordinator_sha256"] == h["source_sha256"]
+        if handoff and (not down or h["phase"] != "COMPLETE"
+                        or installed_sha != h["target_sha256"] or path_present(FORWARD_STAGED)):
             raise InstallError("DOWNGRADE_ORIGINAL_HANDOFF_UNVERIFIED")
-        target_observer_required = original.get("schema") == 3 or (
-            original.get("schema") == 2 and isinstance(review, dict)
-            and bool(review.get("retained_local")))
-        if target_observer_required:
-            if (not valid_forward_review_schema(review)
-                    or (original.get("schema") == 3 and not (review.get("schema_route") or review.get("project_evolution")))
-                    or (original.get("schema") == 2 and (review.get("schema_route") or review.get("project_evolution")))
-                    or review.get("project") != args.project
-                    or not SHA_RE.fullmatch(str(review.get("review_sha256", "")))
-                    or not SHA_RE.fullmatch(str(review.get("target", {}).get("sha256", "")))
-                    or installed_sha not in (review.get("source", {}).get("sha256"), review["target"]["sha256"])):
-                raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
-            target_sha = review["target"]["sha256"]
-            if down:
-                source_sha = review["source"]["sha256"]
-                if path_present(DOWNGRADE_COORDINATOR):
-                    if root_binary_sha(DOWNGRADE_COORDINATOR) != source_sha:
-                        raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
-                    observer = DOWNGRADE_COORDINATOR
-                elif original.get("phase") not in ("DRAINING", "SEALED") or installed_sha != source_sha:
-                    raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_MISSING")
-            elif path_present(FORWARD_STAGED):
-                if root_binary_sha(FORWARD_STAGED) != target_sha:
+        if down:
+            if path_present(DOWNGRADE_COORDINATOR):
+                if root_binary_sha(DOWNGRADE_COORDINATOR) != h["coordinator_sha256"]:
+                    raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
+                observer = DOWNGRADE_COORDINATOR
+            elif h["phase"] not in ("DRAINING", "SEALED") or installed_sha != h["coordinator_sha256"]:
+                raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_MISSING")
+        else:
+            if path_present(FORWARD_STAGED):
+                if root_binary_sha(FORWARD_STAGED) != h["coordinator_sha256"]:
                     raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
                 observer = FORWARD_STAGED
-            elif installed_sha != target_sha or original.get("phase") != "COMPLETE":
-                raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING: exact target coordinator required")
-        elif original.get("schema") != 2:
-            raise InstallError("UPGRADE_ORIGINAL_RECEIPT_UNSUPPORTED")
-    status = upgrade_command(observer, args, "upgrade-status")
-    if target_observer_required:
-        if (status.get("schema") != original.get("schema") or status.get("review") != original.get("review")
-                or status.get("phase") != original.get("phase")):
-            raise InstallError("UPGRADE_ORIGINAL_RECEIPT_CHANGED")
-    if args.upgrade_status:
-        if status.get("phase") == "IDLE" and (path_present(FORWARD_STAGED) or path_present(DOWNGRADE_COORDINATOR)):
-            raise InstallError("UPGRADE_ORPHAN_STAGE: preserve original candidate; local review required")
-        return
-    review = status.get("review", {})
-    reviewed = review.get("review_sha256")
-    if (status.get("phase") not in ("DRAINING", "SEALED", "MIGRATING", "ACTIVATING", "STARTING", "COMPLETE")
-            or review.get("project") != args.project
-            or reviewed != args.upgrade_review_sha256 or args.confirm_host_sha256 != host_digest
-            or current_host_digest() != host_digest):
-        raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
-    target_sha = review["target"]["sha256"]
-    if installed_sha not in (review["source"]["sha256"], target_sha):
-        raise InstallError("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
-    if down:
-        if path_present(FORWARD_STAGED):
-            if root_binary_sha(FORWARD_STAGED) != target_sha:
-                raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
-        elif status["phase"] != "COMPLETE":
-            raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING")
-        coordinator = observer
+            elif installed_sha != h["coordinator_sha256"] or h["phase"] != "COMPLETE":
+                raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING: exact original coordinator required")
     elif path_present(FORWARD_STAGED):
-        if root_binary_sha(FORWARD_STAGED) != target_sha:
+        raise InstallError("UPGRADE_ORPHAN_STAGE: preserve original candidate; local review required")
+    status = upgrade_command(observer, args, "upgrade-status")
+    review = status.get("review", {})
+    if h is not None:
+        target = review.get("target", {})
+        if (status.get("phase") != h["phase"] or review.get("review_sha256") != h["review_sha256"]
+                or review.get("project") != h["project"] or review.get("host_sha256") != h["host_sha256"]
+                or review.get("baseline") != h["lineage"]
+                or review.get("source", {}).get("sha256") != h["source_sha256"]
+                or target.get("sha256") != h["target_sha256"]
+                or target.get("build", {}).get("state_schema") != h["target_schema"]
+                or target.get("build", {}).get("filesystem_layout") != h["target_layout"]
+                or review.get("transition") != ("DOWNGRADE" if down else "FORWARD")):
+            raise InstallError("UPGRADE_ORIGINAL_RECEIPT_CHANGED")
+    elif status.get("phase") != "IDLE":
+        raise InstallError("UPGRADE_ORIGINAL_RECEIPT_CHANGED")
+    if args.upgrade_status:
+        return
+    if (h is None or review.get("review_sha256") != args.upgrade_review_sha256
+            or args.confirm_host_sha256 != host_digest or current_host_digest() != host_digest):
+        raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+    if path_present(FORWARD_STAGED):
+        # The observer's own digest was checked above. Independently bind
+        # the staged target for reverse transitions as well.
+        if root_binary_sha(FORWARD_STAGED) != h["target_sha256"]:
             raise InstallError("UPGRADE_ORIGINAL_STAGED_CANDIDATE_UNVERIFIED")
-        coordinator = FORWARD_STAGED
-    elif status["phase"] == "COMPLETE" and installed_sha == target_sha:
-        coordinator = INSTALLED_BINARY
-    else:
-        raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING: use the exact original CLI recovery "
-                           "procedure in DOCTOR_RECOVER.md; never substitute a different target")
-    receipt = upgrade_command(coordinator, args, "upgrade-resume",
-                              "-upgrade-review-sha256", reviewed, "-approve-local")
+    elif h["phase"] != "COMPLETE":
+        raise InstallError("UPGRADE_ORIGINAL_CANDIDATE_MISSING")
+    receipt = upgrade_command(observer, args, "upgrade-resume",
+                              "-upgrade-review-sha256", h["review_sha256"], "-approve-local")
     upgrade_postflight(args, receipt, review)
 
 
@@ -1199,7 +1186,7 @@ def main():
     parser.add_argument("--scoped-fresh-review-sha256", help="exact root-local native-scoped-fresh-plan review digest for --apply")
     intent = parser.add_mutually_exclusive_group()
     intent.add_argument("--upgrade", action="store_true", help="require an eligible existing installation")
-    intent.add_argument("--downgrade", action="store_true", help="explicit supported reverse schema review; requires exact target")
+    intent.add_argument("--downgrade", action="store_true", help="explicit supported downgrade review; requires exact target")
     intent.add_argument("--fresh", action="store_true", help="require a clean host; never upgrade")
     parser.add_argument("--upgrade-review-sha256", help="exact reviewed upgrade digest for --apply or --upgrade-resume")
     parser.add_argument("--project", help="pre-provisioned restricted native Incus Project")

@@ -491,7 +491,7 @@ sudo sh install.sh --upgrade --plan --version "$RELEASE"
 sudo sh install.sh --upgrade --interactive --version "$RELEASE"
 ```
 
-The plan is read-only with temporary verified candidate acquisition. The wrapper prints the source/target, review digest, blockers and Project. Review them before entering the displayed terminal confirmation; no approval is inferred. An eligible exact same build is a verified no-op. A downgrade, equal-version different build, unknown lineage, incomplete original or conflicting flags refuse.
+The plan is read-only with temporary verified candidate acquisition. The wrapper prints the source/target, review digest, blockers and Project. Review them before entering the displayed terminal confirmation; no approval is inferred. An eligible exact same build is a verified no-op. A downgrade without explicit `--downgrade`, equal-version different build, unknown lineage, incomplete original or conflicting flags refuses. The new development coordinator admits reviewed same-schema downgrades with an exact target and explicit intent; the newer source remains the transaction coordinator until completion. Changed-schema, project and delivery-unit downgrade routes require separate compatibility proof. This is development behavior, not a published-release compatibility claim.
 
 For automation without a trusted interactive terminal, preserve the exact host and upgrade review digests printed by the plan:
 

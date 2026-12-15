@@ -11,7 +11,7 @@ import (
 )
 
 func forwardTestIdentity(v, hash string) ForwardUpgradeIdentity {
-	return ForwardUpgradeIdentity{Build: BuildIdentity{Version: v, Commit: strings.Repeat("a", 40),
+	return ForwardUpgradeIdentity{Build: BuildIdentity{FilesystemLayout: 2, Version: v, Commit: strings.Repeat("a", 40),
 		ForwardBaseline: ForwardBaseline, StateSchema: ForwardStateSchema}, SHA256: strings.Repeat(hash, 64)}
 }
 
@@ -22,8 +22,8 @@ func TestForwardUpgradeTransition(t *testing.T) {
 		{"1.1.1-dev.p5", "1.4.0-rc.3", "FORWARD"},
 		{"1.0.0-rc.10", "1.0.0", "FORWARD"},
 		{"1.0.0", "1.0.1", "FORWARD"},
-		{"1.0.0", "1.0.0-rc.10", "UPGRADE_DOWNGRADE_UNSUPPORTED"},
-		{"1.0.0-rc.10", "1.0.0-rc.9", "UPGRADE_DOWNGRADE_UNSUPPORTED"},
+		{"1.0.0", "1.0.0-rc.10", "DOWNGRADE"},
+		{"1.0.0-rc.10", "1.0.0-rc.9", "DOWNGRADE"},
 		{"1.0.0+one", "1.0.0+two", "UPGRADE_EQUAL_VERSION_DIFFERENT_BUILD"},
 		{"1.0.0", "1.0.0", "UPGRADE_EQUAL_VERSION_DIFFERENT_BUILD"},
 		{"01.0.0", "1.0.1", "UPGRADE_INVALID_SOURCE_VERSION"},
@@ -228,5 +228,23 @@ func TestForwardRetainedCreateAbsenceClassification(t *testing.T) {
 				t.Fatal(got, tc.want)
 			}
 		})
+	}
+}
+
+func TestForwardCoordinatorFollowsSoftwareDirection(t *testing.T) {
+	a, b := forwardTestIdentity("1.8.0-rc.1", "a"), forwardTestIdentity("1.8.0-rc.2", "b")
+	if forwardCoordinatorDigest(a, b) != b.SHA256 || forwardCoordinatorDigest(b, a) != b.SHA256 {
+		t.Fatal("wrong coordinator")
+	}
+	// Software and schema direction are independent, even before P2
+	// registers an actual changed-schema production route.
+	b.Build.StateSchema = 9
+	if forwardCoordinatorDigest(a, b) != b.SHA256 || forwardCoordinatorDigest(b, a) != b.SHA256 {
+		t.Fatal("schema ordering changed coordinator")
+	}
+	if forwardDirectionApproved("DOWNGRADE", false) == nil ||
+		forwardDirectionApproved("FORWARD", true) == nil || forwardDirectionApproved("EXACT_NOOP", true) == nil ||
+		forwardDirectionApproved("DOWNGRADE", true) != nil || forwardDirectionApproved("FORWARD", false) != nil {
+		t.Fatal("reverse approval not bound to direction")
 	}
 }

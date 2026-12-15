@@ -20,6 +20,7 @@ import threading
 import time
 
 from mcp_testkit import LoopbackMCP, token_receipt_id
+from install_core import decode_forward_admission
 from n2_installed_lifecycle import op, pid, token
 from pr188_scoped_roundtrip import BIN, FORWARD, HTTP, guest, http_status
 from pr178_n2_scoped_lifecycle import binding
@@ -33,8 +34,8 @@ def run(*args):
     return subprocess.check_output(args, text=True, timeout=320).strip()
 
 
-def cli(command, project, *args, success=True):
-    p = subprocess.run([BIN, command, "-project", project, *args], text=True,
+def cli(command, project, *args, success=True, binary=BIN):
+    p = subprocess.run([str(binary), command, "-project", project, *args], text=True,
                        capture_output=True, timeout=320)
     if success:
         assert p.returncode == 0, (command, p.stderr, p.stdout)
@@ -180,7 +181,7 @@ def main(project, source, first, candidate, target_sha):
         controller_pid = pid("boxweave.service")
         helper_pid = pid("boxweave-scoped-lifecycle.service")
         guard = run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic")
-        reviewed = cli("upgrade-plan", project, "-source-binary", str(new), "-expect-sha256", target_sha)
+        reviewed = cli("upgrade-plan", project, "-source-binary", str(new), "-expect-sha256", target_sha, binary=new)
         assert reviewed["ready"] and reviewed["transition"] == "FORWARD", reviewed
         assert reviewed["owned_boxes"] == 3 and reviewed["pending_originals"] == 0
         review = reviewed["review_sha256"]
@@ -196,17 +197,17 @@ def main(project, source, first, candidate, target_sha):
         noop = cli("upgrade-plan", project, "-source-binary", str(old), "-expect-sha256", first)
         assert noop["transition"] == "EXACT_NOOP" and noop["ready"]
         assert "UPGRADE_CANDIDATE_DIGEST" in cli("upgrade-plan", project, "-source-binary", str(new),
-                                                 "-expect-sha256", first, success=False)
+                                                 "-expect-sha256", first, success=False, binary=new)
         stale = "0"*64
         assert "UPGRADE_REVIEW_CHANGED_OR_BLOCKED" in cli("upgrade-apply", project,
             "-source-binary", str(new), "-expect-sha256", target_sha, "-upgrade-review-sha256", stale,
-            "-approve-local", success=False)
+            "-approve-local", success=False, binary=new)
         assert not FENCE.exists() and not STAGED.exists()
         plan_args = ["-source-binary", str(new), "-expect-sha256", target_sha]
         apply_args = [*plan_args, "-upgrade-review-sha256", review, "-approve-local"]
         resume = ["-upgrade-review-sha256", review, "-approve-local"]
         with held_native_shell(project, "scoped-retirement-live") as (shell_alive, native_id):
-            blocked = subprocess.run([BIN, "upgrade-plan", "-project", project, *plan_args],
+            blocked = subprocess.run([str(new), "upgrade-plan", "-project", project, *plan_args],
                                      capture_output=True, text=True, timeout=320)
             assert blocked.returncode != 0, blocked.stdout
             observation = json.loads(blocked.stdout)
@@ -223,7 +224,7 @@ def main(project, source, first, candidate, target_sha):
                 assert entry["status_code"] == 103 and isinstance(entry["may_cancel"], bool)
                 assert set(entry) == {"native_operation_id", "class", "status_code", "may_cancel"}
             print("PR255_NATIVE_OPERATION_SUMMARY=PASS", summary["scope_verified_count"], flush=True)
-            refusal = cli("upgrade-apply", project, *apply_args, success=False)
+            refusal = cli("upgrade-apply", project, *apply_args, success=False, binary=new)
             assert "UPGRADE_NATIVE_OPERATIONS_ACTIVE: count=1" in refusal, refusal
             assert not FENCE.exists() and not STAGED.exists() and shell_alive()
             assert pid("boxweave.service") == controller_pid and pid("incus.service") == incus_pid
@@ -234,7 +235,7 @@ def main(project, source, first, candidate, target_sha):
         # fenced witness. POSIX locks conflict with the coordinator's OFD lock.
         with GATE.open("rb") as lock:
             fcntl.lockf(lock, fcntl.LOCK_SH, 1, 0, os.SEEK_SET)
-            p = subprocess.Popen([BIN, "upgrade-apply", "-project", project, *apply_args],
+            p = subprocess.Popen([str(new), "upgrade-apply", "-project", project, *apply_args],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:
                 deadline = time.monotonic() + 20
@@ -276,7 +277,7 @@ def main(project, source, first, candidate, target_sha):
             # preactivation interruption. Never fake a receipt or native effect.
             with GATE.open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_SH)
-                p = subprocess.Popen([BIN, "upgrade-resume", "-project", project, *resume], stdout=subprocess.PIPE,
+                p = subprocess.Popen([str(STAGED), "upgrade-resume", "-project", project, *resume], stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True)
                 try:
                     deadline = time.monotonic() + 100
@@ -305,7 +306,7 @@ def main(project, source, first, candidate, target_sha):
                 print("P2_FORWARD_PREACTIVATION_INTERRUPTION=PASS", flush=True)
             # Cut the same original again, this time after the exact target
             # binary and manifest have been activated, before final admission.
-            p = subprocess.Popen([BIN, "upgrade-resume", "-project", project, *resume],
+            p = subprocess.Popen([str(STAGED), "upgrade-resume", "-project", project, *resume],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             try:
                 deadline = time.monotonic() + 100
@@ -313,7 +314,7 @@ def main(project, source, first, candidate, target_sha):
                     if p.poll() is not None:
                         raise AssertionError(("forward resume exited before STARTING cut", p.communicate()))
                     try:
-                        checkpoint = json.loads(FENCE.read_text())
+                        checkpoint = json.loads(decode_forward_admission(json.loads(FENCE.read_text()))[1])
                     except FileNotFoundError:
                         time.sleep(0.005)
                         continue
@@ -356,7 +357,7 @@ def main(project, source, first, candidate, target_sha):
             assert pid("incus.service") == incus_pid and exact_native(project, ids) == native
             assert run("systemctl", "show", "boxweave-scoped-guard.service", "-p", "ActiveEnterTimestampMonotonic") == guard
             print("P2_FORWARD_FORWARD_RESUME=PASS", flush=True)
-            assert "UPGRADE_DOWNGRADE_UNSUPPORTED" in cli("upgrade-plan", project, "-source-binary", str(old),
+            assert "UPGRADE_DOWNGRADE_EXPLICIT_REQUIRED" in cli("upgrade-plan", project, "-source-binary", str(old),
                                                             "-expect-sha256", first, success=False)
             assert not FENCE.exists()
             print("P2_FORWARD_VERSION_NEGATIVE=PASS", flush=True)

@@ -75,8 +75,7 @@ func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 		return errors.New("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
 	}
 	self, err := sha("/proc/self/exe")
-	if err != nil || self != r.Review.Source.SHA256 && self != r.Review.Target.SHA256 ||
-		(len(r.Review.SchemaRoute) != 0 || r.Review.ProjectEvolution != nil || r.Review.RetainedCreateID != "" || r.Review.RetainedUpdateID != "" || len(r.Review.RetainedLocal) != 0 || r.Review.DeliveryUnitSHA256 != "") && self != forwardCoordinatorDigest(r.Review.Source, r.Review.Target) {
+	if err != nil || self != forwardCoordinatorDigest(r.Review.Source, r.Review.Target) {
 		return errors.New("UPGRADE_INVOKING_EXECUTABLE_NOT_ORIGINAL")
 	}
 	return nil
@@ -274,12 +273,11 @@ func forwardRelease(r ForwardUpgradeReceipt) error {
 	if err := forwardRemoveStage(r); err != nil {
 		return err
 	}
-	// A reverse COMPLETE receipt has a distinct atomic handoff. This
-	// release path is used for reverse cancellation only, with the
-	// original source still independently verified and installed.
+	// Reverse completion uses an atomic postflight cleanup handoff.
+	// This path is for forward completion or preactivation cancellation.
 	if r.Review.Transition == "DOWNGRADE" {
 		if !forwardCancellationAllowed(r) {
-			return errors.New("DOWNGRADE_COLD_HANDOFF_REQUIRED")
+			return errors.New("DOWNGRADE_COMPLETE_HANDOFF_REQUIRED")
 		}
 		if err := removeForwardDowngradeSource(r); err != nil {
 			return err
@@ -342,10 +340,8 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if e != nil {
 			return zero, e
 		}
-		if r.Review.Transition == "DOWNGRADE" {
-			if e = clearPriorForwardDowngradeHandoff(); e != nil {
-				return zero, e
-			}
+		if e = clearPriorForwardDowngradeHandoff(r.Review.Project); e != nil {
+			return zero, e
 		}
 		if e = beginForwardStage(r, candidate, present, writeForwardReceipt, publishForwardStage); e != nil {
 			return r, fmt.Errorf("UPGRADE_STAGE_ORIGINAL_REVIEW: %w; inspect upgrade-status before any retry", e)
@@ -360,7 +356,7 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if command != "upgrade-resume" || p.SourceBinary != "" || p.ExpectedDigest != "" {
 			return r, errors.New("DOWNGRADE_EXACT_HANDOFF_RESUME_REQUIRED")
 		}
-		if err := finishForwardDowngradeStartup(ctx, p, r); err != nil {
+		if err := finishForwardDowngradeCleanup(ctx, p, r); err != nil {
 			return r, fmt.Errorf("DOWNGRADE_TARGET_STARTUP_PENDING: %w; preserve exact handoff and resume", err)
 		}
 		return r, nil
@@ -422,21 +418,6 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	// Within this invocation, retain the strict same-epoch witness through
 	// activation and postflight; never rebase the original receipt.
 	var attempt *ForwardNativeWitness
-	if r.Review.Transition == "DOWNGRADE" && r.Phase == "COMPLETE" {
-		// Interrupted after cold handoff receipt, before fence release.
-		gate, err := openForwardGate(true)
-		if err != nil {
-			return err
-		}
-		defer gate.Close()
-		if err = forwardWaitLock(ctx, func() error { return forwardRequestLock(gate, true) }); err != nil {
-			return err
-		}
-		if err = forwardWaitLock(ctx, func() error { return unix.Flock(int(gate.Fd()), unix.LOCK_EX|unix.LOCK_NB) }); err != nil {
-			return err
-		}
-		return finishForwardDowngrade(ctx, p, r, gate, nil)
-	}
 	if r.Phase == "DRAINING" || r.Phase == "SEALED" || r.Phase == "MIGRATING" || r.Phase == "ACTIVATING" {
 		f, err := openForwardGate(true)
 		if err != nil {
@@ -572,9 +553,6 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		if _, err = Status(p); err != nil {
 			return err
 		}
-		if r.Review.Transition == "DOWNGRADE" {
-			return finishForwardDowngrade(ctx, p, r, f, attempt)
-		}
 		r.Phase = "STARTING"
 		if err = writeForwardReceipt(*r); err != nil {
 			return err
@@ -643,6 +621,14 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	r.Phase, r.NativeAfter = "COMPLETE", &n
 	if err = writeForwardReceipt(*r); err != nil {
 		return err
+	}
+	if r.Review.Transition == "DOWNGRADE" {
+		// Both directions have passed the same fenced STARTING
+		// postflight. Preserve the exact newer executable across cleanup.
+		if err = releaseForwardDowngradeHandoff(*r); err != nil {
+			return err
+		}
+		return finishForwardDowngradeCleanup(ctx, p, *r)
 	}
 	if err = forwardRelease(*r); err != nil {
 		return err
