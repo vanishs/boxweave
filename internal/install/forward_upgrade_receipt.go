@@ -203,6 +203,12 @@ func readForwardAdmissionPath(path string) (forwardAdmissionEnvelope, error) {
 	if err := hostlayout.RequireV2Root(); err != nil {
 		return forwardAdmissionEnvelope{}, err
 	}
+	return readForwardAdmissionFile(path)
+}
+
+// Caller selected the fixed trusted path; this private seam also permits
+// source-only fixtures to exercise the actual owned-file decoder.
+func readForwardAdmissionFile(path string) (forwardAdmissionEnvelope, error) {
 	raw, st, err := diagnosticReadFile(path, 0, false, forwardAdmissionWireLimit)
 	if err != nil {
 		return forwardAdmissionEnvelope{}, err

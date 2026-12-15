@@ -1,6 +1,7 @@
 package hostshares
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -119,16 +120,38 @@ func readChildJournal(dir int, name, uuid string) (childJournal, error) {
 	if len(raw) > childJournalLimit {
 		return record, errors.New("SHARES_JOURNAL_LIMIT")
 	}
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.DisallowUnknownFields()
-	if err = dec.Decode(&record); err != nil {
+	// The v1 writer emits these exact bytes, without a newline. Do not
+	// silently merge duplicate mount identities or ignore new semantics.
+	if json.Unmarshal(raw, &record) != nil || !record.valid(uuid) {
 		return record, errors.New("SHARES_JOURNAL_INVALID")
 	}
-	var extra any
-	if err = dec.Decode(&extra); !errors.Is(err, io.EOF) || !record.valid(uuid) {
+	canonical, err := json.Marshal(record)
+	if err != nil || !bytes.Equal(raw, canonical) {
 		return record, errors.New("SHARES_JOURNAL_INVALID")
 	}
 	return record, nil
+}
+
+// checkChildJournalFormat is read-only under the existing Shares root flock.
+// A generation without a journal is valid; a present record, even from an
+// earlier boot, must be recognizable before Forward hands off the controller.
+func (v View) checkChildJournalFormat(root int) error {
+	dir, err := openDirectory(root, "records", false)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unix.Close(dir)
+	if err = modeCheck(dir, 0700); err != nil {
+		return err
+	}
+	_, err = readChildJournal(dir, v.uuid+".json", v.uuid)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	return err
 }
 
 // Caller holds the Shares root flock and has already verified the actual

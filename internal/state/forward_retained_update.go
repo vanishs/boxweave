@@ -19,7 +19,7 @@ var forwardGPUID = regexp.MustCompile("^[0-9a-f]{4}$")
 func forwardRetainableUpdateIntent(raw []byte, uuid string) bool {
 	var top, changes map[string]json.RawMessage
 	var id string
-	if json.Unmarshal(raw, &top) != nil || len(top) != 2 || uuid == "" ||
+	if !uniqueLocalIntentJSON(raw) || json.Unmarshal(raw, &top) != nil || len(top) != 2 || uuid == "" ||
 		json.Unmarshal(top["box_id"], &id) != nil || id != uuid ||
 		json.Unmarshal(top["changes"], &changes) != nil {
 		return false

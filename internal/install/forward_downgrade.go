@@ -85,11 +85,29 @@ func readForwardCoordinatorReceipt() (ForwardUpgradeReceipt, bool, error) {
 	return r, true, nil
 }
 
-func clearPriorForwardDowngradeHandoff(project string) error {
-	if _, err := os.Lstat(forwardDowngradeSourcePath); !errors.Is(err, os.ErrNotExist) {
+func clearPriorForwardDowngradeHandoff(review ForwardUpgradeReview) error {
+	if err := hostlayout.RequireV2Root(); err != nil {
+		return err
+	}
+	host, err := migrationHostDigest()
+	if err != nil || host != review.HostSHA256 {
+		return errors.New("DOWNGRADE_HANDOFF_RECEIPT_UNVERIFIED")
+	}
+	return clearCompletedForwardHandoffAt(forwardFencePath, forwardDowngradeSourcePath, forwardDowngradeHandoffPath, host, review)
+}
+
+// Caller holds the root maintenance lock and has revalidated the next
+// original's source binary and manifest. A complete historical handoff can
+// be retired without decoding a possibly newer body, but only when its
+// exact target is that reviewed source and no active original remains.
+func clearCompletedForwardHandoffAt(fence, retained, handoff, host string, review ForwardUpgradeReview) error {
+	if _, err := os.Lstat(fence); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("DOWNGRADE_ACTIVE_ORIGINAL_PRESENT")
+	}
+	if _, err := os.Lstat(retained); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("DOWNGRADE_SOURCE_COORDINATOR_ORIGINAL_PRESENT")
 	}
-	e, err := readForwardAdmissionPath(forwardDowngradeHandoffPath)
+	e, err := readForwardAdmissionFile(handoff)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -97,16 +115,14 @@ func clearPriorForwardDowngradeHandoff(project string) error {
 		return err
 	}
 	h := e.Admission
-	host, err := migrationHostDigest()
-	if err != nil || h.HostSHA256 != host || h.Project != project || h.Phase != "COMPLETE" ||
-		h.CoordinatorSHA256 != h.SourceSHA256 {
+	if h.Phase != "COMPLETE" || h.CoordinatorSHA256 != h.SourceSHA256 ||
+		!h.permitsStartup(host, review.Project, review.Source.SHA256, review.ManifestSHA, review.Source.Build.StateSchema, review.Source.Build.FilesystemLayout) {
 		return errors.New("DOWNGRADE_HANDOFF_RECEIPT_UNVERIFIED")
 	}
-	// The old installed target need not parse the newer historical body.
-	if err := os.Remove(forwardDowngradeHandoffPath); err != nil {
+	if err := os.Remove(handoff); err != nil {
 		return err
 	}
-	return forwardSyncParent(forwardDowngradeHandoffPath)
+	return forwardSyncParent(handoff)
 }
 
 // Compare the persisted representation, including omitted empty fields.

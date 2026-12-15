@@ -1,7 +1,9 @@
 package native
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
@@ -36,6 +38,38 @@ type InstanceOptions struct {
 	InterceptSetxattr    *bool   `json:"security.syscalls.intercept.setxattr,omitempty" jsonschema:"Opt-in interception of selected setxattr operations; requires host and restricted Project approval."`
 	InterceptBPF         *bool   `json:"security.syscalls.intercept.bpf,omitempty" jsonschema:"Opt-in BPF syscall interception. Introduces host attack surface and requires explicit restricted Project permission."`
 	InterceptBPFDevices  *bool   `json:"security.syscalls.intercept.bpf.devices,omitempty" jsonschema:"Device-cgroup BPF interception requires security.syscalls.intercept.bpf=true plus host/Project permission."`
+}
+
+// DecodeRecordedInstanceOptionsV1 reads the frozen new-baseline Create
+// option vocabulary, not a public request. A newer option requires an
+// explicit compatible representation or a new reviewed record contract.
+// Unknown fields, duplicate members, nulls and alternative encodings are
+// not equivalent to the original canonical pointer-valued intent.
+func DecodeRecordedInstanceOptionsV1(raw []byte) (InstanceOptions, error) {
+	var zero, options InstanceOptions
+	if len(raw) == 0 || len(raw) > 4096 || raw[0] != '{' || json.Unmarshal(raw, &options) != nil {
+		return zero, ErrNativeUnsupported
+	}
+	canonical, err := json.Marshal(options)
+	if err != nil || !bytes.Equal(raw, canonical) || options.ValidateTuning() != nil {
+		return zero, ErrNativeUnsupported
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return zero, ErrNativeUnsupported
+	}
+	for key := range fields {
+		switch key {
+		case "limits.cpu.allowance_percent", "limits.cpu.priority", "limits.processes", "limits.memory.enforce", "limits.memory.swap",
+			"boot.autostart.delay", "boot.stop.priority", "boot.host_shutdown_timeout", "boot.autostart.priority",
+			"lxc.apparmor.profile", "security.privileged", "security.idmap.isolated", "security.idmap.size", "security.idmap.base",
+			"security.protection.delete", "boot.autostart", "security.guestapi", "lxc.apparmor.allow_nesting",
+			"security.syscalls.intercept.mknod", "security.syscalls.intercept.setxattr", "security.syscalls.intercept.bpf", "security.syscalls.intercept.bpf.devices":
+		default:
+			return zero, ErrNativeUnsupported
+		}
+	}
+	return options, nil
 }
 
 // ForCreate materializes BoxWeave-owned defaults only for a NEW instance.

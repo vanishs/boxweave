@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 	"golang.org/x/sys/unix"
 
@@ -186,6 +187,9 @@ func forwardReadAbsentCreate(ctx context.Context, p Plan, id string) (string, st
 	orig, err := db.ReadRootDiscardCreate(ctx, r.Project, r.Bridge, id, "")
 	if err != nil {
 		return "", "", errors.New("UPGRADE_RETAINED_CREATE_LEDGER_UNVERIFIED")
+	}
+	if _, err = native.DecodeRecordedInstanceOptionsV1(orig.Original.Intent.Options); err != nil {
+		return "", "", errors.New("UPGRADE_RETAINED_CREATE_INTENT_UNREPRESENTABLE")
 	}
 	c, err := prepareClient(ctx)
 	if err != nil {

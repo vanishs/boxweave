@@ -355,7 +355,7 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if e != nil {
 			return zero, e
 		}
-		if e = clearPriorForwardDowngradeHandoff(r.Review.Project); e != nil {
+		if e = clearPriorForwardDowngradeHandoff(r.Review); e != nil {
 			return zero, e
 		}
 		if e = beginForwardStage(r, candidate, present, writeForwardReceipt, publishForwardStage); e != nil {

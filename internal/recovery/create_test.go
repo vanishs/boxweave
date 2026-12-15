@@ -43,7 +43,7 @@ func (w stagedCreateWitness) ObserveCreateRecoveryIdle(context.Context) error {
 const scopedProject = "user-1001"
 const scopedBridge = "incusbr-1001"
 
-func scopedCreateFixture(t *testing.T, ack, stage bool) (*state.Store, string, string, state.Receipt, state.VerifiedCreateBinding) {
+func scopedCreateFixture(t *testing.T, ack, stage bool, recordedOptions ...json.RawMessage) (*state.Store, string, string, state.Receipt, state.VerifiedCreateBinding) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -61,6 +61,9 @@ func scopedCreateFixture(t *testing.T, ack, stage bool) (*state.Store, string, s
 		t.Fatal(e)
 	}
 	in := state.ScopedCreateIntent{Schema: 2, Project: scopedProject, Bridge: scopedBridge, Name: "owned", CPU: 2, MemoryMiB: 512, DiskGiB: 10, Start: true, Internet: true, BootAutostart: true, Options: json.RawMessage("{}")}
+	if len(recordedOptions) != 0 {
+		in.Options = recordedOptions[0]
+	}
 	raw, e := json.Marshal(in)
 	if e != nil {
 		t.Fatal(e)
@@ -153,6 +156,8 @@ func TestN3StagedCreateRecoveryProofMatrix(t *testing.T) {
 		{"wrong-native", "SCOPED_LIFECYCLE_ROOT_PROOF_REQUIRED"},
 		{"wrong-digest", "SCOPED_LIFECYCLE_ORIGINAL_OR_CLAIMS_CHANGED"},
 		{"wrong-intent", "SCOPED_CREATE_INTENT_UNVERIFIED"},
+		{"future-option", "SCOPED_CREATE_INTENT_UNVERIFIED"},
+		{"duplicate-option", "SCOPED_CREATE_INTENT_UNVERIFIED"},
 		{"shape", "SCOPED_CREATE_FINAL_POSTSTATE_UNVERIFIED"},
 		{"marker", "SCOPED_CREATE_FINAL_POSTSTATE_UNVERIFIED"},
 		{"native-pin", "SCOPED_CREATE_BINDING_UNVERIFIED"},
@@ -162,7 +167,14 @@ func TestN3StagedCreateRecoveryProofMatrix(t *testing.T) {
 			ctx := context.Background()
 			ack := tc.name != "missing-ack"
 			stage := tc.name != "missing-stage"
-			s, path, tok, r, pin := scopedCreateFixture(t, ack, stage)
+			var recordedOptions []json.RawMessage
+			switch tc.name {
+			case "future-option":
+				recordedOptions = append(recordedOptions, json.RawMessage(`{"future.native.option":true}`))
+			case "duplicate-option":
+				recordedOptions = append(recordedOptions, json.RawMessage(`{"boot.autostart":false,"boot.autostart":true}`))
+			}
+			s, path, tok, r, pin := scopedCreateFixture(t, ack, stage, recordedOptions...)
 			phase := "DISPATCHING"
 			if ack {
 				phase = "VERIFYING"

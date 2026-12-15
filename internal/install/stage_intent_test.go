@@ -47,8 +47,9 @@ func TestStageIntentBindsOriginalCandidateAndReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	baselineRecordGolden(t, "stage-intent-v1", raw)
 	var got freshStageIntent
-	if json.Unmarshal(raw, &got) != nil || got != i {
+	if json.Unmarshal(raw, &got) != nil || got != i || !freshStageIntentMatches(got, o, p) {
 		t.Fatal("original differs", got)
 	}
 }
