@@ -20,6 +20,8 @@ def needs(*success, build_new=False, state="SOURCE_READY", with_claim=True):
         jobs["prepare"]["outputs"] = {"intent_id": KEY, "state": state, "claim": json.dumps(CLAIM),
                                       "build_new": str(build_new).lower(), "lightweight_rc": "false"}
         jobs["candidate-recover"]["outputs"] = {"seal_sha256": SEAL}
+    jobs["native-plan"]["outputs"] = {"n2_needed":"true","s25_needed":"true"}
+    jobs["acceptance-bind"]["outputs"] = {"report_sha256":"4"*64}
     jobs["publication-review"]["outputs"] = {"lightweight_rc": "false", "closeout_only": "false",
                                              "publication_environment": "boxweave-release-publication"}
     return jobs
@@ -29,6 +31,7 @@ def row(state="PUBLISHED", complete=True, channel="stable", lightweight=False):
     return {"intent_id": KEY, "state": state,
             "plan": {"channel": channel, "version_mode": "rc-tag-only-v1" if lightweight else "stable"},
             "candidate_build": CLAIM, "candidate_seal_sha256": SEAL,
+            "acceptance_refs":[{"report_sha256":"4"*64}],
             "publication_receipt": {"fixture": True} if state == "PUBLISHED" else None,
             "closeout": {"stage": "COMPLETE" if complete else "PENDING"}}
 
@@ -115,7 +118,7 @@ class TerminalTests(unittest.TestCase):
         import re
         workflow=(Path(__file__).resolve().parent.parent/".github/workflows/v1-release-orchestration.yml").read_text()
         sections=dict(re.findall(r"(?ms)^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)",workflow))
-        names=("candidate-recover","candidate-bind","prepared-n2","prepared-s25","prepared-crosswalk")
+        names=("candidate-recover","candidate-bind","native-plan","prepared-n2","prepared-s25","prepared-crosswalk","acceptance-bind")
         n=needs("validate-inputs","capture","prepare","candidate-recover","candidate-bind",*t.NATIVE)
         def predicate(name, jobs=n, cancelled=False):
             body=sections[name]
@@ -133,15 +136,26 @@ class TerminalTests(unittest.TestCase):
         for name in names:
             self.assertTrue(predicate(name),name)
             self.assertFalse(predicate(name,cancelled=True),name)
-        for name in ("candidate-bind","prepared-n2","prepared-s25","prepared-crosswalk"):
+        for name in ("candidate-bind","native-plan","prepared-n2","prepared-s25","prepared-crosswalk"):
             for failure in ("failure","cancelled","skipped"):
                 bad={**n,"candidate-recover":{**n["candidate-recover"],"result":failure}}
                 self.assertFalse(predicate(name,bad),name)
-        for name in ("prepared-n2","prepared-s25","prepared-crosswalk"):
+        for name in ("native-plan","prepared-n2","prepared-s25","prepared-crosswalk","acceptance-bind"):
             bad={**n,"candidate-bind":{**n["candidate-bind"],"result":"skipped"}}
             self.assertFalse(predicate(name,bad),name)
             rc={**n,"prepare":{**n["prepare"],"outputs":{**n["prepare"]["outputs"],"lightweight_rc":"true"}}}
             self.assertFalse(predicate(name,rc),name)
+        for n2,s25 in (("true","false"),("false","true"),("false","false")):
+            mixed={**n,"native-plan":{**n["native-plan"],"outputs":{"n2_needed":n2,"s25_needed":s25}}}
+            for job,flag in (("prepared-n2",n2),("prepared-s25",s25)):
+                mixed[job]={**n[job],"result":"success" if flag=="true" else "skipped"}
+                self.assertEqual(predicate(job,mixed),flag=="true")
+            self.assertTrue(predicate("prepared-crosswalk",mixed))
+            self.assertEqual(t.classify(mixed,INPUTS,("unified",True,False,True),row("SOURCE_READY"),protected=True)[:2],("CONFIGURED_PAUSE",True))
+            for job,flag in (("prepared-n2",n2),("prepared-s25",s25)):
+                bad={**mixed,job:{**mixed[job],"result":"skipped" if flag=="true" else "success"}}
+                self.assertFalse(predicate("prepared-crosswalk",bad))
+                self.assertFalse(t.classify(bad,INPUTS,("unified",True,False,True),row("SOURCE_READY"),protected=True)[1])
         self.assertEqual(set(re.search(r"(?m)^    needs: \[(.*)\]$",sections["terminal-outcome"]).group(1).split(", ")),set(t.JOBS))
 
 

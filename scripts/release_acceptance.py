@@ -99,7 +99,11 @@ def report(claim,seal,crosswalk,quality):
     policy.require(quality.get("source")==claim["source"] and quality.get("conclusion")=="success"
                    and quality.get("app_id")==15368 and candidate.positive(quality.get("check_id")),
                    "missing required exact quality gate")
-    return {"format":1,"state":"CANDIDATE_CORE_ACCEPTANCE_PASS",
+    policy.require(type(crosswalk.get("format")) is int and crosswalk["format"] in (1,2),"unsupported native crosswalk format")
+    if crosswalk["format"]==2:
+        from release_native_recovery import validate_mixed
+        validate_mixed(crosswalk,claim,seal)
+    return {"format":crosswalk["format"],"state":"CANDIDATE_CORE_ACCEPTANCE_PASS",
             "claim":claim,"candidate":seal,"candidate_sha256":policy.fingerprint(seal),
             "quality":quality,"native":crosswalk,
             "coverage":{"native_exact_amd64_lanes":30,"mapped_original_markers":72,
@@ -130,8 +134,14 @@ def main():
                                     bound_digest=digest, bound_index=fetch.bound_index_from_env())
         from release_seal_journal import verify
         verify(seal,digest)
-        crosswalk=native.collect(api,claim,seal,int(os.environ["GITHUB_RUN_ID"]),
-                                 int(os.environ["GITHUB_RUN_ATTEMPT"]),os.environ["GITHUB_SHA"])
+        selection=os.environ.get("BW_NATIVE_SELECTION")
+        if selection:
+            from release_native_recovery import collect,current_invocation
+            policy.require(len(selection.encode("utf-8"))<=65536,"native selection exceeds bound")
+            crosswalk=collect(api,claim,seal,load_json(selection),current_invocation(os.environ))
+        else:
+            crosswalk=native.collect(api,claim,seal,int(os.environ["GITHUB_RUN_ID"]),
+                                     int(os.environ["GITHUB_RUN_ATTEMPT"]),os.environ["GITHUB_SHA"])
         checks=fetch.quality_checks(api,claim["source"])
         result=report(claim,seal,crosswalk,quality_check(checks,claim["source"]))
     with a.output.open("x",encoding="utf-8") as out:

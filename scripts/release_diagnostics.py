@@ -36,11 +36,15 @@ def describe(row):
     close=row.get("closeout",{})
     receipt=row.get("publication_receipt",{})
     pub=row.get("publication",{})
+    from release_acceptance_reference import current_reference
+    ref=current_reference(row) or {}
     next_action=ACTIONS[state]
     lightweight=row["plan"].get("version_mode")=="rc-tag-only-v1"
     if state=="SOURCE_READY" and row.get("candidate_seal_sha256"):
         next_action=("Use resume_publication with the original RC intent; verify its distribution seal and current authorization; do not rebuild."
                      if lightweight else "Recover exact original acceptance and reviewed approval; do not rebuild.")
+    if ref and state=="SOURCE_READY":
+        next_action="Use resume_publication with this intent and bound acceptance. If evidence is invalid, resume with its exact supersede_acceptance digest for full native replay."
     if lightweight and state=="SOURCE_READY" and not row.get("candidate_seal_sha256"):
         next_action="Use resume with the original RC intent to recover its reserved build/package, not a new source selection."
     if state=="PUBLISHED" and close.get("stage")=="COMPLETE":
@@ -58,9 +62,11 @@ def describe(row):
             **({"distribution_scope":"RC_ONLY_NATIVE_NOT_RUN","rc_origin":row["plan"]["rc_origin"]} if lightweight else {}),
             "build_attempt":claim.get("attempt"),"candidate_seal_sha256":row.get("candidate_seal_sha256"),
             "publication_stage":row.get("publication_stage"),"release_id":row.get("release_id"),
-            "acceptance_sha256":pub.get("acceptance_sha256"),
-            "acceptance_run_id":pub.get("approval",{}).get("acceptance_run_id"),
-            "acceptance_attempt":pub.get("approval",{}).get("acceptance_attempt"),
+            "acceptance_sha256":pub.get("acceptance_sha256",ref.get("report_sha256")),
+            "acceptance_run_id":pub.get("approval",{}).get("acceptance_run_id",ref.get("producer",{}).get("run_id")),
+            "acceptance_attempt":pub.get("approval",{}).get("acceptance_attempt",ref.get("producer",{}).get("attempt")),
+            "acceptance_artifact_id":ref.get("original",{}).get("artifact_id"),
+            "acceptance_reference_count":len(row.get("acceptance_refs",[])),
             "native_reauthorization_count":len(row.get("native_reauthorizations",[])),
             "controller_migration_count":len(row.get("controller_migrations",[])),"original_candidate_artifact_id":pub.get("original_artifact_id"),
             "publication_receipt_recorded":bool(receipt),"closeout_stage":close.get("stage"),

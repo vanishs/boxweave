@@ -14,10 +14,10 @@ from release_status import write_summary
 
 JOBS = ("validate-inputs", "capture", "prepare", "candidate-build",
         "candidate-package", "candidate-recover", "candidate-bind",
-        "prepared-n2", "prepared-s25", "prepared-crosswalk",
+        "native-plan", "prepared-n2", "prepared-s25", "prepared-crosswalk", "acceptance-bind",
         "publication-review", "publish-prepared", "closeout",
         "retire-intent", "diagnose-intent")
-NATIVE = {"prepared-n2", "prepared-s25", "prepared-crosswalk"}
+NATIVE = {"native-plan", "prepared-n2", "prepared-s25", "prepared-crosswalk", "acceptance-bind"}
 WAITING = {"PLANNED", "BRANCH_PENDING", "BRANCH_READY", "PR_PENDING",
            "PR_READY", "MERGE_PENDING"}
 
@@ -116,7 +116,17 @@ def classify(needs, inputs, controls, row, *, protected):
         if not seal or seal != row.get("candidate_seal_sha256"):
             return blocked("Exact candidate seal binding is not established.")
         if claim["format"] != 2:
-            expected.update(NATIVE)
+            expected.update(("native-plan","prepared-crosswalk","acceptance-bind"))
+            selected = needs["native-plan"].get("outputs", {})
+            for job,flag in (("prepared-n2","n2_needed"),("prepared-s25","s25_needed")):
+                if selected.get(flag) == "true":
+                    expected.add(job)
+                elif selected.get(flag) != "false":
+                    return blocked("Native lane selection is missing.")
+            from release_acceptance_reference import current_reference
+            ref=current_reference(row)
+            if not ref or needs["acceptance-bind"].get("outputs",{}).get("report_sha256") != ref["report_sha256"]:
+                return blocked("Exact native acceptance reference is not established.")
         if outputs.get("lightweight_rc") != ("true" if claim["format"] == 2 else "false"):
             return blocked("Candidate distribution scope differs from the original claim.")
     if not publication:

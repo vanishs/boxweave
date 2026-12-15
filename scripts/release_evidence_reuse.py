@@ -19,7 +19,7 @@ from release_plan import load_json
 MAX_REPORT=2*1024*1024
 
 
-def original_report(api,claim,run_id,attempt,dispatch_source,*,allow_reconstruction=False):
+def original_report(api,claim,run_id,attempt,dispatch_source,*,allow_reconstruction=False,with_origin=False):
     prefix=f"actions/runs/{run_id}/attempts/{attempt}"
     jobs=fetch.inventory(api, prefix+"/jobs?per_page=100", "jobs")
     matching=[j for j in jobs if j.get("name")=="prepared-exact-native-crosswalk"]
@@ -75,11 +75,32 @@ def original_report(api,claim,run_id,attempt,dispatch_source,*,allow_reconstruct
         report=load_json((Path(tmp)/"data/native-crosswalk.json").read_bytes())
     policy.require(report["claim"]==claim and accept.report(claim,report["candidate"],report["native"],report["quality"])==report,
                    "original crosswalk report changed")
-    return report
+    from release_native_recovery import report_invocation,invocation_tuple
+    policy.require(invocation_tuple(report_invocation(report))==(run_id,attempt,dispatch_source),
+                   "original report producer invocation differs")
+    return (report,original) if with_origin else report
 
 
-def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,allow_reconstruction=False,bound_digest=None):
-    retained=original_report(api,claim,run_id,attempt,dispatch_source,allow_reconstruction=allow_reconstruction)
+def revalidate_native(api,claim,seal,retained):
+    from release_native_recovery import report_invocation,invocation_tuple,collect
+    producer=report_invocation(retained)
+    if retained["format"]==2:
+        # Mixed-run acceptance re-verifies actual lane ZIP bytes, not an
+        # untrusted external cache or a relabeled original invocation.
+        crosswalk=collect(api,claim,seal,retained["native"]["selection"],producer)
+    else:
+        crosswalk=native.collect(api,claim,seal,*invocation_tuple(producer),cached=retained["native"])
+    policy.require(crosswalk==retained["native"],"retained native acceptance changed")
+    return crosswalk
+
+
+def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,allow_reconstruction=False,bound_digest=None,reference=None):
+    if reference is not None:
+        retained,original=original_report(api,claim,run_id,attempt,dispatch_source,with_origin=True)
+        policy.require(original==reference["original"] and policy.fingerprint(retained)==reference["report_sha256"]
+                       and bound_digest==reference["seal_sha256"],"bound acceptance artifact changed")
+    else:
+        retained=original_report(api,claim,run_id,attempt,dispatch_source,allow_reconstruction=allow_reconstruction)
     from release_seal_journal import verify
     if bound_digest is not None:
         policy.require(isinstance(bound_digest,str) and policy.DIGEST.fullmatch(bound_digest),
@@ -94,10 +115,14 @@ def exact_report(api,claim,root,directory,run_id,attempt,dispatch_source,*,allow
         verify(seal,bound_digest)
     if retained is not None:
         policy.require(seal==retained["candidate"],"original crosswalk candidate seal differs")
-    crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source,
-                             cached=retained["native"] if retained is not None else None)
+    if retained is not None:
+        crosswalk=revalidate_native(api,claim,seal,retained)
+    else:
+        crosswalk=native.collect(api,claim,seal,run_id,attempt,dispatch_source)
     checks=fetch.quality_checks(api,claim["source"])
     result=accept.report(claim,seal,crosswalk,accept.quality_check(checks,claim["source"]))
+    if reference is not None:
+        policy.require(policy.fingerprint(result)==reference["report_sha256"],"bound acceptance readback changed")
     if retained is None:
         print("ORIGINAL_NATIVE_CROSSWALK_RECONSTRUCTED: exact retained producers reverified; no new build or native run")
     return result

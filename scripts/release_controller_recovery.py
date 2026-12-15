@@ -54,6 +54,8 @@ CONTROLLER_PATHS = frozenset({
     "docs/development/STABLE_RESUME_EVIDENCE_RECOVERY_PLAN.md",
     "scripts/release_terminal_outcome.py", "scripts/test_release_terminal_outcome.py",
     "scripts/test_release_prepared_artifacts.py", "scripts/test_release_build_claim.py",
+    "scripts/release_native_recovery.py", "scripts/release_acceptance_reference.py",
+    "scripts/test_release_native_recovery.py", "scripts/release_review_packet.py",
 })
 
 def head(root):

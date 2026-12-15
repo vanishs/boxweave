@@ -20,8 +20,8 @@ CHECK_APP = 15368
 # Journal events are append-only; identities cannot be redefined by facts.
 FACTS = {"branch_sha","pr_number","merged_source","reason","blocked_from",
          "candidate_build","candidate_seal_sha256","publication","publication_sha256",
-         "publication_stage","release_id","publication_receipt","closeout","retirement","controller_migrations","native_reauthorizations"}
-IMMUTABLE_FACTS = FACTS - {"reason","blocked_from","publication_stage","closeout","controller_migrations","native_reauthorizations"}
+         "publication_stage","release_id","publication_receipt","closeout","retirement","controller_migrations","native_reauthorizations","acceptance_refs"}
+IMMUTABLE_FACTS = FACTS - {"reason","blocked_from","publication_stage","closeout","controller_migrations","native_reauthorizations","acceptance_refs"}
 EDGES = {
     "PLANNED":{"BRANCH_PENDING","SOURCE_READY","BLOCKED"},
     "BRANCH_PENDING":{"BRANCH_READY","BLOCKED"},
@@ -174,6 +174,17 @@ def apply_event(record,state,facts):
     if "candidate_seal_sha256" in updated:
         policy.require("candidate_build" in updated and policy.DIGEST.fullmatch(updated["candidate_seal_sha256"]),
                        "invalid candidate seal binding")
+    if "acceptance_refs" in facts:
+        from release_acceptance_reference import validate_reference
+        prior=record.get("acceptance_refs",[])
+        current=facts["acceptance_refs"]
+        policy.require(record["state"]==state=="SOURCE_READY" and set(facts)=={"acceptance_refs"}
+                       and isinstance(current,list) and len(current)==len(prior)+1 and current[:-1]==prior,
+                       "native acceptance reference history must append before publication")
+        ref=validate_reference(updated,current[-1])
+        policy.require(ref["supersedes"]==(prior[-1]["report_sha256"] if prior else None)
+                       and all(x["producer"]!=ref["producer"] and x["report_sha256"]!=ref["report_sha256"] for x in prior),
+                       "native acceptance reference supersession mismatch")
     if state in ("PUBLISHING","PUBLISHED"):
         stage=updated.get("publication_stage")
         old=record.get("publication_stage")
@@ -191,6 +202,8 @@ def apply_event(record,state,facts):
             policy.require(value.get("seal_sha256")==updated["candidate_seal_sha256"],"publication seal changed")
         if "publication" in facts and "publication" not in record:
             approval=value.get("approval",{})
+            from release_acceptance_reference import require_approval
+            require_approval(record,approval)
             if record["plan"].get("version_mode")=="rc-tag-only-v1":
                 from release_rc_distribution import approval_ok
                 policy.require(approval_ok(record,approval),"RC distribution-only authorization missing")
