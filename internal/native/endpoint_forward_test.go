@@ -8,13 +8,18 @@ import (
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/endpoint"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 const endpointTestID = "0123456789abcdef0123456789abcdef"
 const endpointTestDevice = "bwpf-0123456789abcdef"
 
 func endpointTestSpec(listen, connect endpoint.Endpoint, ack bool) ForwardSpec {
-	return NewEndpointForwardSpec(endpointTestID, endpointTestDevice, endpoint.Pair{Listen: listen, Connect: connect}, ack)
+	f := NewEndpointForwardSpec(endpointTestID, endpointTestDevice, endpoint.Pair{Listen: listen, Connect: connect}, ack)
+	if listen.Type == endpoint.Unix {
+		f.unixOwner = hostlayout.EndpointOwner{UID: 1234, GID: 2345}
+	}
+	return f
 }
 
 func TestEndpointNativeExactProtocolMatrix(t *testing.T) {
@@ -52,6 +57,8 @@ func TestEndpointNativeExactProtocolMatrix(t *testing.T) {
 				want := map[string]string{"type": "proxy", "bind": "host", "listen": l.native, "connect": c.native}
 				if l.e.Type == endpoint.Unix {
 					want["mode"] = "0660"
+					want["uid"] = "1234"
+					want["gid"] = "2345"
 				}
 				if got := f.nativeDevice(); !reflect.DeepEqual(got, want) || !f.MatchesDevice(want) {
 					t.Fatal(got, want)
@@ -132,7 +139,7 @@ func TestEndpointNativeIdentityAndExposure(t *testing.T) {
 	}
 	// Both mutation directions must refuse before contacting Incus.
 	for _, create := range []bool{true, false} {
-		if id, err := (Reader{}).UpdateOwnedForward(context.Background(), "not-contacted", "not-contacted", f, create); id != "" || !errors.Is(err, ErrNativeUnsupported) {
+		if id, err := (Reader{}).UpdateOwnedForward(context.Background(), "not-contacted", "not-contacted", f, create); id != "" || (!errors.Is(err, ErrNativeUnsupported) && !errors.Is(err, ErrNativeDependents)) {
 			t.Fatal(id, err)
 		}
 	}
@@ -151,5 +158,26 @@ func TestEndpointNativeNetworkDefaultParity(t *testing.T) {
 				t.Fatal(old, typed)
 			}
 		}
+	}
+}
+
+func TestEndpointCompetingNativeListener(t *testing.T) {
+	l, _ := endpoint.ManagedUnixListener(endpointTestID)
+	addr := nativeEndpoint(l)
+	for _, devices := range []api.DevicesMap{
+		{"foreign": {"type": "proxy", "bind": "host", "listen": addr}},
+		{"foreign": {"type": "proxy", "listen": addr}},
+	} {
+		for _, instance := range []api.Instance{
+			{InstancePut: api.InstancePut{Devices: devices}},
+			{ExpandedDevices: devices},
+		} {
+			if err := rejectCompetingUnixListener([]api.Instance{instance}, addr); !errors.Is(err, ErrEndpointPathOccupied) {
+				t.Fatal("competing local/expanded listener not refused", err)
+			}
+		}
+	}
+	if err := rejectCompetingUnixListener(nil, addr); err != nil {
+		t.Fatal(err)
 	}
 }

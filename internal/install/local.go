@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
@@ -327,7 +328,7 @@ func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(st
 	if build.FilesystemLayout != hostlayout.LayoutV2 {
 		return Manifest{}, errors.New("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
 	}
-	for _, path := range []string{p.UnitPath, p.BinaryPath, p.StateDir} {
+	for _, path := range []string{p.UnitPath, p.BinaryPath, p.StateDir, endpoint.HostSocketDir} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			return Manifest{}, fmt.Errorf("fresh install requires absent target: %s", path)
 		}
@@ -356,6 +357,15 @@ func stageWithWriters(p Plan, approve bool, writeUnit, writeManifestFile func(st
 		if err = beforeLocal[0](); err != nil {
 			return m, err
 		}
+	}
+	// A new, non-adoptable namespace under the trusted layout root.
+	// The service account alone (and Host root) may traverse it.
+	owner, err := hostlayout.EndpointServiceOwner()
+	if err != nil || owner.UID != uint32(uid) || owner.GID != uint32(gid) {
+		return Manifest{}, hostlayout.ErrEndpointNamespace
+	}
+	if err = stageRecoverDirectory(endpoint.HostSocketDir, uid, gid, 0700); err != nil {
+		return Manifest{}, err
 	}
 	if err = stageRecoverDirectory(p.StateDir, uid, gid, 0700); err != nil {
 		return Manifest{}, err

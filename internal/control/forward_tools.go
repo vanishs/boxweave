@@ -241,6 +241,10 @@ func (s *Service) operateForwardDelete(ctx context.Context, req *mcp.CallToolReq
 	if box.Incarnation != claim.Incarnation {
 		return nil, state.Receipt{}, state.ErrResourceLocked
 	}
+	listenerKey, err := claim.Endpoints.ListenerKey(claim.ForwardID)
+	if err != nil {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
 	safe, err := safeJSON(struct {
 		ForwardID string `json:"forward_id"`
 	}{in.ForwardID})
@@ -250,7 +254,7 @@ func (s *Service) operateForwardDelete(ctx context.Context, req *mcp.CallToolReq
 	a := state.Admission{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID,
 		Key: in.IdempotencyKey, Action: "port_forward_delete", BoxUUID: box.UUID, Incarnation: box.Incarnation,
 		ResourceKey:  "box:" + box.Name,
-		ResourceKeys: []string{"box:" + box.UUID, forwardListenerKey(claim.Protocol, claim.HostBind, claim.HostPort)},
+		ResourceKeys: []string{"box:" + box.UUID, listenerKey},
 		SafeIntent:   safe, WorkRef: work, AgentRef: agent, ForwardDeleteID: in.ForwardID}
 	previous, err := s.Store.Replay(ctx, a)
 	if err == nil {

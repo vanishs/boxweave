@@ -1,7 +1,11 @@
 package native
 
 import (
+	"errors"
+	"fmt"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -57,9 +61,10 @@ func (r Reader) AuthorizeForwardCreate(f ForwardSpec) error {
 		return err
 	}
 	l := p.Listen
-	// Unix publication requires the separate trusted filesystem policy (P3).
+	// Unix publication is independent of operator IP exposure policy.
 	if l.Type == "unix" {
-		return ErrNativeUnsupported
+		_, err := authorizeUnixForwardCreate(f)
+		return err
 	}
 	ip := net.ParseIP(l.Address)
 	if ip.IsLoopback() {
@@ -104,4 +109,28 @@ func (r Reader) AuthorizeForwardCreate(f ForwardSpec) error {
 		return ErrForwardAddressUnverified
 	}
 	return nil
+}
+
+// No mutation or unlink is performed by authorization.
+var (
+	ErrEndpointPathUnverified   = fmt.Errorf("FORWARD_ENDPOINT_PATH_UNVERIFIED: %w", ErrNativeUnsupported)
+	ErrEndpointPathOccupied     = fmt.Errorf("FORWARD_ENDPOINT_PATH_OCCUPIED: %w", ErrNativeDependents)
+	ErrEndpointEvidenceRequired = fmt.Errorf("FORWARD_ENDPOINT_ORIGINAL_EVIDENCE_REQUIRED: %w", ErrNativeUnsupported)
+)
+
+func authorizeUnixForwardCreate(f ForwardSpec) (hostlayout.EndpointObservation, error) {
+	if os.Geteuid() != int(f.unixOwner.UID) {
+		return hostlayout.EndpointObservation{}, ErrEndpointPathUnverified
+	}
+	o, err := hostlayout.InspectEndpointListener(f.unixOwner, f.ForwardID)
+	if err != nil {
+		if errors.Is(err, hostlayout.ErrEndpointOccupied) || errors.Is(err, hostlayout.ErrEndpointSocket) {
+			return o, ErrEndpointPathOccupied
+		}
+		return o, ErrEndpointPathUnverified
+	}
+	if err = o.RequireAbsent(); err != nil {
+		return o, ErrEndpointPathOccupied
+	}
+	return o, nil
 }

@@ -116,7 +116,7 @@ func TestEndpointClaimTypedRoundTripAndConflict(t *testing.T) {
 	s := newStore(t)
 	for i, kind := range []endpoint.Kind{endpoint.TCP, endpoint.UDP, endpoint.Unix} {
 		for j, target := range []endpoint.Kind{endpoint.TCP, endpoint.UDP, endpoint.Unix} {
-			id := fmt.Sprintf("%032x", 10+i*3+j)
+			id := fmt.Sprintf("%016x%016x", 10+i*3+j, 1)
 			l := endpoint.Endpoint{Type: kind, Address: "127.0.0.1", Port: 24000 + i*3 + j}
 			if kind == endpoint.Unix {
 				l, _ = endpoint.ManagedUnixListener(id)
@@ -154,10 +154,22 @@ func TestEndpointClaimTypedRoundTripAndConflict(t *testing.T) {
 			}
 		}
 	}
+	// Distinct full IDs sharing a reserved native device prefix cannot
+	// coexist on the same Box, even with different listeners.
+	conflictID := fmt.Sprintf("%016x%016x", 10, 2)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = reserveEndpointForwardTx(ctx, tx, conflictID, "layer", "box", "incarnation", endpoint.NetworkPair("tcp", "127.0.0.1", 24999, 80))
+	_ = tx.Rollback()
+	if !errors.Is(err, ErrResourceLocked) {
+		t.Fatal("native name collision was not reserved", err)
+	}
 	// A TCP wildcard conflicts with any address holding the port, even
 	// if the connect protocol differs; an unrelated UDP listener does not.
 	p := endpoint.NetworkPair("tcp", "0.0.0.0", 24000, 80)
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err = s.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

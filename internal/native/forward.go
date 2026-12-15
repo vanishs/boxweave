@@ -8,6 +8,7 @@ import (
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/endpoint"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 )
 
 // ForwardSpec is an instance-owned non-NAT endpoint proxy. Its direction is
@@ -15,6 +16,7 @@ import (
 // Protocol/HostBind/HostPort/GuestPort are a temporary same-network adapter
 // for the unchanged Port Forward admission path, not a second native model.
 type ForwardSpec struct {
+	unixOwner            hostlayout.EndpointOwner
 	ForwardID            string
 	Endpoints            endpoint.Pair
 	Device               string
@@ -27,7 +29,11 @@ type ForwardSpec struct {
 
 // NewEndpointForwardSpec binds the canonical ledger identity and pair.
 func NewEndpointForwardSpec(id, device string, pair endpoint.Pair, acknowledged bool) ForwardSpec {
-	return ForwardSpec{ForwardID: id, Device: device, Endpoints: pair, ExternalAcknowledged: acknowledged}
+	f := ForwardSpec{ForwardID: id, Device: device, Endpoints: pair, ExternalAcknowledged: acknowledged}
+	if pair.Listen.Type == endpoint.Unix {
+		f.unixOwner, _ = hostlayout.EndpointServiceOwner()
+	}
+	return f
 }
 
 // endpointPair is the single structural and caller-intent validation path.
@@ -47,7 +53,7 @@ func (f ForwardSpec) endpointPair() (endpoint.Pair, error) {
 	} else {
 		p = endpoint.NetworkPair(f.Protocol, f.HostBind, f.HostPort, f.GuestPort)
 	}
-	if p.Validate(f.ForwardID) != nil {
+	if p.Validate(f.ForwardID) != nil || (p.Listen.Type == endpoint.Unix && !f.unixOwner.Valid()) {
 		return endpoint.Pair{}, ErrNativeUnsupported
 	}
 	// Host exposure is defined exclusively by the listen endpoint.
@@ -84,8 +90,8 @@ func (f ForwardSpec) nativeDevice() map[string]string {
 		"connect": nativeEndpoint(p.Connect),
 	}
 	if p.Listen.Type == endpoint.Unix {
-		// Provisional closed mode. P3 must bind the trusted Host ownership
-		// policy and managed path guard before enabling Unix mutations.
+		d["uid"] = strconv.FormatUint(uint64(f.unixOwner.UID), 10)
+		d["gid"] = strconv.FormatUint(uint64(f.unixOwner.GID), 10)
 		d["mode"] = "0660"
 	}
 	return d
@@ -158,6 +164,21 @@ func forwardInstanceDeviceChange(local, expanded api.DevicesMap, f ForwardSpec, 
 	return forwardDeviceChange(local, f, create)
 }
 
+// The scoped inventory includes stopped instances and inherited devices:
+// lack of an active filesystem listener is not proof of no competing config.
+func rejectCompetingUnixListener(instances []api.Instance, listen string) error {
+	for _, inst := range instances {
+		for _, devices := range []api.DevicesMap{inst.Devices, inst.ExpandedDevices} {
+			for _, d := range devices {
+				if d["type"] == "proxy" && d["bind"] != "instance" && d["listen"] == listen {
+					return ErrEndpointPathOccupied
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // UpdateOwnedForward uses only the confined instance SDK handle. Conditional
 // ETag update and an independent caller-side native terminal + postread are
 // mandatory; any ambiguous Incus error remains UNKNOWN at the Worker boundary.
@@ -166,10 +187,17 @@ func (r Reader) UpdateOwnedForward(ctx context.Context, name, uuid string, f For
 	if err != nil {
 		return "", err
 	}
-	// Incus can unlink a colliding Host pathname. Until P3 introduces
-	// trusted path/identity checks, no Unix listener mutation may dispatch.
+	var initial hostlayout.EndpointObservation
 	if p.Listen.Type == endpoint.Unix {
-		return "", ErrNativeUnsupported
+		// Deletion and cleanup require the original durable inode and
+		// native terminal evidence (P4); never unlink based on shape.
+		if !create {
+			return "", ErrEndpointEvidenceRequired
+		}
+		initial, err = authorizeUnixForwardCreate(f)
+		if err != nil {
+			return "", err
+		}
 	}
 	if create {
 		if err := r.AuthorizeForwardCreate(f); err != nil {
@@ -204,6 +232,24 @@ func (r Reader) UpdateOwnedForward(ctx context.Context, name, uuid string, f For
 	if err != nil {
 		return "", err
 	}
+	// Recheck after all SDK reads, immediately before dispatch. The
+	// directory parent is root-owned and no untrusted client can write it.
+	if p.Listen.Type == endpoint.Unix {
+		all, e := c.GetInstances(api.InstanceTypeAny)
+		if e != nil {
+			return "", ErrEndpointPathUnverified
+		}
+		if e = rejectCompetingUnixListener(all, nativeEndpoint(p.Listen)); e != nil {
+			return "", e
+		}
+		latest, e := authorizeUnixForwardCreate(f)
+		if e != nil {
+			return "", e
+		}
+		if !initial.SameDirectory(latest) {
+			return "", ErrEndpointPathUnverified
+		}
+	}
 	put := inst.InstancePut
 	put.Devices = devices
 	op, err := c.UpdateInstance(name, put, etag)
@@ -214,6 +260,17 @@ func (r Reader) UpdateOwnedForward(ctx context.Context, name, uuid string, f For
 		return "", ErrUnverified
 	}
 	return op.Get().ID, nil
+}
+
+// ObserveEndpointSocket returns exact filesystem identity without asserting
+// original ownership, native terminal, or service reachability. P4 binds
+// this evidence to the original operation; no pathname cleanup is done here.
+func (f ForwardSpec) ObserveEndpointSocket() (hostlayout.EndpointObservation, error) {
+	p, err := f.endpointPair()
+	if err != nil || p.Listen.Type != endpoint.Unix {
+		return hostlayout.EndpointObservation{}, ErrNativeUnsupported
+	}
+	return hostlayout.InspectEndpointListener(f.unixOwner, f.ForwardID)
 }
 
 // ObserveOwnedForward is a read-only postcondition, not proof of listener

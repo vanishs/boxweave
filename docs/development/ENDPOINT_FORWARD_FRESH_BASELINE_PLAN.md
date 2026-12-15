@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0–P2 complete (native primitive investigation and scoped source acceptance); P3–P9 pending. No BW implementation or installed-candidate acceptance claimed.
+Status: P0–P3 complete (native primitive investigation and scoped source acceptance); P4–P9 pending. No BW implementation or installed-candidate acceptance claimed.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -121,6 +121,34 @@ Inspected the completed P1-head runs and representative failing original job log
 - [Forward install 49425094752](https://github.com/vanishs/boxweave/actions/runs/49425094752), fresh job 152135509651: candidate staged/active manifest and Doctor reported Schema 10, but uninstall refused with `unrecognized controller database schema`. This is a current fresh lifecycle regression, not a historical-only gate; P5 must fix it and P7 verify it. Both historical policy rows succeeded; no claim of current candidate installed acceptance.
 - [S2 native 49425094713](https://github.com/vanishs/boxweave/actions/runs/49425094713): representative jobs 152135794723 and 152135423430 failed preflight because `test_pr191_s2_witness_map.py` expects a literal numeric `const SchemaVersion` declaration. This is a current invariant; update the version witness in P8 rather than bypass it. Other failing jobs remain to be classified from their own logs.
 
+## P3 — managed Unix endpoint security and admission primitives
+
+P3 source implementation and scoped verification complete. Public typed admission and durable operation binding remain P4/P6 work. Do not treat a valid pathname or a matching device map as proof of an original listener.
+
+- [Managed namespace](../../internal/hostlayout/endpoint_linux.go): fixed `/var/lib/boxweave/endpoints`, beneath the root-owned Layout v2 root. Fresh Stage creates a new, non-adoptable directory with mode 0700, owned by the dedicated `boxweave` service UID/GID resolved locally. Only that service identity and trusted Host root have traversal/write authority; sharing the Incus group is insufficient. The native proxy explicitly uses the same UID/GID and 0660 for its socket. No API-provided owner, permissions, directory or Host Unix path. Operator root can access this local path; arbitrary local users cannot. Same-UID processes and Host root are within the trusted boundary.
+- No-follow, no-magic-link, no-cross-mount fd-relative observation of the fixed directory and leaf; root ancestors must be trusted. Reject absent/untrusted directory, wrong owner/mode, symlink, mount, unexpected leaf type, hardlinked socket or changed leaf identity. Capture directory and socket device/inode/ctime as observation data. Reject **all** occupied listener pathnames on creation, including a structurally valid but stale socket. No unlink on refusal. No socket connection is used merely to inspect it.
+- [Native admission](../../internal/native/forward.go): guarded Host Unix create checks current service identity, dedicated namespace and pathname absence; checks the scoped current-instance inventory for another local/expanded proxy listening on the same pathname, even if stopped; repeats pathname absence and directory identity immediately before the existing ETag update. This depends on the existing trusted root/controller and same-layer SQLite serialization, not a cross-daemon atomic filesystem reservation. IP listeners retain the existing external acknowledgement and exact Host policy, including mixed-protocol targets.
+- [Endpoint resolution](../../internal/endpoint/endpoint.go): a Unix listen request contains only its type; the server resolves the original Forward ID to its fixed pathname. Bounded canonical listener keys are derived from the resolved endpoint (Unix key uses the full ID, IP keys preserve the previous encoding). Reject active native-device prefix collisions within the same Box/incarnation in the transaction. The old delete path uses the canonical key. New typed public admission is still not wired.
+- [Filesystem postread](../../internal/native/forward.go) exposes a read-only exact socket observation for P4 to bind to the original operation. Host Unix deletion is deliberately refused before dispatch until durable original identity/terminal proof is wired. No stale socket is adopted or removed by P3. Stopped/restarted socket inode changes, exact scoped cleanup, service writable namespace (including any systemd self-bind verification), Stage interruption recovery and uninstall inventory belong to P4/P5; P7 must exercise the installed candidate. The P3 guard refuses all endpoint-directory/leaf mount crossings at present.
+- No changes to reverse proxy policy, guest isolation or Host Shares. No native or public UDS operation was run against an installed production controller in this phase.
+
+### P3 verification
+
+Source lab: L0-owned `pr276-s1-source-lab`, UUID `2b4bbe5f-4f3c-4b10-bb4d-680012cce070`, isolated checkout `/tmp/pr296-p3.P5DriN/repo`, Go 1.26.10, exact starting head `a93e587970f01a84ef51dea21607dd6fe25b4bce`.
+
+| Original Exec | Result |
+| --- | --- |
+| `722af59c531f0e27dacb0d7f43338251` | Exact source and compiler identity |
+| `0bc7b00e095b4a8f2ca1839e6bf121a6` | Initial unused Go import caused Native compile failure; corrected |
+| `67ea0ce9e9d82c368c7f3359e11018ee` | Real isolated filesystem tests PASS (including actual bind mount refusal, no skip); Native/Endpoint packages PASS; State typed-matrix fixture reused the same 16-character device prefix and correctly hit new collision protection; fixture corrected and explicit collision negative added |
+| `1efd74da0cde74c7acc61d6e90bc75c6` | Full Hostlayout/Endpoint/Native packages PASS; focused State/Control/Install/Diagnostic regressions PASS; Recovery compiled (no matching tests); diff check PASS; code tree `9795d5569056998217f33f1a61a00a651badc7a1` matched remote Git tree |
+
+Negative controls cover ordinary file preservation, dangling symlink, existing live/stale socket, wrong mode, untrusted parent, directory symlink, real bind mount, malformed ID, caller-defined Host Unix path, same-prefix active claim conflict, inherited/foreign same-path proxy and external exposure. No full installed-candidate or all-package CI PASS is asserted.
+
+### P2-head CI follow-up
+
+The P2-head required gate [49427574725](https://github.com/vanishs/boxweave/actions/runs/49427574725), schema lane [49427574720](https://github.com/vanishs/boxweave/actions/runs/49427574720), native lane [49427574768](https://github.com/vanishs/boxweave/actions/runs/49427574768) and Forward policy lane [49427574740](https://github.com/vanishs/boxweave/actions/runs/49427574740) remained failing. Representative original job logs 152143885726, 152144048413, 152144027155, 152144039203 and 152143991731 reproduce the already recorded Python/Go historical-fixture and current witness/UNKNOWN issues, candidate build-info mismatch, and current uninstall refusal `unrecognized controller database schema`. They remain P4/P5/P8 obligations; not retired or counted as PASS. All existing CI gates remain unchanged.
+
 ## Implementation and acceptance
 
 | Stage | Work | Exit evidence |
@@ -153,4 +181,5 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 
 - P0 COMPLETE: native findings and caveats retained above.
 - P1 COMPLETE at scoped source acceptance: typed endpoints, fresh Schema 10, baseline identity and affected regressions.
-- P2 COMPLETE at scoped source acceptance: canonical native adapter and exact device guards; P3 next. Host Unix listener mutation remains closed. Prior-head CI failures are tracked above; no installed candidate acceptance yet.
+- P2 COMPLETE at scoped source acceptance: canonical native adapter and exact device guards.
+- P3 COMPLETE at scoped source acceptance: managed private namespace, typed request/key resolution, guarded native create and collision refusal. Durable typed admission and Unix deletion/cleanup remain P4/P5 obligations; P4 next. No installed candidate acceptance yet.

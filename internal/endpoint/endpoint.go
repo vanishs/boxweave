@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"path"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -134,4 +135,37 @@ func NetworkPair(protocol, hostBind string, hostPort, guestPort int) Pair {
 
 func (p Pair) SameNetworkKind() bool {
 	return p.Listen.network() && p.Listen.Type == p.Connect.Type
+}
+
+// ResolveRequest derives a server-owned pathname from the admitted original
+// ID. An input Unix listen endpoint must contain only its type.
+func ResolveRequest(id string, p Pair) (Pair, error) {
+	if !validID(id) {
+		return Pair{}, ErrInvalid
+	}
+	if p.Listen.Type == Unix {
+		if p.Listen != (Endpoint{Type: Unix}) {
+			return Pair{}, ErrInvalid
+		}
+		var err error
+		p.Listen, err = ManagedUnixListener(id)
+		if err != nil {
+			return Pair{}, err
+		}
+	}
+	if err := p.Validate(id); err != nil {
+		return Pair{}, err
+	}
+	return p, nil
+}
+
+func (p Pair) ListenerKey(id string) (string, error) {
+	if err := p.Validate(id); err != nil {
+		return "", err
+	}
+	if p.Listen.Type == Unix {
+		return "listener:unix:" + id, nil
+	}
+	// Exact legacy key encoding; bounded canonical IP and numeric port.
+	return "listener:" + string(p.Listen.Type) + ":" + p.Listen.Address + ":" + strconv.Itoa(p.Listen.Port), nil
 }

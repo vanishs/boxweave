@@ -63,8 +63,15 @@ func reserveEndpointForwardTx(ctx context.Context, tx *sql.Tx, operationID, proj
 	if busy != 0 {
 		return ErrResourceLocked
 	}
+	device := "bwpf-" + operationID[:16]
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND incarnation=? AND native_device=? AND state!='REVOKED'", project, box, incarnation, device).Scan(&busy); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return ErrResourceLocked
+	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO forward_claims(forward_id,project,box_uuid,incarnation,native_device,listen_type,listen_address,listen_port,listen_path,connect_type,connect_address,connect_port,connect_path,state,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		operationID, project, box, incarnation, "bwpf-"+operationID[:16], l.Type, l.Address, l.Port, l.Path, c.Type, c.Address, c.Port, c.Path, "PENDING", operationID)
+		operationID, project, box, incarnation, device, l.Type, l.Address, l.Port, l.Path, c.Type, c.Address, c.Port, c.Path, "PENDING", operationID)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
 		return ErrResourceLocked
 	}
