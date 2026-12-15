@@ -92,7 +92,8 @@ class ScopedDrainPlanTests(unittest.TestCase):
             report["installation"]["identity"]["service_unit"] = "ACTIVE" if active else "INACTIVE"
             report["installation"]["identity"]["runtime"] = "VERIFIED" if active else "UNVERIFIED"
             for version, unresolved, expected in ((8, 0, []), (7, 0, ["DRAIN_UNSETTLED_ORIGINALS"]),
-                    (9, 0, []), (8, 1, ["DRAIN_UNSETTLED_ORIGINALS"])):
+                    (9, 0, []), (10, 0, []), (10, 1, ["DRAIN_UNSETTLED_ORIGINALS"]),
+                    (11, 0, ["DRAIN_UNSETTLED_ORIGINALS"]), (8, 1, ["DRAIN_UNSETTLED_ORIGINALS"])):
                 with self.subTest(active=active, version=version, unresolved=unresolved), ExitStack() as stack:
                     stack.enter_context(mock.patch.object(u.pwd, "getpwnam",
                         return_value=SimpleNamespace(pw_uid=1001)))
@@ -135,7 +136,7 @@ class ScopedDrainPlanTests(unittest.TestCase):
         self.assertEqual(u.scoped_drain_sql_blockers(retired, scope), [])
         self.assertTrue(u.scoped_drain_sql_blockers(dict(retired, historical_released_other=[]), scope))
 
-    def test_typed_local_history_missing_ack_requires_v9_and_exact_observer(self):
+    def test_typed_local_history_missing_ack_requires_typed_schema_and_exact_observer(self):
         op = "a" * 32
         history = {"id": op, "box_uuid": self.a, "incarnation": self.a,
                    "action": "box_restart", "state": "UNKNOWN",
@@ -159,6 +160,11 @@ class ScopedDrainPlanTests(unittest.TestCase):
         retired = {"version": 9, "unresolved_operations": 0, "blockers": [],
                    "historical_released_other": [[op, self.a, "c" * 32, 1, "d" * 64, "box_restart"]]}
         self.assertEqual(u.scoped_drain_sql_blockers(retired, scope), [])
+        for version in (9, 10):
+            self.assertEqual(u.scoped_drain_sql_blockers(dict(sql, version=version), scope), [])
+            self.assertTrue(u.scoped_drain_sql_blockers(dict(sql, version=version), self.scope))
+            self.assertEqual(u.scoped_drain_sql_blockers(dict(retired, version=version), scope), [])
+        self.assertTrue(u.scoped_drain_sql_blockers(dict(sql, version=11), scope))
 
     def test_offline_plan_binds_stopped_entry_and_original_scope(self):
         capture = {"scope": self.scope, "immutable": {"host": "h"},

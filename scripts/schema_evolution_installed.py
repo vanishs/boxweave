@@ -14,10 +14,7 @@ import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
-from install_core import HISTORICAL_PREPARATION, FORWARD_SCHEMA_ROUTES, FORWARD_BASELINE, CURRENT_FORWARD_BASELINE
-
-ROUTE = FORWARD_SCHEMA_ROUTES[((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9))]
-from n2_installed_lifecycle import tty_run
+from install_core import HISTORICAL_PREPARATION
 from layout_v1_rejection import verify_legacy_refusal
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
 
@@ -284,7 +281,8 @@ def main(project, source_dir, source_sha, first, second):
                             "-project", project, "-ttl", "45m"], stdout=output, check=True)
         token = token_from_receipt(actor)
         create_args = {"name": "schema-evolution-owned", "cpu": 1, "memory_mib": 256,
-                       "disk_gib": 2, "internet": False, "start": True}
+                       "disk_gib": 2, "internet": False, "start": True,
+                       "image": "local:boxweave-ubuntu-24.04"}
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             status = client.host_status()
             assert status["ready"] and status["schema_version"] == (10 if source == "fresh-v10" else 8)
@@ -323,6 +321,7 @@ def main(project, source_dir, source_sha, first, second):
         assert not planned.get("schema_route") and planned["source"]["build"]["state_schema"] == target_schema
         wrapped_upgrade(b, second, project, planned, wrapper)
         assert digest(INSTALLED) == second and LEDGER.stat().st_ino == old_inode
+        assert project_config() == old_project
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
             read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-proof"]}, "read-after-same-schema")

@@ -1978,7 +1978,7 @@ def scoped_offline_review(plan):
         ack = x.get("native_receipt") is True and (
             x.get("retirement_scope") == "EXACT_OWNED_LOCAL_ORIGINAL" or
             (x.get("retirement_scope") == "EXACT_OWNED_POWER_ORIGINAL" and x.get("action") == "box_stop"))
-        missing = (sql["version"] == 9 and x.get("native_receipt") is False and
+        missing = (sql["version"] in (9, 10) and x.get("native_receipt") is False and
                    x.get("retirement_scope") == "EXACT_OWNED_LOCAL_MISSING_ACK_ORIGINAL" and
                    x.get("action") in ("box_start", "box_stop", "box_restart", "box_update"))
         if (x["state"] != "UNKNOWN" or x["claim_protection"] != "RETAINED" or
@@ -3875,11 +3875,11 @@ def scoped_drain_sql_blockers(sql, scope):
     for blocker in sql["blockers"]:
         parts = blocker.split(":", 2)
         if (len(parts) == 3 and parts[0] == "OPERATION_UNKNOWN" and
-                parts[1] in pending and parts[2].startswith("native=") and (parts[2] != "native=unverified" or (sql["version"] == 9 and parts[1] in local))):
+                parts[1] in pending and parts[2].startswith("native=") and (parts[2] != "native=unverified" or (sql["version"] in (9, 10) and parts[1] in local))):
             matched.add(parts[1])
         elif not blocker.startswith(allowed):
             blockers.append("DRAIN_" + blocker)
-    if sql["version"] not in (8, 9) or (local and sql["version"] != 9) or sql["unresolved_operations"] != len(matched) or pending != matched:
+    if sql["version"] not in (8, 9, 10) or (local and sql["version"] not in (9, 10)) or sql["unresolved_operations"] != len(matched) or pending != matched:
         blockers.append("DRAIN_UNSETTLED_ORIGINALS")
     return blockers
 
