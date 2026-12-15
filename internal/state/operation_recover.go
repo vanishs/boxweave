@@ -303,7 +303,7 @@ func (s *Store) CommitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 }
 
 func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t RecoveryTarget, p RecoveryProof, automatic bool) (RecoveryRecord, error) {
-	if r.DiscardReviewSHA256 != "" || (r.GCReviewSHA256 != "") != (p.Kind == RecoveryGCRelease) || automatic && r.GCReviewSHA256 != "" {
+	if r.DiscardReviewSHA256 != "" || (r.GCReviewSHA256 != "") != (p.Kind == RecoveryGCRelease) || automatic && (r.GCReviewSHA256 != "" || p.Reason == ScopedCreateStartFailedReason || p.ScopedLifecycle.StartFailed) {
 		return RecoveryRecord{}, ErrInvalid
 	}
 	a, e := recoveryAdmission(r)

@@ -15,6 +15,15 @@ type NativeNetworkBox struct {
 	NIC, Bridge, ACL, MAC, IPv4, IPv6, BindingState                      string
 	FenceCount, FenceIPv4, FenceIPv6                                     int
 }
+
+// VerifiedCreateOwnership describes durable identity, not successful startup.
+// OriginalProof is computed from the exact original event, recovery/audit
+// lineage and static reservation; FAILED alone never qualifies.
+func (b NativeNetworkBox) VerifiedCreateOwnership() bool {
+	return b.OriginalCount == 1 && b.OriginalProof &&
+		(b.OriginalState == "SUCCEEDED" || b.OriginalState == "FAILED")
+}
+
 type NativeNetworkLedger struct {
 	Project                                 string
 	Boxes                                   []NativeNetworkBox
@@ -147,16 +156,13 @@ func readNativeNetworkLedgerTx(ctx context.Context, tx *sql.Tx, project string) 
 			return NativeNetworkLedger{}, e
 		}
 		// Never claim a healthy original solely from a mutable SUCCEEDED bit.
-		if v.OriginalCount == 1 && v.OriginalState == "SUCCEEDED" && v.BindingCount == 1 {
-			var valid int
-			e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations c WHERE c.id=? AND c.layer=? AND c.action='box_create'
-			AND c.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM operation_events ev WHERE ev.operation_id=c.id AND ev.state='SUCCEEDED')
-			AND `+successfulCreateLineageEvidence, v.OriginalID, project).Scan(&valid)
+		if v.OriginalCount == 1 && v.BindingCount == 1 {
+			valid, e := readOwnedCreateLineage(ctx, tx, project, v.OriginalID, v.OriginalState)
 			if e != nil {
 				return NativeNetworkLedger{}, e
 			}
 			binding := VerifiedCreateBinding{v.Bridge, v.ACL, v.MAC, v.IPv4, v.IPv6}
-			v.OriginalProof = valid == 1 && requireCreateBindingReservation(ctx, tx, v.OriginalID, project, binding) == nil
+			v.OriginalProof = valid && requireCreateBindingReservation(ctx, tx, v.OriginalID, project, binding) == nil
 		}
 	}
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM network_bindings n WHERE n.project=? AND n.state!='RELEASED' AND

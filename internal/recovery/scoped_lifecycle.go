@@ -33,6 +33,9 @@ func (s Service) observeScopedLifecycle(ctx context.Context, t state.RecoveryTar
 	if e != nil || !w.RecoveryOnly || r.Schema != 2 || r.Status != "VERIFIED" || r.OriginalID != t.ID || r.NativeID != t.NativeID || r.Project != s.Layer || r.Name != t.Name || r.UUID == "" {
 		return block("SCOPED_LIFECYCLE_ROOT_PROOF_REQUIRED")
 	}
+	if w.StartFailed && (t.Action != "box_create" || !r.Start) {
+		return block("SCOPED_LIFECYCLE_ROOT_PROOF_REQUIRED")
+	}
 	var observed string
 	switch t.Action {
 	case "box_create":
@@ -56,7 +59,7 @@ func (s Service) observeScopedLifecycle(ctx context.Context, t state.RecoveryTar
 		}
 		for i := 0; i < 2; i++ {
 			b, o, e := ObserveCreate(ctx, s.Native, t.Name, t.ID)
-			if e != nil || b.UUID != r.UUID || b.Project != r.Project || b.CPU != strconv.Itoa(intent.CPU) || b.Memory != fmt.Sprintf("%dMiB", intent.MemoryMiB) || b.RootDiskSize != fmt.Sprintf("%dGiB", intent.DiskGiB) || b.Internet != intent.Internet || b.Nesting != intent.Nesting || intent.Description != nil && b.Description != *intent.Description || !options.Matches(b.NativeOptions) || len(intent.UserMetadata) > 0 && (b.UserMetadataCoverage == "UNVERIFIED" || !usermetadata.Equal(intent.UserMetadata, b.MetadataMap())) || intent.Start && b.NativeState != "Running" && b.NativeState != "Ready" || !intent.Start && b.NativeState != "Stopped" || o.Fingerprint == "" || i > 0 && o.Fingerprint != observed {
+			if e != nil || b.UUID != r.UUID || b.Project != r.Project || b.CPU != strconv.Itoa(intent.CPU) || b.Memory != fmt.Sprintf("%dMiB", intent.MemoryMiB) || b.RootDiskSize != fmt.Sprintf("%dGiB", intent.DiskGiB) || b.Internet != intent.Internet || b.Nesting != intent.Nesting || intent.Description != nil && b.Description != *intent.Description || !options.Matches(b.NativeOptions) || len(intent.UserMetadata) > 0 && (b.UserMetadataCoverage == "UNVERIFIED" || !usermetadata.Equal(intent.UserMetadata, b.MetadataMap())) || intent.Start && !w.StartFailed && b.NativeState != "Running" && b.NativeState != "Ready" || (!intent.Start || w.StartFailed) && b.NativeState != "Stopped" || o.Fingerprint == "" || i > 0 && o.Fingerprint != observed {
 				return block("SCOPED_CREATE_FINAL_POSTSTATE_UNVERIFIED")
 			}
 			x := r.Binding
@@ -83,10 +86,17 @@ func (s Service) observeScopedLifecycle(ctx context.Context, t state.RecoveryTar
 	if t.Action == "box_create" {
 		p.CreateBinding = r.Binding
 	}
+	if w.StartFailed {
+		p.Reason = state.ScopedCreateStartFailedReason
+		p.Fingerprint = fingerprint(t.ID, w.OriginalSHA256, r.PlanSHA256, observed, p.Reason)
+	}
 	if e = checker.CheckScopedLifecycleRecovery(ctx, t, p); e != nil {
 		return block("SCOPED_LIFECYCLE_ORIGINAL_OR_CLAIMS_CHANGED")
 	}
 	v.Disposition, v.ProposedAction, v.Reason = "SAFE_RECOVER", state.RecoverySettle, p.Reason
 	v.NativeObservation, v.EvidenceSource, v.ObservedNativeUUID = "ROOT_COMPLETED_AND_NATIVE_POSTSTATE_VERIFIED", "SQLITE_AND_ROOT_JOURNAL", r.UUID
+	if w.StartFailed {
+		v.NativeObservation = "ROOT_COMPLETED_START_FAILED_STOPPED_VERIFIED"
+	}
 	return v, p
 }

@@ -50,6 +50,18 @@ func TestSharesStatusInventory(t *testing.T) {
 	if e != nil || len(got.SharedGenerations) != 1 || got.SharedGenerations[0] != uuid || got.ManagedBoxes != 0 {
 		t.Fatalf("shared observation: %+v %v", got, e)
 	}
+	// A verified failed-start ownership is still a real Box with its
+	// exact managed Share. An unproved failed receipt is not ownership.
+	l.Boxes[0].OriginalState = "FAILED"
+	if _, e = check(shares, l, i); e != nil {
+		t.Fatal("proved failed-start ownership refused", e)
+	}
+	l.Boxes[0].OriginalProof = false
+	if _, e = check(shares, l, i); e == nil {
+		t.Fatal("unproved failed-start accepted")
+	}
+	l.Boxes[0].OriginalProof = true
+	l.Boxes[0].OriginalState = "SUCCEEDED"
 	if _, e = check(managed, l, i); e == nil {
 		t.Fatal("managed accepted shares device")
 	}

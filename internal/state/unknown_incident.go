@@ -105,7 +105,7 @@ func writeUnknownIncidentTx(ctx context.Context, tx *sql.Tx, id, source, reason 
 	return err
 }
 
-func readUnknownIncidentTx(ctx context.Context, tx *sql.Tx, id string) (UnknownIncident, error) {
+func readUnknownIncidentTx(ctx context.Context, tx credentialRowQuery, id string) (UnknownIncident, error) {
 	legacy := UnknownIncident{Source: unknownSourceLegacy}
 	ok, err := unknownSchemaAvailable(ctx, tx)
 	if err != nil || !ok {

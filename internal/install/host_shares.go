@@ -143,7 +143,7 @@ func verifyShareLineage(r nativePeerFreshJournalRecord, ledger state.NativeNetwo
 	owned := map[string]bool{}
 	expected := []string{}
 	for _, b := range ledger.Boxes {
-		if owned[b.UUID] || b.Incarnation != b.UUID || b.OriginalCount != 1 || b.OriginalState != "SUCCEEDED" || !b.OriginalProof || b.OriginalResource != "box:"+b.Name || b.BindingCount != 1 || b.BindingState != "PINNED" || b.Bridge != r.Bridge || b.FenceCount != 2 || b.FenceIPv4 != 1 || b.FenceIPv6 != 1 {
+		if owned[b.UUID] || b.Incarnation != b.UUID || !b.VerifiedCreateOwnership() || b.OriginalResource != "box:"+b.Name || b.BindingCount != 1 || b.BindingState != "PINNED" || b.Bridge != r.Bridge || b.FenceCount != 2 || b.FenceIPv4 != 1 || b.FenceIPv6 != 1 {
 			return errors.New("SHARES_VIEW_LINEAGE_UNVERIFIED")
 		}
 		owned[b.UUID] = true

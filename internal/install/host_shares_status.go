@@ -39,7 +39,7 @@ func sharesStatusInventory(project string, config api.ConfigMap, ledger state.Na
 	}
 	owned := map[string]state.NativeNetworkBox{}
 	for _, b := range ledger.Boxes {
-		if _, ok := owned[b.Name]; ok || b.UUID == "" || b.Incarnation != b.UUID || b.OriginalCount != 1 || !b.OriginalProof || b.OriginalState != "SUCCEEDED" {
+		if _, ok := owned[b.Name]; ok || b.UUID == "" || b.Incarnation != b.UUID || !b.VerifiedCreateOwnership() {
 			return HostSharesStatus{}, errors.New("SHARES_INVENTORY_UNVERIFIED")
 		}
 		owned[b.Name] = b

@@ -45,9 +45,9 @@ func scopedRetiredOwners(ctx context.Context, tx *sql.Tx, project, bridge string
 func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge string, h ScopedNetworkAuditRetiredBinding) (ScopedNetworkAuditRetiredBinding, error) {
 	var zero ScopedNetworkAuditRetiredBinding
 	var raw []byte
-	var resource, actor, token, nativeID string
-	err := tx.QueryRowContext(ctx, `SELECT id,safe_intent,resource_key,actor_id,token_id,native_operation_id FROM operations
- WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_create' AND state='SUCCEEDED'`, project, h.UUID, h.Incarnation).Scan(&h.CreateID, &raw, &resource, &actor, &token, &nativeID)
+	var resource, actor, token, nativeID, createState string
+	err := tx.QueryRowContext(ctx, `SELECT c.id,c.safe_intent,c.resource_key,c.actor_id,c.token_id,c.native_operation_id,c.state FROM operations c
+ WHERE c.layer=? AND c.box_uuid=? AND c.incarnation=? AND c.action='box_create' AND c.state IN ('SUCCEEDED','FAILED')`, project, h.UUID, h.Incarnation).Scan(&h.CreateID, &raw, &resource, &actor, &token, &nativeID, &createState)
 	if err != nil || !validHexID(h.CreateID) || actor == "" || token == "" || nativeID == "" || resource != "box:"+h.Name {
 		return zero, ErrResourceLocked
 	}
@@ -104,7 +104,18 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 		}
 		keys = append(keys, artifactClaim(intent.ImportArtifactID), imageClaim(h.CreateID))
 	}
-	if e = scopedRetiredClaims(ctx, tx, h.CreateID, project, keys, "ORIGINAL_CREATE_UUID_ATOMIC", "RECOVERY_SCOPED_CREATE_ATOMIC_NO_REPLAY"); e != nil {
+	if createState == "FAILED" {
+		// Require the specific failed-start original and linked recovery
+		// receipt, then retain its complete original claim set.
+		valid, err := readOwnedCreateLineage(ctx, tx, project, h.CreateID, createState)
+		if err != nil || !valid {
+			return zero, ErrResourceLocked
+		}
+		e = scopedRetiredClaimKeys(ctx, tx, h.CreateID, project, keys)
+	} else {
+		e = scopedRetiredClaims(ctx, tx, h.CreateID, project, keys, "ORIGINAL_CREATE_UUID_ATOMIC", "RECOVERY_SCOPED_CREATE_ATOMIC_NO_REPLAY")
+	}
+	if e != nil {
 		return zero, e
 	}
 	err = tx.QueryRowContext(ctx, `SELECT safe_intent,resource_key,actor_id,token_id,native_operation_id FROM operations
@@ -120,7 +131,7 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 	}
 	return h, nil
 }
-func scopedRetiredClaims(ctx context.Context, tx *sql.Tx, id, project string, expected []string, event, recovered string) error {
+func scopedRetiredClaimKeys(ctx context.Context, tx *sql.Tx, id, project string, expected []string) error {
 	rows, e := tx.QueryContext(ctx, "SELECT resource_key,layer FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", id)
 	if e != nil {
 		return e
@@ -146,8 +157,15 @@ func scopedRetiredClaims(ctx context.Context, tx *sql.Tx, id, project string, ex
 	if !slices.Equal(keys, expected) {
 		return ErrResourceLocked
 	}
+	return nil
+}
+
+func scopedRetiredClaims(ctx context.Context, tx *sql.Tx, id, project string, expected []string, event, recovered string) error {
+	if e := scopedRetiredClaimKeys(ctx, tx, id, project, expected); e != nil {
+		return e
+	}
 	var n, recovery int
-	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(CASE WHEN safe_detail=? THEN 1 ELSE 0 END),0) FROM operation_events WHERE operation_id=? AND state='SUCCEEDED' AND safe_detail IN (?,?)", recovered, id, event, recovered).Scan(&n, &recovery); e != nil || n != 1 {
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(CASE WHEN safe_detail=? THEN 1 ELSE 0 END),0) FROM operation_events WHERE operation_id=? AND state='SUCCEEDED' AND safe_detail IN (?,?)", recovered, id, event, recovered).Scan(&n, &recovery); e != nil || n != 1 {
 		return ErrResourceLocked
 	}
 	if recovery == 0 {
@@ -159,7 +177,7 @@ func scopedRetiredClaims(ctx context.Context, tx *sql.Tx, id, project string, ex
 	intent, _ := json.Marshal(struct {
 		Original string `json:"original_operation_id"`
 	}{id})
-	if e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o JOIN operations r
+	if e := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o JOIN operations r
  ON r.layer=o.layer AND r.box_uuid=o.box_uuid AND r.incarnation=o.incarnation
  JOIN recovery_audit a ON a.operation_id=o.id AND a.at=r.created_at AND a.reviewer=r.actor_id
  WHERE o.id=? AND o.layer=? AND r.id!=o.id AND r.action='operation_recover'

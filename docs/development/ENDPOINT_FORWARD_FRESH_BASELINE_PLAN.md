@@ -241,22 +241,27 @@ particular compound Create/Start failure in future BOB runs; it does not
 retroactively settle the existing original or change the product's
 compound Create contract or the hosted CI fixture shape.
 
-The remaining product recovery design must distinguish fully verified
+The product recovery implementation distinguishes fully verified
 Create ownership from the requested Start's failure. An eligible recovery
 must bind exact original, actor/Project, completed immutable Root journal,
 native UUID/incarnation, original intent and stable stopped poststate,
 independent native quiescence, ACL/Guard, Shares, address history and
 collision-free inventory. An original requested-running Create cannot be
-reported SUCCEEDED while stopped. Define a separately audited failed-start
-outcome and owned-residue lifecycle (including inventory, admission,
-start/delete, retirement and lineage), or a separately approved, exact
-post-lifecycle abandonment path. Neither is implemented by the existing
-pre-lifecycle discard. Do not broaden the existing success proof or
-preboot lease exception, or assume a name/marker suffices. Negative tests
-must cover partial journals, foreign identity, mismatched options,
-unverified native activity or lease, stale original and atomic rollback.
-Validate a real installed failure before signing off. P7 double-hop FD
-remains unverified.
+reported SUCCEEDED while stopped. The existing explicit MCP reconcile route now has a distinct
+`SCOPED_CREATE_START_FAILED_NO_REPLAY` reason, only for a plain Create with
+the original real terminal Start failure incident and the fully verified
+Root/native stopped residue. It commits a FAILED original (not SUCCEEDED),
+owned UUID, exact ACL and address fences, linked recovery receipt and audit
+atomically. Consumers distinguish proved ownership from successful Start:
+native inventory, lifecycle pin, Delete, Shares, diagnostics and retired
+history require the failed-start lineage and do not accept FAILED alone.
+Ordinary successful Create and the preboot lease exception are unchanged.
+Automatic reconcile does not settle the failed-start branch. Clone/import
+and arbitrary UNKNOWN remain outside this branch; existing original and
+caller credential checks remain. The pre-lifecycle discard route is
+unchanged. No synthetic proof, state edit or security policy relaxation is
+used to recover the installed L3. Source tests and installed proof remain
+separate; P7 double-hop FD remains unverified.
 
 ## Implementation and acceptance
 

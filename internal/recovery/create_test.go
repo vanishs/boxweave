@@ -141,6 +141,11 @@ func TestN3CompletedCreateNativePinDiagnosis(t *testing.T) {
 func TestN3StagedCreateRecoveryProofMatrix(t *testing.T) {
 	for _, tc := range []struct{ name, reason string }{
 		{"complete", "SCOPED_LIFECYCLE_COMPLETED_NO_REPLAY"},
+		{"failed-start", state.ScopedCreateStartFailedReason},
+		{"failed-start-wrong-incident", "SCOPED_LIFECYCLE_ORIGINAL_OR_CLAIMS_CHANGED"},
+		{"failed-start-running", "SCOPED_CREATE_FINAL_POSTSTATE_UNVERIFIED"},
+		{"failed-start-native-pin", "SCOPED_CREATE_BINDING_UNVERIFIED"},
+		{"stopped-without-proof", "SCOPED_CREATE_FINAL_POSTSTATE_UNVERIFIED"},
 		{"missing-ack", "SCOPED_LIFECYCLE_ORIGINAL_ACK_UNPROVED"},
 		{"missing-stage", "SCOPED_LIFECYCLE_ORIGINAL_OR_CLAIMS_CHANGED"},
 		{"partial-root", "SCOPED_LIFECYCLE_ROOT_PROOF_REQUIRED"},
@@ -162,7 +167,11 @@ func TestN3StagedCreateRecoveryProofMatrix(t *testing.T) {
 			if ack {
 				phase = "VERIFYING"
 			}
-			if e := s.Unknown(ctx, r.ID, phase, "CREATE_UNCERTAIN"); e != nil {
+			reason := "CREATE_UNCERTAIN"
+			if strings.HasPrefix(tc.name, "failed-start") && tc.name != "failed-start-wrong-incident" {
+				reason = "VERIFY_CREATE_START_TERMINAL_FAILURE"
+			}
+			if e := s.Unknown(ctx, r.ID, phase, reason); e != nil {
 				t.Fatal(e)
 			}
 			if e := os.Chmod(path, 0600); e != nil {
@@ -183,6 +192,18 @@ func TestN3StagedCreateRecoveryProofMatrix(t *testing.T) {
 			}
 			w := scopedCreateNativeWitness(pin)
 			proof := state.ScopedLifecycleRecoveryProof{RecoveryOnly: true, OriginalSHA256: sha, Record: state.ScopedLifecycleRecord{Schema: 2, Kind: "CREATE", Status: "VERIFIED", OriginalID: r.ID, NativeID: nu, Project: scopedProject, Name: "owned", UUID: bu, Binding: pin, Start: true, Internet: true, BootAutostart: true, HostSHA256: strings.Repeat("a", 64), GuardSHA256: strings.Repeat("b", 64), PlanSHA256: strings.Repeat("c", 64)}}
+			if strings.HasPrefix(tc.name, "failed-start") {
+				proof.StartFailed = true
+				if tc.name != "failed-start-running" {
+					w.box.NativeState = "Stopped"
+				}
+				if tc.name == "failed-start-native-pin" {
+					w.pinCheckErr = native.ErrUnsafeNetwork
+				}
+			}
+			if tc.name == "stopped-without-proof" {
+				w.box.NativeState = "Stopped"
+			}
 			switch tc.name {
 			case "partial-root":
 				proof.Record.Status = "ACL_VERIFIED"
@@ -224,8 +245,12 @@ func TestN3StagedCreateRecoveryProofMatrix(t *testing.T) {
 				t.Fatal(result, e)
 			}
 			got, e = s.Get(ctx, r.ID)
-			if tc.name == "complete" {
-				if e != nil || got.State != "SUCCEEDED" || got.BoxUUID != bu || result.Recovery.Disposition != "SETTLED" || calls != 2 {
+			if tc.name == "complete" || tc.name == "failed-start" {
+				want := "SUCCEEDED"
+				if tc.name == "failed-start" {
+					want = "FAILED"
+				}
+				if e != nil || got.State != want || got.BoxUUID != bu || result.Recovery.Disposition != "SETTLED" || calls != 2 {
 					t.Fatal(got, result, e, calls)
 				}
 			} else if e != nil || got.State != "UNKNOWN" || got.BoxUUID != "" || result.Recovery.Disposition != "BLOCKED" || !ack && calls != 0 {

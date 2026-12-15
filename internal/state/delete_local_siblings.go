@@ -35,7 +35,7 @@ func deleteLocalSiblingsTx(ctx context.Context, tx *sql.Tx, project, uuid, inc, 
 		return nil, blocked
 	}
 	var createID string
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_create' AND state='SUCCEEDED'", project, uuid, inc).Scan(&createID); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT id FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_create' AND state IN ('SUCCEEDED','FAILED')", project, uuid, inc).Scan(&createID); err != nil {
 		return nil, blocked
 	}
 	if schema, e := scopedCreateIntentSchema(ctx, tx, createID); e != nil || schema != 2 {

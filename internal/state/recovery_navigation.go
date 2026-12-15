@@ -351,9 +351,10 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 			}
 		}
 	}
-	if v.OriginalState == "SUCCEEDED" {
+	if v.OriginalState == "SUCCEEDED" || v.OriginalState == "FAILED" && action == "box_create" {
 		for _, link := range v.Recent {
-			if link.Disposition == "SETTLED" && link.Stream == "" {
+			if link.Disposition == "SETTLED" && link.Stream == "" &&
+				(v.OriginalState == "SUCCEEDED" || link.Reason == ScopedCreateStartFailedReason) {
 				v.Disposition = "RECOVERY_SETTLED"
 				break
 			}

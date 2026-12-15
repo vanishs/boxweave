@@ -23,7 +23,7 @@ func (s Service) AutomaticReconcile(ctx context.Context, id string) (bool, error
 	if e = ctx.Err(); e != nil {
 		return false, e
 	}
-	if p.Kind != state.RecoverySettle {
+	if p.Kind != state.RecoverySettle || p.Reason == state.ScopedCreateStartFailedReason {
 		return false, nil
 	}
 	rec, e := s.Store.CommitAutomaticRecovery(ctx, t, p)

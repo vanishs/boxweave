@@ -44,6 +44,7 @@ func nativeScopedLifecycleRecover(ctx context.Context, db *state.Store, id, acti
 	c = c.UseProject("default")
 	own := c.UseProject(r.Project)
 	originalSHA := ""
+	startFailed := false
 	for i := 0; i < 2; i++ {
 		if e = nativeScopedRecoveryIdle(ctx, own, rec.NativeID); e != nil {
 			return zero, e
@@ -63,9 +64,14 @@ func nativeScopedLifecycleRecover(ctx context.Context, db *state.Store, id, acti
 			if e != nil || b != rec.Binding || p.NativeID != rec.NativeID || p.Intent.Name != rec.Name || p.Intent.Start != rec.Start || p.Intent.Internet != rec.Internet || p.Intent.BootAutostart != rec.BootAutostart {
 				return zero, errors.New("scoped Create original differs from completed journal")
 			}
-			if e = nativeScopedCompletedCreateRead(ctx, c, r, nw, db, p, rec); e != nil {
+			failed, e := nativeScopedCompletedCreateRead(ctx, c, r, nw, db, p, rec)
+			if e != nil {
 				return zero, e
 			}
+			if i > 0 && failed != startFailed {
+				return zero, errors.New("scoped Create recovery outcome changed")
+			}
+			startFailed = failed
 			sha = state.ScopedLifecycleOriginalSHA256(p)
 		} else {
 			p, e := db.ReadRootScopedDeleteUnknownOriginal(ctx, id, r.Project, r.Bridge)
@@ -108,7 +114,7 @@ func nativeScopedLifecycleRecover(ctx context.Context, db *state.Store, id, acti
 	if e != nil || again != rec {
 		return zero, errors.New("scoped lifecycle journal changed")
 	}
-	return state.ScopedLifecycleRecoveryProof{Record: rec, OriginalSHA256: originalSHA, RecoveryOnly: true}, nil
+	return state.ScopedLifecycleRecoveryProof{Record: rec, OriginalSHA256: originalSHA, RecoveryOnly: true, StartFailed: startFailed}, nil
 }
 
 func nativeScopedRecoveryIdle(ctx context.Context, c incus.InstanceServer, id string) error {
@@ -130,29 +136,61 @@ func nativeScopedRecoveryIdle(ctx context.Context, c incus.InstanceServer, id st
 	return ctx.Err()
 }
 
-func nativeScopedCompletedCreateRead(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, db *state.Store, p state.ScopedCreateOriginalProof, rec scopedLifecycleRecord) error {
+func nativeScopedCompletedCreateRead(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, db *state.Store, p state.ScopedCreateOriginalProof, rec scopedLifecycleRecord) (bool, error) {
 	inst, tag, e := c.UseProject(r.Project).GetInstance(rec.Name)
 	if e != nil || inst == nil || tag == "" || inst.Config["volatile.uuid"] != rec.UUID {
-		return errors.New("scoped Create exact UUID unverified")
+		return false, errors.New("scoped Create exact UUID unverified")
 	}
-	if e = nativeScopedCreateShapeCheck(inst, p, rec.Binding.ACL, rec.BootAutostart, rec.Internet, rec.Start); e != nil {
-		return e
+	startFailed, e := scopedCreateRecoveryPower(rec, p.Intent, inst.Status, func() (state.UnknownIncident, error) {
+		return db.ReadUnknownIncident(ctx, r.Project, rec.OriginalID)
+	})
+	if e != nil {
+		return false, e
+	}
+	if e = nativeScopedCreateShapeCheck(inst, p, rec.Binding.ACL, rec.BootAutostart, rec.Internet, rec.Start && !startFailed); e != nil {
+		return false, e
 	}
 	if has, err := hostshares.InstanceShape(inst); err != nil || has != rec.Shares {
-		return errors.New("SHARES_CREATE_RECOVERY_UNVERIFIED")
+		return false, errors.New("SHARES_CREATE_RECOVERY_UNVERIFIED")
 	}
 	want, e := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: rec.Binding.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: rec.UUID, IPv4: rec.Binding.IPv4, IPv6: rec.Binding.IPv6})
 	if e != nil {
-		return e
+		return false, e
 	}
 	actual, at, e := c.GetNetworkACL(rec.Binding.ACL)
 	if e != nil || actual == nil || at == "" || actual.Project != "default" || !reflect.DeepEqual(actual.Writable(), want.NetworkACLPut) || len(actual.UsedBy) != 1 || !nativePeerGuardOwnedURL(actual.UsedBy[0], "instances", rec.Name, r.Project) {
-		return errors.New("completed Create ACL unverified")
+		return false, errors.New("completed Create ACL unverified")
 	}
+	// A requested-running Create still requires exact live static leases,
+	// even for a verified stopped residue; do not use the preboot exception.
 	if e = nativeScopedCompletedCreateLeaseCheck(c, r.Project, rec); e != nil {
-		return e
+		return false, e
 	}
-	return nativeScopedLifecycleInventory(ctx, c, db, r, nw, rec.Name, rec.Binding.ACL, "")
+	if e = nativeScopedLifecycleInventory(ctx, c, db, r, nw, rec.Name, rec.Binding.ACL, ""); e != nil {
+		return false, e
+	}
+	return startFailed, nil
+}
+
+// Keep the immutable requested power intent. Only a genuine terminal Start
+// failure can select the separate stopped-residue outcome; other mismatches
+// remain blocked. The caller still checks all native shape/ACL/lease facts.
+func scopedCreateRecoveryPower(rec scopedLifecycleRecord, intent state.ScopedCreateIntent, status string, readIncident func() (state.UnknownIncident, error)) (bool, error) {
+	if rec.Start != intent.Start {
+		return false, errors.New("scoped Create power intent differs")
+	}
+	if !rec.Start && status == "Stopped" || rec.Start && (status == "Running" || status == "Ready") {
+		return false, nil
+	}
+	if !rec.Start || status != "Stopped" || readIncident == nil {
+		return false, errors.New("scoped Create final power unverified")
+	}
+	incident, e := readIncident()
+	if e != nil || !state.ConfirmedScopedCreateStartFailure(incident) ||
+		intent.CloneSourceID != "" || intent.CloneSourceName != "" || intent.CloneSnapshotID != "" || intent.ImportArtifactID != "" {
+		return false, errors.New("scoped Create terminal Start failure unproved")
+	}
+	return true, nil
 }
 
 // The bridge lives in the default Project, but Incus GetNetworkLeases is
