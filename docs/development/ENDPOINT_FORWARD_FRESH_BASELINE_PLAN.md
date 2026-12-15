@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0 complete (upstream/source and disposable native primitive acceptance); P1–P9 pending. No BW implementation or installed-candidate acceptance claimed.
+Status: P0 and P1 complete (native primitive investigation and scoped source acceptance); P2–P9 pending. No BW implementation or installed-candidate acceptance claimed.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -67,6 +67,29 @@ The source's UDP listener branch explicitly handles UDP/UDP only. Host Unix list
 
 P0 exit: native protocol matrix, pathname/abstract target, permission and overwrite behavior, single-hop and two-hop FD transfer, lifecycle residue and independent cleanup observations are sufficient to begin P1. The native listener cleanup flaw is an explicit P3/P5 implementation obligation, not an assertion of Incus cleanup success. P7 must verify the actual BW candidate and installed/nested behavior, including safe stale-path cleanup, operational failures, exact identity, approved exposure, and live application/FD limitations. No assertion of universal Wayland/D-Bus, arbitrary depth, physical LAN or hostile-tenant isolation.
 
+## P1 — typed endpoint model and clean schema baseline
+
+P1 complete at scoped source acceptance; no new UDS native or MCP admission is exposed yet.
+
+- [Endpoint model](../../internal/endpoint/endpoint.go): independent Listen/Connect typed union; seven supported combinations; reject UDP listener to a non-UDP target; canonical network addresses and port ranges; guest Unix pathname/abstract name validation; managed Host listener derives only from the exact Forward ID. Guest network connect remains IPv4 loopback, preserving the existing boundary.
+- [Schema 10](../../internal/state/schema_endpoint_v10.go): one canonical set of listen/connect columns, per-type SQL shape constraints, independent network/Unix active listener indexes, frozen fingerprint `11011909da36450c6bdbc10512702def255dcb7b3378c19c9d4709398e9c62e7`. Existing transactional reservation and wildcard collision rules preserved; old Schema 8/9 definitions and migration engine retained without a route to or from 10.
+- [State](../../internal/state/network_forward.go): reserve/read typed claims within the existing transaction. The old Port Forward API still uses a temporary in-process same-network projection; mixed or Unix claims cannot be interpreted as old TCP/UDP claims. P2–P6 replace this transitional projection and integrate native, security, lifecycle and operation intent. Doctor/maintenance observations use canonical fields. UNKNOWN provenance remains active in Schema 10.
+- Go/Python installer identity is now `scoped-v2-schema10-endpoint-forward-v1`, schema 10; both refuse old active identities and routes. Historical route metadata is retained but not registered for the new baseline. Full installer behavior and CI historical retirement remain P5/P8 obligations.
+- Source lab: L0-owned `pr276-s1-source-lab`, UUID `2b4bbe5f-4f3c-4b10-bb4d-680012cce070`, isolated checkout `/tmp/pr296-p1.gMrBeP/repo`, Go 1.26.10. No existing installed controller or ledger was upgraded.
+
+### P1 verification
+
+| Original Exec | Result |
+| --- | --- |
+| `58823ff42145a09c352911da3f707c14` | Exact fingerprint computed |
+| `d5d88810872bd55902dc51a4c91933d7` | Endpoint matrix/invalid shapes, typed claim round trips, wildcard conflict, schema fingerprint, byte-preserving old-schema refusal at all four entrypoints, existing Forward atomic admission and schema drift tests PASS |
+| `945e9c5b0e3f6c3657bde8b523d28553` | First complete state suite FAIL (exit 1): old Doctor SQL column and current recovery tests using historical fixtures; recorded and repaired |
+| `826faf03f937efe53f9089fefa901c67` | All first-suite failing test families rerun PASS (36.462s state); control/native/install compile PASS; current closure/repair assertions retained on Schema 10 |
+| `60a7610eedc7b9b7d252c56451b7d3ee` | Exact committed tree `d85abefb05990f43076fc5e4404e32f5b9979388` verified, diff check PASS |
+| `cbcd364103e8bc30836ba084e0698737` | Go and Python current baseline identity and pre-baseline refusal PASS |
+
+Initial implementation commit `bcb5afc720ff9a16788fd52567ad47684ae5c89e`; Doctor/recovery repair commit `e72f1322da315e88004e210506ba951a4ddfe13a`. Current test fixture changes remove duplicate pre-baseline variants while keeping positive and corrupt-history controls. No second complete state run claimed; historical installer tests/CI expectations remain to be inventoried in P5/P8, and full source/native acceptance is P9.
+
 ## Implementation and acceptance
 
 | Stage | Work | Exit evidence |
@@ -97,4 +120,5 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 
 ## Evidence log
 
-- P0 COMPLETE: exact native matrix and conditional nested primitive acceptance recorded above, including all important failed attempts and lifecycle limitations. P1 is next. No runtime code or CI gates changed.
+- P0 COMPLETE: native findings and caveats retained above.
+- P1 COMPLETE at scoped source acceptance: typed endpoints, fresh Schema 10, baseline identity and affected regressions; P2 next. No new external endpoint capability or installed candidate acceptance yet.

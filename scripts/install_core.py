@@ -97,15 +97,19 @@ DOWNGRADE_HANDOFF = Path(LAYOUT_V2_DOWNGRADE_HANDOFF)
 # Go remains the migration authority; explicit reverse edges bind the
 # exact unmodified old-reader compatibility adapter.
 FORWARD_BASELINE = "scoped-v2-schema8-forward-v2"
-CURRENT_FORWARD_BASELINE = "scoped-v2-schema9-unknown-forward-v1"
-CURRENT_STATE_SCHEMA = 9
-FORWARD_SCHEMA_PAIRS = {(FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, CURRENT_STATE_SCHEMA)}
-FORWARD_SCHEMA_ROUTES = {((FORWARD_BASELINE, 8), (CURRENT_FORWARD_BASELINE, 9)): [{
+HISTORICAL_SCHEMA9_FORWARD_BASELINE = "scoped-v2-schema9-unknown-forward-v1"
+CURRENT_FORWARD_BASELINE = "scoped-v2-schema10-endpoint-forward-v1"
+CURRENT_STATE_SCHEMA = 10
+# Frozen pre-baseline route metadata is historical evidence, not an active
+# install/upgrade compatibility contract. Future routes start at schema 10.
+FORWARD_SCHEMA_PAIRS = {(CURRENT_FORWARD_BASELINE, CURRENT_STATE_SCHEMA)}
+FORWARD_SCHEMA_ROUTES = {}
+HISTORICAL_FORWARD_SCHEMA_ROUTES = {((FORWARD_BASELINE, 8), (HISTORICAL_SCHEMA9_FORWARD_BASELINE, 9)): [{
     "from": 8, "to": 9, "id": "schema-8-to-9-unknown-incidents-v1",
     "source_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
     "target_fingerprint": "e4f0c599b8e794d666e81126645697c826e199c2cc8b2d1737df7f8538e9db14",
 }]}
-FORWARD_SCHEMA_ROUTES[((CURRENT_FORWARD_BASELINE, 9), (FORWARD_BASELINE, 8))] = [{
+HISTORICAL_FORWARD_SCHEMA_ROUTES[((HISTORICAL_SCHEMA9_FORWARD_BASELINE, 9), (FORWARD_BASELINE, 8))] = [{
     "from": 9, "to": 8, "id": "schema-8-to-9-unknown-incidents-v1",
     "source_fingerprint": "e4f0c599b8e794d666e81126645697c826e199c2cc8b2d1737df7f8538e9db14",
     "target_fingerprint": "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e",
@@ -478,7 +482,7 @@ def doctor_postflight(command):
                 # identity, wrong schema or foreign ledger is not retried.
                 retry = (i.get("candidate") == "SCOPED_V2" and i.get("mode") in ("SCOPED_V2", "UNVERIFIED")
                          and i.get("manifest") == i.get("installed_identity") == "VERIFIED"
-                         and report.get("schema_version") in (8, CURRENT_STATE_SCHEMA) and d["database"].get("state") == "OBSERVED"
+                         and report.get("schema_version") == CURRENT_STATE_SCHEMA and d["database"].get("state") == "OBSERVED"
                          and isinstance(d.get("ledger"), dict) and d["ledger"].get("foreign_rows", 0) == 0
                          and i.get("service_unit") == "ACTIVE"
                          and d["mcp"].get("reason") in ("LOCAL_MCP_UNAVAILABLE", "CONTROLLER_RUNTIME_UNVERIFIED"))
@@ -723,7 +727,7 @@ def valid_forward_review_schema(review):
                 "x86_64": "b000e39dd1e06520576c2ab0b78784fdccc4629c09bb4d7b7fa289b9a1e2a8c8",
                 "aarch64": "0853871dffd0889b96df146f1a5a1432b3df18467b2c543b91ae8ea29a1dc108",
             }.get(platform.machine())
-            return (review.get("schema") == 3 and source == target == (CURRENT_FORWARD_BASELINE, 9)
+            return (review.get("schema") == 3 and source == target == (HISTORICAL_SCHEMA9_FORWARD_BASELINE, 9)
                     and project is None and route == [] and review.get("transition") == "FORWARD"
                     and old.get("sha256") == expected and expected is not None
                     and old["build"].get("version") == "1.6.0"
