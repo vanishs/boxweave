@@ -214,17 +214,26 @@ def routes(root,source,event,base=None,ref=None):
     combined="uses: ./.github/workflows/v1-release.yml" in q and "uses: ./.github/workflows/v1-s1-check.yml" in q
     parallel_distribution=combined and "\n  distribution-build:\n" in q and "phase: finalize" in q
     n=git_at(root,source,DAG)
-    scoped_native="needs: [release-version-scope, n2-mapped, s25]" in n
+    critical_native="needs: [release-version-scope, n2-critical, n2-mapped, s25]" in n
+    scoped_native=critical_native or "needs: [release-version-scope, n2-mapped, s25]" in n
     dag="needs: [n2-mapped, s25]" in n or scoped_native
     expected={}
     native_jobs={}
     if dag:
         # Derive the partition from the selected commit, not current manifests.
-        groups=[json.loads(m) for m in re.findall(r"^      modes: '(\[.*\])'$",n,re.M)]
-        require(len(groups)==2 and all(isinstance(g,list) and all(isinstance(m,str) and re.fullmatch(r"scoped(?:-[a-z0-9-]+)?",m) for m in g) for g in groups)
-                and len(set(groups[0]+groups[1]))==len(groups[0]+groups[1]),"unrecognized committed native partition")
-        native_jobs={("n2-mapped" if index==0 else "n2-independent")+" / installed-lifecycle ("+m+")":"REQUIRED"
-                     for index,group in enumerate(groups) for m in group}
+        names=("n2-critical","n2-mapped","n2-independent") if critical_native else ("n2-mapped","n2-independent")
+        groups={}
+        for name in names:
+            sections=re.findall(r"^  "+name+r":\n((?:^(?:    .*|)$\n)*)",n,re.M)
+            require(len(sections)==1,"unrecognized committed native producer")
+            definitions=re.findall(r"^      modes: '(\[.*\])'$",sections[0],re.M)
+            require(len(definitions)==1,"unrecognized committed native partition")
+            groups[name]=json.loads(definitions[0])
+        members=[m for g in groups.values() for m in g]
+        require(all(isinstance(g,list) and g and all(isinstance(m,str) and re.fullmatch(r"scoped(?:-[a-z0-9-]+)?",m) for m in g) for g in groups.values())
+                and len(set(members))==len(members),"unrecognized committed native partition")
+        native_jobs={name+" / installed-lifecycle ("+m+")":"REQUIRED"
+                     for name,group in groups.items() for m in group}
         native_jobs.update({"s25 / s25-scoped-nested-startup-and-lifecycle":"REQUIRED",
                             "s2-native-blackbox":"REQUIRED"})
         if "\n  native-build:\n" in n:
@@ -383,11 +392,14 @@ def observed_dependencies(path, route, name, names):
             return []
         if name in ("native-build", "s25 / s25-scoped-nested-startup-and-lifecycle"):
             return scope
+        if name.startswith("n2-critical / installed-lifecycle ("):
+            if name in route["native_jobs"]:
+                return scope
         if name.startswith(("n2-mapped / installed-lifecycle (", "n2-independent / installed-lifecycle (")):
             if name in route["native_jobs"]:
                 return scope+(["native-build"] if "native-build" in route["native_jobs"] else [])
         if name == "s2-native-blackbox":
-            return scope+sorted(n for n in route["native_jobs"] if n.startswith("n2-mapped / ")) + [
+            return scope+sorted(n for n in route["native_jobs"] if n.startswith(("n2-critical / ", "n2-mapped / "))) + [
                 "s25 / s25-scoped-nested-startup-and-lifecycle"]
     if path == QUALITY and route.get("combined"):
         parallel=route.get("parallel_distribution")

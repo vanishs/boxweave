@@ -385,8 +385,70 @@ fresh 5.027 minutes, legacy-exact 1.483 minutes, legacy-unset 1.755 minutes
 3.24 log-span runner minutes for that cohort, not wall time or billed
 minutes. Schema and N2 original runs failed before completing their
 current native proof, so they are not valid full-duration comparisons.
-Post-change exact-head native results, measured runner minutes and elapsed
-time remain pending; P8 is not closed by source-only checks.
+The first completed exact-head cohort (`0f4154b9abf9820e58701e0b070195584eca461b`)
+passed all four workflows: quality 49466986705, schema 49466986674,
+Forward 49466986690 and native 49466986684 (all 37 jobs including 33 N2
+lanes and the S2 crosswalk). Full local Python regression ran 1484 tests
+(13 skipped) plus 9 OAuth wrapper tests. The Schema 10 normal drain and
+offline retirement defects were corrected without relaxing original
+claims, identity or native evidence constraints.
+
+Complete GitHub Jobs API inventory (100/page, checked total_count,
+executed non-skipped job intervals) compared with successful PR #293
+head `518158d20c0184a59734c46e7c924b36faa6c384`:
+
+| Workflow | Before / after run | Runner seconds | Execution window seconds |
+| --- | --- | ---: | ---: |
+| Quality | 49247451198 / 49466986705 | 941 → 983 | 582 → 574 |
+| Schema | 49247451196 / 49466986674 | 131 → 125 | 134 → 128 |
+| Forward | 49247451182 / 49466986690 | 516 → 361 | 334 → 364 |
+| Native | 49247451217 / 49466986684 | 7585 → 7836 | 908 → 1054 |
+
+Aggregate 9173 → 9305 seconds (+1.44%); execution windows exclude initial
+queue and are not additive. Different revisions and runner conditions
+are not a controlled benchmark. Forward cost decreased, but total
+performance acceptance remained open. See the
+[completed-cohort PR record](https://github.com/vanishs/boxweave/pull/296#issuecomment-7724436573).
+
+### Native follow-up
+
+The previous native cohort's two longest mapped jobs started 359s
+(scoped, 487s execution) and 376s (scoped-s2-native, 641s execution)
+after the first job began. The latter's independent historical P2/P4
+advisory research stage consumed 79s; those results are not product
+acceptance witnesses. Do not remove any product or current negative
+assertion to improve the timing.
+
+- Start these two mapped jobs directly after exact impact scope as
+  `n2-critical`, with local N3/N4 builds. Other mapped and independent
+  lanes may still use the optional verified same-run build. All 33 N2
+  lanes and S25 remain independent disposable VMs; the final crosswalk
+  requires successful critical, mapped and S25 groups plus each exact
+  producer job/receipt. The reporting parser supports both historical
+  two-group and current three-group committed routes.
+- Ordinary PRs retain the original full common-suite route in 11 lanes
+  (principal lifecycle, retirement, all three offline variants, three
+  distinct storage modes, tagged UNKNOWN lab, SDK and auth races).
+  Other 22 standard-configuration fault lanes execute their own native
+  bootstrap, fresh installer/refusals, N3 guard, root/restricted Doctor,
+  absent issue check, original stop/start and authenticated MCP/catalog
+  preflight, followed by all lane-specific assertions. Only repeated
+  H3A OAuth, H1A/H1B empty maintenance and H3B/H4B summary/capacity
+  checks are omitted in those 22 lanes. The per-lane gate independently
+  derives the route and requires real markers; NOT_RUN cannot satisfy
+  full-common evidence. Controlled releases and manual development
+  retain the original common fixture coverage.
+- The P2/P4 historical advisory native research is explicitly NOT_RUN
+  for ordinary PRs, preserved for manual development and release;
+  P3 native research and all S2 product/foreign/ledger checks remain.
+  Timings of common OAuth, maintenance and authenticated fixture
+  stages are emitted separately. No actual hosted runtime improvement
+  is claimed until the next complete cohort settles.
+
+The early-start hypothesis targets elapsed time, while the common
+fixture consolidation targets aggregate execution. Runner placement
+is not guaranteed. P8 performance acceptance remains open pending
+actual current-head timing and full correctness verification.
 
 Future versions: declare exact supported post-baseline release pairs and
 exercise both upgrade and reviewed downgrade before publication, including

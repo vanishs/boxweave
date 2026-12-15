@@ -6,6 +6,9 @@ set -eu
 test "${PR178_SCOPED_N2:-0}" = 1
 test "${PR188_OFFLINE_RETIREMENT:-0}" = 0
 python3 scripts/ci_native_modes.py verify-env >/dev/null
+common_profile="$(python3 scripts/ci_native_modes.py common-fixtures)"
+case "$common_profile" in FULL|LANE_PREFLIGHT) ;; *) exit 1 ;; esac
+echo "N2_COMMON_FIXTURES=$common_profile"
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 case "${GITHUB_JOB:-}" in
@@ -289,14 +292,18 @@ assert x["service_active"] and not x["restart_required"] and len(x["retirement_u
 print("N2_INSTALLED_HELPER_ACTIVATION=PASS",flush=True)
 PY
 fi
-# H3A: real installed CLI with a private disposable DB, no live auth change.
-h3a_pid="$(sudo systemctl show boxweave.service -p MainPID --value)"
-sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-before.json"
-sudo python3 scripts/pr188_h3a_oauth.py --binary "$installed" --project "$project"
-sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-after.json"
-cmp "$work/h3a-before.json" "$work/h3a-after.json"
-test "$(sudo systemctl show boxweave.service -p MainPID --value)" = "$h3a_pid"
-echo PR188_H3A_INSTALLED_NO_EFFECT=PASS
+common_started="$(date +%s)"
+if test "$common_profile" = FULL; then
+  # H3A: real installed CLI with a private disposable DB, no live auth change.
+  h3a_pid="$(sudo systemctl show boxweave.service -p MainPID --value)"
+  sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-before.json"
+  sudo python3 scripts/pr188_h3a_oauth.py --binary "$installed" --project "$project"
+  sudo runuser -u boxweave -- "$installed" oauth-status -project "$project" > "$work/h3a-after.json"
+  cmp "$work/h3a-before.json" "$work/h3a-after.json"
+  test "$(sudo systemctl show boxweave.service -p MainPID --value)" = "$h3a_pid"
+  echo PR188_H3A_INSTALLED_NO_EFFECT=PASS
+fi
+echo "N2_STAGE_END=common-oauth-fixtures elapsed_s=$(($(date +%s)-common_started))"
 phase_started="$(date +%s)"
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04 >/dev/null
 echo "N2_STAGE_END=image-copy elapsed_s=$(($(date +%s)-phase_started))"
@@ -377,14 +384,20 @@ print("PR177_D3_INSTALLED_ABSENT_ISSUE_NO_EFFECT=PASS",flush=True)
 D3ABSENT
 test "$d1_pid" = "$(sudo systemctl show boxweave.service -p MainPID --value)"
 # H1A uses the installed exact-head observer, without requiring controller runtime.
-sudo python3 scripts/pr188_h1a_observe.py "$project" active-empty
-sudo python3 scripts/pr188_h1b_plan.py "$project" active-empty
+common_started="$(date +%s)"
+if test "$common_profile" = FULL; then
+  sudo python3 scripts/pr188_h1a_observe.py "$project" active-empty
+  sudo python3 scripts/pr188_h1b_plan.py "$project" active-empty
+fi
+# Keep the original stop/start initial condition in every lane.
 sudo systemctl stop boxweave.service
-sudo python3 scripts/pr188_h1a_observe.py "$project" offline-empty
-sudo python3 scripts/pr188_h1b_plan.py "$project" offline-empty --negative-fixtures
+if test "$common_profile" = FULL; then
+  sudo python3 scripts/pr188_h1a_observe.py "$project" offline-empty
+  sudo python3 scripts/pr188_h1b_plan.py "$project" offline-empty --negative-fixtures
+fi
 sudo systemctl start boxweave.service
 sudo systemctl is-active --quiet boxweave.service
-
+echo "N2_STAGE_END=common-maintenance-fixtures elapsed_s=$(($(date +%s)-common_started))"
 
 phase_started="$(date +%s)"
 (umask 077; sudo runuser -u boxweave -- "$installed" token-create -project "$project" -ttl 30m > "$work/actor.receipt")
@@ -392,7 +405,11 @@ if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" N2_EXACT_HEAD="$N2_EXACT_HEAD" N2_EVIDENCE_LANE="$N2_EVIDENCE_LANE" python3 scripts/pr287_unknown_lab_installed.py "$project" "$work/actor.receipt" "$first"
   exit 0
 fi
-sudo python3 scripts/pr188_h3b_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
+if test "$common_profile" = FULL; then
+  sudo python3 scripts/pr188_h3b_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
+else
+  echo N2_COMMON_EXTENDED=NOT_RUN
+fi
 sudo python3 scripts/pr188_h4a_installed.py "$project" "$work/actor.receipt" "${PR178_SCOPED_N2:-0}"
 echo "N2_STAGE_END=common-installed-fixtures elapsed_s=$(($(date +%s)-phase_started))"
 lane_started="$(date +%s)"

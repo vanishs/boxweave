@@ -479,6 +479,14 @@ class CommittedRoutes(unittest.TestCase):
                                       **dict.fromkeys(optional_jobs,"OPTIONAL")})
         self.assertIn("n2-independent / installed-lifecycle (scoped-unknown-lab)",lane_jobs)
         self.assertEqual(ci.observed_dependencies(ci.DAG,r,"native-build",{}),["release-version-scope"])
+        for lane in ("scoped", "scoped-s2-native"):
+            name = "n2-critical / installed-lifecycle (" + lane + ")"
+            self.assertIn(name, lane_jobs)
+            self.assertEqual(ci.observed_dependencies(ci.DAG,r,name,{}),["release-version-scope"])
+            self.assertIn(name, ci.observed_dependencies(ci.DAG,r,"s2-native-blackbox",{}))
+        self.assertEqual(ci.observed_dependencies(ci.DAG,r,"n2-mapped / installed-lifecycle (scoped-create-ack)",{}),
+                         ["release-version-scope", "native-build"])
+
         self.assertEqual(ci.observed_dependencies(ci.DAG,r,"s2-native-blackbox",{})[0],"release-version-scope")
         self.assertEqual({k for k,v in ci.expected_jobs(ci.DAG,r,"pull_request",True).items()
                           if v=="REQUIRED"},lane_jobs|required_jobs)

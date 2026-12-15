@@ -1,5 +1,7 @@
 """Single-lane development route contracts; no native effects."""
 import json
+import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -44,7 +46,8 @@ class DevelopmentPlan(unittest.TestCase):
                 self.select(lane)
                 pr = lanes.describe(lane, "pr")
                 dev = lanes.development_plan(self.env, SOURCE)
-                self.assertEqual(dev, {**pr, "stage": "development"})
+                self.assertEqual(dev, {**pr, "stage": "development",
+                                       "common_fixtures": "FULL", "advisory_research": "RUN"})
                 self.assertEqual(lanes.verify_env({**self.env, **dev["env"]}), dev)
                 self.assertEqual(dev["candidate_a"], "unknown-lab" if lane == "scoped-unknown-lab" else "n2-a")
                 self.assertEqual(dev["proof"], "PLAN_ONLY")
@@ -102,6 +105,75 @@ class DevelopmentPlan(unittest.TestCase):
                 self.assertEqual(lanes.verify_env({**row["env"], "GITHUB_EVENT_NAME": event}), row)
                 with self.assertRaises(ValueError):
                     lanes.verify_env({**self.env, **row["env"], "GITHUB_EVENT_NAME": event})
+
+    def test_common_fixture_partition_and_advisory_route(self):
+        full = {"scoped", "scoped-retirement", "scoped-offline-empty",
+                "scoped-offline-settled", "scoped-offline-original",
+                "scoped-noquota", "scoped-physical-quota", "scoped-altpool",
+                "scoped-unknown-lab", "scoped-sdk-compat", "scoped-auth-races"}
+        self.assertEqual(lanes.PR_FULL_COMMON_MODES, full)
+        self.assertEqual(len(lanes.modes("pr")) - len(full), 22)
+        for stage in ("pr", "release", "development"):
+            for lane in lanes.modes(stage):
+                row = lanes.describe(lane, stage)
+                expected = "FULL" if stage != "pr" or lane in full else "LANE_PREFLIGHT"
+                self.assertEqual(row["common_fixtures"], expected)
+                self.assertEqual(row["advisory_research"], "NOT_RUN" if stage == "pr" else "RUN")
+        for func in (lanes.common_fixtures, lanes.advisory_research):
+            with self.assertRaises(ValueError):
+                func("unknown", "pr")
+            with self.assertRaises(ValueError):
+                func("scoped", "unknown")
+
+    def test_actual_gate_rejects_missing_or_conflicting_common_evidence(self):
+        # Exercise the actual read-only shell gate using original marker sets.
+        # No native commands, no fake installed acceptance.
+        basic = [
+            "N2_CLEAN_BOOTSTRAP_ADDRESS_POOL=PASS 10.0.0.1/21 2045",
+            "PR177_D3_INSTALLED_ABSENT_ISSUE_NO_EFFECT=PASS",
+            "PR177_D2_INSTALLED_EMPTY_DIAGNOSTIC_COVERAGE=PASS",
+            "PR177_D1_INSTALLED_MODE_AND_AUTHORITY=PASS",
+            "PR177_D1_INSTALLED_NO_SERVICE_RESTART=PASS",
+            "PR188_H4A_INSTALLED_PREFLIGHT=PASS",
+        ]
+        extended = ["PR188_H3A_" + m + "=PASS" for m in
+                    ("WRAPPER", "REAL_OAUTH_RESUME", "INSTALLED_NO_EFFECT")]
+        extended += ["PR188_" + m + "=PASS" for m in (
+            "H3B_INSTALLED_DIAGNOSTIC", "H4B_INSTALLED_CAPACITY_PARITY",
+            "H1A_ACTIVE_EMPTY", "H1A_OFFLINE_EMPTY", "H1B_ACTIVE_EMPTY",
+            "H1B_OFFLINE_EMPTY", "H1B_UNTRUSTED_OBSERVER_NONROOT",
+            "H1B_UNSAFE_STATE_STALE", "H1B_NEGATIVE_NO_EFFECT")]
+        automatic = ["PR211_AUTOMATIC_EXEC_NO_REPLAY=PASS " + "a" * 32,
+                     "PR211_SUITE_AUTOMATIC=PASS",
+                     "PR211_INDEPENDENT_MCP_OPERATIONS=PASS",
+                     "PR211_NEW_CREATE_AFTER_DISCARD=PASS"]
+        noquota = [m + "=PASS" for m in ("PR178_N2_INSTALL", "PR178_N2_FRESH_ONLY",
+                    "P1B_SCOPED_NOQUOTA_SEPARATE_EXT4_NO_PROJECT_QUOTA",
+                    "P1B_SCOPED_NOQUOTA_INSTALLED_ROOT_AND_RESTRICTED_WARNING",
+                    "P1B_SCOPED_NOQUOTA_INSTALLED_LIFECYCLE_NATIVE_ABSENCE")]
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "n2-installed.log"
+            def gate(lane, rows, stage="pr"):
+                env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": temp,
+                       "GITHUB_EVENT_NAME": "pull_request" if stage == "pr" else "push",
+                       **lanes.describe(lane, stage)["env"]}
+                log.write_text("\n".join(rows) + "\n")
+                return subprocess.run(["bash", "scripts/pr191_n2_installed_gate.sh"],
+                                      cwd=ROOT, env=env, capture_output=True).returncode
+
+            lean = ["N2_COMMON_FIXTURES=LANE_PREFLIGHT", "N2_COMMON_EXTENDED=NOT_RUN"] + basic + automatic
+            self.assertEqual(gate("scoped-pr211-automatic", lean), 0)
+            for marker in lean:
+                self.assertNotEqual(gate("scoped-pr211-automatic", [m for m in lean if m != marker]), 0)
+            for extra in ("N2_COMMON_FIXTURES=FULL", "N2_COMMON_EXTENDED=NOT_RUN", extended[0]):
+                self.assertNotEqual(gate("scoped-pr211-automatic", lean + [extra]), 0)
+            full = ["N2_COMMON_FIXTURES=FULL"] + basic + extended + noquota
+            for stage in ("pr", "release"):
+                self.assertEqual(gate("scoped-noquota", full, stage), 0)
+                for marker in extended:
+                    self.assertNotEqual(gate("scoped-noquota", [m for m in full if m != marker], stage), 0)
+                self.assertNotEqual(gate("scoped-noquota", full + ["N2_COMMON_EXTENDED=NOT_RUN"], stage), 0)
+            self.assertNotEqual(gate("scoped-noquota", lean, "release"), 0)
 
     def test_workflow_is_manual_and_noncanonical(self):
         root = ROOT / ".github/workflows"

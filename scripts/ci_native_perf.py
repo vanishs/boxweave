@@ -20,7 +20,7 @@ REASONS = {
     "MANIFEST_MISMATCH", "ORIGINAL_BINDING_DRIFT", "CONSUMER_INPUT_DRIFT",
     "VALIDATION_OR_READ_UNAVAILABLE", "LEGACY_RUN_IDENTITY", "LEGACY_MANIFEST",
 }
-LANE = re.compile(r"n2-(?:mapped|independent) / installed-lifecycle \((scoped(?:-[a-z0-9-]+)?)\)")
+LANE = re.compile(r"n2-(?:critical|mapped|independent) / installed-lifecycle \((scoped(?:-[a-z0-9-]+)?)\)")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s*")
 SHA256 = re.compile(r"[a-f0-9]{64}")

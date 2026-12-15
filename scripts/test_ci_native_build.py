@@ -200,7 +200,7 @@ class OriginalBuild(unittest.TestCase):
         self.assertIn("id: retain", caller)
         self.assertEqual(caller.count("native-build-hint: "), 2)
         self.assertEqual(caller.count("needs: [release-version-scope, native-build]"), 2)
-        self.assertEqual(caller.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 5)
+        self.assertEqual(caller.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 6)
         self.assertIn("python3 scripts/ci_change_scope.py --native", caller)
         # Setup, checkout, timeout, or either optional step failure all mean
         # absent output; it must not cause API calls or accept an artifact.

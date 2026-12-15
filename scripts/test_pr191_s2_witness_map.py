@@ -98,7 +98,7 @@ class WitnessMap(unittest.TestCase):
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/v1-s2-native.yml").read_text()
         self.assertNotIn("    paths:", workflow.split("  pull_request:", 1)[1].split("  workflow_dispatch:", 1)[0])
         self.assertIn("python3 scripts/ci_change_scope.py --native", workflow)
-        self.assertEqual(workflow.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 5)
+        self.assertEqual(workflow.count("!(needs.release-version-scope.result == 'success' && needs.release-version-scope.outputs.defer == 'true')"), 6)
         def verdict(path):
             with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_ATTEMPT": "1", "BW_NATIVE_FORCE_FULL": "", "BW_SOURCE_FORCE_FULL": ""}), \
                     patch.object(scope, "stable_version_preparation_pr", return_value=False), \

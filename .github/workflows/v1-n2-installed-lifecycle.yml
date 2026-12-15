@@ -12,6 +12,10 @@ on:
         description: Optional negative-only same-run environment hint
         type: string
         default: ''
+      local-build:
+        description: Critical PR lanes start independently of shared producer
+        type: boolean
+        default: false
       development:
         description: Explicit single-lane native development caller (never canonical evidence)
         type: boolean
@@ -75,7 +79,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Verify optional exact PR development build
-        if: github.event_name == 'pull_request' && github.run_attempt == '1' && vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1'
+        if: ${{ !inputs.local-build && github.event_name == 'pull_request' && github.run_attempt == '1' && vars.BOXWEAVE_PR_NATIVE_SHARED_BUILD == '1' }}
         id: shared_build
         continue-on-error: true
         timeout-minutes: 3
