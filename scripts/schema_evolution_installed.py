@@ -20,6 +20,7 @@ from install_core import decode_forward_admission, DOWNGRADE_COORDINATOR, DOWNGR
 from pr188_scoped_roundtrip import APP, HTTP, PORT, FORWARD, http_status
 from pr177_d4_installed_recovery import wait_mcp_listener
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
+from schema_evolution_private_probe import PRIVATE_PROBE_DDL, PRIVATE_PROBE_PAYLOAD, private_probe_rows, run_private_probe_as
 
 INSTALLED = Path("/usr/local/bin/boxweave")
 FENCE = Path("/var/lib/boxweave-forward-upgrade-v1.json")
@@ -510,36 +511,7 @@ def fenced_schema_version():
         return rows[0][0]
 
 
-PRIVATE_PROBE_DDL = "CREATE TABLE evolution_probe (box_uuid TEXT NOT NULL PRIMARY KEY REFERENCES owned_boxes(uuid), payload BLOB NOT NULL) WITHOUT ROWID"
-PRIVATE_PROBE_PAYLOAD = b"\x00\xffP7-incompatible\x01"
 PRIVATE_REFUSAL = "DIAGNOSTIC_DB_SCHEMA_OR_INTEGRITY_UNVERIFIED"
-
-
-def private_probe_rows(db):
-    assert db.execute("SELECT version FROM schema_version").fetchall() == [(11,)]
-    assert db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='evolution_probe'").fetchall() == [(PRIVATE_PROBE_DDL,)]
-    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-    return db.execute("SELECT box_uuid, payload FROM evolution_probe ORDER BY box_uuid").fetchall()
-
-
-def edit_private_probe(path, project, box_id, action):
-    """Test-owned row only; no product DDL, generic SQL, or other row changes."""
-    assert action in ("insert", "remove")
-    with closing(sqlite3.connect(Path(path).as_uri() + "?mode=rw", uri=True)) as db, db:
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("BEGIN IMMEDIATE")
-        assert db.execute("SELECT uuid FROM owned_boxes WHERE project=? AND uuid=? AND deleted_at=0",
-                          (project, box_id)).fetchall() == [(box_id,)]
-        before = private_probe_rows(db)
-        row = [(box_id, PRIVATE_PROBE_PAYLOAD)]
-        if action == "insert":
-            assert before == []
-            db.execute("INSERT INTO evolution_probe VALUES (?, ?)", row[0])
-            assert private_probe_rows(db) == row
-        else:
-            assert before == row
-            assert db.execute("DELETE FROM evolution_probe WHERE box_uuid=? AND payload=?", row[0]).rowcount == 1
-            assert private_probe_rows(db) == []
 
 
 def require_guarded_vm():
@@ -565,10 +537,7 @@ def edit_cold_private_probe(project, box_id, action, source_sha):
              "boxweave-scoped-guard.service", "boxweave-scoped-lifecycle.service"])
     # Run as the actual service identity, with fixed test-only SQL and no
     # new product writer/CLI. The test never edits an active controller DB.
-    subprocess.run(["runuser", "-u", "boxweave", "--", sys.executable, "-c",
-                    "import sys; from schema_evolution_installed import edit_private_probe; edit_private_probe(*sys.argv[1:])",
-                    str(LEDGER), project, box_id, action],
-                   cwd=Path(__file__).resolve().parent, check=True, timeout=30)
+    run_private_probe_as("boxweave", LEDGER, project, box_id, action)
     command(["systemctl", "start", "boxweave.service"])
     wait_mcp_listener(timeout=30)
 

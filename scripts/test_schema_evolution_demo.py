@@ -1,15 +1,20 @@
 """Source isolation and installed fixture regression checks."""
 from pathlib import Path
 import os
+import pwd
+import subprocess
 import sqlite3
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import schema_evolution_demo as demo
 import schema_evolution_candidate as private
-from schema_evolution_installed import (peer_policy_history, schema_route, edit_private_probe,
-                                           private_probe_rows, PRIVATE_PROBE_DDL, PRIVATE_PROBE_PAYLOAD)
+from schema_evolution_installed import peer_policy_history, schema_route
+import schema_evolution_private_probe as probe
+from schema_evolution_private_probe import (edit_private_probe, private_probe_rows,
+                                            PRIVATE_PROBE_DDL, PRIVATE_PROBE_PAYLOAD)
 from generate_install_wrapper import render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +32,7 @@ class SchemaDemoTests(unittest.TestCase):
         self.assertNotIn("HISTORICAL_PREPARATION", source)
 
     def test_installed_python_syntax(self):
-        for name in ("schema_evolution_installed.py", "schema_evolution_demo.py"):
+        for name in ("schema_evolution_installed.py", "schema_evolution_demo.py", "schema_evolution_private_probe.py"):
             compile((ROOT / "scripts" / name).read_bytes(), name, "exec")
 
     @unittest.skip("Pre-baseline migration fixture; reproduce at the recorded historical checkout")
@@ -112,6 +117,35 @@ class SchemaDemoTests(unittest.TestCase):
                 self.assertEqual(private_probe_rows(db), [])
                 self.assertEqual(db.execute("SELECT uuid,project FROM owned_boxes ORDER BY uuid").fetchall(),
                                  [("foreign", "user-2002"), ("owned", "user-1001")])
+
+    @unittest.skipUnless(os.geteuid() == 0 and shutil.which("runuser"), "requires privilege drop")
+    def test_private_probe_crosses_inaccessible_checkout_as_ledger_owner(self):
+        user = pwd.getpwnam("nobody")
+        with tempfile.TemporaryDirectory() as checkout, tempfile.TemporaryDirectory() as state:
+            script = Path(checkout) / "schema_evolution_private_probe.py"
+            script.write_bytes(Path(probe.__file__).read_bytes())
+            self.assertEqual(subprocess.run(["runuser", "-u", user.pw_name, "--",
+                                             "test", "-r", str(script)]).returncode, 1)
+            path = Path(state) / "probe.sqlite"
+            with sqlite3.connect(path) as db:
+                db.execute("CREATE TABLE schema_version(version INTEGER)")
+                db.execute("INSERT INTO schema_version VALUES (11)")
+                db.execute("CREATE TABLE owned_boxes(uuid TEXT PRIMARY KEY, project TEXT, deleted_at INTEGER)")
+                db.execute("INSERT INTO owned_boxes VALUES ('owned','user-1001',0)")
+                db.execute(PRIVATE_PROBE_DDL)
+            os.chown(state, user.pw_uid, user.pw_gid)
+            os.chown(path, user.pw_uid, user.pw_gid)
+            path.chmod(0o600)
+            inode = path.stat().st_ino
+            with patch.object(probe, "__file__", str(script)):
+                probe.run_private_probe_as(user.pw_name, path, "user-1001", "owned", "insert")
+                with sqlite3.connect(path) as db:
+                    self.assertEqual(private_probe_rows(db), [("owned", PRIVATE_PROBE_PAYLOAD)])
+                probe.run_private_probe_as(user.pw_name, path, "user-1001", "owned", "remove")
+            with sqlite3.connect(path) as db:
+                self.assertEqual(private_probe_rows(db), [])
+            self.assertEqual((path.stat().st_uid, path.stat().st_ino), (user.pw_uid, inode))
+            self.assertEqual(Path(checkout).stat().st_mode & 0o777, 0o700)
 
     def test_private_candidate_delta_is_bounded(self):
         paths = (private.FIXTURE, private.REGISTRY, private.STORE, private.WRAPPER_CORE)

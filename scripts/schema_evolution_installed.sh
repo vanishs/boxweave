@@ -13,7 +13,7 @@ case "${GITHUB_WORKFLOW_REF:-}" in
 esac
 test "$(git rev-parse HEAD)" = "${SCHEMA_HEAD:?}"
 test -z "$(git status --porcelain)"
-python3 -m py_compile scripts/schema_evolution_installed.py scripts/schema_evolution_demo.py
+python3 -m py_compile scripts/schema_evolution_installed.py scripts/schema_evolution_demo.py scripts/schema_evolution_private_probe.py
 test "$(id -u)" != 0
 sudo -n true
 grep -qx 'ID=ubuntu' /etc/os-release
