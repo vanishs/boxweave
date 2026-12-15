@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0–P3 complete (native primitive investigation and scoped source acceptance); P4–P9 pending. No BW implementation or installed-candidate acceptance claimed.
+Status: P0–P4 complete (native primitive investigation and scoped source acceptance); P5–P9 pending. No installed-candidate acceptance claimed.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -149,6 +149,33 @@ Negative controls cover ordinary file preservation, dangling symlink, existing l
 
 The P2-head required gate [49427574725](https://github.com/vanishs/boxweave/actions/runs/49427574725), schema lane [49427574720](https://github.com/vanishs/boxweave/actions/runs/49427574720), native lane [49427574768](https://github.com/vanishs/boxweave/actions/runs/49427574768) and Forward policy lane [49427574740](https://github.com/vanishs/boxweave/actions/runs/49427574740) remained failing. Representative original job logs 152143885726, 152144048413, 152144027155, 152144039203 and 152143991731 reproduce the already recorded Python/Go historical-fixture and current witness/UNKNOWN issues, candidate build-info mismatch, and current uninstall refusal `unrecognized controller database schema`. They remain P4/P5/P8 obligations; not retired or counted as PASS. All existing CI gates remain unchanged.
 
+## P4 — original-bound endpoint operations and recovery
+
+P4 complete at scoped source acceptance. The public typed tool surface remains P6; installed lifecycle and native acceptance remain P5/P7.
+
+- [Typed admission and evidence](../../internal/state/endpoint_operation.go) serializes an immutable independent listen/connect request before allocation, derives the managed Unix pathname from the admitted original ID, and inserts the resolved listener resource key in the same SQLite transaction. Replay uses the stable request and preallocation keys, never allocates another listener. Exact owned Box name, UUID/incarnation, listener keys, operation lineage and exposure acknowledgement are checked. The old in-process TCP/UDP admission adapter remains for P6.
+- [Schema 10](../../internal/state/schema_endpoint_v10.go) now includes four private observations in the canonical claim: before create, created socket, before delete, and deleted/absent. The unreleased clean baseline remains 10; the current exact fingerprint is `f86dccd3c4f7ff08dba6844e3ac533950a882416313604c36bb05d762053c770`. Earlier P1 fingerprint is historical development evidence, not an accepted migration route.
+- [Shared control execution](../../internal/control/endpoint_forward_operation.go) binds the pre-dispatch observation to the original while DISPATCHING. The [native adapter](../../internal/native/forward.go) refuses Unix mutations through the old evidence-free entrypoint and rechecks the recorded pathname state/directory/inode before the ETag update. Delete requires the original successful create and exact recorded socket, and rejects competing scoped proxies. No new public admission yet.
+- [Terminal and recovery settlement](../../internal/state/network_forward.go), [canonical recovery](../../internal/state/network_recovery.go) and [read-only observer](../../internal/recovery/service.go) require the original native receipt, exact device poststate, and the appropriate socket observation. For Unix create the original recorded absence and verified new socket must share the directory identity; for Unix delete the original socket identity must match pre-dispatch and the pathname must be absent after terminal success. Changed or missing evidence, stale socket, and missing native acknowledgement remain unresolved. Claim/operation/event and terminal observation commit together. Existing no-effect settlement and no-blind-replay behavior retained. UNKNOWN recovery never mutates the listener.
+- [Offline history](../../internal/state/network_scoped_retired_forward.go), [maintenance](../../internal/state/maintenance_observe.go), [Doctor ledger](../../internal/state/diagnostic_ledger.go) and [linked child deletion](../../internal/state/delete_dependencies.go) consume canonical endpoint identity and recorded evidence. Successful retired Unix history without the required observations is refused. The current UNKNOWN system/CLI/developer provenance, closure integrity and replay tests now exercise schema 10, with old-schema refusal preserved. Historical migration definitions are retained.
+- Deliberate boundary: P4 does not remove a pathname or renew a recorded inode after stop/start. Incus can leave a stale pathname even after a successful native delete; P4 conservatively retains UNKNOWN instead of declaring a completed deletion. P5 must implement scoped, identity-bound cleanup/lifecycle and reconcile the service namespace/install/uninstall contract. P6 exposes the typed request and receipt/list. P7 must prove the actual installed candidate, not infer live native success from source fixture evidence.
+
+### P4 verification
+
+Source lab: L0-owned `pr276-s1-source-lab`, UUID `2b4bbe5f-4f3c-4b10-bb4d-680012cce070`, isolated checkout `/tmp/pr296-p4.FsBEPE/repo`, exact starting head `74f36485367d9bc984118800e871a2c8d0036537`, Go 1.26.10.
+
+| Original Exec | Result |
+| --- | --- |
+| `15e79f8f6a044f8459f22bfc78100192` | Exact starting source and compiler identity |
+| `2eadb7b79c82ba8ebc438b5015ecd660` | Initial unused Go import compile failure; corrected |
+| `a6d2427f667560e750939b85e7b0cf2f` | Exact new schema fingerprint computed |
+| `efe61c8bd4d64d6f677b600eaa94f1a0` | Focused existing state/recovery/control/install/diagnostic tests PASS, including current UNKNOWN regression |
+| `cad461fc17c17e6305f7967b6b37c298` | Evidence-bound native and shared control integration; targeted regressions PASS |
+| `06c9dc97c95141bd812c49744ff78052` | New endpoint original/replay, mixed network recovery, inode/receipt/atomicity, missing evidence, stale socket and offline history tests plus focused existing regressions PASS |
+| `36fb82945137d0008866d438d3a6c3b9` | Complete state (267.929s), native, endpoint, hostlayout, recovery, diagnostic and control packages PASS; diff checks PASS; local tree `cb91733c3830ba3aeabdf9818217d72f6314f3bf` matches exact committed source tree |
+
+Implementation commit `b9b3a743d5059a605c68bba2596f334ce5176d21`. The filesystem observations in state tests are controlled test fixtures, not live native socket evidence; full install package and native installed candidate are not signed off. Prior P3-head quality gate [49428769887](https://github.com/vanishs/boxweave/actions/runs/49428769887) failed on old UNKNOWN fixture families and historical installer expectations (amd64 job 152148211081); the former now pass in the full current state suite. Uninstall schema recognition, witness anchors, historical install/schema/native CI lanes and remaining current installer expectations are still P5/P8 obligations. No CI gates have been disabled.
+
 ## Implementation and acceptance
 
 | Stage | Work | Exit evidence |
@@ -182,4 +209,5 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 - P0 COMPLETE: native findings and caveats retained above.
 - P1 COMPLETE at scoped source acceptance: typed endpoints, fresh Schema 10, baseline identity and affected regressions.
 - P2 COMPLETE at scoped source acceptance: canonical native adapter and exact device guards.
-- P3 COMPLETE at scoped source acceptance: managed private namespace, typed request/key resolution, guarded native create and collision refusal. Durable typed admission and Unix deletion/cleanup remain P4/P5 obligations; P4 next. No installed candidate acceptance yet.
+- P3 COMPLETE at scoped source acceptance: managed private namespace, typed request/key resolution, guarded native create and collision refusal.
+- P4 COMPLETE at scoped source acceptance: canonical admission, evidence-bound dispatch, atomic settlement, read-only UNKNOWN recovery and audit. Full relevant source packages PASS. P5 next: scoped stale socket cleanup and lifecycle/install/uninstall; public typed API P6, installed candidate P7.
