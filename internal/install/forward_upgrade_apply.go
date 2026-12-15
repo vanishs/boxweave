@@ -174,6 +174,22 @@ func forwardCandidateRaw(r ForwardUpgradeReceipt) ([]byte, error) {
 	return raw, nil
 }
 
+// Exact endpoint manifest bytes come from the reviewed target, not from
+// whatever a partially activated installation reports. Keep this check
+// independent from the physical layout or binary/manifest writes.
+func forwardArtifactEndpoints(r ForwardUpgradeReceipt, target Manifest, binarySHA, manifestSHA string) error {
+	raw, err := forwardManifestBytes(target)
+	if err != nil {
+		return err
+	}
+	if binarySHA != r.Review.Source.SHA256 && binarySHA != r.Review.Target.SHA256 ||
+		manifestSHA != r.Review.ManifestSHA && manifestSHA != diagnosticHash(raw) ||
+		binarySHA == r.Review.Source.SHA256 && manifestSHA != r.Review.ManifestSHA {
+		return errors.New("UPGRADE_ARTIFACT_DRIFT")
+	}
+	return nil
+}
+
 // Both artifact states are independently observed. The only supported partial
 // activation is new binary with original manifest, never a restored old binary.
 func forwardArtifacts(p Plan, r ForwardUpgradeReceipt) (string, string, error) {
@@ -189,15 +205,9 @@ func forwardArtifacts(p Plan, r ForwardUpgradeReceipt) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	target, err := forwardManifestBytes(forwardTargetManifest(r))
-	if err != nil {
-		return "", "", err
-	}
 	b, m := diagnosticHash(bin), diagnosticHash(raw)
-	if b != r.Review.Source.SHA256 && b != r.Review.Target.SHA256 ||
-		m != r.Review.ManifestSHA && m != diagnosticHash(target) ||
-		b == r.Review.Source.SHA256 && m != r.Review.ManifestSHA {
-		return "", "", errors.New("UPGRADE_ARTIFACT_DRIFT")
+	if err := forwardArtifactEndpoints(r, forwardTargetManifest(r), b, m); err != nil {
+		return "", "", err
 	}
 	u, _, err := diagnosticReadFile(p.UnitPath, 0, false, 65536)
 	if err != nil {

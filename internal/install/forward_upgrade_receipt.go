@@ -32,13 +32,19 @@ type ForwardUpgradeReceipt struct {
 }
 
 func forwardTargetManifest(r ForwardUpgradeReceipt) Manifest {
+	// The only active production layout is V2. A future explicitly
+	// registered layout pair supplies its exact compiled target path.
+	return forwardTargetManifestAt(r, hostlayout.V2StateDir)
+}
+
+func forwardTargetManifestAt(r ForwardUpgradeReceipt, targetStateDir string) Manifest {
 	m := r.SourceManifest
+	m.StateDir = targetStateDir
 	m.Version = r.Review.Target.Build.Version
 	m.BuildCommit = r.Review.Target.Build.Commit
 	m.BinarySHA256 = r.Review.Target.SHA256
 	m.UnitSHA256 = targetDeliveryUnitSHA(r.Review)
 	if r.Review.LayoutUpgrade != nil {
-		m.StateDir = hostlayout.V2StateDir
 		m.UnitSHA256 = r.Review.LayoutUpgrade.TargetUnitSHA256
 	}
 	m.RestartRequired = false

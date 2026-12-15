@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/vanishs/boxweave/internal/hostlayout"
 	"golang.org/x/sys/unix"
@@ -162,6 +163,52 @@ func captureForwardLayoutMove(path string, parentOwner, uid, gid uint32, mode ui
 	after, ok, err := forwardLayoutMoveLeaf(parent, filepath.Base(path), mount)
 	if err != nil || !ok || after != id {
 		return forwardLayoutMoveIdentity{}, errors.New("LAYOUT_MOVE_PREIMAGE_CHANGED")
+	}
+	return id, nil
+}
+
+// Capture an explicitly selected adjacent layout move while both parents
+// exist. Refuse occupied targets or another mount at review, before the
+// caller records an original or performs any filesystem effect. Rare
+// future layout changes select concrete paths in compiled code; this
+// helper neither discovers nor authorizes a route.
+func captureForwardLayoutMovePair(source, target string, parentOwner, uid, gid uint32, mode uint16) (forwardLayoutMoveIdentity, error) {
+	if source == target {
+		return forwardLayoutMoveIdentity{}, errors.New("LAYOUT_MOVE_ORIGINAL_UNVERIFIED")
+	}
+	// A nested target would move inside the very tree being renamed.
+	// Refuse during read-only capture rather than discovering it on effect.
+	rel, err := filepath.Rel(source, target)
+	if err != nil || rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return forwardLayoutMoveIdentity{}, errors.New("LAYOUT_MOVE_OVERLAPPING_ENDPOINTS")
+	}
+	from, mount, err := forwardLayoutMoveParent(source, parentOwner)
+	if err != nil {
+		return forwardLayoutMoveIdentity{}, err
+	}
+	defer from.Close()
+	to, targetMount, err := forwardLayoutMoveParent(target, parentOwner)
+	if err != nil {
+		return forwardLayoutMoveIdentity{}, err
+	}
+	defer to.Close()
+	if mount != targetMount {
+		return forwardLayoutMoveIdentity{}, errors.New("LAYOUT_MOVE_CROSS_MOUNT_UNSUPPORTED")
+	}
+	if _, present, err := forwardLayoutMoveLeaf(to, filepath.Base(target), targetMount); err != nil || present {
+		return forwardLayoutMoveIdentity{}, errors.New("LAYOUT_MOVE_ENDPOINT_CONFLICT")
+	}
+	id, err := captureForwardLayoutMove(source, parentOwner, uid, gid, mode)
+	if err != nil {
+		return forwardLayoutMoveIdentity{}, err
+	}
+	// Recheck the two pinned parents and endpoints; a cold maintenance
+	// fence remains independently required for both capture and effect.
+	if after, present, err := forwardLayoutMoveLeaf(from, filepath.Base(source), mount); err != nil || !present || after != id {
+		return forwardLayoutMoveIdentity{}, errors.New("LAYOUT_MOVE_PREIMAGE_CHANGED")
+	}
+	if _, present, err := forwardLayoutMoveLeaf(to, filepath.Base(target), targetMount); err != nil || present {
+		return forwardLayoutMoveIdentity{}, errors.New("LAYOUT_MOVE_ENDPOINT_CONFLICT")
 	}
 	return id, nil
 }
