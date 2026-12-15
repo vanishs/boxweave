@@ -20,7 +20,8 @@ def needs(*success, build_new=False, state="SOURCE_READY", with_claim=True):
         jobs["prepare"]["outputs"] = {"intent_id": KEY, "state": state, "claim": json.dumps(CLAIM),
                                       "build_new": str(build_new).lower(), "lightweight_rc": "false"}
         jobs["candidate-recover"]["outputs"] = {"seal_sha256": SEAL}
-    jobs["publication-review"]["outputs"] = {"lightweight_rc": "false", "closeout_only": "false"}
+    jobs["publication-review"]["outputs"] = {"lightweight_rc": "false", "closeout_only": "false",
+                                             "publication_environment": "boxweave-release-publication"}
     return jobs
 
 
@@ -78,7 +79,7 @@ class TerminalTests(unittest.TestCase):
 
     def test_publication_resume_closeout_and_rc(self):
         n = needs("validate-inputs", "publication-review", "closeout", with_claim=False)
-        n["publication-review"]["outputs"]["closeout_only"] = "true"
+        n["publication-review"]["outputs"].update(closeout_only="true", publication_environment="")
         inputs = {**INPUTS, "resume_publication": KEY}
         self.assertEqual(t.classify(n, inputs, CONTROLS, row(), protected=True)[:2],
                          ("PUBLISHED_METADATA_COMPLETE", True))
@@ -90,6 +91,23 @@ class TerminalTests(unittest.TestCase):
         n["publication-review"]["outputs"]["lightweight_rc"]="true"
         self.assertEqual(t.classify(n, {**inputs,"channel":"rc"}, CONTROLS,
                                     row(channel="rc",lightweight=True), protected=True)[:2], ("RC_PUBLISHED",True))
+
+    def test_already_recorded_publication_needs_no_new_writer_or_closeout(self):
+        inputs = {**INPUTS, "resume_publication": KEY}
+        n = needs("validate-inputs", "publication-review", with_claim=False)
+        n["publication-review"]["outputs"].update(publication_environment="",closeout_only="false")
+        self.assertEqual(t.classify(n,inputs,CONTROLS,row(),protected=True)[:2],
+                         ("PUBLISHED_METADATA_COMPLETE",True))
+        self.assertFalse(t.classify(n,inputs,CONTROLS,row(complete=False),protected=True)[1])
+        n["publication-review"]["outputs"].update(lightweight_rc="true",closeout_only="true")
+        self.assertEqual(t.classify(n,{**inputs,"channel":"rc"},CONTROLS,
+                                    row(channel="rc",lightweight=True,complete=False),protected=True)[:2],
+                         ("RC_PUBLISHED",True))
+        # Empty/skip alone is not proof that ordinary publication was requested
+        # as a read-only reconciliation; the explicit resume route is required.
+        n["publication-review"]["outputs"].update(lightweight_rc="false",closeout_only="false",
+                                                   publication_environment="boxweave-release-publication")
+        self.assertFalse(t.classify(n,inputs,CONTROLS,row(),protected=True)[1])
 
     def test_real_yaml_recovery_predicates(self):
         # Evaluate the actual simple job conditions, including the implicit

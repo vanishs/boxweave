@@ -12,13 +12,16 @@ import release_build_claim as claims
 import release_version_plan as policy
 
 
-def bind(store, claim, digest):
+def bind(store, claim, digest, *, guard=None):
     claims.validate(claim)
     policy.require(isinstance(digest,str) and policy.DIGEST.fullmatch(digest),"invalid original seal digest")
     row=store.get(claim["intent_id"])
     intent.validate_intent(row)
     policy.require(row["state"]=="SOURCE_READY" and row.get("candidate_build")==claim,
                    "seal journal claim mismatch")
+    if guard is not None:
+        guard(row)
+        policy.require(store.get(claim["intent_id"])==row,"stale seal journal claim")
     old=row.get("candidate_seal_sha256")
     if old is not None:
         policy.require(old==digest,"original journal candidate seal changed")
@@ -51,7 +54,17 @@ def main():
     claim=claims.validate(load_json(env["BW_BUILD_CLAIM"]))
     transport=Transport(env["GH_TOKEN"],installation=True)
     transport.require_write_access()
-    bind(RemoteStore(transport),claim,env["BW_CANDIDATE_SEAL_SHA256"])
+    from release_controller_recovery import ordinary_recovery,verify_prepared_controller
+    guard=None
+    if ordinary_recovery(env):
+        from pathlib import Path
+        from release_intent_github import GithubIntentAPI
+        from release_artifact_fetch import Actions
+        api=GithubIntentAPI(transport)
+        actions=Actions(env["ACTIONS_READ_TOKEN"])
+        def guard(row):
+            verify_prepared_controller(Path(__file__).resolve().parent.parent,row,api,actions,env)
+    bind(RemoteStore(transport),claim,env["BW_CANDIDATE_SEAL_SHA256"],guard=guard)
     print("ORIGINAL_CANDIDATE_SEAL_BOUND",claim["intent_id"])
 
 

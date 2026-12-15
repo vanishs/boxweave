@@ -113,6 +113,7 @@ def report(claim,seal,crosswalk,quality):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--root",type=Path,default=Path.cwd())
     p.add_argument("--review-packet",type=Path)
     a=p.parse_args()
     claim=claims.validate(load_json(os.environ["BW_BUILD_CLAIM"]))
@@ -125,7 +126,7 @@ def main():
         # same durable seal. Reconstruct it from fresh original metadata
         # and the independently verified package, not two redundant ZIPs.
         digest=os.environ["BW_CANDIDATE_SEAL_SHA256"]
-        seal=fetch.acquire_prepared(api,claim,Path.cwd(),Path(tmp)/"candidate",
+        seal=fetch.acquire_prepared(api,claim,a.root,Path(tmp)/"candidate",
                                     bound_digest=digest, bound_index=fetch.bound_index_from_env())
         from release_seal_journal import verify
         verify(seal,digest)

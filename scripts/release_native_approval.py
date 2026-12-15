@@ -334,9 +334,12 @@ def source_context(root,row,env,reader):
     from release_rc_distribution import enabled,controller_context
     if enabled(row):
         return controller_context(root,row,env,reader)
-    from release_controller_recovery import delta,head,independent_advance,verify_resume_controller
+    from release_controller_recovery import delta,head,independent_advance,verify_resume_controller,ordinary_recovery,historical_delta
     controller=head(root)
-    if env.get("BW_PUBLICATION_RESUME"):
+    if ordinary_recovery(env):
+        verify_resume_controller(root,reader,env)
+        changes=historical_delta(root,row,controller)
+    elif env.get("BW_PUBLICATION_RESUME"):
         verify_resume_controller(root,reader,env)
         changes=delta(root,row["merged_source"],controller)
     else:
@@ -356,6 +359,9 @@ def make_packet(row,root,env,api,reader):
     policy.require(history(api,run["id"],config)==[],"publication review already exists; use new dispatch")
     bound=identity(row)
     controller=source_context(root,row,env,reader)
+    from release_controller_recovery import ordinary_recovery,verify_prepared_controller
+    if ordinary_recovery(env):
+        verify_prepared_controller(root,row,reader,api,env)
     review_kind="publication"
     public=publication.original_release(reader,row,publication.validate_capsule(row)) if row["state"]!="SOURCE_READY" else None
     if public is not None and public.get("draft") is False:

@@ -101,6 +101,74 @@ class GitCompatibilityTests(unittest.TestCase):
         (self.root/"VERSION").write_text("dirty")
         with self.assertRaisesRegex(ValueError,"dirty"):r.verify_resume_controller(self.root,self.api,self.env)
 
+    def recovery_row(self):
+        claim={"format":1,"intent_id":"1"*64,"plan_sha256":"2"*64,"tag":"v1.0.1",
+               "source":self.source,"dispatch_source":self.source,"run_id":11,"attempt":1}
+        return {"state":"SOURCE_READY","intent_id":claim["intent_id"],"plan_sha256":claim["plan_sha256"],
+                "merged_source":self.source,"plan":{"tag":claim["tag"]},"candidate_build":claim,
+                "candidate_seal_sha256":"3"*64}
+
+    def quality_rows(self,sha):
+        return [{"id":12 if sha==self.controller else 13,"head_sha":sha,
+                 "name":"quality-gate","app":{"id":15368},"status":"completed","conclusion":"success"}]
+
+    def test_ordinary_recovery_admits_exact_older_claim_with_two_quality_gates(self):
+        row=self.recovery_row()
+        self.api.check_runs.side_effect=self.quality_rows
+        before=copy.deepcopy(row)
+        self.assertTrue(r.preparation_controller(self.root,row,self.controller,self.api))
+        self.assertEqual([c.args[0] for c in self.api.check_runs.call_args_list],[self.controller,self.source])
+        self.assertEqual(row,before)
+        for missing in (self.source,self.controller):
+            self.api.check_runs.side_effect=lambda sha:[] if sha==missing else self.quality_rows(sha)
+            with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,"quality-gate not passed"):
+                r.preparation_controller(self.root,row,self.controller,self.api)
+        self.api.check_runs.reset_mock()
+        self.assertFalse(r.preparation_controller(self.root,{**row,"merged_source":self.controller},self.controller,self.api))
+        self.api.check_runs.assert_not_called()
+
+    def test_ordinary_recovery_rejects_wrong_claim_contract_or_unreviewed_delta(self):
+        row=self.recovery_row()
+        self.api.check_runs.side_effect=self.quality_rows
+        wrong=copy.deepcopy(row)
+        wrong["candidate_build"]["tag"]=wrong["plan"]["tag"]="v1.0.2"
+        with self.assertRaisesRegex(ValueError,"VERSION"):
+            r.preparation_controller(self.root,wrong,self.controller,self.api)
+        wrong=copy.deepcopy(row)
+        wrong["candidate_build"]["intent_id"]="4"*64
+        with self.assertRaisesRegex(ValueError,"recovery claim"):
+            r.preparation_controller(self.root,wrong,self.controller,self.api)
+        (self.root/"scripts/native-assertion.sh").write_text("not approved")
+        git(self.root,"add",".");git(self.root,"commit","-qm","unknown native change")
+        current=git(self.root,"rev-parse","HEAD")
+        self.api.protected_head.return_value=current
+        with self.assertRaisesRegex(ValueError,"unreviewed controller delta"):
+            r.preparation_controller(self.root,row,current,self.api)
+
+    def test_ordinary_worktrees_and_original_quality_rechecked_at_visibility(self):
+        row=self.recovery_row()
+        env={**self.env,"BW_CONTROLLER_RECOVERY":"true"}
+        quality={sha:self.quality_rows(sha) for sha in (self.source,self.controller)}
+        with patch("release_artifact_fetch.quality_checks",side_effect=lambda api,sha:quality[sha]):
+            with r.candidate_data(self.root,row,self.api,Mock(),env) as (data,guard):
+                self.assertEqual(git(data,"rev-parse","HEAD"),self.source)
+                self.assertEqual((data/"scripts/release_plan.py").read_text(),"old\n")
+                self.assertEqual((self.root/"scripts/release_plan.py").read_text(),"new\n")
+                self.assertEqual(r.verify_prepared_controller(self.root,row,self.api,Mock(),env,candidate_root=data)[0],guard.changes)
+                guard.before_visibility()
+                quality[self.source]=[{**quality[self.source][0],"id":14}]
+                with self.assertRaisesRegex(ValueError,"candidate quality evidence changed"):
+                    guard.before_visibility()
+                (data/"VERSION").write_text("dirty")
+                with self.assertRaisesRegex(ValueError,"dirty"):
+                    r.verify_prepared_controller(self.root,row,self.api,Mock(),env,candidate_root=data)
+            self.assertFalse(data.exists())
+        import release_native_approval as n
+        expected={"controller":self.controller,"controller_delta_sha256":policy.fingerprint(r.delta(self.root,self.source,self.controller))}
+        self.assertEqual(n.source_context(self.root,row,env,self.api),expected)
+        with self.assertRaisesRegex(ValueError,"prepared controller source changed"):
+            n.source_context(self.root,row,self.env,self.api)
+
     def test_nonancestor_refused(self):
         git(self.root,"checkout","-q","--detach",self.source)
         (self.root/"scripts/release_plan.py").write_text("sibling\n")
@@ -203,6 +271,42 @@ class MigrationTests(unittest.TestCase):
         with patch.object(r,"verify_resume_controller"),patch.object(entry,"exact_report") as report,patch.object(r,"candidate_data") as data:
             self.assertEqual(entry.run(f.store,f.api,Mock(),f.row,f.root,env,None),f.row)
         report.assert_not_called();data.assert_not_called()
+
+    def test_ordinary_recovery_uses_current_acceptance_and_records_controller(self):
+        f=self.f
+        env={"BW_CONTROLLER_RECOVERY":"true","GITHUB_RUN_ID":"900","GITHUB_RUN_ATTEMPT":"1","GITHUB_SHA":self.controller}
+        f.approval.update(acceptance_run_id=900,acceptance_attempt=1,acceptance_dispatch_source=self.controller)
+        f.api.http=Mock();f.api.bind=Mock()
+        original_claim=copy.deepcopy(f.row["candidate_build"])
+        original_seal=f.row["candidate_seal_sha256"]
+        def recover(actions,claim,root,directory,run_id,attempt,dispatch,*,bound_digest=None):
+            self.assertEqual((run_id,attempt,dispatch),(900,1,self.controller))
+            self.assertEqual(claim,original_claim)
+            self.assertEqual(bound_digest,original_seal)
+            shutil.copytree(f.directory,directory)
+            return f.report
+        with patch.object(r,"candidate_data",return_value=nullcontext((f.root,self.guard))) as data,patch.object(entry,"exact_report",side_effect=recover) as report,patch.object(http,"verified_pr_delta",return_value=f.prs):
+            f.row=entry.run(f.store,f.api,Mock(),f.row,f.root,env,f.approval)
+        data.assert_called_once()
+        report.assert_called_once()
+        self.assertEqual(f.row["state"],"PUBLISHED")
+        self.assertEqual(f.row["candidate_build"],original_claim)
+        self.assertEqual(f.row["candidate_seal_sha256"],original_seal)
+        self.assertEqual(f.row["controller_migrations"][-1]["controller"],self.controller)
+        self.assertEqual(f.api.tag,f.source)
+        self.assertEqual(f.store.get(f.row["intent_id"]),f.row)
+
+    def test_bound_seal_guard_runs_before_idempotent_return_and_refuses_stale(self):
+        from release_seal_journal import bind
+        f=self.f;row=f.row
+        guard=Mock(side_effect=ValueError("controller gate failed"))
+        with self.assertRaisesRegex(ValueError,"controller gate failed"):
+            bind(f.store,row["candidate_build"],row["candidate_seal_sha256"],guard=guard)
+        guard.assert_called_once_with(row)
+        self.assertEqual(f.store.get(row["intent_id"]),row)
+        guard=Mock()
+        self.assertEqual(bind(f.store,row["candidate_build"],row["candidate_seal_sha256"],guard=guard),row)
+        guard.assert_called_once_with(row)
 
     def test_wrong_approval_and_expired_original_stop_before_effect(self):
         f=self.f

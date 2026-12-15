@@ -250,6 +250,7 @@ jobs:
       intent_id: ${{ steps.prepare.outputs.intent_id }}
       claim: ${{ steps.prepare.outputs.claim }}
       build_new: ${{ steps.prepare.outputs.build_new }}
+      controller_recovery: ${{ steps.prepare.outputs.controller_recovery }}
       lightweight_rc: ${{ steps.prepare.outputs.lightweight_rc }}
       source: ${{ steps.prepare.outputs.source }}
       tag: ${{ steps.prepare.outputs.tag }}
@@ -422,10 +423,12 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.lightweight_rc == 'true' && github.sha || needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/checkout@v4
         if: needs.prepare.outputs.lightweight_rc == 'true'
@@ -433,13 +436,25 @@ jobs:
           ref: ${{ needs.prepare.outputs.source }}
           path: rc-source
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD"
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - name: Preflight Stable review configuration before native acceptance
         if: inputs.channel == 'stable' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'
         env:
           ACTIONS_READ_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
         run: |
-          PYTHONPATH=scripts python3 - <<'PY'
+          PYTHONPATH="${BW_RELEASE_CONTROL_ROOT:-.}/scripts" python3 - <<'PY'
           import os
           from release_artifact_fetch import Actions
           from release_native_approval import environment
@@ -458,8 +473,8 @@ jobs:
           CANDIDATE_ROOT: ${{ needs.prepare.outputs.lightweight_rc == 'true' && 'rc-source' || '.' }}
         run: |
           set -eu
-          python3 scripts/release_artifact_fetch.py --prepared --root "$CANDIDATE_ROOT" --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
-          PYTHONPATH=scripts python3 - "$RUNNER_TEMP/prepared-seal.json" <<'PY'
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_artifact_fetch.py" --prepared --root "$CANDIDATE_ROOT" --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
+          PYTHONPATH="${BW_RELEASE_CONTROL_ROOT:-.}/scripts" python3 - "$RUNNER_TEMP/prepared-seal.json" <<'PY'
           import json, os, sys
           from release_version_plan import fingerprint
           with open(sys.argv[1], encoding="utf-8") as inp:
@@ -487,10 +502,12 @@ jobs:
     environment: boxweave-release-preparation
     permissions:
       contents: read
+      checks: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
       - name: Mint scoped journal credential
         id: app
@@ -502,6 +519,8 @@ jobs:
       - name: Bind exact verified seal digest to original journal
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
           BOXWEAVE_RELEASE_ROUTE: ${{ vars.BOXWEAVE_RELEASE_ROUTE }}
@@ -551,7 +570,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD" --local-only
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -566,7 +597,7 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$N2_EXACT_HEAD"
           python3 scripts/release_native_input.py --prepared-tag >/dev/null
-          python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_artifact_fetch.py" --prepared --root "$PWD" --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
       - name: Exact-head native bootstrap, Scoped install, recovery and retirement
         shell: bash
         run: |
@@ -609,7 +640,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD" --local-only
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -624,7 +667,7 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$P1B_S25_EXACT_HEAD"
           python3 scripts/release_native_input.py --prepared-tag >/dev/null
-          python3 scripts/release_artifact_fetch.py --prepared --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_artifact_fetch.py" --prepared --root "$PWD" --directory "$BW_RELEASE_ASSETS" --seal "$BW_RELEASE_SEAL"
       - name: Real nested independent Agent/Incus verifier
         shell: bash
         run: |
@@ -664,13 +707,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: ${{ needs.prepare.outputs.controller_recovery == 'true' && '0' || '1' }}
           persist-credentials: false
+      - name: Verify protected recovery controller and original candidate
+        if: needs.prepare.outputs.controller_recovery == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
+          BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
+        run: |
+          set -eu
+          control="$RUNNER_TEMP/release-controller"
+          git -c core.hooksPath=/dev/null worktree add --detach --quiet "$control" "$GITHUB_SHA"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$control/scripts/release_controller_recovery.py" --candidate "$PWD" --require-bound
+          printf 'BW_RELEASE_CONTROL_ROOT=%s\n' "$control" >> "$GITHUB_ENV"
       - name: Reacquire immutable candidate and collect original CI evidence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          python3 scripts/release_acceptance.py --output "$RUNNER_TEMP/native-crosswalk.json"
+          python3 "${BW_RELEASE_CONTROL_ROOT:-.}/scripts/release_acceptance.py" --root "$PWD" --output "$RUNNER_TEMP/native-crosswalk.json"
       - name: Retain verified acceptance report
         uses: actions/upload-artifact@v4
         with:
@@ -696,7 +752,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true') && github.sha || needs.prepare.outputs.source }}
+          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true' || needs.prepare.outputs.controller_recovery == 'true') && github.sha || needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Prepare immutable publication review packet
@@ -705,6 +761,7 @@ jobs:
           ACTIONS_READ_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
           BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_native_approval.py --output "$RUNNER_TEMP/publication-review.json"
@@ -734,7 +791,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true') && github.sha || needs.prepare.outputs.source }}
+          ref: ${{ (inputs.resume_publication != '' || needs.prepare.outputs.lightweight_rc == 'true' || needs.prepare.outputs.controller_recovery == 'true') && github.sha || needs.prepare.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Check anonymous public verification quota before mint
@@ -744,6 +801,7 @@ jobs:
           BOXWEAVE_RELEASE_PUBLICATION_ENABLED: ${{ vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
         run: python3 scripts/release_publish_prepared.py --public-quota-preflight
       - name: Mint scoped publication App credential
@@ -763,6 +821,7 @@ jobs:
           BW_PUBLICATION_ENVIRONMENT: ${{ needs.publication-review.outputs.publication_environment }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
+          BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
           BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_publish_prepared.py --output "$RUNNER_TEMP/publication-receipt.json"

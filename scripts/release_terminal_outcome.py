@@ -128,13 +128,18 @@ def classify(needs, inputs, controls, row, *, protected):
     lightweight = row["plan"].get("version_mode") == "rc-tag-only-v1"
     if review.get("lightweight_rc") != ("true" if lightweight else "false"):
         return blocked("Review distribution scope differs from the journal.")
-    if not (resume_pub and review.get("closeout_only") == "true"
-            and states["publish-prepared"] == "skipped" and not lightweight):
+    # recorded_resume is a distinct read-only review result: it supplies no
+    # publication environment. A completed historic delivery must not require
+    # a new writer or a redundant metadata PR. A normal review with a
+    # publication environment still requires its writer.
+    recorded_only = (resume_pub and review.get("publication_environment") == ""
+                     and review.get("closeout_only") in ("true", "false"))
+    if not recorded_only:
         expected.add("publish-prepared")
     if lightweight:
         return expect("RC_PUBLISHED", "Exact RC distribution receipt is recorded; no Stable metadata change.",
                       "No further RC publication action.")
-    if closeout:
+    if closeout and (not recorded_only or review["closeout_only"] == "true"):
         expected.add("closeout")
     if row.get("closeout", {}).get("stage") != "COMPLETE":
         # Public effects may already exist even when closeout failed or was paused.

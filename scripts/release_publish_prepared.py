@@ -92,7 +92,8 @@ def run(store,publisher,actions,row,root,env,approval,*,native_proof=None):
             publisher.rc_context=(root,row,env)
             publisher.candidate_root=data
             return run_candidate(store,publisher,actions,row,data,env,approval,None,native_proof=native_proof)
-    if env.get("BW_PUBLICATION_RESUME"):
+    from release_controller_recovery import ordinary_recovery
+    if env.get("BW_PUBLICATION_RESUME") or ordinary_recovery(env):
         from release_controller_recovery import candidate_data
         with candidate_data(root,row,publisher,actions,env) as (data,guard):
             publisher.controller_guard=guard
