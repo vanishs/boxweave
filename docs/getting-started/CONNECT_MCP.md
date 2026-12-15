@@ -19,16 +19,28 @@ This is the shared connection guide for using BoxWeave for your projects or test
 The following diagram shows alternative routes, not components that must all be installed.
 
 ```mermaid
-flowchart LR
-    L["Client on controller host"] --> M["BoxWeave HTTP MCP<br/>127.0.0.1:18650"]
-    D["Remote desktop / CLI"] --> S["SSH forwarding / private VPN proxy"]
-    S --> M
-    C["Cloud MCP client"] --> H["HTTPS hostname / supported private connector"]
-    H --> M
-    M --> I["Owned Boxes via Incus"]
+---
+config:
+  flowchart:
+    nodeSpacing: 24
+    rankSpacing: 27
+    curve: linear
+    diagramPadding: 8
+---
+flowchart TB
+    L["Local client<br/>Local HTTP"]:::client
+    D["Desktop / CLI<br/>SSH / private proxy"]:::client
+    C["Cloud client<br/>HTTPS / private connector"]:::client
+    L & D & C --> M["BoxWeave MCP<br/>127.0.0.1:18650"]:::controller
+    M --> I["Owned Boxes via Incus"]:::workspace
+    classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
+    classDef endpoint fill:#fff1df,stroke:#d4a36c,color:#744717
 ```
 
-Choose a route by **where the MCP client actually executes**, not where its user interface runs. An SSH tunnel on a laptop cannot make its local endpoint reachable to an unrelated cloud worker. BoxWeave's guest port forwards serve applications inside Boxes; they do not publish the controller's own MCP listener. Do not forward the Incus Unix socket.
+Choose a route by **where the MCP client actually executes**, not where its user interface runs. An SSH tunnel on a laptop cannot make its local endpoint reachable to an unrelated cloud worker. BoxWeave's guest endpoint forwards serve applications inside Boxes; they do not publish the controller's own MCP listener. Do not forward the Incus Unix socket.
 
 Use the least exposure needed. A cloud-hosted client does not share your host's loopback or private network; a desktop/CLI client may. An eligible private MCP tunnel offered by a client platform is also an option if supported by that client and deployment (see its documentation); it is not a BoxWeave dependency.
 

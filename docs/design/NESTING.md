@@ -20,6 +20,8 @@ A host is the environment where a particular controller runs. Box A is an ordina
 
 See [product boundary](../decisions/PRODUCT_BOUNDARY.md) and [security](SECURITY.md).
 
+If an agent wants to manage Box B in the example, connect it to L1's independently authorized MCP endpoint, not L0. To maintain Box A itself, use L0. A nested Box is not a permission shortcut; its services, storage and networking still need actual native eligibility. See the [user-facing layer diagram](../../README.md#boxweave-on-boxweave) and [connection choices](../getting-started/CONNECT_MCP.md#choose-how-to-connect).
+
 ## Normal development deployment
 
 Follow the development scope in [AGENTS.md](../../AGENTS.md#development-autonomy). Inside an authorized lab Box, local administration of its independent Incus, system services, dependencies and BoxWeave installation is ordinary development. This includes installing, upgrading, retiring, recovering and rebuilding the lab where authorized. Host-local CLI and reviewed lifecycle steps refer to the target controller's own host, not necessarily a physical machine. The normal product confirmations, exact review digests and actual native/platform checks still apply.

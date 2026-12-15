@@ -7,6 +7,27 @@ the reviewed v1.6.0 Forward receive an initially empty generation-specific
 share. Existing Boxes keep their original devices. Clone, image and backup
 import receive their own new share, not the source Box's authorization.
 
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 24
+    rankSpacing: 27
+    curve: linear
+    diagramPadding: 8
+---
+flowchart LR
+    I["Host input<br/>Selected data"]:::data --> V["Managed view<br/>Read-only"]:::controller
+    V --> B["Box /mnt/shares<br/>Read-only"]:::workspace
+    classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
+    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
+    classDef endpoint fill:#fff1df,stroke:#d4a36c,color:#744717
+```
+
+For example, an operator can publish a reviewed reference dataset into the input for an analysis Box. The agent reads it in the guest and writes generated reports to a separate guest path or independent Volume. This does not authorize arbitrary Host filesystem access, and Host input is not included automatically in a root backup. See [dataset recipe](PROJECT_RECIPES.md#3-work-on-a-dataset-without-granting-host-filesystem-access).
+
 ## Publish selected data
 
 The local Host operator owns publication. The three fixed paths for an

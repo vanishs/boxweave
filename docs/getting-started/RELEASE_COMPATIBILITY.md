@@ -2,7 +2,7 @@
 
 [Quick start](QUICK_START.md) · [Installation](MANUAL_INSTALL.md) · [Connection](CONNECT_MCP.md) · [Usage](USE_BOXWEAVE.md)
 
-This guide uses the published v1.3.0 release as its feature baseline. When installing, upgrading or asking an agent to use a feature, keep these version identities separate:
+This guide retains the published v1.3.0 comparison as historical feature evidence and records the current source compatibility boundary. When installing, upgrading or asking an agent to use a feature, keep these version identities separate:
 
 | Identity | Where to check | Meaning |
 | --- | --- | --- |
@@ -52,6 +52,15 @@ current compatibility matrix. After publication, supported newer release
 pairs must have reviewed upgrade and downgrade evidence. The exact
 published Stable record remains authoritative; a source candidate or
 same-schema rehearsal is not a released compatibility promise.
+
+The new source replaces the three legacy flat port-forward tools with
+`endpoint_forward_create`, `endpoint_forward_list` and
+`endpoint_forward_delete`, using independent listen/connect endpoints.
+It does not expose compatibility aliases. The unchanged total tool
+count is not an API compatibility promise. For a user workflow, see
+[Endpoint Forward examples](MCP_WORKFLOWS.md#preview-a-guest-service-with-endpoint-forward-matching-new-baseline)
+and [network policy](../design/NETWORK.md#native-forwarding). Refresh
+client discovery after installing a supported version.
 
 ## Before upgrading
 

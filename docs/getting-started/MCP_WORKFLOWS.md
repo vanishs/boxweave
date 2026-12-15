@@ -1,6 +1,8 @@
-# MCP workflow examples for v1.3.0
+# MCP workflow examples
 
 [Quick start](QUICK_START.md) · [Usage guide](USE_BOXWEAVE.md) · [Tool catalog](../design/MCP_TOOLS.md) · [Release compatibility](RELEASE_COMPATIBILITY.md)
+
+Most core examples here originated with v1.3.0. The Endpoint Forward example below is explicitly for the new source baseline; use matching installed discovery for all examples. For goal-oriented prompts, see [project recipes](PROJECT_RECIPES.md).
 
 Use these examples after connecting an authorized MCP client. They illustrate tool names and JSON arguments, not shell commands or an additional API. An ordinary user can give the same instructions to an AI agent in natural language. Use actual installed discovery and native readiness before a mutation.
 
@@ -151,6 +153,36 @@ After original success, inspect the sealed metadata using artifact_read:
 ```
 
 For reading portable bytes use artifact_read mode=read, with the exact offset and an appropriate length (maximum 131072 bytes per read). For native controller-Host delivery of an eligible file or exported Volume backup up to 128 MiB, use artifact_apply action=export_local with the exact artifact_id, reviewed size and SHA-256, and a fresh idempotency key. The receipt is a verified copy on the controller Host, not the desktop or chat client's file system. Choose the [appropriate delivery route](ARTIFACT_HANDOFF.md) for the real destination.
+
+## Preview a guest service with Endpoint Forward (matching new baseline)
+
+Check that the installed catalog exposes `endpoint_forward_create`,
+`endpoint_forward_list` and `endpoint_forward_delete`. Older stable
+builds expose a different port-forward contract; do not mix field names.
+
+For an exact owned Box with a verified guest TCP listener on port 8080,
+a loopback Host preview is a typical request to `endpoint_forward_create`:
+
+```json
+{
+  "box_id": "<box-uuid>",
+  "endpoints": {
+    "listen": {"type": "tcp", "address": "127.0.0.1", "port": 18080},
+    "connect": {"type": "tcp", "address": "127.0.0.1", "port": 8080}
+  },
+  "idempotency_key": "preview-owned-app-001"
+}
+```
+
+Use actual available ports and matching policy. Poll the original
+operation and retain the successful forward ID and resolved listener.
+Use `endpoint_forward_list` to verify native identity, then check the
+actual application from the intended client. For a managed Host Unix
+listener, the listen endpoint contains only `type: unix`; see the
+[Unix example](USE_BOXWEAVE.md#reach-a-guest-service-from-outside).
+Never treat native device verification as application readiness. When
+the preview finishes, delete the exact forward with a new idempotency
+key and verify its removal.
 
 ## Verify results and cleanup
 

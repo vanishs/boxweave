@@ -1,6 +1,6 @@
 # Use BoxWeave for your projects
 
-[Product overview and FAQ](../product/PRODUCT.md) · [Quick start](QUICK_START.md) · [Connect an MCP client](CONNECT_MCP.md) · [MCP tool reference](../design/MCP_TOOLS.md)
+[Product overview and FAQ](../product/PRODUCT.md) · [Practical recipes](PROJECT_RECIPES.md) · [Quick start](QUICK_START.md) · [Connect an MCP client](CONNECT_MCP.md) · [MCP tool reference](../design/MCP_TOOLS.md)
 
 BoxWeave gives an authorized MCP client infrastructure tools, not a preprogrammed development workflow. Tell your agent what to accomplish; it discovers the installed tool schemas and combines them to do the work.
 
@@ -11,6 +11,8 @@ This guide is for running your workloads and developing your own software in Box
 Starting from an empty host? Follow the [quick start](QUICK_START.md). If already installed, use the [shared MCP connection guide](CONNECT_MCP.md) to connect with local/private Bearer or remote HTTPS/OAuth, verify authorization, discover tools and manage credentials. To update the controller, follow the [verified installer upgrade route](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). After an upgrade, follow [client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
 
 Tell the Agent the intended tasks and which resources it may manage. Ask it to retain a useful workspace or clean up disposable resources as appropriate. Installed tool discovery is authoritative; do not depend on memorizing parameters.
+
+For an existing installation, check the [release compatibility boundary](RELEASE_COMPATIBILITY.md#newer-source-contract-not-a-published-release-claim) before upgrading. The clean Schema 10 baseline is not a migration from earlier versions. Match advanced features to installed discovery rather than treating all source examples as published capabilities.
 
 ## Your first useful task
 
@@ -150,6 +152,18 @@ Exclusive create, mkdir and ordered batch_create are supported; partial effects 
 Peer grants are directional and apply only to owned Boxes. Private communication is denied by default; outbound internet for ordinary image creation is enabled unless explicitly disabled.
 
 For access from outside the Box, `endpoint_forward_create` publishes a guest TCP, UDP or Unix stream service to a Host endpoint. TCP/UDP network addresses default to `127.0.0.1`; Unix listeners receive a controller-allocated private Host pathname. UDP listen requires UDP connect. LAN or public binds require explicit acknowledgement and operator-approved policy. Verify the service from the intended client: a native forward is not proof that the application is listening or reachable.
+
+### Choose a route for the actual client
+
+| Goal | Resource or connection |
+| --- | --- |
+| Agent manages Boxes | Authenticated MCP connection; default loopback |
+| App Box reaches Database Box | Explicit directional Peer grant |
+| Host process reaches a guest TCP or UDP service | Host network listener with the corresponding Endpoint Forward; prefer loopback |
+| Host process uses a private Unix stream listener | Managed Host Unix endpoint on the matching new baseline; verify the application and permission model |
+| Remote user views a guest application | Approved separate network/proxy path to the application endpoint |
+
+The new endpoint API allows seven protocol pairs; see [native forwarding](../design/NETWORK.md#native-forwarding). Endpoint Forward exposes an owned guest service at its Host; it does not expose an arbitrary Host service inside a Box. Check the exact installed contract, particularly on the older stable lineage.
 
 ### Private service testing
 

@@ -2,7 +2,9 @@
 
 [Back to README](../../README.md) · [Product overview](../product/PRODUCT.md) · [Detailed installation](MANUAL_INSTALL.md) · [Usage guide](USE_BOXWEAVE.md)
 
-This guide uses the v1.3.0 feature baseline. Choose an exact verified published release; see the [current stable record](../../CURRENT_STABLE_RELEASE.md) and [release compatibility](RELEASE_COMPATIBILITY.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](../design/NESTING.md)) and have a compatible initialized Incus daemon. With a release containing the unified installer, the same verified script detects eligible existing controllers and reviews a forward upgrade; see [upgrade details](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). Older release wrappers remain fresh-only.
+This guide starts with the common published installation workflow, then points to version-specific features. Choose an exact verified published release; see the [current stable record](../../CURRENT_STABLE_RELEASE.md) and [release compatibility](RELEASE_COMPATIBILITY.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](../design/NESTING.md)) and have a compatible initialized Incus daemon. With a release containing the unified installer, the same verified script detects eligible existing controllers and reviews a forward upgrade; see [upgrade details](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). Older release wrappers remain fresh-only.
+
+**Existing installation?** The Schema 10 / Layout v2 source baseline is a clean-install boundary: do not use an earlier release's upgrade or downgrade route to cross it. Review the matching published compatibility and maintenance contract before touching any existing data.
 
 Before the following steps, complete [host preparation](MANUAL_INSTALL.md#1-prepare-the-host), including the dedicated restricted service account, even if Incus is already installed. Skip new-daemon initialization on an existing host.
 
@@ -51,6 +53,6 @@ The usual sequence is `host_status` → `box_list` → `box_create` → `operati
 
 For a concrete sequence of typed MCP calls and safe example arguments, see [MCP workflow examples](MCP_WORKFLOWS.md). For a newer or older installed controller, compare [release compatibility](RELEASE_COMPATIBILITY.md) before assuming tool support.
 
-Try [using Boxes for your own projects, storage and connected workloads](USE_BOXWEAVE.md). To modify BoxWeave itself, see the separate [developer guide](../development/README.md). If a request is interrupted, find its original receipt rather than submitting it again with a different key.
+Try the [practical project recipes](PROJECT_RECIPES.md) for a reusable development Box, a private application preview, a dataset workflow or artifact delivery. The [usage guide](USE_BOXWEAVE.md) explains the resource and tool choices. To modify BoxWeave itself, see the separate [developer guide](../development/README.md). If a request is interrupted, find its original receipt rather than submitting it again with a different key.
 
 If installation or connection fails, start with the [verification steps](MANUAL_INSTALL.md#4-verify-installation) and [Doctor/Recover](../process/DOCTOR_RECOVER.md). An anonymous HTTP 401 proves authentication is required, not that your client is authorized.
