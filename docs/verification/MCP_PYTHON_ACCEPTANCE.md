@@ -45,6 +45,55 @@ With a supplied credential, root is not needed for the MCP runner. The explicit 
 
 Use --output-dir for a new explicit output directory, --expected-head to require a particular installed source SHA, and --token-file or --token-env to select an existing authorized credential. The latter expects an environment variable name, not a token string. --url accepts only the existing client's supported loopback endpoint; automatic issuance is restricted to the default endpoint. For fixture control, advanced manifests, individual calls and ResourceLink probes, see the [suite README](../../tests/mcp/README.md).
 
+## Borrow existing BOB fixtures
+
+For staged development, BOB can create and retain disposable Boxes with the
+same journaled Create/readiness steps used by the acceptance runner. Use a
+new private output directory, an existing authorized local MCP client, an
+exact installed Project and commit, and explicit disposable mutation opt-in.
+The input file is one ordinary JSON object per Box (one or two files, A then B).
+The helper controls idempotency keys and correlation, starts the Box with
+internet disabled, and supports name, image, CPU, memory, disk and the
+existing unset/unchanged AppArmor choice, subject to normal native admission.
+Use the existing low-level MCP tools for other supported Box options.
+
+Example (set the expected installed commit and use an already-authorized
+client before running):
+
+```sh
+printf '%s\n' '{"name":"bob-fixture-a","image":"ubuntu-local"}' > fixture-a.json
+python3 scripts/bob_local.py fixture-create --args-file fixture-a.json \
+  --project "$PROJECT" --commit "$HEAD" --output-dir fixture-run \
+  --token-env BOXWEAVE_MCP_TOKEN --allow-mutations --ack-disposable
+python3 scripts/mcp_acceptance.py --affected --case exec-idempotency \
+  --fixture-handoff fixture-run/fixture-handoff.json --ack-disposable \
+  --token-env BOXWEAVE_MCP_TOKEN --output-dir acceptance-run
+```
+
+Use a real available catalog alias in place of the example. On successful
+creation the BOB helper records the exact successful original(s), verified
+live Box identities, candidate and Project in the handoff. On non-PASS or
+interruption, inspect the original setup journal; never assume cleanup or
+replay. Existing Boxes created by an ordinary authorized MCP operation may
+instead be registered with `bob_local.py fixture-handoff --original ORIGINAL`
+(repeat for B), the same Project, commit, output directory, existing client
+and disposable acknowledgement. That route is read-only.
+
+The acceptance runner rechecks the handoff against the current controller
+and original/live Box identities, executes the standard readiness and
+selected case steps, and rechecks the identities on success. Borrowed mode
+requires an existing authorized client, selected affected cases with shared
+fixture inputs, matching fixture count, and explicit acknowledgement.
+It does not provision replacement Boxes, delete borrowed Boxes, issue new
+credentials, or revoke the supplied credential. It rejects self-contained
+Box creation/clone/delete/rebuild cases. Tests can still modify guest state
+and create/revoke dependent resources; use clean disposable fixtures suitable
+for the selected scenarios, and review state before reuse. The caller owns
+cleanup via the ordinary MCP lifecycle. Reports mark borrowed custody.
+The default acceptance and hosted CI fixture lifecycle remains unchanged.
+The handoff is nonsecret evidence, not authentication, an access grant or
+permission to replay an unresolved operation.
+
 ## Credential and resource lifecycle
 
 The Python test client's local credential and private issuance-receipt file readers require a regular non-symlink final file, no group/other permissions, and at most 64 KiB. Nonroot readers must own the file; an already authorized local root process retains the existing ability to read an explicitly selected private file owned by the CI runner. Use a trusted private parent directory; these checks do not authenticate directory ancestors or replace independent operator authorization. The reader validates the opened descriptor and refuses observed changes during reading. These requirements affect local test inputs only, not MCP authorization or credential validity.

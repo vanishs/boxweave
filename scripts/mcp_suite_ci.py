@@ -45,6 +45,19 @@ def fixture_count(cases):
     return 2 if "box_b" in keys else 1 if keys & {"box", "box_a"} else 0
 
 
+def ready_steps(name, box, *, require_network=False):
+    steps = [mutation("ready-" + name, "box_wait_ready",
+                      {"box_id": box, "checks": ["running", "exec", "ipv4", "ipv6"],
+                       "timeout_seconds": 90})]
+    if require_network:
+        probe = mutation("network-prerequisites-" + name, "box_exec",
+                         {"box_id": box,
+                          "argv": ["sh", "-c", "command -v python3 >/dev/null && command -v curl >/dev/null && command -v ip >/dev/null"]})
+        probe["assert"].append({"path": "/diagnostic/guest_exit_code", "equals": 0})
+        steps.append(probe)
+    return steps
+
+
 def setup_case(count, *, require_network=False):
     steps = []
     for name in ("a", "b")[:count]:
@@ -53,15 +66,7 @@ def setup_case(count, *, require_network=False):
                       "disk_gib": 4,
                       "internet": False, "start": True},
                      capture={name: "/operation/box_id"}))
-        steps.append(mutation("ready-" + name, "box_wait_ready",
-                     {"box_id": "$" + "{" + name + "}", "checks": ["running", "exec", "ipv4", "ipv6"],
-                      "timeout_seconds": 90}))
-        if require_network:
-            probe = mutation("network-prerequisites-" + name, "box_exec",
-                             {"box_id": "$" + "{" + name + "}",
-                              "argv": ["sh", "-c", "command -v python3 >/dev/null && command -v curl >/dev/null && command -v ip >/dev/null"]})
-            probe["assert"].append({"path": "/diagnostic/guest_exit_code", "equals": 0})
-            steps.append(probe)
+        steps.extend(ready_steps(name, "$" + "{" + name + "}", require_network=require_network))
     return {"schema_version": 1, "id": "ci-fixture-setup", "steps": steps}
 
 
@@ -134,7 +139,8 @@ def write_index(root, index):
 
 
 def execute(client, cases, root, *, profile, head, binary=None, native_empty=None,
-            status_check=None, evidence_kind="INSTALLED_HOSTED_MCP", progress=None):
+            status_check=None, evidence_kind="INSTALLED_HOSTED_MCP", progress=None,
+            borrowed_ids=None):
     root.mkdir(mode=0o700, parents=False, exist_ok=False)
     index = {"schema_version": 1, "profile": profile, "source_commit": head,
              "evidence_kind": evidence_kind, "verdict": "ERROR",
@@ -160,7 +166,20 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
             raise ValueError("native inventory is not empty")
         count = fixture_count(cases)
         ids, report = [], None
-        if count:
+        if borrowed_ids is not None:
+            if native_empty is not None or count == 0 or len(borrowed_ids) != count or len(set(borrowed_ids)) != count:
+                raise ValueError("borrowed fixture count or scope mismatch")
+            ids = list(borrowed_ids)
+            index["fixture_ids"] = ids
+            index["fixture_ownership"] = "BORROWED_CALLER_CLEANUP"
+            readiness = {"schema_version": 1, "id": "ci-fixture-borrowed-ready", "steps": [
+                step for name, box in zip(("a", "b"), ids)
+                for step in ready_steps(name, box, require_network=any("network" in c.get("tags", []) for c in cases))]}
+            result = stage("setup", [readiness], {readiness["id"]: {}})
+            if result != "PASS":
+                index["verdict"] = result
+                return index
+        elif count:
             setup = setup_case(count, require_network=any("network" in c.get("tags", []) for c in cases))
             result = stage("setup", [setup], {setup["id"]: {}})
             if result != "PASS":
@@ -175,7 +194,7 @@ def execute(client, cases, root, *, profile, head, binary=None, native_empty=Non
             # Never infer safe cleanup of uncertain or failed dependencies.
             index["verdict"] = result
             return index
-        if ids:
+        if ids and borrowed_ids is None:
             cleanup = teardown_case(ids, report["run_id"])
             result = stage("teardown", [cleanup], {cleanup["id"]: {}})
             if result != "PASS":
