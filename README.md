@@ -21,21 +21,51 @@ BoxWeave is an open-source [Model Context Protocol (MCP)](https://modelcontextpr
 ```mermaid
 ---
 config:
+  layout: elk
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
   flowchart:
-    nodeSpacing: 24
-    rankSpacing: 27
+    nodeSpacing: 22
+    rankSpacing: 35
+    wrappingWidth: 300
+    subGraphTitleMargin:
+      top: 8
+      bottom: 15
     curve: linear
-    diagramPadding: 8
+    diagramPadding: 12
 ---
 flowchart TB
-    A["AI / MCP client"]:::client -->|"Authenticated MCP"| M["BoxWeave controller<br/>Your Linux host"]:::controller
-    M -->|"Owns via Incus"| W["Dev Box<br/>Code · tools"]:::workspace
-    M -->|"Owns via Incus"| S["Service Box<br/>App · database"]:::workspace
-    classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
-    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    A["AI Agent / MCP client<br/>ChatGPT · Codex · Claude Code"]:::actor
+    O["Host operator<br/>Install · upgrade · credentials"]:::actor
+    U["Application client<br/>Browser · CLI · service"]:::actor
+    subgraph H["Self-hosted Linux host"]
+        M["BoxWeave controller<br/>Auth · ownership · tools<br/>SQLite · durable Operations"]:::ctrl
+        F["Endpoint Forward<br/>TCP · UDP · Unix stream"]:::edge
+        X["Sealed Artifacts<br/>Transfer · delivery"]:::data
+        Q["Host Shares<br/>Operator-selected data"]:::data
+        subgraph P["Restricted Incus Project"]
+            direction LR
+            W["Workspace Boxes<br/>Shell · files · builds · tests"]:::work
+            R["Reusable resources<br/>Images · snapshots · backups<br/>Independent volumes"]:::data
+            S["Service Boxes<br/>Web → API → Database"]:::work
+        end
+        M --> X
+        M -->|Incus SDK| P
+        M ~~~ Q
+        Q -->|Read-only view| W
+        F -->|Guest service| S
+    end
+    A -->|MCP · Bearer / OAuth| M
+    O -->|Local CLI| M
+    U -->|Application traffic| F
+    style H fill:none,stroke:#879db9,stroke-width:1.5px
+    style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
+    classDef actor fill:#edf3fc,stroke:#9aafd1,color:#243953
+    classDef ctrl fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef work fill:#e8f6f2,stroke:#70aa9e,color:#184d45
     classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
-    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
-    classDef endpoint fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef edge fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
 One authenticated connection can manage multiple owned Boxes in a restricted Incus Project. The host operator installs the controller and authorizes the client; application traffic and local administration remain separate. The [network example](#connection-and-application-traffic-are-separate) below shows how to connect services when needed.
@@ -215,48 +245,71 @@ For the technical design, see [architecture](docs/design/ARCHITECTURE.md), [secu
 ```mermaid
 ---
 config:
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
   flowchart:
-    nodeSpacing: 24
-    rankSpacing: 27
+    nodeSpacing: 22
+    rankSpacing: 35
+    wrappingWidth: 300
+    subGraphTitleMargin:
+      top: 8
+      bottom: 15
     curve: linear
-    diagramPadding: 8
+    diagramPadding: 12
 ---
 flowchart TB
-    A["AI / MCP client"]:::client -->|"MCP"| M["Controller"]:::controller
-    U["Application client"]:::client -->|"App traffic"| F["Host endpoint<br/>TCP · UDP · Unix"]:::endpoint
-    M -->|"Manage"| B["App Box"]:::workspace
-    F -->|"Forward"| B
-    B -->|"Granted Peer direction"| D["Database Box"]:::workspace
-    classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
-    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    A["AI / MCP client"]:::actor -->|Authenticated MCP| M["BoxWeave controller<br/>Manages Peers and forwards"]:::ctrl
+    U["Application client"]:::actor -->|Application traffic| F["Host endpoint<br/>Network binds default to loopback"]:::edge
+    subgraph P["Owned Boxes · explicit directional Peer grants"]
+        direction LR
+        W["Web Box"]:::work -->|Peer| S["API Box"]:::work
+        S -->|Peer| D["Database Box"]:::work
+    end
+    F -->|Forward to Web Box| P
+    style P fill:none,stroke:#70aa9e,stroke-dasharray:5 4
+    classDef actor fill:#edf3fc,stroke:#9aafd1,color:#243953
+    classDef ctrl fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef work fill:#e8f6f2,stroke:#70aa9e,color:#184d45
     classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
-    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
-    classDef endpoint fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef edge fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-The two paths have independent authorization and purpose. The arrow from App Box to Database Box illustrates one explicitly granted Peer direction, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward refers to the new source baseline; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward refers to the new source baseline; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
 
 ### Data and workspace lifecycle
 
 ```mermaid
 ---
 config:
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
   flowchart:
-    nodeSpacing: 24
-    rankSpacing: 27
+    nodeSpacing: 22
+    rankSpacing: 35
+    wrappingWidth: 300
+    subGraphTitleMargin:
+      top: 8
+      bottom: 15
     curve: linear
-    diagramPadding: 8
+    diagramPadding: 12
 ---
 flowchart TB
-    I["Supported image"]:::data -->|"Create"| B["Persistent Box<br/>Root files"]:::workspace
-    B -->|"Clone"| C["New Box"]:::workspace
-    B -->|"Root backup / export"| R["Sealed Artifact"]:::data
-    B <-->|"Attach / detach"| V["Independent volume"]:::data
-    classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
-    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
+    I["Linux image"]:::data -->|Create| B["Persistent Box<br/>Root files · tools · apps"]:::work
+    H["Host Shares input"]:::data -->|Read-only view| B
+    B -->|Clone| C["New Box"]:::work
+    B -->|Snapshot / backup| R["Root preservation"]:::data
+    B <-->|Attach / detach| V["Independent volume"]:::data
+    B -->|File export| A["Sealed Artifact<br/>Size · SHA-256"]:::state
+    R -->|Backup export| A
+    V -->|Detached backup export| A
+    A -->|Verified handoff| D["Host delivery / other recipient"]:::edge
+    classDef actor fill:#edf3fc,stroke:#9aafd1,color:#243953
+    classDef ctrl fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
+    classDef work fill:#e8f6f2,stroke:#70aa9e,color:#184d45
     classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
-    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
-    classDef endpoint fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef edge fill:#fff1df,stroke:#d4a36c,color:#744717
+    classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
 A Box is not a disposable command: ordinary stop/start retains its root files. Root snapshots are local preservation points; supported root backups can be exported as sealed Artifacts. Independent volumes are not included automatically in a root snapshot, clone or backup. Deleting a Box does not delete its independently managed volume. Host Shares are operator-owned input, not part of root data unless you explicitly copy files into the guest. Use the [storage and data guide](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) to choose what to retain, copy or export.
@@ -272,6 +325,46 @@ A Box is not a disposable command: ordinary stop/start retains its root files. R
 | A Box is deleted | Its root environment is removed after the verified deletion; independently managed volumes and exported Artifacts are separate resources. |
 
 Persisting the Linux workspace does not persist a client's conversation or reasoning state. If you switch MCP clients, identify the existing Box and give the new client enough task context to continue. The same controller's authorized clients can inspect the retained resources.
+
+### How an agent executes and verifies work
+
+```mermaid
+---
+config:
+  htmlLabels: false
+  fontFamily: Arial, sans-serif
+  themeVariables:
+    actorBkg: "#edf3fc"
+    actorBorder: "#9aafd1"
+    actorTextColor: "#243953"
+    actorLineColor: "#9aafd1"
+    noteBkgColor: "#e8f6f2"
+    noteBorderColor: "#70aa9e"
+    noteTextColor: "#184d45"
+  sequence:
+    actorMargin: 65
+    messageMargin: 24
+    mirrorActors: false
+    diagramMarginX: 12
+    diagramMarginY: 12
+---
+sequenceDiagram
+    participant U as AI / MCP client
+    participant M as BoxWeave
+    participant B as Linux Box
+    U->>M: Discover tools, select or create Box
+    M->>B: Verify readiness
+    U->>M: Submit command
+    M-->>U: Original Operation ID
+    M->>B: Execute in guest
+    B-->>M: Output and exit status
+    U->>M: Read original Operation and output
+    M-->>U: Verified result or explicit uncertainty
+    Note over M,B: Retain workspace for later sessions
+    U->>M: Next session: reuse the same Box
+```
+
+A task typically starts with tool discovery and workspace selection. Keep the original Operation ID, inspect actual output and guest exit status, and report the result or explicit uncertainty. A later session can reuse the same Box rather than creating a duplicate environment.
 
 ## Get started
 
@@ -340,37 +433,7 @@ For credentials, network access, capacity, recovery and retirement, use the [ope
 
 ## BoxWeave-on-BoxWeave
 
-Where native nesting is supported, a Box can host its own independent Incus and BoxWeave installation. Develop and test a candidate inside a Box without replacing the outer controller. Each layer has separate credentials and resources; there is no automatic cross-layer orchestration. See [nested runtime compatibility](docs/design/NESTING.md) and [develop BoxWeave](docs/development/README.md).
-
-```mermaid
----
-config:
-  flowchart:
-    nodeSpacing: 24
-    rankSpacing: 27
-    curve: linear
-    diagramPadding: 8
----
-flowchart TB
-    subgraph H["Physical Host"]
-        L0["BoxWeave L0"]:::controller
-        subgraph A["L0-owned Box A · Host for L1"]
-            L1["BoxWeave L1"]:::controller
-            B["L1-owned Box B<br/>Guest workload"]:::workspace
-            L1 -->|"Owns"| B
-        end
-        L0 -->|"Owns"| A
-    end
-    style H fill:none,stroke:#8ca0b8
-    style A fill:none,stroke:#70aa9e,stroke-dasharray:5 4
-    classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
-    classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
-    classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
-    classDef client fill:#eaf1ff,stroke:#91a8ce,color:#243953
-    classDef endpoint fill:#fff1df,stroke:#d4a36c,color:#744717
-```
-
-Each layer authenticates independently: L0 owns Box A, while L1 owns Box B. The outer controller does not automatically gain access to the inner MCP interface; stopping or deleting the containing Box affects the environment inside it.
+Nested environments are primarily useful for infrastructure development and verification. See [nested runtime compatibility](docs/design/NESTING.md) and the [developer guide](docs/development/README.md). Each layer authenticates independently; there is no automatic cross-layer orchestration.
 
 ## Is it right for your project?
 

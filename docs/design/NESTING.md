@@ -20,7 +20,7 @@ A host is the environment where a particular controller runs. Box A is an ordina
 
 See [product boundary](../decisions/PRODUCT_BOUNDARY.md) and [security](SECURITY.md).
 
-If an agent wants to manage Box B in the example, connect it to L1's independently authorized MCP endpoint, not L0. To maintain Box A itself, use L0. A nested Box is not a permission shortcut; its services, storage and networking still need actual native eligibility. See the [user-facing layer diagram](../../README.md#boxweave-on-boxweave) and [connection choices](../getting-started/CONNECT_MCP.md#choose-how-to-connect).
+If an agent wants to manage Box B in the example, connect it to L1's independently authorized MCP endpoint, not L0. To maintain Box A itself, use L0. A nested Box is not a permission shortcut; its services, storage and networking still need actual native eligibility. See the layer-relative example above and [connection choices](../getting-started/CONNECT_MCP.md#choose-how-to-connect).
 
 ## Normal development deployment
 
