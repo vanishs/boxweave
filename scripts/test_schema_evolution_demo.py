@@ -1,10 +1,12 @@
 """Source isolation and installed fixture regression checks."""
 from pathlib import Path
+import os
 import shutil
 import tempfile
 import unittest
 
 import schema_evolution_demo as demo
+from schema_evolution_installed import peer_policy_history
 from generate_install_wrapper import render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +54,23 @@ class SchemaDemoTests(unittest.TestCase):
         self.assertEqual(before, {p: (ROOT / p).read_bytes() for p in paths})
         self.assertIn("const SchemaVersion = 9", (ROOT / "internal/state/store.go").read_text())
         self.assertIn("unknownV8V9Pair()", (ROOT / "internal/state/schema_migration_pair.go").read_text())
+
+    @unittest.skipUnless(os.geteuid() == 0, "root-owned history fixture")
+    def test_installed_peer_history_oracle(self):
+        fixtures = ROOT / "internal" / "install" / "testdata" / "evolution_baseline_records"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a, b = root / "policy-00000001.json", root / "policy-00000002.json"
+            a.write_bytes((fixtures / "boot-policy-grant-v2.json").read_bytes())
+            a.chmod(0o600)
+            previous = peer_policy_history("user-1001", root)
+            self.assertEqual(previous[0][2], "3036fd17dfcc8a45c7a89d3922394173cb9d17ce76bb966b63f00bf9e6e79eee")
+            b.write_bytes((fixtures / "boot-policy-revoke-v2.json").read_bytes())
+            b.chmod(0o600)
+            self.assertEqual(peer_policy_history("user-1001", root)[:-1], previous)
+            b.write_bytes(b.read_bytes().replace(previous[0][2].encode(), b"0" * 64))
+            with self.assertRaises(AssertionError):
+                peer_policy_history("user-1001", root)
 
     def test_anchor_drift_refuses(self):
         with tempfile.TemporaryDirectory() as tmp:

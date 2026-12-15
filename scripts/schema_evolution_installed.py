@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import signal
 import sqlite3
+import stat
 from contextlib import closing
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import tempfile
 import time
 
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
-from install_core import HISTORICAL_PREPARATION, decode_forward_admission, DOWNGRADE_COORDINATOR
+from install_core import HISTORICAL_PREPARATION, decode_forward_admission, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF
 from layout_v1_rejection import verify_legacy_refusal
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
 
@@ -50,6 +51,42 @@ def guest_output(client, original, expected):
     }).structured
     assert value["exit_code"] == 0 and value["command_success"] is True
     assert base64.b64decode(value["content_base64"], validate=True) == expected
+
+
+def peer_policy_history(project, root=Path("/var/lib/boxweave/scoped")):
+    """Independent read-only Root wire and chain witness on the disposable VM."""
+    history = []
+    for sequence, path in enumerate(sorted(root.glob("policy-*.json")), 1):
+        assert path.name == f"policy-{sequence:08d}.json"
+        st = path.lstat()
+        assert stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600
+        assert st.st_uid == 0 and st.st_nlink == 1
+        wire = path.read_bytes()
+        value = json.loads(wire)
+        assert wire.endswith(b"\n")
+        assert value["Schema"] == 2 and value["Sequence"] == sequence
+        assert value["Project"] == project
+        chain = hashlib.sha256(b'"scoped-peer-boot-policy-v2"\n' + wire).hexdigest()
+        if history:
+            assert value["PreviousSHA256"] == history[-1][2]
+        history.append((st.st_ino, wire, chain))
+    return history
+
+
+def peer_transition(client, project, source, target, allow, key, previous):
+    original = call_op(client, "box_peer_set", {
+        "source_box_id": source, "target_box_id": target, "allow": allow,
+    }, key)
+    history = peer_policy_history(project)
+    assert len(history) == len(previous) + 1 and history[:-1] == previous
+    value = json.loads(history[-1][1])
+    assert value["OriginalID"] == original["operation_id"]
+    assert value["SourceUUID"] == source and value["TargetUUID"] == target and value["Allow"] is allow
+    with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT status, desired FROM peer_grants WHERE source_uuid=? AND target_uuid=?",
+                         (source, target)).fetchall()
+        assert row == [("CONFIRMED", 1) if allow else ("REVOKED", 0)]
+    return original, history
 
 
 def review(candidate, sha, project, downgrade=False):
@@ -348,6 +385,15 @@ def main(project, source_dir, source_sha, first, second):
             seed = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
                 "printf 'schema-evolution-proof' > /tmp/schema-evolution-proof; cat /tmp/schema-evolution-proof"]}, "seed")
             guest_output(client, seed, b"schema-evolution-proof")
+            if source == "fresh-v10":
+                peer_args = dict(create_args, name="schema-evolution-peer")
+                peer_original = call_op(client, "box_create", peer_args, "peer-create")
+                peer_id = peer_original["box_uuid"]
+                call_op(client, "box_wait_ready", {"box_id": peer_id}, "peer-ready")
+                peer_pid = pid(project, peer_args["name"])
+                assert peer_id != box_id
+                assert peer_policy_history(project) == []
+                grant, a_history = peer_transition(client, project, box_id, peer_id, True, "peer-grant", [])
         # Read the actual restricted Project, independently of Go's plan.
         def project_config():
             return json.loads(command(["incus", "query", "/1.0/projects/" + project]))["config"]
@@ -384,6 +430,11 @@ def main(project, source_dir, source_sha, first, second):
             new_original = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
                 "printf 'newer-state' > /tmp/schema-evolution-newer; cat /tmp/schema-evolution-newer"]}, "newer-write")
             guest_output(client, new_original, b"newer-state")
+            assert peer_policy_history(project) == a_history
+            assert pid(project, peer_args["name"]) == peer_pid
+            assert receipt_identity(client.operation_get(peer_original["operation_id"])) == receipt_identity(peer_original)
+            assert receipt_identity(client.operation_get(grant["operation_id"])) == receipt_identity(grant)
+            revoke, b_history = peer_transition(client, project, box_id, peer_id, False, "peer-revoke", a_history)
         assert not FENCE.exists() and not STAGED.exists()
         reverse = review(a, first, project, downgrade=True)
         assert reverse["transition"] == "DOWNGRADE" and not reverse.get("schema_route")
@@ -398,7 +449,39 @@ def main(project, source_dir, source_sha, first, second):
             guest_output(client, new_original, b"newer-state")
             new_read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-newer"]}, "newer-read-after-downgrade")
             guest_output(client, new_read, b"newer-state")
+            assert peer_policy_history(project) == b_history
+            assert pid(project, peer_args["name"]) == peer_pid
+            for saved in (peer_original, grant, revoke):
+                assert receipt_identity(client.operation_get(saved["operation_id"])) == receipt_identity(saved)
+            # A must be able to append to the Root chain produced by B.
+            regrant, reverse_history = peer_transition(client, project, box_id, peer_id, True,
+                                                      "peer-regrant-on-a", b_history)
         print("E3A_INSTALLED_SAME_SCHEMA_DOWNGRADE=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
+        # The completed reverse handoff is retained until the next approved
+        # transition; the onward plan must be read-only and cleanup exact.
+        handoff_wire = DOWNGRADE_HANDOFF.read_bytes()
+        admission, _ = decode_forward_admission(json.loads(handoff_wire))
+        assert admission["phase"] == "COMPLETE" and admission["target_sha256"] == first
+        assert admission["source_sha256"] == second and admission["coordinator_sha256"] == second
+        onward = review(b, second, project)
+        assert onward["ready"] and onward["source"]["sha256"] == first
+        assert admission["target_manifest_sha256"] == onward["manifest_sha256"]
+        assert DOWNGRADE_HANDOFF.read_bytes() == handoff_wire
+        wrapped_upgrade(b, second, project, onward, wrapper)
+        assert not any(p.exists() for p in (FENCE, STAGED, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF))
+        assert digest(INSTALLED) == second and LEDGER.stat().st_ino == old_inode
+        assert project_config() == old_project and peer_policy_history(project) == reverse_history
+        assert pid(project, peer_args["name"]) == peer_pid
+        with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
+            verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
+            for saved in (peer_original, grant, revoke, regrant):
+                assert receipt_identity(client.operation_get(saved["operation_id"])) == receipt_identity(saved)
+            guest_output(client, new_original, b"newer-state")
+            latest = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-newer"]}, "onward-read")
+            guest_output(client, latest, b"newer-state")
+        command(["systemctl", "is-active", "--quiet", "boxweave.service",
+                 "boxweave-scoped-guard.service", "boxweave-scoped-lifecycle.service"])
+        print("P7_INSTALLED_RECORD_ROUNDTRIP=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
         # Independent SQLite observation after actual coordinator completion.
         with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:
             assert db.execute("SELECT version FROM schema_version").fetchall() == [(target_schema,)]
