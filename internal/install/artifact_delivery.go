@@ -16,16 +16,16 @@ import (
 const deliveryRoot = state.LocalArtifactDeliveryDirectory
 
 func legacyDeliveryUnit(p Plan) string {
-	return strings.Replace(unit(p), "ReadWritePaths="+p.StateDir+" -"+deliveryRoot+" "+endpoint.HostSocketDir+"\n", "ReadWritePaths="+p.StateDir+"\n", 1)
+	return strings.Replace(baselineControllerUnit(p), "ReadWritePaths="+p.StateDir+" -"+deliveryRoot+" "+endpoint.HostSocketDir+"\n", "ReadWritePaths="+p.StateDir+"\n", 1)
 }
 
-func deliveryUnitSHA(p Plan) string       { return diagnosticHash([]byte(unit(p))) }
+func deliveryUnitSHA(p Plan) string       { return diagnosticHash([]byte(baselineControllerUnit(p))) }
 func legacyDeliveryUnitSHA(p Plan) string { return diagnosticHash([]byte(legacyDeliveryUnit(p))) }
 
 func stageUnitForManifest(p Plan, m Manifest) (string, error) {
 	switch m.UnitSHA256 {
 	case deliveryUnitSHA(p):
-		return unit(p), nil
+		return baselineControllerUnit(p), nil
 	case legacyDeliveryUnitSHA(p):
 		return legacyDeliveryUnit(p), nil
 	default:
@@ -127,6 +127,10 @@ func reviewDeliveryUnit(p Plan, r *ForwardUpgradeReview) error {
 		if r.Transition != "FORWARD" {
 			return errors.New("UPGRADE_ARTIFACT_DELIVERY_UNIT_REVIEW_REQUIRED")
 		}
+		raw, err := forwardReadOwnedUnitFragment(p.UnitPath)
+		if err != nil || diagnosticHash(raw) != r.UnitSHA256 {
+			return errors.New("UPGRADE_ARTIFACT_DELIVERY_UNIT_UNVERIFIED")
+		}
 		r.DeliveryUnitSHA256 = deliveryUnitSHA(p)
 		return nil
 	default:
@@ -169,8 +173,8 @@ func verifyDeliveryUnitLoaded(ctx context.Context, p Plan) error {
 	if err != nil || !present {
 		return errors.New("ENDPOINT_NAMESPACE_UNVERIFIED")
 	}
-	observed := diagnosticSystemd(ctx, serviceName, "LoadState", "FragmentPath", "NeedDaemonReload", "ReadWritePaths")
-	if observed["LoadState"] != "loaded" || observed["FragmentPath"] != p.UnitPath || observed["NeedDaemonReload"] != "no" {
+	observed, err := forwardLoadedUnitObservation(ctx, serviceName, p.UnitPath, "ReadWritePaths")
+	if err != nil {
 		return errors.New("ARTIFACT_DELIVERY_UNIT_UNVERIFIED")
 	}
 	paths := strings.Fields(observed["ReadWritePaths"])
@@ -191,26 +195,15 @@ func activateDeliveryUnit(ctx context.Context, p Plan, r ForwardUpgradeReceipt) 
 		if r.Phase != "ACTIVATING" || !deliveryUnitTransitionValid(p, r.Review) {
 			return errors.New("UPGRADE_ARTIFACT_DELIVERY_UNIT_REVIEW_REQUIRED")
 		}
-		raw, _, err := diagnosticReadFile(p.UnitPath, 0, false, 65536)
-		if err != nil {
-			return err
-		}
-		switch diagnosticHash(raw) {
-		case r.Review.UnitSHA256:
-			if err = forwardAtomicWrite(p.UnitPath, []byte(unit(p)), 0644, 0, 0); err != nil {
-				return err
-			}
-		case r.Review.DeliveryUnitSHA256:
-			// Resume only the original exact target; never restore old bytes.
-		default:
-			return errors.New("UPGRADE_UNIT_DRIFT")
-		}
-		if err = forwardSystemctl(ctx, "daemon-reload"); err != nil {
-			return err
-		}
-		if _, _, err = forwardArtifacts(p, r); err != nil {
-			return err
-		}
+		return reconcileForwardUnitFragment(ctx, p.UnitPath, []byte(legacyDeliveryUnit(p)), []byte(baselineControllerUnit(p)),
+			func() error { _, _, e := forwardArtifacts(p, r); return e },
+			func() error { return forwardSystemctl(ctx, "daemon-reload") },
+			func() error {
+				if _, _, e := forwardArtifacts(p, r); e != nil {
+					return e
+				}
+				return verifyDeliveryUnitLoaded(ctx, p)
+			})
 	}
 	return verifyDeliveryUnitLoaded(ctx, p)
 }

@@ -217,17 +217,17 @@ func forwardArtifacts(p Plan, r ForwardUpgradeReceipt) (string, string, error) {
 	var sourceFragment []byte
 	allowReload := false
 	if r.Review.DeliveryUnitSHA256 != "" {
-		if !deliveryUnitTransitionValid(p, r.Review) {
+		owned, e := forwardReadOwnedUnitFragment(p.UnitPath)
+		if !deliveryUnitTransitionValid(p, r.Review) || e != nil || diagnosticHash(owned) != unitSHA {
 			return "", "", errors.New("UPGRADE_UNIT_DRIFT")
 		}
-		if unitSHA == r.Review.DeliveryUnitSHA256 {
-			if r.Phase != "ACTIVATING" && r.Phase != "STARTING" && r.Phase != "COMPLETE" {
-				return "", "", errors.New("UPGRADE_UNIT_DRIFT")
-			}
+		atTarget, e := forwardUnitArtifactEndpoint(r.Phase, unitSHA, r.Review.UnitSHA256, r.Review.DeliveryUnitSHA256, b == r.Review.Source.SHA256 && m == r.Review.ManifestSHA)
+		if e != nil {
+			return "", "", e
+		}
+		if atTarget {
 			sourceFragment = []byte(legacyDeliveryUnit(p))
 			allowReload = r.Phase == "ACTIVATING"
-		} else if unitSHA != r.Review.UnitSHA256 || b != r.Review.Source.SHA256 || m != r.Review.ManifestSHA || r.Phase == "STARTING" || r.Phase == "COMPLETE" {
-			return "", "", errors.New("UPGRADE_UNIT_DRIFT")
 		}
 	} else if unitSHA != r.Review.UnitSHA256 {
 		return "", "", errors.New("UPGRADE_UNIT_DRIFT")
