@@ -11,6 +11,7 @@ import argparse
 import json
 import http.client
 import os
+import random
 from pathlib import Path
 import subprocess
 import tempfile
@@ -110,31 +111,83 @@ def _append_unique(result, seen, part, *, identity="id"):
         result.append(item)
 
 
-def counted_pages(read, collection):
-    """Read a bounded counted collection; verify a second multi-page snapshot."""
-    def scan():
+class InventorySnapshotChanged(ValueError):
+    """A syntactically valid counted read did not form a coherent snapshot."""
+    def __init__(self, message, page, expected, actual):
+        super().__init__(message)
+        self.page, self.expected, self.actual = page, expected, actual
+
+
+def counted_pages(read, collection, *, retry_snapshot=False, metrics=None):
+    """Read a bounded counted collection; verify a second multi-page snapshot.
+
+    Only explicitly enabled mutable Actions collections retry a discarded
+    census. Identity errors, caps, malformed payloads and HTTP failures do
+    not enter this retry path.
+    """
+    retryable = {"jobs", "artifacts", "workflow_runs"}
+    policy.require(not retry_snapshot or collection in retryable,
+                   "unsupported snapshot retry collection")
+    started = time.monotonic()
+    deadline = started + 180
+
+    def scan(attempt):
         result, seen, total = [], set(), None
         for page in range(1, 101):
+            if attempt > 1 and time.monotonic() >= deadline:
+                raise ValueError("incomplete Actions inventory: snapshot retry budget")
             payload = read(page)
+            if attempt > 1 and time.monotonic() >= deadline:
+                raise ValueError("incomplete Actions inventory: snapshot retry budget")
             policy.require(isinstance(payload, dict), "invalid counted inventory")
             count, part = payload.get("total_count"), payload.get(collection)
             policy.require(type(count) is int and 0 <= count <= 10000 and isinstance(part, list),
                            "invalid counted inventory")
+            # Enforce filtered cap on every page, not just the initial count.
+            policy.require(collection != "workflow_runs" or count < 1000,
+                           "incomplete Actions inventory: filtered run limit")
             if total is None:
                 total = count
-                # Filtered workflow-run searches may be truncated at 1,000.
-                policy.require(collection != "workflow_runs" or total < 1000,
-                               "incomplete Actions inventory: filtered run limit")
-            policy.require(count == total, "inventory count drift")
-            policy.require(len(part) == min(100, total - len(result)), "incomplete Actions inventory")
+            expected = min(100, total - len(result))
+            # Validate even an incomplete page before deciding it is transient.
             _append_unique(result, seen, part)
+            if count != total:
+                raise InventorySnapshotChanged("inventory count drift", page, total, count)
+            if len(part) != expected:
+                raise InventorySnapshotChanged("incomplete Actions inventory", page, expected, len(part))
             if len(result) == total:
                 return result
         raise ValueError("incomplete Actions inventory: page bound")
-    result = scan()
-    if len(result) > 100:
-        policy.require(scan() == result, "inventory changed during pagination")
-    return result
+
+    for attempt in range(1, 4 if retry_snapshot else 2):
+        try:
+            result = scan(attempt)
+            if len(result) > 100:
+                second = scan(attempt)
+                if second != result:
+                    # Same rows reordered are transient. Replaced identities
+                    # or changed row contents are not silently accepted.
+                    if len(second) != len(result) or sorted(second, key=lambda x:x["id"]) == sorted(result, key=lambda x:x["id"]):
+                        raise InventorySnapshotChanged("inventory changed during pagination", 0,
+                                                       len(result), len(second))
+                    raise ValueError("inventory changed during pagination")
+            return result
+        except InventorySnapshotChanged as exc:
+            if not retry_snapshot:
+                raise
+            elapsed = max(0, round((time.monotonic() - started)*1000))
+            delay = (2 ** (attempt-1))*0.25 + random.uniform(0,0.25)
+            again = attempt < 3 and delay < deadline - time.monotonic()
+            print("ACTIONS_CENSUS_RETRY", "collection="+collection,
+                  "page="+str(exc.page), "expected="+str(exc.expected),
+                  "actual="+str(exc.actual), "attempt="+str(attempt),
+                  "elapsed_ms="+str(elapsed), "retry="+str(again).lower(), flush=True)
+            if not again:
+                raise
+            if metrics is not None:
+                metrics.wait("actions-metadata", "authenticated", delay)
+            time.sleep(delay)
+    raise AssertionError("unreachable counted snapshot")
 
 
 # GitHub's ref-level check-run inventory only includes the newest 1,000

@@ -126,7 +126,7 @@ def main():
         # and the independently verified package, not two redundant ZIPs.
         digest=os.environ["BW_CANDIDATE_SEAL_SHA256"]
         seal=fetch.acquire_prepared(api,claim,Path.cwd(),Path(tmp)/"candidate",
-                                    bound_digest=digest)
+                                    bound_digest=digest, bound_index=fetch.bound_index_from_env())
         from release_seal_journal import verify
         verify(seal,digest)
         crosswalk=native.collect(api,claim,seal,int(os.environ["GITHUB_RUN_ID"]),

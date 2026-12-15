@@ -414,6 +414,7 @@ jobs:
     name: verify-original-prepared-candidate
     outputs:
       seal_sha256: ${{ steps.seal.outputs.sha256 }}
+      seal_index: ${{ steps.seal.outputs.index }}
     needs: [prepare, candidate-package]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.state == 'SOURCE_READY' && ((needs.candidate-package.result == 'success' && needs.prepare.outputs.build_new == 'true') || (needs.candidate-package.result == 'skipped' && needs.prepare.outputs.build_new == 'false')) }}
     runs-on: ubuntu-24.04
@@ -458,7 +459,18 @@ jobs:
         run: |
           set -eu
           python3 scripts/release_artifact_fetch.py --prepared --root "$CANDIDATE_ROOT" --directory release-assets --seal "$RUNNER_TEMP/prepared-seal.json"
-          echo "sha256=$(PYTHONPATH=scripts python3 -c 'import json,sys;from release_version_plan import fingerprint;print(fingerprint(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/prepared-seal.json")" >> "$GITHUB_OUTPUT"
+          PYTHONPATH=scripts python3 - "$RUNNER_TEMP/prepared-seal.json" <<'PY'
+          import json, os, sys
+          from release_version_plan import fingerprint
+          with open(sys.argv[1], encoding="utf-8") as inp:
+              seal = json.load(inp)
+          index = json.dumps(seal, sort_keys=True, separators=(",", ":"))
+          if len(index.encode("utf-8")) > 65536:
+              raise SystemExit("Prepared seal index exceeds bounded output")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("sha256=" + fingerprint(seal) + "\n")
+              out.write("index=" + index + "\n")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: prepared-candidate-seal-${{ github.run_id }}-${{ github.run_attempt }}
@@ -534,6 +546,7 @@ jobs:
       N2_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+      BW_CANDIDATE_SEAL_INDEX: ${{ needs.candidate-recover.outputs.seal_index }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -591,6 +604,7 @@ jobs:
       P1B_S25_EXACT_HEAD: ${{ needs.prepare.outputs.source }}
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+      BW_CANDIDATE_SEAL_INDEX: ${{ needs.candidate-recover.outputs.seal_index }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -645,6 +659,7 @@ jobs:
     env:
       BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
       BW_CANDIDATE_SEAL_SHA256: ${{ needs.candidate-recover.outputs.seal_sha256 }}
+      BW_CANDIDATE_SEAL_INDEX: ${{ needs.candidate-recover.outputs.seal_index }}
     steps:
       - uses: actions/checkout@v4
         with:
