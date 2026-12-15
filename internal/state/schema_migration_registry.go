@@ -8,9 +8,18 @@ import (
 	"hash"
 )
 
+type unknownSchemaContract uint8
+
+const (
+	unknownContractUnspecified unknownSchemaContract = iota
+	unknownContractLegacy
+	unknownContractTypedV1
+)
+
 type schemaDefinition struct {
-	version      int
-	ddl, indexes []string
+	version         int
+	ddl, indexes    []string
+	unknownContract unknownSchemaContract
 }
 
 func schemaDefinitionFor(version int) (schemaDefinition, error) {
@@ -19,12 +28,15 @@ func schemaDefinitionFor(version int) (schemaDefinition, error) {
 	d.version = version
 	switch version {
 	case 8:
+		d.unknownContract = unknownContractLegacy
 		d.ddl, d.indexes = schemaV8()
 		expected = "733d917c7bdb9a71ba101872c78dc84da9b2f39c2b603b4a57c2dd746780bb4e"
 	case 9:
+		d.unknownContract = unknownContractTypedV1
 		d.ddl, d.indexes = schemaUnknownV9()
 		expected = unknownSchemaV9Fingerprint
 	case endpointSchemaVersion:
+		d.unknownContract = unknownContractTypedV1
 		d.ddl, d.indexes = schemaEndpointV10()
 		expected = endpointSchemaV10Fingerprint
 	default:
@@ -68,22 +80,39 @@ type schemaMigrationStep struct {
 	SourceFingerprint, TargetFingerprint string
 }
 
-func registeredSchemaEdges() []schemaMigrationEdge {
-	pairs := registeredSchemaPairs()
-	edges := make([]schemaMigrationEdge, 0, len(pairs))
-	for _, pair := range pairs {
-		edges = append(edges, pair.edge)
-	}
-	return edges
+// The catalog is compiled, private, and never populated by runtime inputs.
+// New adjacent pairs must explicitly add both a definition and directions.
+type schemaMigrationCatalog struct {
+	definition func(int) (schemaDefinition, error)
+	pairs      []schemaMigrationPair
+}
+
+func productionSchemaCatalog() schemaMigrationCatalog {
+	return schemaMigrationCatalog{definition: func(version int) (schemaDefinition, error) {
+		// The fresh evolution lineage starts at the frozen Schema 10.
+		// Historical definitions remain useful for source-only fixtures.
+		if version < 10 {
+			return schemaDefinition{}, ErrInvalid
+		}
+		return schemaDefinitionFor(version)
+	}}
 }
 
 func planSchemaMigration(from, to int) ([]schemaMigrationStep, error) {
-	route, err := planSchemaRoute(from, to, registeredSchemaEdges(), schemaDefinitionFor)
+	return productionSchemaCatalog().plan(from, to)
+}
+
+func (c schemaMigrationCatalog) plan(from, to int) ([]schemaMigrationStep, error) {
+	edges := make([]schemaMigrationEdge, 0, len(c.pairs))
+	for _, pair := range c.pairs {
+		edges = append(edges, pair.edge)
+	}
+	route, err := planSchemaRoute(from, to, edges, c.definition)
 	if err != nil {
 		return nil, err
 	}
 	for _, step := range route {
-		if _, err := migrationDirectionFor(step, registeredSchemaPairs()); err != nil {
+		if _, err := migrationDirectionFor(step, c.pairs); err != nil {
 			return nil, err
 		}
 	}

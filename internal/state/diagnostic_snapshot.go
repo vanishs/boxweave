@@ -281,13 +281,26 @@ func OpenDiagnosticSnapshot(ctx context.Context, path string) (*DiagnosticSnapsh
 // It captures a private read-only copy, not a live writer or authority to
 // migrate. Ordinary Doctor/retirement remain current-schema-only.
 func OpenForwardSchemaSnapshot(ctx context.Context, path string, version int) (*DiagnosticSnapshot, error) {
-	if _, err := schemaDefinitionFor(version); err != nil {
+	return productionSchemaCatalog().openSnapshot(ctx, path, version)
+}
+
+func (c schemaMigrationCatalog) openSnapshot(ctx context.Context, path string, version int) (*DiagnosticSnapshot, error) {
+	d, err := c.definition(version)
+	if err != nil || d.version != version {
 		return nil, ErrDiagnosticInvalid
 	}
-	return openDiagnosticSnapshotVersion(ctx, path, version)
+	return openDiagnosticSnapshotDefinition(ctx, path, d)
 }
 
 func openDiagnosticSnapshotVersion(ctx context.Context, path string, version int) (*DiagnosticSnapshot, error) {
+	d, err := schemaDefinitionFor(version)
+	if err != nil {
+		return nil, ErrDiagnosticInvalid
+	}
+	return openDiagnosticSnapshotDefinition(ctx, path, d)
+}
+
+func openDiagnosticSnapshotDefinition(ctx context.Context, path string, definition schemaDefinition) (*DiagnosticSnapshot, error) {
 	if ctx.Err() != nil {
 		return nil, ErrDiagnosticBound
 	}
@@ -298,7 +311,7 @@ func openDiagnosticSnapshotVersion(ctx context.Context, path string, version int
 	if e != nil || !st.IsDir() || st.Mode()&os.ModeSticky == 0 || unix.Statfs("/dev/shm", &fs) != nil || uint64(fs.Type) != 0x01021994 {
 		return nil, ErrDiagnosticUnsafe
 	}
-	return openCapturedDiagnosticSnapshotVersion(ctx, path, "/dev/shm", "boxweave-doctor-", diagnosticCaptureBudget(fs), false, diagnosticLockBudget, version)
+	return openCapturedDiagnosticSnapshotDefinition(ctx, path, "/dev/shm", "boxweave-doctor-", diagnosticCaptureBudget(fs), false, diagnosticLockBudget, definition)
 }
 
 // OpenRetirementColdSnapshot is a bounded private disk capture for stopped
@@ -330,6 +343,14 @@ func openCapturedDiagnosticSnapshot(ctx context.Context, path, parent, prefix st
 }
 
 func openCapturedDiagnosticSnapshotVersion(ctx context.Context, path, parent, prefix string, budget int64, coldOnly bool, copyBudget time.Duration, version int) (*DiagnosticSnapshot, error) {
+	d, err := schemaDefinitionFor(version)
+	if err != nil {
+		return nil, ErrDiagnosticInvalid
+	}
+	return openCapturedDiagnosticSnapshotDefinition(ctx, path, parent, prefix, budget, coldOnly, copyBudget, d)
+}
+
+func openCapturedDiagnosticSnapshotDefinition(ctx context.Context, path, parent, prefix string, budget int64, coldOnly bool, copyBudget time.Duration, definition schemaDefinition) (*DiagnosticSnapshot, error) {
 	if ctx.Err() != nil || budget <= 0 {
 		return nil, ErrDiagnosticBound
 	}
@@ -358,14 +379,10 @@ func openCapturedDiagnosticSnapshotVersion(ctx context.Context, path, parent, pr
 	conn.SetMaxOpenConns(1)
 	store := &Store{db: conn} // not a live Root audit handle
 	if e = conn.PingContext(ctx); e == nil {
-		if version == SchemaVersion {
+		if definition.version == SchemaVersion {
 			e = store.validateExistingSchemaContext(ctx)
 		} else {
-			var definition schemaDefinition
-			definition, e = schemaDefinitionFor(version)
-			if e == nil {
-				e = validateExactSchemaContext(ctx, conn, version, definition.ddl, definition.indexes)
-			}
+			e = validateExactSchemaContext(ctx, conn, definition.version, definition.ddl, definition.indexes)
 		}
 	}
 	if e != nil {

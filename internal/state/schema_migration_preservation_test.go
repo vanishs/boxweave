@@ -178,19 +178,19 @@ func TestSchemaMigrationPreservesEveryHistoricalTableAndReplay(t *testing.T) {
 	// The production UNKNOWN edge must preserve the same independent,
 	// nonempty historical-table oracle; the labels example is not proof
 	// for the active product migration.
-	product, err := ForwardSchemaRoute(8, 9)
+	product, err := historicalSchemaCatalog().route(8, 9)
 	if err != nil || len(product) != 1 {
 		t.Fatal(product, err)
 	}
 	var productSeal string
 	if err := labelTx(t, s, func(tx *sql.Tx) error {
 		var e error
-		productSeal, e = registeredMigrationDigestTx(ctx, tx, product[0], 8)
+		productSeal, e = historicalSchemaCatalog().digestTx(ctx, tx, product[0], 8)
 		return e
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, product[0], productSeal) }); err != nil {
+	if err := labelTx(t, s, func(tx *sql.Tx) error { return historicalSchemaCatalog().applyTx(ctx, tx, product[0], productSeal) }); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(before, snapshot()) {
@@ -203,17 +203,17 @@ func TestSchemaMigrationPreservesEveryHistoricalTableAndReplay(t *testing.T) {
 			t.Fatal(table, n, e)
 		}
 	}
-	if err := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, product[0], productSeal) }); err != nil {
+	if err := labelTx(t, s, func(tx *sql.Tx) error { return historicalSchemaCatalog().applyTx(ctx, tx, product[0], productSeal) }); err != nil {
 		t.Fatal(err)
 	}
-	reverse, err := ForwardSchemaRoute(9, 8)
+	reverse, err := historicalSchemaCatalog().route(9, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var reverseSeal string
 	if err := labelTx(t, s, func(tx *sql.Tx) error {
 		var e error
-		reverseSeal, e = registeredMigrationDigestTx(ctx, tx, reverse[0], 9)
+		reverseSeal, e = historicalSchemaCatalog().digestTx(ctx, tx, reverse[0], 9)
 		return e
 	}); err != nil {
 		t.Fatal(err)
@@ -221,14 +221,14 @@ func TestSchemaMigrationPreservesEveryHistoricalTableAndReplay(t *testing.T) {
 	if reverseSeal != productSeal {
 		t.Fatal("reverse preservation seal changed")
 	}
-	if err := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, reverse[0], reverseSeal) }); err != nil {
+	if err := labelTx(t, s, func(tx *sql.Tx) error { return historicalSchemaCatalog().applyTx(ctx, tx, reverse[0], reverseSeal) }); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(before, snapshot()) {
 		t.Fatal("reverse changed historical tables")
 	}
 	verify()
-	if err := labelTx(t, s, func(tx *sql.Tx) error { return applyRegisteredMigrationTx(ctx, tx, reverse[0], reverseSeal) }); err != nil {
+	if err := labelTx(t, s, func(tx *sql.Tx) error { return historicalSchemaCatalog().applyTx(ctx, tx, reverse[0], reverseSeal) }); err != nil {
 		t.Fatal(err)
 	}
 	t.Log("covered all 25 historical tables and sqlite_sequence in demo and product round trip; live/revoked/expired auth and original replay preserved")

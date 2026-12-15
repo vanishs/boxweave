@@ -13,7 +13,11 @@ import (
 const forwardSchemaCoordinatorIntegrated = true
 
 func forwardKnownSchemaLineage(b BuildIdentity) bool {
-	return b.StateSchema == ForwardStateSchema && b.ForwardBaseline == ForwardBaseline
+	if b.ForwardBaseline != ForwardBaseline {
+		return false
+	}
+	_, err := state.ForwardSchemaRoute(b.StateSchema, b.StateSchema)
+	return err == nil
 }
 
 func forwardManifestSchemaMatches(m Manifest, b BuildIdentity) bool {

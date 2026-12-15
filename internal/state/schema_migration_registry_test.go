@@ -37,11 +37,11 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if err != nil || product.fingerprint() != unknownSchemaV9Fingerprint || product.fingerprint() == b.fingerprint() {
 		t.Fatal("product/demo schema confusion", err)
 	}
-	productRoute, err := planSchemaMigration(8, 9)
+	productRoute, err := historicalSchemaCatalog().plan(8, 9)
 	if err != nil || len(productRoute) != 1 || productRoute[0].Edge.id != unknownV8V9ID {
 		t.Fatal(productRoute, err)
 	}
-	reverseProduct, err := planSchemaMigration(9, 8)
+	reverseProduct, err := historicalSchemaCatalog().plan(9, 8)
 	if err != nil || len(reverseProduct) != 1 || reverseProduct[0].Edge.from != 9 || reverseProduct[0].Edge.to != 8 || reverseProduct[0].Edge.id != unknownV8V9ID || reverseProduct[0].SourceFingerprint != product.fingerprint() || reverseProduct[0].TargetFingerprint != again.fingerprint() {
 		t.Fatal(reverseProduct, err)
 	}
@@ -53,7 +53,7 @@ func TestSchemaMigrationRegistryFrozenDefinitions(t *testing.T) {
 	if reverse, err := planSchemaRoute(9, 8, exampleSchemaEdges(), exampleSchemaDefinitionFor); err != nil || len(reverse) != 1 || reverse[0].Edge.from != 9 || reverse[0].Edge.to != 8 || reverse[0].SourceFingerprint != b.fingerprint() {
 		t.Fatal(reverse, err)
 	}
-	if route, err := planSchemaMigration(8, 8); err != nil || len(route) != 0 {
+	if route, err := historicalSchemaCatalog().plan(8, 8); err != nil || len(route) != 0 {
 		t.Fatal(route, err)
 	}
 }

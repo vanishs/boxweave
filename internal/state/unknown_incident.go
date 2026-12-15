@@ -54,20 +54,28 @@ func unknownSchemaAvailable(ctx context.Context, q credentialRowQuery) (bool, er
 	if err := q.QueryRowContext(ctx, "SELECT version FROM schema_version").Scan(&version); err != nil {
 		return false, err
 	}
-	if version == 8 {
-		return false, nil
+	var contract unknownSchemaContract
+	if endpoint, ok := ctx.Value(migrationSchemaEndpointKey{}).(migrationSchemaEndpoint); ok {
+		tx, ok := q.(*sql.Tx)
+		if !ok || tx != endpoint.tx || version != endpoint.version {
+			return false, ErrDiagnosticInvalid
+		}
+		contract = endpoint.unknownContract
+	} else {
+		d, err := schemaDefinitionFor(version)
+		if err != nil {
+			return false, ErrDiagnosticInvalid
+		}
+		contract = d.unknownContract
 	}
-	if version != unknownIncidentSchemaVersion && version != endpointSchemaVersion {
+	switch contract {
+	case unknownContractLegacy:
+		return false, nil
+	case unknownContractTypedV1:
+		return true, nil
+	default:
 		return false, ErrDiagnosticInvalid
 	}
-	// The isolated historical label demo has a different compiled registry.
-	// It is never accepted as the product schema.
-	d, err := schemaDefinitionFor(version)
-	if err != nil {
-		return false, err
-	}
-	return (version == unknownIncidentSchemaVersion && d.fingerprint() == unknownSchemaV9Fingerprint) ||
-		(version == endpointSchemaVersion && d.fingerprint() == endpointSchemaV10Fingerprint), nil
 }
 
 func unknownProvenanceDigest(id string, p UnknownIncident) string {

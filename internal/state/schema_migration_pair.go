@@ -19,10 +19,6 @@ type schemaMigrationPair struct {
 	up, down schemaMigrationDirection
 }
 
-// Compile exact reviewed adjacent pairs. The installed lineage still selects
-// its active schema separately; no ordinary Store.Open migration occurs.
-func registeredSchemaPairs() []schemaMigrationPair { return []schemaMigrationPair{unknownV8V9Pair()} }
-
 func migrationDirectionFor(step schemaMigrationStep, pairs []schemaMigrationPair) (schemaMigrationDirection, error) {
 	var found bool
 	var direction schemaMigrationDirection
