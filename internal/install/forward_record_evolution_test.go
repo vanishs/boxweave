@@ -18,7 +18,12 @@ import (
 
 func baselineRecordGolden(t *testing.T, name string, raw []byte) []byte {
 	t.Helper()
-	path := filepath.Join("testdata", "evolution_baseline_records", name+".json")
+	// Digest inputs without a final LF are raw wire fixtures, not repository
+	// JSON documents; never trim, append or normalize bytes here.
+	if filepath.Ext(name) == "" {
+		name += ".json"
+	}
+	path := filepath.Join("testdata", "evolution_baseline_records", name)
 
 	want, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(raw, want) {
@@ -167,8 +172,8 @@ func TestEvolutionBaselineBootRecordChain(t *testing.T) {
 			t.Fatal(e)
 		}
 		if p.Intent.Allow {
-			baselineRecordGolden(t, "peer-original-proof-v2", raw)
-			baselineRecordGolden(t, "peer-intent-v2", mustRecordJSON(t, p.Intent))
+			baselineRecordGolden(t, "peer-original-proof-v2.wire", raw)
+			baselineRecordGolden(t, "peer-intent-v2.wire", mustRecordJSON(t, p.Intent))
 		}
 		sha := state.ScopedPeerProofSHA256(p)
 		hash := sha256.Sum256(append([]byte("boxweave/scoped-peer-original/v2\n"), raw...))

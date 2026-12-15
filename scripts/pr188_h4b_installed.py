@@ -59,8 +59,27 @@ def live_check(c, project, expected_owned, expected_retired):
     # never replay a mutation or retry a contradictory observed capacity.
     for attempt in range(1, 6):
         status = c.host_status()
-        doctor = json.loads(subprocess.check_output(
-            ["/usr/local/bin/boxweave", "doctor", "-project", project], text=True, timeout=60))
+        observed = subprocess.run(
+            ["/usr/local/bin/boxweave", "doctor", "-project", project],
+            text=True, timeout=60, capture_output=True)
+        doctor = json.loads(observed.stdout)
+        if observed.returncode:
+            # Preserve the original failure and bounded redacted reasons.
+            # check_output previously discarded Doctor's JSON on exit 1.
+            d = doctor.get("diagnostic", {})
+            installation = d.get("installation", {})
+            print("PR188_H4B_DOCTOR_NOT_READY=" + json.dumps({
+                "schema_version": doctor.get("schema_version"),
+                "mcp_ready": doctor.get("mcp_ready"),
+                "sources": {k: {field: d.get(k, {}).get(field) for field in ("state", "reason")}
+                            for k in ("database", "native", "mcp", "address_capacity", "root_policy")},
+                "installation": {k: installation.get(k) for k in (
+                    "mode", "runtime", "manifest", "installed_identity", "root_proof",
+                    "guard_unit", "lifecycle_unit", "service_unit", "reason")},
+                "issues": [{k: item.get(k) for k in ("domain", "code", "classification")}
+                           for item in d.get("issues", [])],
+            }, sort_keys=True), flush=True)
+            observed.check_returncode()
         assert status["ready"] and doctor["ready"], "controller not ready"
         mcp_state = address_observation(status)
         doctor_state = address_observation(doctor, doctor=True)

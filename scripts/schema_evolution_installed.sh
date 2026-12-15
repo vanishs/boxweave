@@ -38,6 +38,11 @@ python3 scripts/ci_candidate_build.py 1.6.1-rc.2 "$SCHEMA_HEAD" amd64 "$work/can
 first="$(sha256sum "$candidate_dir/candidate-a" | cut -d' ' -f1)"
 second="$(sha256sum "$candidate_dir/candidate-b" | cut -d' ' -f1)"
 test "$first" != "$second"
+private_dir=""
+if test "$SCHEMA_SOURCE" = fresh-v10; then
+  private_dir="$work/private-schema11"
+  python3 scripts/schema_evolution_candidate.py "$SCHEMA_HEAD" "$private_dir"
+fi
 case "${SCHEMA_SOURCE:?}" in
   1.2.0)
     old_sha=7721f6ae5a7e9e5e2160beaad1c351b923a8018b63af207839ab7c34eb453cb4
@@ -112,4 +117,4 @@ test "$(sudo sha256sum /usr/local/bin/boxweave | cut -d' ' -f1)" = "$old_sha"
 sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04
 # Only the authorized disposable actor sees the credential. Keep it out of logs.
-sudo env SCHEMA_SOURCE="$SCHEMA_SOURCE" SCHEMA_HEAD="$SCHEMA_HEAD" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/schema_evolution_installed.py "$project" "$candidate_dir" "$old_sha" "$first" "$second"
+sudo env SCHEMA_SOURCE="$SCHEMA_SOURCE" SCHEMA_HEAD="$SCHEMA_HEAD" GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" python3 scripts/schema_evolution_installed.py "$project" "$candidate_dir" "$old_sha" "$first" "$second" "$private_dir"

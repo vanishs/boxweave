@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 import re
 import signal
+import shutil
 import sqlite3
 import stat
-from contextlib import closing
+from contextlib import closing, ExitStack
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ import time
 from mcp_testkit import LoopbackMCP, MCPToolError, token_from_receipt
 from install_core import HISTORICAL_PREPARATION, decode_forward_admission, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF
 from layout_v1_rejection import verify_legacy_refusal
+from pr188_scoped_roundtrip import APP, HTTP, PORT, FORWARD, http_status
 from install_core import LAYOUT_V2_FORWARD_FENCE, LAYOUT_V2_FORWARD_CANDIDATE, LAYOUT_V2_LEDGER
 
 INSTALLED = Path("/usr/local/bin/boxweave")
@@ -124,7 +126,8 @@ def wrapped_upgrade(candidate, sha, project, planned, wrapper="install.sh", down
                    "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
 
 
-def interrupt_same_schema_downgrade(candidate, sha, project, planned, folder, wrapper):
+def interrupt_same_schema_downgrade(candidate, sha, project, planned, folder, wrapper,
+                                    target_schema=10, marker="E3A_INSTALLED_REVERSE_RESUME"):
     # Exercise the real newer coordinator across an interruption after the
     # older exact target has been installed but before fence release.
     preview = command(["sh", wrapper, "--downgrade", "--plan", "--project", project,
@@ -134,7 +137,7 @@ def interrupt_same_schema_downgrade(candidate, sha, project, planned, folder, wr
     args = [INSTALLED, "upgrade-apply", "-project", project, "-source-binary", candidate,
             "-expect-sha256", sha, "-allow-schema-downgrade",
             "-upgrade-review-sha256", planned["review_sha256"], "-approve-local"]
-    with (folder / "downgrade-interrupted.log").open("w") as output:
+    with (folder / ("downgrade-interrupted-" + str(target_schema) + "-" + marker + ".log")).open("x") as output:
         proc = subprocess.Popen([str(x) for x in args], stdout=output, stderr=output)
         try:
             deadline = time.monotonic() + 120
@@ -157,6 +160,10 @@ def interrupt_same_schema_downgrade(candidate, sha, project, planned, folder, wr
                 proc.kill()
                 proc.wait(timeout=30)
     assert digest(INSTALLED) == sha
+    # STARTING is already beyond the committed transform. Query the actual
+    # SQLite version before resuming the exact original coordinator.
+    if planned.get("schema_route"):
+        assert fenced_schema_version() == target_schema
     assert digest(DOWNGRADE_COORDINATOR) == planned["source"]["sha256"]
     assert digest(STAGED) == sha
     original_wire = FENCE.read_bytes()
@@ -172,13 +179,17 @@ def interrupt_same_schema_downgrade(candidate, sha, project, planned, folder, wr
                    "--confirm-host-sha256", host,
                    "--upgrade-review-sha256", planned["review_sha256"]], timeout=360))
     assert not FENCE.exists() and not STAGED.exists() and not DOWNGRADE_COORDINATOR.exists()
-    print("E3A_INSTALLED_REVERSE_RESUME=PASS", os.environ["SCHEMA_SOURCE"], os.environ["SCHEMA_HEAD"], flush=True)
+    print(marker + "=PASS", os.environ["SCHEMA_SOURCE"], os.environ["SCHEMA_HEAD"], flush=True)
 
 
 def interrupt_migration(candidate, sha, project, planned, folder, wrapper="install.sh"):
     # External process cut on the actual published durable MIGRATING phase.
     # No test hook, receipt edit, service override or synthetic acknowledgement.
     assert planned["ready"] and not planned["blockers"] and not FENCE.exists() and not STAGED.exists()
+    preview = command(["sh", wrapper, "--upgrade", "--plan", "--project", project,
+                       "--local-binary", candidate, "--sha256", sha])
+    assert "upgrade_review_sha256=" + planned["review_sha256"] in preview.splitlines()
+    reviewed_host = wrapper_host_digest(preview)
     args = [candidate, "upgrade-apply", "-project", project, "-source-binary", candidate,
             "-expect-sha256", sha, "-upgrade-review-sha256", planned["review_sha256"], "-approve-local"]
     with (folder / "interrupted.log").open("w") as output:
@@ -208,6 +219,9 @@ def interrupt_migration(candidate, sha, project, planned, folder, wrapper="insta
     print("E3A_INSTALLED_REAL_COORDINATOR_CUT", original["phase"], flush=True)
     status = command(["sh", wrapper, "--upgrade-status", "--project", project])
     host = wrapper_host_digest(status)
+    assert host == reviewed_host
+    observed = [json.loads(line) for line in status.splitlines() if line.startswith("{")][-1]
+    assert observed["review"] == planned
     print(status)
     print(command(["sh", wrapper, "--upgrade-resume", "--project", project,
                    "--confirm-host-sha256", host,
@@ -345,7 +359,234 @@ def verify_native_labels(client, project, source_id, source_name, source_pid):
     actual(source_id, source_name, expected)
     print("P19_INSTALLED_NATIVE_METADATA=PASS", os.environ["SCHEMA_HEAD"], flush=True)
 
-def main(project, source_dir, source_sha, first, second):
+def prepare_retained_volume(client, box_id):
+    payload = "evolution-volume-and-artifact"
+    volume = call_op(client, "volume_apply", {"action": "create",
+        "name": "schema-evolution-data", "size_gib": 1}, "volume-create")
+    volume_id = volume["volume_id"]
+    file = call_op(client, "volume_apply", {"action": "file_create", "volume_id": volume_id,
+        "file": {"path": "/marker", "content_text": payload, "permissions": 420}}, "volume-file")
+    snapshot = call_op(client, "volume_apply", {"action": "snapshot_create", "volume_id": volume_id}, "volume-snapshot")
+    exported = call_op(client, "volume_apply", {"action": "file_export", "volume_id": volume_id,
+        "file": {"path": "/marker"}}, "volume-artifact")
+    attached = call_op(client, "volume_apply", {"action": "attach", "volume_id": volume_id,
+        "box_id": box_id, "path": "/mnt/evolution-data", "readonly": False}, "volume-attach")
+    artifact_path = LEDGER.with_name(LEDGER.name + ".artifact-stage") / exported["artifact_id"]
+    st = artifact_path.lstat()
+    assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+    assert digest(artifact_path) == hashlib.sha256(payload.encode()).hexdigest()
+    return {"volume_id": volume_id, "artifact_id": exported["artifact_id"],
+            "artifact_inode": st.st_ino, "snapshot_id": snapshot["snapshot_id"], "data": payload.encode(),
+            "receipts": (volume, file, snapshot, exported, attached)}
+
+
+def verify_retained_volume(client, project, name, box_id, witness):
+    # Validate native identity and guest-visible attached data independently
+    # from the retained logical receipts and authenticated artifact bytes.
+    instance = json.loads(command(["incus", "query", "/1.0/instances/" + name + "?project=" + project]))
+    assert instance["config"]["volatile.uuid"] == box_id
+    disk = [device for device in instance["expanded_devices"].values()
+            if device.get("type") == "disk" and device.get("path") == "/mnt/evolution-data"]
+    assert len(disk) == 1 and disk[0].get("source") == "bw-vol-" + witness["volume_id"]
+    assert command(["incus", "exec", name, "--project", project, "--", "cat", "/mnt/evolution-data/marker"]).encode() == witness["data"]
+    rows = client.call("volume_list", {"mode": "snapshots", "volume_id": witness["volume_id"]}).structured["snapshots"]
+    assert witness["snapshot_id"] in {x["snapshot_id"] for x in rows}
+    artifact = witness["artifact_id"]
+    rows = client.call("artifact_read", {"mode": "detail", "artifact_id": artifact}).structured["artifacts"]
+    digest = hashlib.sha256(witness["data"]).hexdigest()
+    assert len(rows) == 1 and rows[0]["artifact_id"] == artifact and rows[0]["state"] == "SEALED"
+    assert rows[0]["kind"] == "file" and rows[0]["sha256"] == digest and rows[0]["size"] == len(witness["data"])
+    artifact_path = LEDGER.with_name(LEDGER.name + ".artifact-stage") / artifact
+    st = artifact_path.lstat()
+    assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_ino == witness["artifact_inode"]
+    assert hashlib.sha256(artifact_path.read_bytes()).hexdigest() == digest
+    chunk = client.call("artifact_read", {"mode": "read", "artifact_id": artifact,
+        "offset": 0, "length": 65536}).structured["range"]
+    assert chunk["eof"] and chunk["sha256"] == digest
+    assert base64.b64decode(chunk["content_base64"], validate=True) == witness["data"]
+    for saved in witness["receipts"]:
+        assert receipt_identity(client.operation_get(saved["operation_id"])) == receipt_identity(saved)
+
+
+def share_guest(project, name, box_id, *args, check=True):
+    assert command(["incus", "config", "get", name, "volatile.uuid", "--project", project]).strip() == box_id
+    return subprocess.run(["incus", "exec", name, "--project", project, "--", *args],
+                          text=True, capture_output=True, check=check, timeout=30)
+
+
+def shares_mount_witness(root, child):
+    return tuple(command(["findmnt", "-n", "--mountpoint", str(path),
+                          "-o", "ID,VFS-OPTIONS,PROPAGATION"]).strip() for path in (root, child))
+
+
+def prepare_retained_shares(project, folder, cleanup, name, box_id):
+    root = Path("/var/lib/boxweave/shares")
+    source = folder / "shares-child"
+    source.mkdir(mode=0o755)
+    source_file = source / "marker"
+    source_file.write_text("root-owned-share")
+    source_file.chmod(0o644)
+    target = root / "input" / box_id / "evolution-child"
+    target.mkdir(mode=0o755)
+    command(["mount", "--bind", source, target])
+    cleanup.callback(command, ["umount", target])
+    view = root / "views" / box_id
+    child = view / "evolution-child"
+    journal = root / "records" / (box_id + ".json")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        result = share_guest(project, name, box_id, "cat", "/mnt/shares/evolution-child/marker", check=False)
+        if result.returncode == 0 and result.stdout == "root-owned-share" and journal.is_file():
+            raw = journal.read_bytes()
+            if "evolution-child" in json.loads(raw)["children"]:
+                return {"root": view, "child": child, "journal": journal, "wire": raw,
+                        "mounts": shares_mount_witness(view, child), "source": source_file,
+                        "source_inode": source_file.stat().st_ino}
+        time.sleep(0.5)
+    raise AssertionError("Shares child publication/journal was not observed")
+
+
+def verify_retained_shares(project, name, box_id, witness):
+    assert shares_mount_witness(witness["root"], witness["child"]) == witness["mounts"]
+    assert witness["journal"].read_bytes() == witness["wire"]
+    assert witness["source"].stat().st_ino == witness["source_inode"]
+    assert witness["source"].read_text() == "root-owned-share"
+    assert share_guest(project, name, box_id, "cat", "/mnt/shares/evolution-child/marker").stdout == "root-owned-share"
+    denied = share_guest(project, name, box_id, "touch", "/mnt/shares/evolution-child/denied", check=False)
+    assert denied.returncode != 0 and "Read-only file system" in denied.stderr
+
+
+def prepare_retained_endpoint(client, box_id):
+    app = call_op(client, "box_exec", {"box_id": box_id, "argv": ["python3", "-c", APP]}, "endpoint-app")
+    guest_output(client, app, b"")
+    ready = call_op(client, "box_exec", {"box_id": box_id, "argv": ["python3", "-c",
+        "import time; time.sleep(1)"]}, "endpoint-app-ready")
+    guest_output(client, ready, b"")
+    local = call_op(client, "box_exec", {"box_id": box_id, "argv": ["python3", "-c", HTTP, "127.0.0.1"]}, "endpoint-local")
+    guest_output(client, local, b"")
+    forward = call_op(client, "endpoint_forward_create", {"box_id": box_id,
+        "endpoints": {"listen": {"type": "tcp", "address": "127.0.0.1", "port": FORWARD},
+                      "connect": {"type": "tcp", "port": PORT}}}, "endpoint-forward")
+    verify_retained_endpoint(client, forward)
+    return forward
+
+
+def verify_retained_endpoint(client, original):
+    assert http_status(FORWARD) == 200
+    assert receipt_identity(client.operation_get(original["operation_id"])) == receipt_identity(original)
+
+
+def schema_route(source, target):
+    fingerprints = {
+        10: "f86dccd3c4f7ff08dba6844e3ac533950a882416313604c36bb05d762053c770",
+        11: "ea86b208fb72f0f7292148c30bddf40ca1c3009f3baacf7a244c9a2504ed4767",
+    }
+    return [{"from": source, "to": target, "id": "test-only-schema-10-to-11-probe-v1",
+             "source_fingerprint": fingerprints[source], "target_fingerprint": fingerprints[target]}]
+
+
+def fenced_schema_version():
+    # No SQLite open against the actual cold ledger as root: a read-only
+    # connection could create WAL/SHM sidecars. Copy the stable main/WAL
+    # bytes while the exact STARTING fence still prevents actor writes.
+    paths = [LEDGER, Path(str(LEDGER) + "-wal")]
+    assert not Path(str(LEDGER) + "-journal").exists()
+    def fingerprint():
+        return tuple((p.stat().st_ino, p.stat().st_size, digest(p)) if p.exists() else None for p in paths)
+    before = fingerprint()
+    assert before[0] is not None
+    with tempfile.TemporaryDirectory(prefix="bw-schema-cut-copy-") as directory:
+        target = Path(directory) / LEDGER.name
+        for path, identity in zip(paths, before):
+            if identity is not None:
+                shutil.copyfile(path, target.parent / path.name)
+                assert digest(target.parent / path.name) == identity[2]
+        assert fingerprint() == before, "fenced SQLite changed during independent capture"
+        with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("SELECT version FROM schema_version").fetchall()
+        assert len(rows) == 1
+        return rows[0][0]
+
+
+def verify_schema_endpoint(version):
+    with closing(sqlite3.connect(LEDGER.as_uri() + "?mode=ro", uri=True)) as db:
+        assert db.execute("SELECT version FROM schema_version").fetchall() == [(version,)]
+        probe = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='evolution_probe'").fetchall()
+        if version == 11:
+            assert probe == [("CREATE TABLE evolution_probe (box_uuid TEXT NOT NULL PRIMARY KEY REFERENCES owned_boxes(uuid), payload BLOB NOT NULL) WITHOUT ROWID",)]
+            assert db.execute("SELECT count(*) FROM evolution_probe").fetchone() == (0,)
+        else:
+            assert probe == []
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def installed_schema_pair(project, folder, private_dir, baseline, baseline_sha, token,
+                          box_id, original, create_args, native_pid, peer_args, peer_pid,
+                          peer_original, peer_id, retained_volume, retained_shares, endpoint_original, saved, saved_history, old_inode, project_config, old_project):
+    """Real 10→11→10 on the same nonempty disposable host, not just SQL tests."""
+    p = Path(private_dir)
+    proof = json.loads((p / "private-build.json").read_bytes())
+    assert proof["base_commit"] == os.environ["SCHEMA_HEAD"]
+    assert re.fullmatch(r"[a-f0-9]{40}", proof["candidate_commit"])
+    assert proof["candidate_commit"] != proof["base_commit"] and proof["schema"] == 11
+    candidate, wrapper = folder / "candidate-schema11", folder / "schema11-install.sh"
+    for source, target, expected in (
+        (p / "candidate-schema11", candidate, proof["binary_sha256"]),
+        (p / "schema11-install.sh", wrapper, proof["wrapper_sha256"]),
+    ):
+        subprocess.run(["install", "-m", "0555", source, target], check=True)
+        assert digest(target) == expected
+    binary_sha = proof["binary_sha256"]
+    info = json.loads(command([candidate, "build-info"]))
+    assert info["commit"] == proof["candidate_commit"] and info["state_schema"] == 11
+    assert info["version"] == proof["version"] and info["forward_baseline"] == "scoped-evolution-v1"
+    verify_schema_endpoint(10)
+    plan = review(candidate, binary_sha, project)
+    assert plan["schema_route"] == schema_route(10, 11) and plan["transition"] == "FORWARD"
+    interrupt_migration(candidate, binary_sha, project, plan, folder, wrapper)
+    verify_schema_endpoint(11)
+    assert digest(INSTALLED) == binary_sha and LEDGER.stat().st_ino == old_inode
+    assert project_config() == old_project and peer_policy_history(project) == saved_history
+    assert pid(project, peer_args["name"]) == peer_pid
+    assert not any(path.exists() for path in (FENCE, STAGED, DOWNGRADE_COORDINATOR))
+    with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
+        verify(client, project, proof["version"], 11, box_id, original, create_args, native_pid)
+        verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
+        verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
+        verify_retained_endpoint(client, endpoint_original)
+        for receipt in (peer_original, *saved):
+            assert receipt_identity(client.operation_get(receipt["operation_id"])) == receipt_identity(receipt)
+        new = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
+            "printf 'schema11-state' > /tmp/schema11-state; cat /tmp/schema11-state"]}, "schema11-write")
+        guest_output(client, new, b"schema11-state")
+    reverse = review(baseline, baseline_sha, project, downgrade=True)
+    assert reverse["schema_route"] == schema_route(11, 10) and reverse["transition"] == "DOWNGRADE"
+    # Cut after actual migration/activation but before gate release. A cannot
+    # decode this migration receipt; its startup is authorized by the header.
+    interrupt_same_schema_downgrade(baseline, baseline_sha, project, reverse, folder, wrapper,
+                                    target_schema=10, marker="P7_INSTALLED_SCHEMA_REVERSE_RESUME")
+    verify_schema_endpoint(10)
+    assert digest(INSTALLED) == baseline_sha and LEDGER.stat().st_ino == old_inode
+    assert project_config() == old_project and peer_policy_history(project) == saved_history
+    assert pid(project, peer_args["name"]) == peer_pid
+    assert not any(path.exists() for path in (FENCE, STAGED, DOWNGRADE_COORDINATOR))
+    with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
+        verify(client, project, "1.6.1-rc.2", 10, box_id, original, create_args, native_pid)
+        verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
+        verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
+        verify_retained_endpoint(client, endpoint_original)
+        for receipt in (peer_original, *saved):
+            assert receipt_identity(client.operation_get(receipt["operation_id"])) == receipt_identity(receipt)
+        assert receipt_identity(client.operation_get(new["operation_id"])) == receipt_identity(new)
+        guest_output(client, new, b"schema11-state")
+        read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema11-state"]}, "schema11-read-back")
+        guest_output(client, read, b"schema11-state")
+    command(["systemctl", "is-active", "--quiet", "boxweave.service",
+             "boxweave-scoped-guard.service", "boxweave-scoped-lifecycle.service"])
+    print("P7_INSTALLED_CHANGED_SCHEMA_ROUNDTRIP=PASS", os.environ["SCHEMA_SOURCE"], os.environ["SCHEMA_HEAD"], flush=True)
+
+
+def main(project, source_dir, source_sha, first, second, private_dir=""):
     assert os.geteuid() == 0 and os.environ.get("GITHUB_ACTIONS") == "true"
     assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     source = os.environ["SCHEMA_SOURCE"]
@@ -360,7 +601,7 @@ def main(project, source_dir, source_sha, first, second):
     assert digest(INSTALLED) == source_sha and not FENCE.exists() and not STAGED.exists()
     assert all(re.fullmatch("[a-f0-9]{64}", x) for x in (source_sha, first, second))
     # Root-owned, exact candidate copies for the direct reviewed coordinator.
-    with tempfile.TemporaryDirectory(prefix="bw-schema-proof-", dir="/var/tmp") as tmp:
+    with tempfile.TemporaryDirectory(prefix="bw-schema-proof-", dir="/var/tmp") as tmp, ExitStack() as cleanup:
         folder = Path(tmp)
         a, b = folder / "candidate-a", folder / "candidate-b"
         for name, target, expected in (("candidate-a", a, first), ("candidate-b", b, second)):
@@ -394,6 +635,12 @@ def main(project, source_dir, source_sha, first, second):
                 assert peer_id != box_id
                 assert peer_policy_history(project) == []
                 grant, a_history = peer_transition(client, project, box_id, peer_id, True, "peer-grant", [])
+                retained_volume = prepare_retained_volume(client, peer_id)
+                verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
+                retained_shares = prepare_retained_shares(project, folder, cleanup, peer_args["name"], peer_id)
+                verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
+                peer_pid = pid(project, peer_args["name"])
+                endpoint_original = prepare_retained_endpoint(client, box_id)
         # Read the actual restricted Project, independently of Go's plan.
         def project_config():
             return json.loads(command(["incus", "query", "/1.0/projects/" + project]))["config"]
@@ -430,6 +677,9 @@ def main(project, source_dir, source_sha, first, second):
             new_original = call_op(client, "box_exec", {"box_id": box_id, "argv": ["sh", "-c",
                 "printf 'newer-state' > /tmp/schema-evolution-newer; cat /tmp/schema-evolution-newer"]}, "newer-write")
             guest_output(client, new_original, b"newer-state")
+            verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
+            verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
+            verify_retained_endpoint(client, endpoint_original)
             assert peer_policy_history(project) == a_history
             assert pid(project, peer_args["name"]) == peer_pid
             assert receipt_identity(client.operation_get(peer_original["operation_id"])) == receipt_identity(peer_original)
@@ -449,6 +699,9 @@ def main(project, source_dir, source_sha, first, second):
             guest_output(client, new_original, b"newer-state")
             new_read = call_op(client, "box_exec", {"box_id": box_id, "argv": ["cat", "/tmp/schema-evolution-newer"]}, "newer-read-after-downgrade")
             guest_output(client, new_read, b"newer-state")
+            verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
+            verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
+            verify_retained_endpoint(client, endpoint_original)
             assert peer_policy_history(project) == b_history
             assert pid(project, peer_args["name"]) == peer_pid
             for saved in (peer_original, grant, revoke):
@@ -474,6 +727,9 @@ def main(project, source_dir, source_sha, first, second):
         assert pid(project, peer_args["name"]) == peer_pid
         with LoopbackMCP(token=token, allow_mutations=True, timeout=60) as client:
             verify(client, project, second_version, target_schema, box_id, original, create_args, native_pid)
+            verify_retained_volume(client, project, peer_args["name"], peer_id, retained_volume)
+            verify_retained_shares(project, peer_args["name"], peer_id, retained_shares)
+            verify_retained_endpoint(client, endpoint_original)
             for saved in (peer_original, grant, revoke, regrant):
                 assert receipt_identity(client.operation_get(saved["operation_id"])) == receipt_identity(saved)
             guest_output(client, new_original, b"newer-state")
@@ -489,6 +745,11 @@ def main(project, source_dir, source_sha, first, second):
             assert n == (0,)
             for table in ("unknown_incidents", "unknown_closures"):
                 assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() == (1,)
+        assert private_dir, "fresh baseline requires the private changed-schema candidate"
+        installed_schema_pair(project, folder, private_dir, b, second, token,
+                              box_id, original, create_args, native_pid, peer_args, peer_pid,
+                              peer_original, peer_id, retained_volume, retained_shares, endpoint_original, (grant, revoke, regrant, new_original), reverse_history,
+                              old_inode, project_config, old_project)
         print("E3A_INSTALLED_SCHEMA_EVOLUTION=PASS", source, os.environ["SCHEMA_HEAD"], flush=True)
 
 

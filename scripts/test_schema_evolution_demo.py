@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 import schema_evolution_demo as demo
-from schema_evolution_installed import peer_policy_history
+import schema_evolution_candidate as private
+from schema_evolution_installed import peer_policy_history, schema_route
 from generate_install_wrapper import render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,30 @@ class SchemaDemoTests(unittest.TestCase):
             b.write_bytes(b.read_bytes().replace(previous[0][2].encode(), b"0" * 64))
             with self.assertRaises(AssertionError):
                 peer_policy_history("user-1001", root)
+
+    def test_private_candidate_delta_is_bounded(self):
+        paths = (private.FIXTURE, private.REGISTRY, private.STORE, private.WRAPPER_CORE)
+        before = {name: (ROOT / name).read_bytes() for name in paths}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, raw in before.items():
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(raw)
+            private.overlay(root)
+            actual = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()
+                      and (p.relative_to(root).as_posix() not in before
+                           or p.read_bytes() != before[p.relative_to(root).as_posix()])}
+            self.assertEqual(actual, private.DELTA)
+            self.assertIn("const SchemaVersion = 11", (root / private.STORE).read_text())
+            self.assertIn("privateEvolutionProbePair()", (root / private.REGISTRY).read_text())
+            self.assertEqual((root / private.FIXTURE).read_bytes(), before[private.FIXTURE])
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                private.overlay(root)
+        self.assertEqual(before, {name: (ROOT / name).read_bytes() for name in paths})
+        up, down = schema_route(10, 11)[0], schema_route(11, 10)[0]
+        self.assertEqual(up["source_fingerprint"], down["target_fingerprint"])
+        self.assertEqual(up["target_fingerprint"], down["source_fingerprint"])
 
     def test_anchor_drift_refuses(self):
         with tempfile.TemporaryDirectory() as tmp:
