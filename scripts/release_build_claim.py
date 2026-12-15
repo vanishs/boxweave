@@ -90,6 +90,9 @@ def write_outputs(result, claim=None, new=False):
                              "PLANNED","BRANCH_PENDING","BRANCH_READY","PR_PENDING","PR_READY","MERGE_PENDING"),
                    "invalid preparation output")
     values = {"state":state}
+    if result.get("intent_id"):
+        policy.require(policy.DIGEST.fullmatch(result["intent_id"]), "invalid preparation intent output")
+        values["intent_id"] = result["intent_id"]
     if claim is not None:
         validate(claim)
         values.update(claim=json.dumps(claim,sort_keys=True,separators=(",",":")),

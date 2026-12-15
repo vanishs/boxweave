@@ -1,6 +1,6 @@
 # Stable resume, Actions inventory consistency and exact native evidence recovery
 
-Status: P0 investigation complete at the bounded scope below; P1–P5 proposed, not implemented. This is an implementation plan, not production release authorization or an acceptance receipt.
+Status: P0 investigation complete at the bounded scope below; P1 source implementation and targeted offline tests complete; P2–P5 pending. This is an implementation plan, not production release authorization or an acceptance receipt.
 
 ## P0 — observed baseline and reproduction
 
@@ -63,3 +63,10 @@ P1–P3 unblock a safe full-native resume; P4 avoids needless repetition and fix
 ## Open evidence boundaries
 
 The original inconsistent HTTP payload is unavailable; concurrent upload is a likely cause, not an observed payload. Existing 29 native receipts have not been downloaded and independently revalidated under the proposed reuse policy. The synthetic response and source predicate tests are local, not hosted scheduler acceptance. No fixes or new CI/CD proof yet. Current production intent was not modified, retired, rebuilt or dispatched in P0.
+
+## P1 implementation record
+
+- Recovery, protected seal binding, both native branches and crosswalk now explicitly handle skipped ancestors with cancellation and successful direct prerequisites. A new build requires successful packaging; a reserved build requires the intentional package skip. Both native branches and crosswalk require successful seal binding; tag-only RC still skips native acceptance.
+- A read-only terminal job depends directly on every route. It checks exact expected job results and reads the original validated journal by intent ID (including non-build preparation outputs). It distinguishes capture, diagnose, retirement, no release, configured pause, preparation pending, recorded publication and incomplete metadata. Unexpected skips, unavailable original proof, and incomplete requested publication cannot produce a green terminal outcome. Cancellation is not converted into success. No App credentials are passed to this job.
+- Preparation pending is a nonzero terminal outcome for a requested publish, even though the bounded preparation handoff itself remains successful. Stable metadata pending remains nonzero even when closeout is disabled. Terminal journal readback is not independent fresh public verification; publisher/closeout retain that responsibility.
+- L0 Box 2b4bbe5f-4f3c-4b10-bb4d-680012cce070, checkout /tmp/pr299-release-resume-p0, Exec 1d89515e16d5453137045e0d3ddeebd4: 26 targeted tests passed, including actual YAML predicate evaluation and terminal route truth table, YAML parse and diff whitespace check. This is source proof, not hosted scheduler acceptance. P3/P4/P5 and production resume remain separate.
