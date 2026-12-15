@@ -1,6 +1,6 @@
 # Endpoint Forward and fresh-install compatibility baseline
 
-Status: P0–P4 complete (native primitive investigation and scoped source acceptance); P5–P9 pending. No installed-candidate acceptance claimed.
+Status: P0–P5 complete at scoped source acceptance; P6–P9 pending. P7 must verify P5 lifecycle/cleanup limitations. No installed-candidate acceptance claimed.
 Starting v1 commit: `733664ed1a348bd0d312116bf7af608bcdab875b`.
 
 ## Owner decisions and scope
@@ -176,6 +176,31 @@ Source lab: L0-owned `pr276-s1-source-lab`, UUID `2b4bbe5f-4f3c-4b10-bb4d-680012
 
 Implementation commit `b9b3a743d5059a605c68bba2596f334ce5176d21`. The filesystem observations in state tests are controlled test fixtures, not live native socket evidence; full install package and native installed candidate are not signed off. Prior P3-head quality gate [49428769887](https://github.com/vanishs/boxweave/actions/runs/49428769887) failed on old UNKNOWN fixture families and historical installer expectations (amd64 job 152148211081); the former now pass in the full current state suite. Uninstall schema recognition, witness anchors, historical install/schema/native CI lanes and remaining current installer expectations are still P5/P8 obligations. No CI gates have been disabled.
 
+## P5 — lifecycle, managed pathname retirement, installation and Doctor
+
+P5 normal lifecycle and installation source implementation complete at scoped source verification; installed behavior remains P7. Preserve the existing Forward dependency contract rather than introduce automatic proxy recreation or inode adoption.
+
+- [Cleanup](../../internal/hostlayout/endpoint_cleanup_linux.go), [original verification](../../internal/control/endpoint_forward_operation.go) and [Native](../../internal/native/forward.go): after the original native delete has succeeded and both device views are absent, the live VERIFYING original may complete its local residual Unix pathname cleanup. The ledger verifies original operation/receipt and exact pre-delete socket identity. Recheck scoped competing native listeners, directory/leaf identity, no matching kernel Unix socket and nonblocking ECONNREFUSED; unlink only the exact stale socket through the pinned directory FD, sync directory, then independently verify absence before atomic terminal settlement. No blanket unlink, arbitrary path, new native dispatch or replay. Live/replaced/foreign/unverified entries retain their existing protection.
+- [Lifecycle](../../internal/state/endpoint_operation_test.go): keep ordinary stop/start/restart/update/rebuild/snapshot-restore dependency refusal until the Forward is revoked. The linked delete child uses the same cleanup continuation as explicit delete. An out-of-band stopped Unix proxy is no longer reported verified just because its stale inode matches. Out-of-band replacement/restart is drift, not permission to refresh a recorded inode. [Archive and image guards](../../internal/native/archive_children.go) reject proxy configuration in either local or expanded devices for root archive, image publication/clone source and rebuild preflight; portable import uses the existing root-only conversion rather than adopting Host endpoint metadata.
+- [Doctor](../../internal/diagnostic/native.go), [Box/Forward observation](../../internal/control/forward_tools.go) and [maintenance](../../internal/install/maintenance_observe.go) compare the exact native proxy and recorded Unix socket identity for confirmed claims. Observation remains a bounded point-in-time identity check, not guest-service reachability. The existing TCP/UDP policy remains unchanged.
+- [Install unit](../../internal/install/local.go) retains ProtectSystem=strict and adds only the fixed managed endpoint directory to ReadWritePaths. [Mount guard](../../internal/hostlayout/endpoint_mount_linux.go) permits the exact service-local canonical self-bind on the parent filesystem; no alternate mount source or leaf crossing. Root inspection remains strict. Fresh manifest must identify the current unit and directory; [Stage recovery](../../internal/install/stage_recovery.go) binds empty namespace identity to original fresh intent and refuses unexpected contents, with an explicit missing-directory step before state publication. No existing install or directory is adopted.
+- [Uninstall](../../scripts/uninstall_core.py) recognizes Schema 10, requires matching current manifest, includes typed claims and all four private observations in the read-only SQLite witness, retains UNKNOWN evidence, and binds an exact empty managed namespace to the retirement plan. It rechecks after archive and removes only the empty reviewed directory; any foreign/mounted/nonempty directory refuses retirement. The namespace is independent from Host Shares and artifact delivery. Historical parsing helpers remain available for retained evidence, not a new installation migration route.
+- Deliberate limitation: cleanup is authorized only in the live VERIFYING worker after independent native success. If the process dies before cleanup, the existing UNKNOWN recovery remains read-only: no automatic unlink on an UNKNOWN original, even if its stale pathname remains. The installed interruption case must be classified in P7; a separate reviewed continuation may be needed if the normal operation cannot complete. Out-of-band restart/inode replacement likewise remains protected rather than automatically adopted. The default product path is revoke then recycle; no automatic UDS renewal has been added. The current installer/uninstaller, systemd self-bind, actual native terminal receipt retention and residual cleanup on Incus are not yet installed-candidate proof.
+
+### P5 verification
+
+Source lab: L0-owned `pr276-s1-source-lab`, UUID `2b4bbe5f-4f3c-4b10-bb4d-680012cce070`, independent checkout `/tmp/pr296-p5.zVDamf/repo`, starting commit `69141dafe0a57530676fe177d318e8f36b9cdf95`, Go 1.26.10.
+
+| Original Exec | Result |
+| --- | --- |
+| `51d87593b94494c6f79439d5270fd9e7` | Exact source/compiler and current uninstall failure inventory |
+| `2017c961ac67f77d760863a6fe45ecb2` | Initial core source checks passed Hostlayout/Native/Control/State; install selection failed five already-known historical layout/schema upgrade receipt tests; no current failure concealed |
+| `90c654d1f0ab2c618c02a9ace8274d8b` | Scoped Go regressions and four Python schema/retirement tests PASS; real isolated filesystem live socket refusal, replaced inode refusal, exact stale unlink, foreign preservation, mount-shape tests and cold ledger byte preservation |
+| `fead790d8693945e8011febd5dd72e03` | Expanded endpoint/UNKNOWN/dependent delete/Stage/manifest/lifecycle focused source regression PASS |
+| `36a1239be063210f6ae897a70662d4a0` | Complete Hostlayout, Native, Control, Diagnostic, Recovery packages PASS; full Python uninstaller suite 89 tests PASS; diff checks PASS; tested tree `bbc5e201ab90291b23573e6aa53b366deff2be1b` matches remote commit exactly |
+
+Implementation commit `ce4b3c1d877a66c228c12dcea5d0b8f855386c6d`, 24 files. No second full state run after P4, no all-package install regression claim, no new installed candidate, no CI gate retirement in this phase. Previous historical upgrade/receipt test failures remain P8 work; the current Schema 10 uninstaller regression is fixed at source level, with real fresh installation and retirement required in P7.
+
 ## Implementation and acceptance
 
 | Stage | Work | Exit evidence |
@@ -210,4 +235,5 @@ Historical tests must be clearly NOT_RUN, never counted as PASS. Preserve a repr
 - P1 COMPLETE at scoped source acceptance: typed endpoints, fresh Schema 10, baseline identity and affected regressions.
 - P2 COMPLETE at scoped source acceptance: canonical native adapter and exact device guards.
 - P3 COMPLETE at scoped source acceptance: managed private namespace, typed request/key resolution, guarded native create and collision refusal.
-- P4 COMPLETE at scoped source acceptance: canonical admission, evidence-bound dispatch, atomic settlement, read-only UNKNOWN recovery and audit. Full relevant source packages PASS. P5 next: scoped stale socket cleanup and lifecycle/install/uninstall; public typed API P6, installed candidate P7.
+- P4 COMPLETE at scoped source acceptance: canonical admission, evidence-bound dispatch, atomic settlement, read-only UNKNOWN recovery and audit. Full relevant source packages PASS.
+- P5 COMPLETE for normal lifecycle at scoped source acceptance: exact stale cleanup, lifecycle guards, canonical unit/Stage, Schema 10 uninstall and Doctor. Crash-before-cleanup and out-of-band inode drift retain protection, not auto-adoption; installed P7 must verify and classify. P6 next.
