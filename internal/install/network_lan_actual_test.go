@@ -72,6 +72,25 @@ func TestNativeLANActualTopology(t *testing.T) {
 		t.Fatal(err)
 	}
 	switch mode {
+	case "guard-export":
+		plan, err := nativeLANRouteGuardCompile(target, w, h, uplinks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := os.Getenv("BOXWEAVE_PR304_GUARD_EXPORT")
+		if path == "" {
+			t.Fatal("missing explicit guard export path")
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.WriteString(plan.Ruleset)
+		closeErr := f.Close()
+		if err != nil || closeErr != nil {
+			t.Fatalf("guard export failed: %v %v", err, closeErr)
+		}
+		t.Logf("exported actual candidate table=%s digest=%s", plan.Table, plan.DigestSHA256)
 	case "positive":
 		seen := false
 		for _, path := range routes.Paths {
