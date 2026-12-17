@@ -341,15 +341,20 @@ Prerequisite P3–P5. Relative layers matter; see docs/design/NESTING.md.
 Prerequisite P4–P6. Use reviewed fault injection and original-operation
 recovery tools only in owned disposable labs; preserve durable receipts.
 
-- [ ] **P7.1 — Interrupted policy/upgrade.** Interrupt before fence,
+- [x] **P7.1 — Interrupted policy/upgrade.** Interrupt before fence,
   between guard/ACL changes and after native effect before settlement;
   include stale review/drift, lost ACK and UNKNOWN. Inspect original
   root ledger, SQL and kernel independently, prove safe refusal or
   evidence-bound recovery; no blind replay, no broad cleanup.
-- [ ] **P7.2 — Restart and boot.** Test controller/Incus restart,
+  Sibling #321 lab PASS (`P7_1_FENCE_UNKNOWN_UNIT_PASS` + live
+  corrupt-policy refuse/repair; migrate-interrupt packet path still
+  tracked under P7.3).
+- [x] **P7.2 — Restart and boot.** Test controller/Incus restart,
   lab cold boot, missing/tampered guard, active grants and partial
   originals, stop/start. Verify independent boot guard prerequisite
   and restrictive fallback before guest traffic; preserve boot flags.
+  Sibling #321 lab PASS (`P7_2_LIVE_RESTART_BOOT_PASS` +
+  `P7_2_MISSING_TABLE_BOOT_RESTORE_PASS`; op `a837510d…`).
 - [ ] **P7.3 — Recovery and retirement.** Test reviewed repair/rollback
   on supported pair, duplicate recovery and exact retirement/uninstall
   boundaries; preserve unrelated native resources, original history
