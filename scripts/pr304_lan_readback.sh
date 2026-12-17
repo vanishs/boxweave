@@ -14,12 +14,27 @@ if grep -Fx "table inet $table" <<<"$tables" || grep -Fx "table bridge $bridge" 
 path=$(mktemp -d)
 created_inet=false
 created_bridge=false
+marked_owner=false
+marked_uplink=false
+# Only the dedicated lab's exact reviewed owner bridge and relative uplink.
+python3 - <<'PY'
+import json, subprocess
+links = json.loads(subprocess.check_output(["ip", "-j", "-d", "link", "show"]))
+assert all(x["group"] not in ("31415", "31416") for x in links)
+assert {x["ifname"]:x["group"] for x in links if x["ifname"] in ("pr304-own","eth0")} == {"pr304-own":"default","eth0":"default"}
+PY
 cleanup() {
     if $created_inet; then nft delete table inet "$table"; fi
     if $created_bridge; then nft delete table bridge "$bridge"; fi
+    if $marked_owner; then ip link set dev pr304-own group 0; fi
+    if $marked_uplink; then ip link set dev eth0 group 0; fi
     rm -rf "$path"
 }
 trap cleanup EXIT
+ip link set dev pr304-own group 31415
+marked_owner=true
+ip link set dev eth0 group 31416
+marked_uplink=true
 witness() {
     BOXWEAVE_PR304_LAN_WITNESS="$1" "$binary" -test.run '^TestNativeLANActualTopology$' -test.v -test.count=1
 }

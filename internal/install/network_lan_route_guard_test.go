@@ -27,8 +27,8 @@ func TestNativeLANRouteGuardCandidate(t *testing.T) {
 		"meta iifname != \"incusbr-1001\" counter drop",
 		"ct status dnat counter drop",
 		"11.22.33.0/24", "2001:4860:1::/64",
-		"meta oif 2 meta oifname \"eth0\" ct direction original ct state { new, established } accept",
-		"meta iif 2 meta iifname \"eth0\" ct direction reply ct state established accept",
+		"meta oif 2 meta oifname \"eth0\" meta oifgroup 31416 ct direction original ct state { new, established } accept",
+		"meta iif 2 meta iifname \"eth0\" meta iifgroup 31416 ct direction reply ct state established accept",
 		"hook input priority -150; policy accept",
 		"ip saddr 10.83.0.0/24 ip daddr 10.83.0.1 tcp dport 53 accept",
 		"ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept",
@@ -68,6 +68,28 @@ func TestNativeLANRouteGuardCandidate(t *testing.T) {
 // A synthetic namespace fixture supplies actual kernel link indices and
 // routes while the native Project side remains a test inventory. This
 // is not an installed Incus or BoxWeave migration acceptance.
+func TestNativeLANRouteGuardRefusesGroupDrift(t *testing.T) {
+	for _, name := range []string{"zero", "collision", "symbolic", "changed uplink"} {
+		t.Run(name, func(t *testing.T) {
+			target, _, _, _ := nativeLANReconcileFixture(t)
+			w, h, top := nativeLANRouteFixture(t)
+			switch name {
+			case "zero":
+				h.Links[4].Group = "default"
+			case "collision":
+				h.Links[2].Group = "31415"
+			case "symbolic":
+				h.Links[2].Group = "unreviewed"
+			case "changed uplink":
+				h.Links[1].Group = "31417"
+			}
+			if _, err := nativeLANRouteGuardCompile(target, w, h, top.Uplinks); err == nil {
+				t.Fatal("unverified group admitted")
+			}
+		})
+	}
+}
+
 func TestNativeLANRouteGuardExportNamespace(t *testing.T) {
 	path := os.Getenv("BOXWEAVE_TEST_LAN_NAMESPACE_PLAN")
 	if path == "" {

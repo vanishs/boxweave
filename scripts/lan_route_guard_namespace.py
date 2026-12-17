@@ -105,6 +105,9 @@ def main():
         pair("vethowner",owner,"incusbr-1001")
         pair("vethforeign",foreign,"foreign")
         pair("eth0",lan)
+        original=json.loads(run("ip","-n",router,"-j","link","show","dev","incusbr-1001",capture_output=True).stdout)[0]["ifindex"]
+        link(router,"incusbr-1001","group","31415")
+        link(router,"eth0","group","31416")
         pair("ext0",external)
         addr(router,"ext0","198.18.44.1/24","fd90::1/64")
         addr(external,"eth0","198.18.44.230/24","fd90::230/64")
@@ -152,6 +155,12 @@ def main():
                       for part in item.get("rule",{}).get("expr",[]) if "counter" in part]
             if sum(counters)<=0:raise RuntimeError("no native guard drop counter observed")
             print(f"NATIVE_GUARD_PACKET_MATRIX=PASS drops={sum(counters)}",flush=True)
+            link(router,"eth0","group","0")
+            probe(owner,"192.168.9.230",False)
+            probe(owner,"fd99::230",False)
+            link(router,"eth0","group","31416")
+            probe(owner,"192.168.9.230",True)
+            probe(owner,"fd99::230",True)
             # One-field drift then replacement with BOTH a new name and index.
             ip(router,"link","set","incusbr-1001","name","bw-renamed")
             probe(owner,"192.168.9.230",False)
@@ -172,6 +181,22 @@ def main():
             probe(lan,"fd83::2",False)
             probe(lan,"198.18.44.230",True)
             probe(lan,"fd90::230",True)
+            # Exact reuse of original name and Linux index must not
+            # inherit the root-reviewed nonzero group marker.
+            ip(router,"link","set","vethowner","nomaster")
+            ip(router,"link","del","bw-replaced")
+            ip(router,"link","add","name","incusbr-1001","index",str(original),"type","bridge")
+            link(router,"incusbr-1001","up")
+            addr(router,"incusbr-1001","10.83.0.1/24","fd83::1/64")
+            link(router,"vethowner","master","incusbr-1001")
+            time.sleep(2)
+            replacement=json.loads(run("ip","-n",router,"-j","-d","link","show","dev","incusbr-1001",capture_output=True).stdout)[0]
+            if replacement["ifindex"]!=original or replacement["group"]!="default":
+                raise RuntimeError("exact unmarked replacement not observed")
+            probe(owner,"192.168.9.230",False)
+            probe(owner,"fd99::230",False)
+            probe(lan,"10.83.0.2",False)
+            probe(lan,"fd83::2",False)
             # Independently prove replacement paths remain functional.
             ns(router,"nft","delete","table","inet",table)
             probe(owner,"192.168.9.230",True)

@@ -25,6 +25,7 @@ type nativeLANHostInventory struct {
 type nativeLANLink struct {
 	Index       int    `json:"ifindex"`
 	Name        string `json:"ifname"`
+	Group       string `json:"group"`
 	Master      string `json:"master"`
 	LinkIndex   int    `json:"link_index"`
 	LinkNetNSID *int   `json:"link_netnsid"`

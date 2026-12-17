@@ -115,17 +115,20 @@ func nativeLANKernelPrefixSet(prefixes []netip.Prefix) any {
 
 // Independently construct the nft JSON ABI expectation from reviewed topology
 // and policy, not from the compiler's textual rules or nft's own parser.
-func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, own4, own6, gw4, gw6 string) (string, error) {
+func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, groups map[string]uint32, own4, own6, gw4, gw6 string) (string, error) {
 	p4, p6 := netip.MustParsePrefix(own4), netip.MustParsePrefix(own6)
 	owner := top.Owner.Name
+	ownerGroup := groups[owner]
 	e := nativeLANKernelExpected{
 		Interfaces: []nativeLANKernelIndex{{owner, top.Owner.Index}},
 		Chains: []nativeLANKernelChain{
 			{Name: "route_forward", Hook: "forward", Rules: [][]any{
 				nativeLANKernelJump(nativeLANKernelMeta("iif", owner, "=="), "from_owner"),
 				nativeLANKernelJump(nativeLANKernelMeta("iifname", owner, "=="), "from_owner"),
+				nativeLANKernelJump(nativeLANKernelMeta("iifgroup", ownerGroup, "=="), "from_owner"),
 				nativeLANKernelJump(nativeLANKernelMeta("oif", owner, "=="), "to_owner"),
 				nativeLANKernelJump(nativeLANKernelMeta("oifname", owner, "=="), "to_owner"),
+				nativeLANKernelJump(nativeLANKernelMeta("oifgroup", ownerGroup, "=="), "to_owner"),
 				nativeLANKernelJump(nativeLANKernelPayload("ip", "saddr", nativeLANKernelPrefix(p4), "=="), "from_owner"),
 				nativeLANKernelJump(nativeLANKernelPayload("ip6", "saddr", nativeLANKernelPrefix(p6), "=="), "from_owner"),
 				nativeLANKernelJump(nativeLANKernelPayload("ip", "daddr", nativeLANKernelPrefix(p4), "=="), "to_owner"),
@@ -134,6 +137,7 @@ func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, o
 			{Name: "from_owner", Rules: [][]any{
 				nativeLANKernelDrop(nativeLANKernelMeta("iif", owner, "!=")),
 				nativeLANKernelDrop(nativeLANKernelMeta("iifname", owner, "!=")),
+				nativeLANKernelDrop(nativeLANKernelMeta("iifgroup", ownerGroup, "!=")),
 				nativeLANKernelDrop(nativeLANKernelCT("status", "dnat", "in")),
 				nativeLANKernelDrop(nativeLANKernelPayload("ip", "saddr", nativeLANKernelPrefix(p4), "!=")),
 				nativeLANKernelDrop(nativeLANKernelPayload("ip6", "saddr", nativeLANKernelPrefix(p6), "!=")),
@@ -144,6 +148,7 @@ func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, o
 			{Name: "to_owner", Rules: [][]any{
 				nativeLANKernelDrop(nativeLANKernelMeta("oif", owner, "!=")),
 				nativeLANKernelDrop(nativeLANKernelMeta("oifname", owner, "!=")),
+				nativeLANKernelDrop(nativeLANKernelMeta("oifgroup", ownerGroup, "!=")),
 				nativeLANKernelDrop(nativeLANKernelCT("status", "dnat", "in")),
 				nativeLANKernelDrop(nativeLANKernelPayload("ip", "daddr", nativeLANKernelPrefix(p4), "!=")),
 				nativeLANKernelDrop(nativeLANKernelPayload("ip6", "daddr", nativeLANKernelPrefix(p6), "!=")),
@@ -153,12 +158,14 @@ func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, o
 			{Name: "host_input", Hook: "input", Rules: [][]any{
 				nativeLANKernelJump(nativeLANKernelMeta("iif", owner, "=="), "from_owner_local"),
 				nativeLANKernelJump(nativeLANKernelMeta("iifname", owner, "=="), "from_owner_local"),
+				nativeLANKernelJump(nativeLANKernelMeta("iifgroup", ownerGroup, "=="), "from_owner_local"),
 				nativeLANKernelJump(nativeLANKernelPayload("ip", "saddr", nativeLANKernelPrefix(p4), "=="), "from_owner_local"),
 				nativeLANKernelJump(nativeLANKernelPayload("ip6", "saddr", nativeLANKernelPrefix(p6), "=="), "from_owner_local"),
 			}},
 			{Name: "from_owner_local", Rules: [][]any{
 				nativeLANKernelDrop(nativeLANKernelMeta("iif", owner, "!=")),
 				nativeLANKernelDrop(nativeLANKernelMeta("iifname", owner, "!=")),
+				nativeLANKernelDrop(nativeLANKernelMeta("iifgroup", ownerGroup, "!=")),
 				nativeLANKernelDrop(nativeLANKernelCT("status", "dnat", "in")),
 				nativeLANKernelAccept(nativeLANKernelPayload("ip", "daddr", nativeLANKernelSet(gw4, "255.255.255.255"), "=="), nativeLANKernelPayload("udp", "sport", 68, "=="), nativeLANKernelPayload("udp", "dport", 67, "==")),
 				nativeLANKernelAccept(nativeLANKernelPayload("ip6", "daddr", nativeLANKernelSet(gw6, "ff02::1:2"), "=="), nativeLANKernelPayload("udp", "sport", 546, "=="), nativeLANKernelPayload("udp", "dport", 547, "==")),
@@ -168,9 +175,9 @@ func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, o
 	}
 	for _, l := range top.Uplinks {
 		e.Interfaces = append(e.Interfaces, nativeLANKernelIndex{l.Name, l.Index})
-		e.Chains[1].Rules = append(e.Chains[1].Rules, nativeLANKernelAccept(nativeLANKernelMeta("oif", l.Name, "=="), nativeLANKernelMeta("oifname", l.Name, "=="), nativeLANKernelCT("direction", "original", "=="), nativeLANKernelCT("state", nativeLANKernelSet("established", "new"), "==")))
+		e.Chains[1].Rules = append(e.Chains[1].Rules, nativeLANKernelAccept(nativeLANKernelMeta("oif", l.Name, "=="), nativeLANKernelMeta("oifname", l.Name, "=="), nativeLANKernelMeta("oifgroup", groups[l.Name], "=="), nativeLANKernelCT("direction", "original", "=="), nativeLANKernelCT("state", nativeLANKernelSet("established", "new"), "==")))
 		reply := func() []any {
-			return []any{nativeLANKernelMeta("iif", l.Name, "=="), nativeLANKernelMeta("iifname", l.Name, "=="), nativeLANKernelCT("direction", "reply", "==")}
+			return []any{nativeLANKernelMeta("iif", l.Name, "=="), nativeLANKernelMeta("iifname", l.Name, "=="), nativeLANKernelMeta("iifgroup", groups[l.Name], "=="), nativeLANKernelCT("direction", "reply", "==")}
 		}
 		e.Chains[2].Rules = append(e.Chains[2].Rules,
 			nativeLANKernelAccept(append(reply(), nativeLANKernelCT("state", "established", "in"))...),

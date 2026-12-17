@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/vanishs/boxweave/internal/lanpolicy"
@@ -29,6 +30,41 @@ func nativeLANGuardPrefixes(p []netip.Prefix) string {
 	return "{ " + strings.Join(raw, ", ") + " }"
 }
 
+// A marker is a nonzero numeric Linux interface group. Root must have
+// independently approved and installed it before this candidate is compiled.
+// Unknown aliases/duplicates cannot be treated as exclusive markers.
+func nativeLANGroup(raw string) (uint32, error) {
+	if raw == "default" || raw == "0" {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(raw, 10, 32)
+	if err != nil || n == 0 || strconv.FormatUint(n, 10) != raw {
+		return 0, errors.New("unverified numeric interface group")
+	}
+	return uint32(n), nil
+}
+
+func nativeLANGuardGroups(top nativeLANReconciled, host nativeLANHostInventory) (map[string]uint32, error) {
+	wanted := append([]nativeLANLink{top.Owner}, top.Uplinks...)
+	count := map[uint32]int{}
+	for _, l := range host.Links {
+		group, err := nativeLANGroup(l.Group)
+		if err != nil {
+			return nil, err
+		}
+		count[group]++
+	}
+	m := make(map[string]uint32, len(wanted))
+	for _, l := range wanted {
+		group, err := nativeLANGroup(l.Group)
+		if err != nil || group == 0 || count[group] != 1 {
+			return nil, errors.New("missing or nonexclusive reviewed interface group")
+		}
+		m[l.Name] = group
+	}
+	return m, nil
+}
+
 func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadInventory,
 	host nativeLANHostInventory, reviewedUplinks []nativeLANLink) (nativeLANRouteGuardPlan, error) {
 	var zero nativeLANRouteGuardPlan
@@ -39,6 +75,11 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	if _, err = nativeLANReviewRoutes(w, host, top); err != nil {
 		return zero, err
 	}
+	groups, err := nativeLANGuardGroups(top, host)
+	if err != nil {
+		return zero, err
+	}
+	ownerGroup := groups[top.Owner.Name]
 	if !safePrereqName.MatchString(target.Project) || !nativeLANNFTIfName.MatchString(top.Owner.Name) {
 		return zero, errors.New("unverified route guard scope")
 	}
@@ -76,13 +117,15 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line("table inet %s {", name)
 	line(" chain route_forward {")
 	line("  type filter hook forward priority -150; policy accept;")
-	// Both name and index dispatch into strict identity checks. A rename or
-	// single-field reuse is fenced. Replacement of BOTH fields is still
-	// a lifecycle drift problem; this candidate cannot attest that race.
+	// Name, index, marker and prefix dispatch into strict identity checks.
+	// Replacement cannot inherit the nonzero group by default; trusted
+	// root assignment and durable marker ownership remain P2 requirements.
 	line("  meta iif %d jump from_owner", top.Owner.Index)
 	line("  meta iifname %q jump from_owner", top.Owner.Name)
+	line("  meta iifgroup %d jump from_owner", ownerGroup)
 	line("  meta oif %d jump to_owner", top.Owner.Index)
 	line("  meta oifname %q jump to_owner", top.Owner.Name)
+	line("  meta oifgroup %d jump to_owner", ownerGroup)
 	// Prefix anchors catch a recreated/renamed bridge whose name AND index
 	// changed, while the reviewed owner addresses remain pinned. They are
 	// not an incarnation proof when both fields are reused by a replacement.
@@ -94,6 +137,7 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line(" chain from_owner {")
 	line("  meta iif != %d counter drop", top.Owner.Index)
 	line("  meta iifname != %q counter drop", top.Owner.Name)
+	line("  meta iifgroup != %d counter drop", ownerGroup)
 	line("  ct status dnat counter drop")
 	line("  ip saddr != %s counter drop", own4)
 	line("  ip6 saddr != %s counter drop", own6)
@@ -101,24 +145,25 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line("  ip6 daddr %s counter drop", nativeLANGuardPrefixes(policy.RejectIPv6))
 	line("  ip6 daddr { fe80::/10, ff00::/8 } counter drop")
 	for _, link := range top.Uplinks {
-		line("  meta oif %d meta oifname %q ct direction original ct state { new, established } accept", link.Index, link.Name)
+		line("  meta oif %d meta oifname %q meta oifgroup %d ct direction original ct state { new, established } accept", link.Index, link.Name, groups[link.Name])
 	}
 	line("  counter drop")
 	line(" }")
 	line(" chain to_owner {")
 	line("  meta oif != %d counter drop", top.Owner.Index)
 	line("  meta oifname != %q counter drop", top.Owner.Name)
+	line("  meta oifgroup != %d counter drop", ownerGroup)
 	line("  ct status dnat counter drop")
 	line("  ip daddr != %s counter drop", own4)
 	line("  ip6 daddr != %s counter drop", own6)
 	line("  ip saddr %s counter drop", nativeLANGuardPrefixes(policy.RejectIPv4))
 	line("  ip6 saddr %s counter drop", nativeLANGuardPrefixes(policy.RejectIPv6))
 	for _, link := range top.Uplinks {
-		line("  meta iif %d meta iifname %q ct direction reply ct state established accept", link.Index, link.Name)
+		line("  meta iif %d meta iifname %q meta iifgroup %d ct direction reply ct state established accept", link.Index, link.Name, groups[link.Name])
 		// Related ICMP errors (including PMTU) are not authority for a
 		// separate TCP/UDP flow. Keep these narrow and packet-test them.
-		line("  meta iif %d meta iifname %q ct direction reply ct state related icmp type { destination-unreachable, time-exceeded, parameter-problem } accept", link.Index, link.Name)
-		line("  meta iif %d meta iifname %q ct direction reply ct state related icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept", link.Index, link.Name)
+		line("  meta iif %d meta iifname %q meta iifgroup %d ct direction reply ct state related icmp type { destination-unreachable, time-exceeded, parameter-problem } accept", link.Index, link.Name, groups[link.Name])
+		line("  meta iif %d meta iifname %q meta iifgroup %d ct direction reply ct state related icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept", link.Index, link.Name, groups[link.Name])
 	}
 	line("  counter drop")
 	line(" }")
@@ -126,12 +171,14 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line("  type filter hook input priority -150; policy accept;")
 	line("  meta iif %d jump from_owner_local", top.Owner.Index)
 	line("  meta iifname %q jump from_owner_local", top.Owner.Name)
+	line("  meta iifgroup %d jump from_owner_local", ownerGroup)
 	line("  ip saddr %s jump from_owner_local", own4)
 	line("  ip6 saddr %s jump from_owner_local", own6)
 	line(" }")
 	line(" chain from_owner_local {")
 	line("  meta iif != %d counter drop", top.Owner.Index)
 	line("  meta iifname != %q counter drop", top.Owner.Name)
+	line("  meta iifgroup != %d counter drop", ownerGroup)
 	line("  ct status dnat counter drop")
 	// No broad gateway or established-state allowance for host services
 	// (including Incus non-NAT proxy listeners). Incus/native service
@@ -147,7 +194,7 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line(" }")
 	line("}")
 	rules := b.String()
-	expected, err := nativeLANExpectedKernel(top, policy, own4, own6, gw4, gw6)
+	expected, err := nativeLANExpectedKernel(top, policy, groups, own4, own6, gw4, gw6)
 	if err != nil {
 		return zero, err
 	}

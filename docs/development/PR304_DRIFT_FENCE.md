@@ -26,8 +26,8 @@ interfaces and routes must remain fenced. Unknown remote boundaries
 requiring workload isolation need an explicit trusted topology review
 or must be refused.
 
-Investigate a root-managed **nonzero interface group marker** as an
-additional kernel-visible lifetime signal. A new Linux interface normally
+Use a root-managed **nonzero interface group marker** as an additional
+kernel-visible lifetime signal (candidate, not installed runtime). A new Linux interface normally
 starts in group zero even when name/index are reused. Test actual
 `meta iifgroup/oifgroup` availability, numeric readback, reuse of both
 name/index, root marker removal, group collision and existing nonzero
@@ -65,3 +65,21 @@ outer host's global kernel modules or policies. If bridge-netfilter mode
 cannot be proved compatible, refuse activation on it. P1.3 still requires
 these controls and P2 root writer implementation is not authorized by
 this checkpoint.
+
+## Actual feasibility evidence
+
+- Prefix-fence exact source dcea1e89f52396613eeae4f29f5ef90f5a52b36e, tree
+  8631e57af5f0fccc10f0c1badc6f5934102d2e42: focused source and build
+  9e29112dfea0b63b4c6d2200e794b4a1 exit 0; native namespace packet
+  original 6a40b5f07c6d446f8a92e735ef14b58c exit 0 (6 allows, 10 drops,
+  all positive controls, 20 drop-counter packets; rename and replacement
+  with both new name/index fenced, unrelated paths passed, guard removal
+  restored positive path). Synthetic workload inventory, actual kernel.
+- Interface group experiment f18061188a86aa43fa5dc79c3cb1f5bb749b5aae,
+  script pr304_lan_group_witness.sh, original
+  012adf16f81d2ac7e43a85fe18b2bf35 exit 0: disposable veth index 42,
+  name witness0 group 31415 passed IPv4/IPv6 echo. Group removal denied
+  both, restoring marker allowed both. Recreated **same name and index**
+  with group default denied both; exact table deletion restored connectivity.
+  JSON exposes numeric iifgroup/oifgroup and netlink diagnostic exposes
+  comparison. This proves feasibility in isolated Linux, not a root writer.
