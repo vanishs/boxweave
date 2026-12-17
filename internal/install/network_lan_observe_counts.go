@@ -67,3 +67,15 @@ func NativeLANObservePredictedPlanningCountsB(n int) map[string]int {
 		"guard_readbacks":    1,
 	}
 }
+
+// NativeLANObservePredictedPlanningCountsC documents experiment C: B amortize
+// plus narrow Ready (single reconstruct pass; no second snapshot pair).
+func NativeLANObservePredictedPlanningCountsC(n int) map[string]int {
+	_ = n
+	return map[string]int{
+		"ready_calls":        1,
+		"workload_snapshots": 1,
+		"host_snapshots":     1,
+		"guard_readbacks":    1,
+	}
+}

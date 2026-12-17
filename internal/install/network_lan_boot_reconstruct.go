@@ -105,59 +105,76 @@ func nativeLANInventoryForPolicy(work nativeLANWorkloadInventory, top nativeLANR
 // nativeLANReconstructPlans rebuilds fence/guard from live topology and the
 // durable installed policy. Digests must match exactly or restoration refuses.
 func nativeLANReconstructPlans(ctx context.Context, p nativeLANInstalledPolicy) (nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, error) {
+	fence, guard, _, err := nativeLANReconstructPlansInventory(ctx, p)
+	return fence, guard, err
+}
+
+// nativeLANReconstructPlansInventory is the reconstruct seam that also returns
+// the verified lanpolicy.Inventory from the same snapshots (Ka experiment C).
+func nativeLANReconstructPlansInventory(ctx context.Context, p nativeLANInstalledPolicy) (
+	nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, lanpolicy.Inventory, error) {
 	var zero nativeLANRouteGuardPlan
+	var zeroInv lanpolicy.Inventory
 	hostID, err := migrationHostDigest()
 	if err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
 	work, err := nativeLANWorkloadSnapshot(ctx, NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"})
 	if err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
 	host, err := nativeLANHostSnapshot(ctx)
 	if err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
-	return nativeLANReconstructPlansFrom(p, hostID, work, host)
+	return nativeLANReconstructPlansFromInventory(p, hostID, work, host)
 }
 
 // nativeLANReconstructPlansFrom is the pure reconstruction seam used by boot
 // and by focused tests with fixture inventories.
 func nativeLANReconstructPlansFrom(p nativeLANInstalledPolicy, hostID string,
 	work nativeLANWorkloadInventory, host nativeLANHostInventory) (nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, error) {
+	fence, guard, _, err := nativeLANReconstructPlansFromInventory(p, hostID, work, host)
+	return fence, guard, err
+}
+
+func nativeLANReconstructPlansFromInventory(p nativeLANInstalledPolicy, hostID string,
+	work nativeLANWorkloadInventory, host nativeLANHostInventory) (
+	nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, lanpolicy.Inventory, error) {
 	var zero nativeLANRouteGuardPlan
+	var zeroInv lanpolicy.Inventory
 	if err := nativeLANInstalledPolicyValid(p); err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
 	if hostID == "" || hostID != p.HostSHA256 {
-		return zero, zero, errors.New("LAN installed policy host identity drifted")
+		return zero, zero, zeroInv, errors.New("LAN installed policy host identity drifted")
 	}
 	target := NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}
 	uplinks, err := nativeLANResolveReviewedUplinks(host, p.Uplinks)
 	if err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
 	top, err := nativeLANReconcile(target, work, host, uplinks)
 	if err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
 	inv := nativeLANInventoryForPolicy(work, top)
 	if nativeLANInventoryDigest(inv) != p.InventoryDigest {
-		return zero, zero, errors.New("LAN installed policy inventory digest drifted")
+		return zero, zero, zeroInv, errors.New("LAN installed policy inventory digest drifted")
 	}
 	fence, err := nativeLANRouteGuardFenceCompile(target, work, host)
 	if err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
 	guard, err := nativeLANRouteGuardCompile(target, work, host, uplinks)
 	if err != nil {
-		return zero, zero, err
+		return zero, zero, zeroInv, err
 	}
 	if fence.Table != p.Table || guard.Table != p.Table ||
 		fence.DigestSHA256 != p.FenceSHA256 || guard.DigestSHA256 != p.GuardSHA256 {
-		return zero, zero, errors.New("reconstructed LAN plans disagree with installed policy")
+		return zero, zero, zeroInv, errors.New("reconstructed LAN plans disagree with installed policy")
 	}
-	return fence, guard, nil
+	return fence, guard, inv, nil
 }
 
 // Successful full table inventory is required for absence. A failed
