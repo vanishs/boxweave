@@ -68,3 +68,49 @@ Historical code: `internal/install/native_scope_common.go`,
 `docs/design/NETWORK.md`, `docs/design/SECURITY.md`.
 
 IANA: https://www.iana.org/assignments/iana-ipv4-special-registry/
+
+## P1 native inventory candidate
+
+`internal/install/network_lan_inventory.go` adds the read-only, local-root
+Incus half of topology discovery. It resolves the network namespace from
+each Project's actual `features.networks` and inventories managed bridge
+prefixes plus expanded NIC attachments across all Projects. A dynamic
+lease is protected by the entire verified foreign bridge boundary, not
+by a transient lease list. Globally addressed foreign bridge prefixes
+are included. Incomplete identities, conflicting owner ranges, unsupported
+network types, external bridge ports, unmodeled routed prefixes and
+unverified NIC attachments refuse the candidate; they do not modify the
+foreign Project. The candidate currently models managed bridges only.
+These refusals are not a new product runtime allowlist.
+
+The native reads are not atomic and do not attest Linux routes or
+interface identities. The next P1 change must reconcile them against
+the kernel, including all routing tables, rules, multipath/nexthops,
+bridge port membership and host-local addresses, without assuming that
+an interface name or RFC1918 subnet identifies a workload.
+
+### Independent enforcement requirements
+
+- The routed guard must be scoped to this controller's actual ingress
+  boundary, with default deny for unclassified egress interfaces and
+  routes. Never authorize an uplink simply because it is not a known
+  Incus bridge. A new/unreviewed bridge must not become an implied LAN
+  uplink. Validate live boundary identity and topology changes; an
+  interface name or a one-time inventory digest is not a lifetime pin.
+- The guard must see effective post-DNAT destinations before permitting
+  routed traffic; same-bridge L2/Peer protection remains independent.
+  Conntrack state alone is not authorization to forward to a foreign
+  workload or revive revoked Peer access. Stress hairpin, proxy and NAT
+  paths separately, preserving legitimate authorized inbound Forwards.
+- Host-local INPUT needs independent protection, including addresses on
+  other interfaces and IPv6 link-local. Permit only reviewed
+  infrastructure service tuples (DHCP/DNS/ND/RA as applicable), not an
+  arbitrary gateway-address carve-out. Validate mandatory protocols
+  separately from ordinary application traffic.
+- Physical LAN/VPN routes that can reach external workload networks are
+  not inherently trusted. A local Incus query cannot identify arbitrary
+  workloads behind another router; deployment-specific boundary review
+  and supported fail-closed handling are required.
+- Keep the legacy ACL unchanged until the independent routed guard,
+  host protection and migration are implemented and verified. Neither
+  candidate inventory nor pure compiler tests establish live readiness.
