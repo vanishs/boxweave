@@ -75,6 +75,12 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	if _, err = nativeLANReviewRoutes(w, host, top); err != nil {
 		return zero, err
 	}
+	// Only proved non-bridged inet forwarding is supported at this stage.
+	if (host.BridgeNetfilter != "absent" && host.BridgeNetfilter != "disabled") ||
+		top.Owner.LinkInfo.Data.NFCallIPv4 == nil || *top.Owner.LinkInfo.Data.NFCallIPv4 != 0 ||
+		top.Owner.LinkInfo.Data.NFCallIPv6 == nil || *top.Owner.LinkInfo.Data.NFCallIPv6 != 0 {
+		return zero, errors.New("unsupported or unverified bridge-netfilter mode")
+	}
 	groups, err := nativeLANGuardGroups(top, host)
 	if err != nil {
 		return zero, err

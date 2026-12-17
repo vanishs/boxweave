@@ -68,6 +68,29 @@ func TestNativeLANRouteGuardCandidate(t *testing.T) {
 // A synthetic namespace fixture supplies actual kernel link indices and
 // routes while the native Project side remains a test inventory. This
 // is not an installed Incus or BoxWeave migration acceptance.
+func TestNativeLANRouteGuardRefusesBridgeNetfilter(t *testing.T) {
+	for _, name := range []string{"unknown global", "enabled global", "enabled bridge", "missing bridge"} {
+		t.Run(name, func(t *testing.T) {
+			target, _, _, _ := nativeLANReconcileFixture(t)
+			w, h, top := nativeLANRouteFixture(t)
+			one := 1
+			switch name {
+			case "unknown global":
+				h.BridgeNetfilter = ""
+			case "enabled global":
+				h.BridgeNetfilter = "enabled"
+			case "enabled bridge":
+				h.Links[4].LinkInfo.Data.NFCallIPv4 = &one
+			case "missing bridge":
+				h.Links[4].LinkInfo.Data.NFCallIPv6 = nil
+			}
+			if _, err := nativeLANRouteGuardCompile(target, w, h, top.Uplinks); err == nil {
+				t.Fatal("unsafe bridge-netfilter admitted")
+			}
+		})
+	}
+}
+
 func TestNativeLANRouteGuardRefusesGroupDrift(t *testing.T) {
 	for _, name := range []string{"zero", "collision", "symbolic", "changed uplink"} {
 		t.Run(name, func(t *testing.T) {

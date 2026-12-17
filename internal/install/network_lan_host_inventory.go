@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,7 @@ type nativeLANHostInventory struct {
 	Links                                      []nativeLANLink
 	Addresses                                  []nativeLANHostAddress
 	Routes4, Routes6, Rules4, Rules6, Nexthops []json.RawMessage
+	BridgeNetfilter                            string
 }
 
 type nativeLANLink struct {
@@ -34,6 +36,10 @@ type nativeLANLink struct {
 	LinkInfo    struct {
 		Kind      string `json:"info_kind"`
 		SlaveKind string `json:"info_slave_kind"`
+		Data      struct {
+			NFCallIPv4 *int `json:"nf_call_iptables"`
+			NFCallIPv6 *int `json:"nf_call_ip6tables"`
+		} `json:"info_data"`
 	} `json:"linkinfo"`
 }
 
@@ -97,7 +103,46 @@ func nativeLANHostSnapshot(ctx context.Context) (nativeLANHostInventory, error) 
 		}
 		dumps[i] = output.buf.Bytes()
 	}
-	return nativeLANHostFromDumps(dumps)
+	out, err := nativeLANHostFromDumps(dumps)
+	if err != nil {
+		return zero, err
+	}
+	out.BridgeNetfilter, err = nativeLANBridgeNetfilterState()
+	if err != nil {
+		return zero, err
+	}
+	return out, nil
+}
+
+// Both sysctls are absent if br_netfilter is not available in this
+// namespace. Partial/unknown observations refuse; enabled mode can
+// send direct L2 Peer traffic through the routed inet guard.
+func nativeLANBridgeNetfilterState() (string, error) {
+	var values [2]string
+	for i, path := range []string{"/proc/sys/net/bridge/bridge-nf-call-iptables", "/proc/sys/net/bridge/bridge-nf-call-ip6tables"} {
+		raw, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			values[i] = "absent"
+			continue
+		}
+		if err != nil || len(raw) > 16 {
+			return "", errors.New("unverified bridge netfilter sysctl")
+		}
+		values[i] = strings.TrimSpace(string(raw))
+		if values[i] != "0" && values[i] != "1" {
+			return "", errors.New("unrecognized bridge netfilter sysctl")
+		}
+	}
+	if values[0] == "absent" && values[1] == "absent" {
+		return "absent", nil
+	}
+	if values[0] == "absent" || values[1] == "absent" {
+		return "", errors.New("partial bridge netfilter observation")
+	}
+	if values[0] == "1" || values[1] == "1" {
+		return "enabled", nil
+	}
+	return "disabled", nil
 }
 
 func nativeLANDecodeArray[T any](raw []byte) ([]T, error) {
