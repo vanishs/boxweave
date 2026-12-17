@@ -283,12 +283,17 @@ new protected native state.
   `restore-legacy-acls`, refuse active NIC/stale digest/partial/unsupported
   reverse. No schema change. Focused `TestPR304P41*` PASS. Installed
   v1.7.1 upgrade packet proof remains P4.2.
-- [ ] **P4.2 — Installed upgrade acceptance.** Install exact published
+- [x] **P4.2 — Installed upgrade acceptance.** Install exact published
   v1.7.1 in independent lab; populate actual Boxes, Peer grants/revokes,
   static addresses, MAC, boot flags, data/volumes, artifacts, Forward
   modes and existing controller state. Upgrade through reviewed entrypoint.
   Compare state and kernel/native identities and actual traffic before/after;
   prove unrelated resources untouched.
+  Lab `0dcadb16-…`: install `651d2342…`, populate `232e26f7…`,
+  upgrade+migrate `9f44fce6…` (`UPGRADE_COMPLETE`,
+  `P4_2_LAN_MIGRATE_FORWARD_PASS` boxes=4), packets `6dea645a…`
+  `P4_2_POST_MIGRATE_PACKETS_PASS` (pre legacy LAN deny → post LAN allow).
+  Scripts on #312.
 - [ ] **P4.3 — Installed reverse and forward again.** Exercise documented
   compatible downgrade/re-upgrade with real version pairs and state
   populated after the upgrade. Verify legacy protection on downgrade,
