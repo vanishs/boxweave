@@ -39,18 +39,18 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 bash "$SCRIPT_DIR/pr304_p4_upgrade_candidate.sh" --exact-product-lab "$WRAPPER" "$CANDIDATE" "$SHA"
 
 # Migrate requires stopped owned Boxes (no active NIC).
-while IFS= read -r name; do
+incus list --project "$PROJECT" --format csv -c n | while IFS= read -r name; do
   [[ -n $name ]] || continue
   incus stop "$name" --project "$PROJECT" --force || true
-done < <(incus list --project "$PROJECT" --format csv -c n)
+done
 
 bash "$SCRIPT_DIR/pr304_p4_lan_migrate.sh" --exact-product-lab "$TESTBIN"
 
 # Start Boxes again for packet proof.
-while IFS= read -r name; do
+incus list --project "$PROJECT" --format csv -c n | while IFS= read -r name; do
   [[ -n $name ]] || continue
   incus start "$name" --project "$PROJECT" || true
-done < <(incus list --project "$PROJECT" --format csv -c n)
+done
 # Wait for Running.
 for i in $(seq 1 90); do
   pending=$(incus list --project "$PROJECT" --format csv -c n,s | awk -F, '$2!="RUNNING"{print}' || true)

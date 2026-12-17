@@ -4,7 +4,8 @@
 #   pr304_p6_nested_l2_coldboot_only.sh --exact-l1-host \
 #     /path/to/boxweave <sha256> [l2-host-name]
 set -euo pipefail
-[[ ${1:-} == --exact-l1-host && ($# == 3 || $# == 4) ]]
+[[ ${1:-} == --exact-l1-host ]]
+[[ $# -eq 3 || $# -eq 4 ]]
 CANDIDATE=$(realpath "$2")
 SHA=$3
 NAME=${4:-pr304-p62-host}

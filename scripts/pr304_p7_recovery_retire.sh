@@ -22,17 +22,17 @@ FORWARD_ORIGINAL=${BOXWEAVE_PR304_LAN_ORIGINAL:-b0c1d2e3f405968172a3b4c5d6e7f809
 [[ -f $PRE ]]
 
 stop_all() {
-	while IFS= read -r name; do
+	incus list --project "$PROJECT" --format csv -c n | while IFS= read -r name; do
 		[[ -n $name ]] || continue
 		incus stop "$name" --project "$PROJECT" --force || true
-	done < <(incus list --project "$PROJECT" --format csv -c n)
+	done
 }
 
 start_all() {
-	while IFS= read -r name; do
+	incus list --project "$PROJECT" --format csv -c n | while IFS= read -r name; do
 		[[ -n $name ]] || continue
 		incus start "$name" --project "$PROJECT" || true
-	done < <(incus list --project "$PROJECT" --format csv -c n)
+	done
 	for _ in $(seq 1 90); do
 		pending=$(incus list --project "$PROJECT" --format csv -c n,s | awk -F, '$2!="RUNNING"{print}' || true)
 		[[ -z $pending ]] && break
@@ -131,7 +131,12 @@ echo P7_3_P3_SPOT_AFTER_RECOVERY_PASS
 AFTER_UNRELATED=$(snapshot_unrelated_tables)
 if [[ "$BEFORE_UNRELATED" != "$AFTER_UNRELATED" ]]; then
 	echo "unrelated nft tables drifted after recovery/retire" >&2
-	diff -u <(printf '%s\n' "$BEFORE_UNRELATED") <(printf '%s\n' "$AFTER_UNRELATED") >&2 || true
+	before_file=$(mktemp)
+	after_file=$(mktemp)
+	printf '%s\n' "$BEFORE_UNRELATED" >"$before_file"
+	printf '%s\n' "$AFTER_UNRELATED" >"$after_file"
+	diff -u "$before_file" "$after_file" >&2 || true
+	rm -f "$before_file" "$after_file"
 	exit 1
 fi
 echo P7_3_UNRELATED_NFT_PRESERVED_PASS

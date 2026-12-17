@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Inspect L2 LAN nft / groups after a failed cold boot (run on L1).
 set -euo pipefail
-[[ ${1:-} == --exact-l1-host && ($# == 1 || $# == 2) ]]
+[[ ${1:-} == --exact-l1-host ]]
+[[ $# -eq 1 || $# -eq 2 ]]
 NAME=${2:-pr304-p62-host}
 [[ $(id -u) == 0 ]]
 PROJECT="user-$(id -u boxweave)"

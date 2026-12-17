@@ -25,17 +25,17 @@ export CGO_ENABLED=1
 chmod 0755 "$TESTBIN"
 
 stop_all() {
-  while IFS= read -r name; do
+  incus list --project "$PROJECT" --format csv -c n | while IFS= read -r name; do
     [[ -n $name ]] || continue
     incus stop "$name" --project "$PROJECT" --force || true
-  done < <(incus list --project "$PROJECT" --format csv -c n)
+  done
 }
 
 start_all() {
-  while IFS= read -r name; do
+  incus list --project "$PROJECT" --format csv -c n | while IFS= read -r name; do
     [[ -n $name ]] || continue
     incus start "$name" --project "$PROJECT" || true
-  done < <(incus list --project "$PROJECT" --format csv -c n)
+  done
   for _ in $(seq 1 90); do
     pending=$(incus list --project "$PROJECT" --format csv -c n,s | awk -F, '$2!="RUNNING"{print}' || true)
     [[ -z $pending ]] && break

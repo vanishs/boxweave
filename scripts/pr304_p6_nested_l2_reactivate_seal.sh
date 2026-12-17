@@ -5,7 +5,8 @@
 #   pr304_p6_nested_l2_reactivate_seal.sh --exact-l1-host \
 #     /path/to/boxweave /path/to/install.test <boxweave-sha256> [l2-host-name]
 set -euo pipefail
-[[ ${1:-} == --exact-l1-host && ($# == 4 || $# == 5) ]]
+[[ ${1:-} == --exact-l1-host ]]
+[[ $# -eq 4 || $# -eq 5 ]]
 CANDIDATE=$(realpath "$2")
 ACTIVATE_BIN=$(realpath "$3")
 SHA=$4
