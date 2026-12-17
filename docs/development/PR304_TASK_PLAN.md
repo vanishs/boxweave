@@ -152,7 +152,7 @@ proofs first. Preserve old policy as a versioned verifier.
   flag in contract only. Production create/lifecycle callers unchanged.
   Focused tests `TestPR304P21*` PASS; see PR comment for exact head and
   lab originals. P2.2 eligible. No production ACL relaxation.
-- [ ] **P2.2 — Root guard writer and fence.** Implement scoped nft
+- [x] **P2.2 — Root guard writer and fence.** Implement scoped nft
   installation/replacement and independent readback using P1.2, under
   root-only existing transaction/lock model. Record original intent,
   review digest, fence, verified installed state and recovery evidence.
@@ -161,6 +161,11 @@ proofs first. Preserve old policy as a versioned verifier.
   Test lost ACK, pre/post-write failures, duplicate/recovery and drift;
   isolated kernel mutation tests confirm fence persists on failure.
   PASS: no permissive path before verified guard, no foreign writes.
+  Implemented fence-first journaled writer:
+  `network_lan_route_guard_{fence,journal,writer}.go`, hostlayout
+  `V2NativeLANRouteGuard`, fresh-admission path refusal. Not wired to
+  MCP/installer/Root Helper. Focused `TestPR304P22*` PASS; see PR comment.
+  P2.3 eligible. No production ACL relaxation.
 - [ ] **P2.3 — Fresh install and boot.** Wire new policy into reviewed
   fresh prepare/install, systemd guard prerequisite and boot restore.
   Preserve native autostart rules and existing cold-boot degraded policy

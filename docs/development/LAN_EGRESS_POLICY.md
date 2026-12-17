@@ -193,6 +193,17 @@ constants and receipt digests remain the legacy verifiers. No
 create/lifecycle/boot caller selects `topology-lan-v1` yet; P2.2 must
 install the independent guard before any relaxation.
 
+### P2.2 root LAN route guard writer (not activated)
+
+`network_lan_route_guard_fence.go`, `network_lan_route_guard_journal.go`
+and `network_lan_route_guard_writer.go` add a root-only, journaled,
+fence-first install/replace seam for the P1 candidate table. Intent is
+fsynced before any nft batch; a failed guard replace leaves the
+restrictive fence; foreign tables, drifted digests, legacy identity and
+original replay are refused. Independent readback continues to use
+`nativeLANRouteGuardKernelReadback`. The writer is not connected to
+MCP, fresh install, boot or ACL relaxation.
+
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles
 the actual guard against observed Linux namespace links/routes plus
