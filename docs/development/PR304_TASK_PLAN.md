@@ -461,8 +461,9 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 - [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **OPEN** on #329 — P1.2/P2 lab evidence landed 2026-12-17;
-  packet matrix still **NOT_RUN**; no product adoption until P3 PASS.
+  Status: **OPEN** on #329 / `cursor/pr304-r2-p3-660a` — P1.2/P2 lab
+  evidence landed 2026-12-17; acceptance rows R2P3-01..11; packet
+  matrix still **NOT_RUN**; no product adoption until P3 PASS.
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
