@@ -322,13 +322,11 @@ topology updates.
 ## P6 — nested isolation
 
 Prerequisite P3–P5. Relative layers matter; see docs/design/NESTING.md.
-- [ ] **P6.1 — L0/L1.** Establish actual inner controller and separate
+- [x] **P6.1 — L0/L1.** Establish actual inner controller and separate
   sibling/foreign workloads. Independently verify each layer's owner
   and uplink; inner legitimate LAN and explicit Peer positive cases,
   same/cross Project negative, no inherited socket/token/parent scope.
-  In progress on #318: nesting host create + full
-  `pr304_p6_nested_lab_bootstrap.sh` (Zabbly Incus, fresh candidate
-  install, topology activate, Peer matrix).
+  Sibling #318 lab PASS (`P6_1_NESTED_L01_PASS` on `pr304-p61b-host`).
 - [ ] **P6.2 — L2 and cross-layer regression.** Repeat at next nested
   layer, including relevant stop/start and parent relative uplink.
   Verify parent/sibling unrelated traffic unchanged. Record layer IDs,
