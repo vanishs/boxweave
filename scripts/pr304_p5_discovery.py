@@ -116,51 +116,77 @@ if dns.returncode != 0:
 assert dns.returncode == 0, (dns.stdout, dns.stderr)
 print("P5_3_INFRA_DNS_PASS", flush=True)
 
-# --- Box-to-Box mDNS (UDP 224.0.0.251:5353) must not deliver ----------------
-# Listener on B; sender on A. Delivery would be a multicast Peer bypass.
-listen = guest(
-    B,
-    "sh",
-    "-c",
-    "python3 - <<'PY'\n"
-    "import os, socket\n"
-    "pid='/tmp/pr304-p53-mdns.pid'\n"
-    "if os.path.exists(pid):\n"
-    "  try:\n"
-    "    os.kill(int(open(pid).read().strip()), 0)\n"
-    "    print('ALREADY', flush=True); raise SystemExit(0)\n"
-    "  except Exception:\n"
-    "    pass\n"
-    "child=os.fork()\n"
-    "if child:\n"
-    "  open(pid,'w').write(str(child)); print('STARTED', child, flush=True); raise SystemExit(0)\n"
-    "os.setsid()\n"
-    "s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)\n"
-    "s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
-    "try:\n"
-    "  s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,\n"
-    "    socket.inet_aton('224.0.0.251')+socket.inet_aton('0.0.0.0'))\n"
-    "except OSError:\n"
-    "  pass\n"
-    "s.bind(('', 5353))\n"
-    "s.settimeout(8)\n"
-    "open('/tmp/pr304-p53-mdns.ready','w').write('1')\n"
-    "try:\n"
-    "  data,addr=s.recvfrom(256)\n"
-    "  open('/tmp/pr304-p53-mdns.got','w').write(addr[0]+':'+data.decode('latin1','replace'))\n"
-    "except Exception as e:\n"
-    "  open('/tmp/pr304-p53-mdns.got','w').write('NONE:'+type(e).__name__)\n"
-    "PY",
-    timeout=30,
-)
-assert listen.returncode == 0, (listen.stdout, listen.stderr)
-for _ in range(20):
-    ready = guest(B, "test", "-f", "/tmp/pr304-p53-mdns.ready")
-    if ready.returncode == 0:
-        break
-    time.sleep(0.25)
+def start_udp_listener(name: str, tag: str, port: int, mcast: str | None) -> None:
+    """Background UDP listener inside guest; always writes .got before exit."""
+    join_lines = "pass"
+    if mcast:
+        join_lines = (
+            "try:\n"
+            f"    s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, "
+            f"socket.inet_aton({mcast!r})+socket.inet_aton('0.0.0.0'))\n"
+            "except Exception as e:\n"
+            f"    open('/tmp/pr304-p53-{tag}.join', 'w').write(repr(e))\n"
+        )
+    py = (
+        "import socket\n"
+        "s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)\n"
+        "s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+        f"{join_lines}"
+        f"s.bind(('', {port}))\n"
+        "s.settimeout(6)\n"
+        f"open('/tmp/pr304-p53-{tag}.ready', 'w').write('1')\n"
+        "try:\n"
+        "    data, _ = s.recvfrom(256)\n"
+        f"    open('/tmp/pr304-p53-{tag}.got', 'w').write("
+        "data.decode('latin1', 'replace'))\n"
+        "except Exception as e:\n"
+        f"    open('/tmp/pr304-p53-{tag}.got', 'w').write("
+        "'NONE:' + type(e).__name__)\n"
+    )
+    starter = (
+        f"rm -f /tmp/pr304-p53-{tag}.got /tmp/pr304-p53-{tag}.ready "
+        f"/tmp/pr304-p53-{tag}.log /tmp/pr304-p53-{tag}.pid "
+        f"/tmp/pr304-p53-{tag}-listen.py; "
+        f"cat > /tmp/pr304-p53-{tag}-listen.py <<'EOF'\n"
+        f"{py}"
+        "EOF\n"
+        f"nohup python3 /tmp/pr304-p53-{tag}-listen.py "
+        f">/tmp/pr304-p53-{tag}.log 2>&1 & "
+        f"echo $! > /tmp/pr304-p53-{tag}.pid\n"
+    )
+    started = guest(name, "sh", "-c", starter, timeout=30)
+    assert started.returncode == 0, (started.stdout, started.stderr)
+    for _ in range(40):
+        if guest(name, "test", "-f", f"/tmp/pr304-p53-{tag}.ready").returncode == 0:
+            return
+        time.sleep(0.25)
+    log = guest(name, "cat", f"/tmp/pr304-p53-{tag}.log", timeout=15)
+    raise AssertionError(f"listener {tag} not ready: {log.stdout} {log.stderr}")
 
-send = guest(
+
+def stop_udp_listener(name: str, tag: str) -> None:
+    guest(
+        name,
+        "sh",
+        "-c",
+        f"kill $(cat /tmp/pr304-p53-{tag}.pid) 2>/dev/null || true",
+        timeout=15,
+    )
+
+
+def assert_not_delivered(name: str, tag: str, needle: str) -> None:
+    for _ in range(60):
+        if guest(name, "test", "-f", f"/tmp/pr304-p53-{tag}.got").returncode == 0:
+            break
+        time.sleep(0.25)
+    got = guest(name, "cat", f"/tmp/pr304-p53-{tag}.got", timeout=30)
+    assert got.returncode == 0, (got.stdout, got.stderr)
+    assert needle not in got.stdout, (tag + " delivered", got.stdout)
+
+
+# --- Box-to-Box mDNS (UDP 224.0.0.251:5353) must not deliver ----------------
+start_udp_listener(B, "mdns", 5353, "224.0.0.251")
+guest(
     A,
     "python3",
     "-c",
@@ -169,49 +195,13 @@ send = guest(
     "s.sendto(b'P53MDNS', ('224.0.0.251', 5353)); print('SENT')",
     timeout=30,
 )
-# Sender may succeed locally; receiver must not observe the payload.
 time.sleep(2)
-got = guest(B, "cat", "/tmp/pr304-p53-mdns.got", timeout=30)
-assert got.returncode == 0, (got.stdout, got.stderr)
-assert "P53MDNS" not in got.stdout, ("mDNS Box-to-Box delivered", got.stdout, send.stdout)
+assert_not_delivered(B, "mdns", "P53MDNS")
 print("P5_3_MDNS_BOX_TO_BOX_DENY_PASS", flush=True)
-guest(B, "sh", "-c", "kill $(cat /tmp/pr304-p53-mdns.pid) 2>/dev/null || true", timeout=15)
+stop_udp_listener(B, "mdns")
 
 # --- SSDP-class multicast (239.255.255.250:1900) ----------------------------
-listen2 = guest(
-    B,
-    "sh",
-    "-c",
-    "python3 - <<'PY'\n"
-    "import os, socket\n"
-    "pid='/tmp/pr304-p53-ssdp.pid'\n"
-    "child=os.fork()\n"
-    "if child:\n"
-    "  open(pid,'w').write(str(child)); print('STARTED', flush=True); raise SystemExit(0)\n"
-    "os.setsid()\n"
-    "s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)\n"
-    "s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
-    "try:\n"
-    "  s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,\n"
-    "    socket.inet_aton('239.255.255.250')+socket.inet_aton('0.0.0.0'))\n"
-    "except OSError:\n"
-    "  pass\n"
-    "s.bind(('', 1900))\n"
-    "s.settimeout(8)\n"
-    "open('/tmp/pr304-p53-ssdp.ready','w').write('1')\n"
-    "try:\n"
-    "  data,addr=s.recvfrom(256)\n"
-    "  open('/tmp/pr304-p53-ssdp.got','w').write(data.decode('latin1','replace'))\n"
-    "except Exception as e:\n"
-    "  open('/tmp/pr304-p53-ssdp.got','w').write('NONE:'+type(e).__name__)\n"
-    "PY",
-    timeout=30,
-)
-assert listen2.returncode == 0, (listen2.stdout, listen2.stderr)
-for _ in range(20):
-    if guest(B, "test", "-f", "/tmp/pr304-p53-ssdp.ready").returncode == 0:
-        break
-    time.sleep(0.25)
+start_udp_listener(B, "ssdp", 1900, "239.255.255.250")
 guest(
     A,
     "python3",
@@ -222,42 +212,13 @@ guest(
     timeout=30,
 )
 time.sleep(2)
-got2 = guest(B, "cat", "/tmp/pr304-p53-ssdp.got", timeout=30)
-assert got2.returncode == 0 and "P53SSDP" not in got2.stdout, got2.stdout
+assert_not_delivered(B, "ssdp", "P53SSDP")
 print("P5_3_SSDP_BOX_TO_BOX_DENY_PASS", flush=True)
-guest(B, "sh", "-c", "kill $(cat /tmp/pr304-p53-ssdp.pid) 2>/dev/null || true", timeout=15)
+stop_udp_listener(B, "ssdp")
 
 # --- Directed broadcast to owner /24 ----------------------------------------
 bcast = ".".join(a4.split(".")[:3]) + ".255"
-# ICMP broadcast often ignored; use UDP probe to B's port via broadcast addr.
-guest(
-    B,
-    "sh",
-    "-c",
-    "python3 - <<'PY'\n"
-    "import os, socket\n"
-    "pid='/tmp/pr304-p53-bcast.pid'\n"
-    "child=os.fork()\n"
-    "if child:\n"
-    "  open(pid,'w').write(str(child)); print('STARTED', flush=True); raise SystemExit(0)\n"
-    "os.setsid()\n"
-    "s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n"
-    "s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
-    "s.bind(('', 19553))\n"
-    "s.settimeout(8)\n"
-    "open('/tmp/pr304-p53-bcast.ready','w').write('1')\n"
-    "try:\n"
-    "  data,_=s.recvfrom(64)\n"
-    "  open('/tmp/pr304-p53-bcast.got','w').write(data.decode())\n"
-    "except Exception as e:\n"
-    "  open('/tmp/pr304-p53-bcast.got','w').write('NONE:'+type(e).__name__)\n"
-    "PY",
-    timeout=30,
-)
-for _ in range(20):
-    if guest(B, "test", "-f", "/tmp/pr304-p53-bcast.ready").returncode == 0:
-        break
-    time.sleep(0.25)
+start_udp_listener(B, "bcast", 19553, None)
 guest(
     A,
     "python3",
@@ -268,10 +229,9 @@ guest(
     timeout=30,
 )
 time.sleep(2)
-got3 = guest(B, "cat", "/tmp/pr304-p53-bcast.got", timeout=30)
-assert got3.returncode == 0 and "P53BCAST" not in got3.stdout, got3.stdout
+assert_not_delivered(B, "bcast", "P53BCAST")
 print("P5_3_BROADCAST_BOX_TO_BOX_DENY_PASS", flush=True)
-guest(B, "sh", "-c", "kill $(cat /tmp/pr304-p53-bcast.pid) 2>/dev/null || true", timeout=15)
+stop_udp_listener(B, "bcast")
 
 # Unrelated Box (wan-on) still cannot reach peer-b even if multicast failed open.
 assert guest(ON, "ping", "-c", "2", "-W", "3", b4).returncode != 0
