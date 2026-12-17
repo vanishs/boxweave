@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -95,6 +96,66 @@ func NativePeerScopedACLFromPolicySnapshot(
 		return zero, err
 	}
 	return nativeScopedACLWithDeniedPeers(target, bridge, scopedActive, scopedRevoked)
+}
+
+// nativePeerScopedACLForLifecycle compiles the subject-scoped owned ACL under
+// the versioned lifecycle admission. Absent topology policy keeps legacy
+// byte-compatible output. Present policy requires a verified live guard.
+func nativePeerScopedACLForLifecycle(ctx context.Context,
+	target NativePrepareTarget, bridge *api.Network,
+	active, revoked []state.PeerGrantBinding, subject NativePeerACLSubject,
+	internetRequested bool,
+) (api.NetworkACLsPost, error) {
+	var zero api.NetworkACLsPost
+	// Reuse the pure snapshot validation/filter before identity selection.
+	legacy, err := NativePeerScopedACLFromPolicySnapshot(target, bridge, active, revoked, subject)
+	if err != nil {
+		return zero, err
+	}
+	identity, policy, inventory, err := nativeLANLifecycleReady(ctx)
+	if err != nil {
+		return zero, err
+	}
+	if identity == nativeEgressPolicyLegacyBlockedRangesV1 {
+		return legacy, nil
+	}
+	allActive, err := nativePeerBindingsFromSnapshot(active)
+	if err != nil {
+		return zero, err
+	}
+	allRevoked, err := nativePeerBindingsFromSnapshot(revoked)
+	if err != nil {
+		return zero, err
+	}
+	v4, e4 := netip.ParseAddr(subject.IPv4)
+	v6, e6 := netip.ParseAddr(subject.IPv6)
+	if e4 != nil || e6 != nil || !v4.Is4() || !v6.Is6() || v6.Is4In6() {
+		return zero, errors.New("scoped peer owner has untrusted native address")
+	}
+	var scopedActive, scopedRevoked []nativePeerBinding
+	collect := func(input []nativePeerBinding, dest *[]nativePeerBinding) error {
+		for _, pair := range input {
+			if pair.SourceUUID != subject.UUID && pair.TargetUUID != subject.UUID {
+				continue
+			}
+			if (pair.SourceUUID == subject.UUID &&
+				(pair.SourceIPv4 != v4 || pair.SourceIPv6 != v6)) ||
+				(pair.TargetUUID == subject.UUID &&
+					(pair.TargetIPv4 != v4 || pair.TargetIPv6 != v6)) {
+				return errors.New("scoped peer owner identity/address drift")
+			}
+			*dest = append(*dest, pair)
+		}
+		return nil
+	}
+	if err := collect(allActive, &scopedActive); err != nil {
+		return zero, err
+	}
+	if err := collect(allRevoked, &scopedRevoked); err != nil {
+		return zero, err
+	}
+	acl, _, err := nativeLANLifecycleCompileOwnedACL(identity, target, bridge, scopedActive, scopedRevoked, policy, inventory, internetRequested)
+	return acl, err
 }
 
 // Scoped ACLs are an additional native barrier; the separately verified

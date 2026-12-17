@@ -40,13 +40,14 @@ func nativePeerFreshPathsAbsentExceptJournal(lstat func(string) (fs.FileInfo, er
 		hostlayout.V1ScopedDir, hostlayout.V1BackupDir, hostlayout.V1ForwardFence,
 		hostlayout.V1ForwardCandidate, hostlayout.V1DowngradeSource, hostlayout.V1DowngradeHandoff,
 		hostlayout.V1NativePrereq, hostlayout.V1NativeScriptlet, hostlayout.V1NativePeerGuard,
+		hostlayout.V1NativeLANRouteGuard,
 		hostlayout.V1NativePeerConntrackDir, hostlayout.V1NativePeerConntrackJournal,
 		hostlayout.V1NativePeerConntrackLock, hostlayout.V1ScopedRetirement,
 		hostlayout.V1ScopedDrain, hostlayout.V1OfflineRetirement, hostlayout.V1PurgeFence,
 		"/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service",
 		"/etc/systemd/system/boxweave.service.d", nativePrepareJournalPath,
 		nativePeerRootUnitPath, nativeRetirementUnitPath, nativeRetirementSocketPath,
-		nativePeerGuardRootJournalDir, nativePeerFreshJournalDir,
+		nativePeerGuardRootJournalDir, nativeLANRouteGuardRootJournalDir, nativePeerFreshJournalDir,
 		scopedGuardUnitPath, scopedLifecycleUnitPath, scopedIncusDropIn, scopedLifecycleSocket, scopedRetirementFence, retirementPurgeFence, ScopedDrainFence, nativePeerRootSocketPath, nativePeerConntrackJournalPath, nativePeerConntrackOperationsDir, nativePeerConntrackLockPath,
 	} {
 		if ownJournal && path == nativePeerFreshJournalDir {

@@ -30,7 +30,7 @@ func TestFixedLayoutRoots(t *testing.T) {
 		}
 	}
 	for _, p := range []string{V2NativeMigration, V2NativePrereq, V2NativeScriptlet,
-		V2NativeScriptletLock, V2NativePeerGuard, V2NativePeerConntrackDir,
+		V2NativeScriptletLock, V2NativePeerGuard, V2NativeLANRouteGuard, V2NativePeerConntrackDir,
 		V2NativePeerConntrackJournal, V2NativePeerConntrackLock, V2ScopedDrain,
 		V2DrainCancellations, V2ScopedRetirement, V2OfflineRetirement, V2PurgeFence,
 		V2UninstallAudit} {

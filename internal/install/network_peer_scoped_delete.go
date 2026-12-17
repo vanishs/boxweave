@@ -101,7 +101,9 @@ func nativeScopedDeleteReview(ctx context.Context, c incus.InstanceServer, db *s
 	if err != nil {
 		return zero, err
 	}
-	want, err := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: p.Binding.ACL}, nw, policy.Active, policy.Revoked, NativePeerACLSubject{UUID: p.Box.UUID, IPv4: p.Binding.IPv4, IPv6: p.Binding.IPv6})
+	want, err := nativePeerScopedACLForLifecycle(ctx,
+		NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: p.Binding.ACL}, nw,
+		policy.Active, policy.Revoked, NativePeerACLSubject{UUID: p.Box.UUID, IPv4: p.Binding.IPv4, IPv6: p.Binding.IPv6}, false)
 	if err != nil {
 		return zero, err
 	}

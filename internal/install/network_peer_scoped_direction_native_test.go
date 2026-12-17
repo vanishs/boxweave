@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strconv"
@@ -127,6 +128,9 @@ func n3NewEndpoint(t *testing.T, ctx context.Context, i int, m NativePeerGuardMe
 	}
 	pid := strconv.Itoa(cmd.Process.Pid)
 	v, p := fmt.Sprintf("n3v%d", i), fmt.Sprintf("n3p%d", i)
+	if os.Getenv("BOXWEAVE_PR304_COMBINED_GUARD") == "1" {
+		v = fmt.Sprintf("vethn3%d", i)
+	}
 	n3Cmd(t, ctx, "/usr/sbin/ip", "link", "add", v, "type", "veth", "peer", "name", p)
 	n3Cmd(t, ctx, "/usr/sbin/ip", "link", "set", v, "master", bridge)
 	n3Cmd(t, ctx, "/usr/sbin/ip", "link", "set", v, "up")
@@ -144,6 +148,44 @@ func n3NewEndpoint(t *testing.T, ctx context.Context, i int, m NativePeerGuardMe
 	}
 	return e
 }
+
+// Reuse the real directional bridge guard fixture and add the marked inet
+// guard in the same isolated kernel namespace. The native workload half
+// here is a controlled synthetic inventory, not installed Incus proof.
+func pr304CombinedLANGuard(t *testing.T, ctx context.Context, members []NativePeerGuardMember, bridge string) nativeLANRouteGuardPlan {
+	t.Helper()
+	n3Cmd(t, ctx, "/usr/sbin/ip", "link", "set", "lo", "up")
+	n3Cmd(t, ctx, "/usr/sbin/ip", "link", "set", bridge, "group", "31415")
+	n3Cmd(t, ctx, "/usr/sbin/ip", "addr", "add", "10.55.8.1/24", "dev", bridge)
+	n3Cmd(t, ctx, "/usr/sbin/ip", "-6", "addr", "add", "fd55:8::1/64", "dev", bridge, "nodad")
+	own := []netip.Prefix{netip.MustParsePrefix("10.55.8.0/24"), netip.MustParsePrefix("fd55:8::/64")}
+	target := pr178GuardTarget()
+	w := nativeLANWorkloadInventory{
+		Own: own,
+		Networks: []nativeLANBridge{{Project: "default", Name: bridge, Prefixes: own,
+			Gateways: []netip.Prefix{netip.MustParsePrefix("10.55.8.1/24"), netip.MustParsePrefix("fd55:8::1/64")}}},
+	}
+	for i, m := range members {
+		w.NICs = append(w.NICs, nativeLANNIC{Project: target.Project, Instance: fmt.Sprintf("n3-%d", i), UUID: m.UUID, Device: "eth0", NetworkProject: "default", Network: bridge, HostPort: fmt.Sprintf("vethn3%d", i), Active: true,
+			Addresses: []netip.Addr{netip.MustParseAddr(m.IPv4), netip.MustParseAddr(m.IPv6)}})
+	}
+	h, err := nativeLANHostSnapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := nativeLANRouteGuardCompile(target, w, h, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = nativePeerGuardFixedNftBatch(ctx, plan.Ruleset); err != nil {
+		t.Fatal(err)
+	}
+	if err = nativeLANRouteGuardKernelReadback(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
 func TestPR178N3NativeDirectionGuard(t *testing.T) {
 	if os.Getenv("BOXWEAVE_PR178_DIRECTION_NETNS") != "isolated-v1" {
 		t.Skip("explicit disposable network namespace fixture only")
@@ -178,6 +220,10 @@ func TestPR178N3NativeDirectionGuard(t *testing.T) {
 	ep := make([]*n3Endpoint, 4)
 	for i := range m {
 		ep[i] = n3NewEndpoint(t, ctx, i, m[i], bridge)
+	}
+	var lan nativeLANRouteGuardPlan
+	if os.Getenv("BOXWEAVE_PR304_COMBINED_GUARD") == "1" {
+		lan = pr304CombinedLANGuard(t, ctx, m, bridge)
 	}
 	if err := nativePeerGuardFixedNftBatch(ctx, before.Install); err != nil {
 		t.Fatal(err)
@@ -250,6 +296,12 @@ func TestPR178N3NativeDirectionGuard(t *testing.T) {
 	}
 	if err := NativePeerGuardKernelReadback(ctx, after); err != nil {
 		t.Fatal(err)
+	}
+	if lan.Table != "" {
+		if err := nativeLANRouteGuardKernelReadback(ctx, lan); err != nil {
+			t.Fatal(err)
+		}
+		t.Log("PR304_COMBINED_INET_BRIDGE_DIRECTION_REVOKE_PASS")
 	}
 	t.Log("PR178_N3_TRACKED_DIRECTION_REVOKE_PASS: IPv4 IPv6 TCP UDP, reverse and unrelated live flows retained")
 }

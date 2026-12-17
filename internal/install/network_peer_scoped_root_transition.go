@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -12,6 +13,12 @@ import (
 	"github.com/vanishs/boxweave/internal/networklimits"
 	"github.com/vanishs/boxweave/internal/state"
 )
+
+// nativePeerScopedACLCompile is the per-Box ACL compiler used while building
+// a root transition proposal. Pure tests inject the historical snapshot
+// compiler; live apply/execute inject lifecycle admission.
+type nativePeerScopedACLCompile func(target NativePrepareTarget, network *api.Network,
+	active, revoked []state.PeerGrantBinding, subject NativePeerACLSubject) (api.NetworkACLsPost, error)
 
 // NativePeerScopedRootEvidence is a ROOT-COLLECTED read-only inventory,
 // never a request field, native writer argument or MCP JSON input.
@@ -45,9 +52,31 @@ type NativePeerScopedRootTransition struct {
 // SQLite read-only original evidence with a complete independent read-only
 // native Incus inventory and compiles exactly one A->B dual-stack change.
 // Nothing here can update ACLs, nftables, a Box or boot.autostart.
+// Pure/unit callers keep the historical snapshot ACL compiler. Live
+// apply/execute must use nativePeerScopedRootTransitionForLifecycle.
 func NativePeerScopedRootTransitionFromEvidence(proof state.ScopedPeerOriginalProof,
 	network *api.Network, obs NativePeerScopedRootEvidence) (NativePeerScopedRootTransition, error) {
+	return nativePeerScopedRootTransitionWithACL(proof, network, obs, NativePeerScopedACLFromPolicySnapshot)
+}
+
+// nativePeerScopedRootTransitionForLifecycle compiles the same A->B proposal
+// under lifecycle egress admission: absent topology policy keeps historical
+// ACL bytes; present policy requires a verified live LAN route guard.
+func nativePeerScopedRootTransitionForLifecycle(ctx context.Context, proof state.ScopedPeerOriginalProof,
+	network *api.Network, obs NativePeerScopedRootEvidence) (NativePeerScopedRootTransition, error) {
+	compile := func(target NativePrepareTarget, network *api.Network,
+		active, revoked []state.PeerGrantBinding, subject NativePeerACLSubject) (api.NetworkACLsPost, error) {
+		return nativePeerScopedACLForLifecycle(ctx, target, network, active, revoked, subject, false)
+	}
+	return nativePeerScopedRootTransitionWithACL(proof, network, obs, compile)
+}
+
+func nativePeerScopedRootTransitionWithACL(proof state.ScopedPeerOriginalProof,
+	network *api.Network, obs NativePeerScopedRootEvidence, compile nativePeerScopedACLCompile) (NativePeerScopedRootTransition, error) {
 	var zero NativePeerScopedRootTransition
+	if compile == nil {
+		return zero, errors.New("missing scoped peer ACL compiler")
+	}
 	i := proof.Intent
 	if proof.RecoveryOnly || i.Schema != 2 || i.SourceUUID == i.TargetUUID ||
 		i.SourceUUID == "" || i.TargetUUID == "" || proof.OriginalID == "" ||
@@ -141,10 +170,8 @@ func NativePeerScopedRootTransitionFromEvidence(proof state.ScopedPeerOriginalPr
 		out.OriginalBootAutostart[box.UUID] = boot
 		subject := NativePeerACLSubject{UUID: box.UUID, IPv4: box.IPv4, IPv6: box.IPv6}
 		config := NativePrepareTarget{Project: i.Project, Network: i.Bridge, ACL: box.ACL}
-		beforeACL, err1 := NativePeerScopedACLFromPolicySnapshot(config, network,
-			proof.Before, proof.RevokedBefore, subject)
-		afterACL, err2 := NativePeerScopedACLFromPolicySnapshot(config, network,
-			proof.After, proof.RevokedAfter, subject)
+		beforeACL, err1 := compile(config, network, proof.Before, proof.RevokedBefore, subject)
+		afterACL, err2 := compile(config, network, proof.After, proof.RevokedAfter, subject)
 		if err1 != nil || err2 != nil {
 			return zero, errors.New("native per-Box ACL compiler refused global protected snapshot")
 		}
