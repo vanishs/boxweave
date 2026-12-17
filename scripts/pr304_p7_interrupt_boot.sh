@@ -36,14 +36,19 @@ echo P7_2_BOOT_POLICY_UNIT_PASS
 HASH_TARGETS=("$POLICY" "$FENCE" "$GUARD")
 [[ -f $WORK ]] && HASH_TARGETS+=("$WORK")
 BEFORE=$(sha256sum "${HASH_TARGETS[@]}")
-systemctl restart boxweave-scoped-guard.service
-systemctl restart boxweave-scoped-lifecycle.service
+# Keep Incus up first: older boots still dial Incus when durable plans are absent.
+systemctl start incus.socket --job-mode=ignore-dependencies || true
+systemctl start incus.service --job-mode=ignore-dependencies || systemctl start incus.service
 systemctl restart boxweave.service
-for i in $(seq 1 60); do
+systemctl restart boxweave-scoped-lifecycle.service
+systemctl restart boxweave-scoped-guard.service --job-mode=ignore-dependencies || \
+  systemctl restart boxweave-scoped-guard.service
+for i in $(seq 1 90); do
   systemctl is-active --quiet boxweave.service &&
     systemctl is-active --quiet boxweave-scoped-guard.service &&
     systemctl is-active --quiet boxweave-scoped-lifecycle.service &&
-    systemctl is-active --quiet incus.service && break
+    systemctl is-active --quiet incus.service &&
+    nft list table inet "$TABLE" >/dev/null 2>&1 && break
   sleep 1
 done
 systemctl is-active --quiet boxweave.service
