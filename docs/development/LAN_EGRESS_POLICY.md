@@ -209,14 +209,18 @@ MCP, fresh install, boot or ACL relaxation.
 
 `network_lan_boot_policy.go` and `network_lan_boot_reconstruct.go` persist a
 topology installed-policy record that pins reviewed uplinks by exact
-name/index/group/address, plus durable fence/guard plan files for boot.
-`NativeScopedGuardBoot` calls `scopedLANGuardBootAfterPeer` after Peer guard
-restore: absent policy keeps legacy behavior; present policy fence-first
-restores from the durable plans (no Incus dial — Incus `Requires` this unit,
-so socket activation would deadlock). When plans are missing and Incus is
-already ACTIVE, boot may live-reconstruct once to seal plans. Drift, foreign
-`bw_lan_*` tables, or missing/untrusted plans refuse boot (fail closed). The
-existing `boxweave-scoped-guard.service` oneshot remains the systemd
+name/index/group/address, plus durable fence/guard plans and workload
+inventory for boot. `NativeScopedGuardBoot` calls `scopedLANGuardBootAfterPeer`
+after Peer guard restore: absent policy keeps legacy behavior; present policy
+re-applies exclusive interface groups, then fence-first restores without
+dialing Incus (Incus `Requires` this unit — socket activation would deadlock).
+When link ifindexes renumber across nested stop/start, boot recompiles from
+the durable workload + live host (name/group/address pins; index drift
+allowed), refreshes plan digests, and clears a stale same-name table if
+needed. When plans are missing and Incus is already ACTIVE, boot may
+live-reconstruct once to seal plans. Drift of name/group/address, foreign
+`bw_lan_*` tables, or missing/untrusted artifacts refuse boot (fail closed).
+The existing `boxweave-scoped-guard.service` oneshot remains the systemd
 prerequisite; no separate LAN unit is introduced.
 
 `nativeLANTopologyActivate` is the root-only fresh-install writer: journaled

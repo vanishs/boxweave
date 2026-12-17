@@ -270,6 +270,8 @@ incus exec "$NAME" --project "$PROJECT" -- test -f \
   /var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-fence-plan-v1.json
 incus exec "$NAME" --project "$PROJECT" -- test -f \
   /var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-guard-plan-v1.json
+incus exec "$NAME" --project "$PROJECT" -- test -f \
+  /var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-workload-v1.json
 echo P6_2_L2_POST_RESTART_CONTROLLER_PASS
 
 # L1 policy unchanged after L2 work + host stop/start.

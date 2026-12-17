@@ -19,27 +19,30 @@ incus list "$NAME" --project "$PROJECT" -c n,s >/dev/null
 state=$(incus list "$NAME" --project "$PROJECT" --format csv -c s)
 [[ $state == RUNNING ]]
 
-# Deliver updated controller into L2.
-incus file push --uid 0 --gid 0 --mode 0755 "$CANDIDATE" \
-  "$NAME/usr/local/bin/boxweave" --project "$PROJECT"
-incus exec "$NAME" --project "$PROJECT" -- \
-  bash -lc "test \$(sha256sum /usr/local/bin/boxweave | awk '{print \$1}') = '$SHA'"
-echo P6_2_L2_BINARY_DELIVER_PASS
-
-# Break Requires deadlock: soften to Wants, start Incus, seal plans via guard.
+# Free a busy binary, then deliver via temp path + mv.
 incus exec "$NAME" --project "$PROJECT" -- bash -lc '
 set -euo pipefail
-systemctl kill -s SIGKILL boxweave-scoped-guard.service 2>/dev/null || true
+systemctl kill -s SIGKILL boxweave-scoped-guard.service boxweave.service 2>/dev/null || true
+systemctl stop boxweave.service boxweave-scoped-guard.service 2>/dev/null || true
+pkill -9 -x boxweave 2>/dev/null || true
+sleep 1
+'
+incus file push --uid 0 --gid 0 --mode 0755 "$CANDIDATE" \
+  "$NAME/usr/local/bin/boxweave.new" --project "$PROJECT"
+incus exec "$NAME" --project "$PROJECT" -- \
+  bash -lc "mv -f /usr/local/bin/boxweave.new /usr/local/bin/boxweave; test \$(sha256sum /usr/local/bin/boxweave | awk '{print \$1}') = '$SHA'"
+echo P6_2_L2_BINARY_DELIVER_PASS
+
+# Break Requires deadlock: park the Requires drop-in, start Incus, seal plans.
+incus exec "$NAME" --project "$PROJECT" -- bash -lc '
+set -euo pipefail
 systemctl reset-failed boxweave-scoped-guard.service incus.service boxweave.service 2>/dev/null || true
-install -d -m 0755 /etc/systemd/system/incus.service.d
-cat >/etc/systemd/system/incus.service.d/60-p62-boot-recover.conf <<EOF
-[Unit]
-# Temporary: allow Incus to start so guard can seal durable LAN plans.
-Wants=
-Requires=
-EOF
+DROP=/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf
+test -f "$DROP"
+mv -f "$DROP" /root/50-boxweave-scoped-guard.conf.p62park
 systemctl daemon-reload
-systemctl start incus.service
+# Ignore leftover dependency edges from the parked unit while sealing.
+systemctl start --job-mode=ignore-dependencies incus.service
 for _ in $(seq 1 60); do
   if systemctl is-active --quiet incus.service; then
     break
@@ -62,6 +65,7 @@ for _ in $(seq 1 60); do
 done
 systemctl is-active --quiet boxweave.service
 # Restore Requires drop-in for real cold-boot proof.
+mv -f /root/50-boxweave-scoped-guard.conf.p62park "$DROP"
 rm -f /etc/systemd/system/incus.service.d/60-p62-boot-recover.conf
 systemctl daemon-reload
 '
