@@ -212,12 +212,19 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             log_rows_after=len(rows),
         )
         grant_rows = [r for r in rows[before_rows:] if r.get("original_id") == grant["operation_id"]]
-        if len(grant_rows) != 1:
+        # One Peer original may run multiple planning phases (apply + execute);
+        # each successful B build must still be exactly 1/2/2/1.
+        if len(grant_rows) < 1:
             raise AssertionError(
                 f"grant observe rows for {grant['operation_id']}: got {len(grant_rows)} rows={rows[before_rows:]}"
             )
-        assert_b_delta(grant_rows[0].get("delta") or {}, label="grant")
-        evidence["observe_rows"].append({"phase": "grant", "row": grant_rows[0]})
+        for i, row in enumerate(grant_rows):
+            assert_b_delta(row.get("delta") or {}, label=f"grant[{i}]")
+            if row.get("match_b") is not True:
+                raise AssertionError(f"grant[{i}] match_b want True got {row.get('match_b')}")
+        evidence["observe_rows"].append(
+            {"phase": "grant", "count": len(grant_rows), "rows": grant_rows}
+        )
 
         before_revoke = len(read_log_rows())
         revoke = peer_transition("revoke-ab", boxes["a"], boxes["b"], allow=False)
@@ -226,13 +233,24 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         revoke_rows = [
             r for r in rows[before_revoke:] if r.get("original_id") == revoke["operation_id"]
         ]
-        if len(revoke_rows) != 1:
+        if len(revoke_rows) < 1:
             raise AssertionError(
                 f"revoke observe rows for {revoke['operation_id']}: got {len(revoke_rows)}"
             )
-        assert_b_delta(revoke_rows[0].get("delta") or {}, label="revoke")
-        evidence["observe_rows"].append({"phase": "revoke", "row": revoke_rows[0]})
-        phase("grant_revoke_observe_ok", n=n, predicted=predicted_b())
+        for i, row in enumerate(revoke_rows):
+            assert_b_delta(row.get("delta") or {}, label=f"revoke[{i}]")
+            if row.get("match_b") is not True:
+                raise AssertionError(f"revoke[{i}] match_b want True got {row.get('match_b')}")
+        evidence["observe_rows"].append(
+            {"phase": "revoke", "count": len(revoke_rows), "rows": revoke_rows}
+        )
+        phase(
+            "grant_revoke_observe_ok",
+            n=n,
+            predicted=predicted_b(),
+            grant_phases=len(grant_rows),
+            revoke_phases=len(revoke_rows),
+        )
     except Exception as exc:  # noqa: BLE001
         evidence["fatal_error"] = str(exc)
         phase("fatal", error=str(exc))
