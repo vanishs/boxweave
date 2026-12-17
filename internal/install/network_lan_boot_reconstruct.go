@@ -215,15 +215,91 @@ func nativeLANRouteGuardTableLive(ctx context.Context, table string) (bool, erro
 	if os.Geteuid() != 0 || !nativeLANRouteGuardTable.MatchString(table) {
 		return false, errors.New("untrusted LAN route guard table observation")
 	}
+	raw, err := nativeLANRouteGuardListTablesJSON(ctx)
+	if err != nil {
+		return false, err
+	}
+	return nativeLANRouteGuardTablePresent(raw, table)
+}
+
+// nativeLANRouteGuardListTablesJSON returns a full nft -j -a list tables
+// inventory. Failed inventory is not proof of absence.
+func nativeLANRouteGuardListTablesJSON(ctx context.Context) ([]byte, error) {
+	if os.Geteuid() != 0 {
+		return nil, errors.New("native nft table inventory requires local root")
+	}
 	cmd := exec.CommandContext(ctx, "/usr/sbin/nft", "-j", "-a", "list", "tables")
 	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 	var data bytes.Buffer
 	cmd.Stdout = &nativePeerGuardLimitWriter{dst: &data, max: 1 << 20}
 	cmd.Stderr = io.Discard
 	if err := cmd.Run(); err != nil {
-		return false, errors.New("native nft table inventory unavailable")
+		return nil, errors.New("native nft table inventory unavailable")
 	}
-	return nativeLANRouteGuardTablePresent(data.Bytes(), table)
+	return data.Bytes(), nil
+}
+
+// nativeLANRouteGuardAnyLANTableLive reports whether any inet bw_lan_* table
+// exists. Used to refuse forward migrate after an interrupted prior apply
+// that left a guard table without durable installed policy.
+func nativeLANRouteGuardAnyLANTableLive(ctx context.Context) (bool, error) {
+	raw, err := nativeLANRouteGuardListTablesJSON(ctx)
+	if err != nil {
+		return false, err
+	}
+	return nativeLANRouteGuardAnyLANTablePresent(raw)
+}
+
+// nativeLANRouteGuardAnyLANTablePresent parses a full table inventory and
+// returns whether any inet bw_lan_* name is present. Inventory failure is
+// never treated as absence.
+func nativeLANRouteGuardAnyLANTablePresent(raw []byte) (bool, error) {
+	if len(raw) == 0 || len(raw) > 1<<20 {
+		return false, errors.New("missing or unsafe LAN nft table inventory")
+	}
+	var root map[string][]map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &root); err != nil || len(root) != 1 || len(root["nftables"]) == 0 || len(root["nftables"]) > 4096 {
+		return false, errors.New("invalid nft table inventory")
+	}
+	found, meta := false, false
+	seen := map[string]bool{}
+	for _, entry := range root["nftables"] {
+		if len(entry) != 1 {
+			return false, errors.New("ambiguous nft inventory object")
+		}
+		for key, value := range entry {
+			var obj map[string]any
+			if json.Unmarshal(value, &obj) != nil {
+				return false, errors.New("invalid nft inventory object")
+			}
+			if key == "metainfo" {
+				if meta || len(seen) > 0 || len(obj) != 3 || obj["json_schema_version"] != float64(1) {
+					return false, errors.New("untrusted nft inventory schema")
+				}
+				meta = true
+				continue
+			}
+			if key != "table" || !meta || len(obj) != 3 {
+				return false, errors.New("unexpected nft inventory object")
+			}
+			family, ok := obj["family"].(string)
+			name, ok2 := obj["name"].(string)
+			if !ok || !ok2 || family == "" || name == "" || nativePeerGuardValidHandle(obj["handle"], map[float64]bool{}) != nil || seen[family+"/"+name] {
+				return false, errors.New("untrusted or duplicate nft table")
+			}
+			seen[family+"/"+name] = true
+			if strings.HasPrefix(name, "bw_lan_") {
+				if family != "inet" || !nativeLANRouteGuardTable.MatchString(name) {
+					return false, errors.New("foreign or malformed LAN route guard table")
+				}
+				found = true
+			}
+		}
+	}
+	if !meta {
+		return false, errors.New("missing nft inventory metadata")
+	}
+	return found, nil
 }
 
 func nativeLANRouteGuardObserveLive(ctx context.Context, table string, fence, guard nativeLANRouteGuardPlan) (nativeLANRouteGuardPresence, string, error) {
