@@ -241,12 +241,19 @@ Extend existing fixture where practical; use actual installed binaries,
 authenticated MCP to create/manage owned Boxes, independent packet probes
 and positive controls (not mere generated ACL strings).
 
-- [ ] **P3.1 — Basic dual-stack connectivity.** Fresh nested install;
+- [x] **P3.1 — Basic dual-stack connectivity.** Fresh nested install;
   reachable ordinary private/CGNAT/ULA LAN and WAN on reviewed boundaries
   and HTTPS GDS-like fixture; internet=false denies ordinary egress;
   unsolicited ingress and sensitive host services/metadata refused.
   Capture TCP/UDP/ICMP as applicable, route and guard counters; prove
   destination actually responds independently before claiming a drop.
+  Evidence (lab `13c52529-9a36-4ea6-8898-5f1e39628df0`, script
+  `scripts/pr304_p3_basic_connectivity.py` on #307 `50a2f14b`): L0 exec
+  `fe8baf85be65deaee88b2930bb25b7bb` EXIT_ZERO —
+  `P3_1_BASIC_CONNECTIVITY_PASS`; uplink LAN IPv4/IPv6 allow, host/bridge
+  deny, WAN allow/deny, internet=false LAN deny, metadata deny, guard
+  `bw_lan_06fe7546881abc2d`. Bridge gateway is a host reject (not a
+  positive LAN control).
 - [ ] **P3.2 — Workload isolation and Peer.** Actual same-Project and
   foreign Project private and globally addressed workloads, default
   denial, exact owned directional grant/revoke, reverse/unrelated
