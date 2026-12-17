@@ -204,6 +204,15 @@ original replay are refused. Independent readback continues to use
 `nativeLANRouteGuardKernelReadback`. The writer is not connected to
 MCP, fresh install, boot or ACL relaxation.
 
+### P2.3 boot policy progress (incomplete)
+
+`network_lan_boot_policy.go` persists a topology installed-policy record and
+provides a fence-first boot restore helper. `NativeScopedGuardBoot` calls
+`scopedLANGuardBootAfterPeer` after Peer guard restore: absent policy keeps
+legacy behavior; a present policy fails closed until live inventory/review
+reconstruction can rebuild exact fence/guard plans. Fresh install does not
+yet store or activate topology policy.
+
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles
 the actual guard against observed Linux namespace links/routes plus

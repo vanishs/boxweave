@@ -174,6 +174,13 @@ proofs first. Preserve old policy as a versioned verifier.
   tampered tables, configuration drift, failure ordering and uninstall
   ownership. PASS: real fresh lab install, guard independently verified
   before start/ACL relaxation; failure remains fenced.
+  Progress: durable `installed-policy-v1.json` store/load, fence-first
+  boot restore helper, and `NativeScopedGuardBoot` hook that keeps legacy
+  behavior when absent and fails closed if a topology policy is present
+  without live reconstruction (`network_lan_boot_policy.go`). Remaining:
+  live inventory/review reconstruction at boot, fresh-install writer that
+  stores the policy only after verified fence/guard, nested-lab fresh
+  install acceptance. No ACL relaxation.
 - [ ] **P2.4 — Create and lifecycle.** Integrate policy with UUID-derived
   ACL, stopped quarantine, NIC/lease/anti-spoof and lifecycle admission
   for create/start/stop/restart/delete and applicable clone/import/
