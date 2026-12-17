@@ -11,7 +11,14 @@ SHA=$4
 [[ $(id -u) == 0 ]]
 [[ $(sha256sum "$CANDIDATE" | awk '{print $1}') == "$SHA" ]]
 command -v incus >/dev/null
+for _ in $(seq 1 60); do
+  if systemctl is-active --quiet incus.service; then
+    break
+  fi
+  sleep 1
+done
 systemctl is-active --quiet incus.service
+incus admin waitready --timeout=60
 [[ ! -e /var/lib/boxweave/state/ledger.sqlite ]]
 
 export DEBIAN_FRONTEND=noninteractive

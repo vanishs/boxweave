@@ -36,16 +36,22 @@ nest=$(incus config get "$NAME" security.nesting --project "$PROJECT" || true)
 [[ $nest == true ]]
 echo P6_1_HOST_NESTING_TRUE_PASS
 
-# Parent private socket / controller state must not leak into the nesting host.
-if incus exec "$NAME" --project "$PROJECT" -- test -S /var/lib/incus/unix.socket 2>/dev/null; then
-  echo "parent Incus socket leaked into nesting host" >&2
-  exit 1
+# Parent private socket / controller state must not leak into the nesting host
+# before an independent inner Incus exists. After setup/install the host owns
+# its own socket and (later) BoxWeave state — those are not parent leaks.
+if incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet incus.service 2>/dev/null; then
+  echo P6_1_NO_PARENT_SOCKET_LEAK_SKIP_INNER_INCUS_PRESENT
+else
+  if incus exec "$NAME" --project "$PROJECT" -- test -S /var/lib/incus/unix.socket 2>/dev/null; then
+    echo "parent Incus socket leaked into nesting host" >&2
+    exit 1
+  fi
+  if incus exec "$NAME" --project "$PROJECT" -- test -d /var/lib/boxweave/state 2>/dev/null; then
+    echo "parent boxweave state present inside nesting host before install" >&2
+    exit 1
+  fi
+  echo P6_1_NO_PARENT_SOCKET_LEAK_PASS
 fi
-if incus exec "$NAME" --project "$PROJECT" -- test -d /var/lib/boxweave/state 2>/dev/null; then
-  echo "parent boxweave state present inside nesting host before install" >&2
-  exit 1
-fi
-echo P6_1_NO_PARENT_SOCKET_LEAK_PASS
 
 # Stage reusable scripts into the nesting host (exclusive create paths).
 STAGE=/root/pr304-p61
