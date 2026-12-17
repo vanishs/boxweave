@@ -4,9 +4,14 @@
 Requires root, activated topology-lan-v1, private token, mcp_testkit on
 PYTHONPATH, and install.test for Ready probes.
 
-Usage: pr304_ka_disproof_host_churn.py <token-file> <install.test> [A|C2]
+Usage: pr304_ka_disproof_host_churn.py <token-file> <install.test> [A|C2|SCOPED]
 Writes JSON evidence under /root/pr304-ka-delivery/.
 Leaves disposable Boxes/networks for inspection unless KA_DISPROOF_CLEANUP=1.
+
+Modes:
+  A — historical full Host inventory Ready (lab C2 env off)
+  C2 — lab-only BOXWEAVE_PR304_LAN_C2=1 (experimental #325)
+  SCOPED — product R2-P2 path: no C2 env; expects sealed inventory Ready
 """
 from __future__ import annotations
 
@@ -27,7 +32,7 @@ assert len(sys.argv) in (3, 4)
 token_path = pathlib.Path(sys.argv[1])
 binary = pathlib.Path(sys.argv[2])
 mode = (sys.argv[3] if len(sys.argv) == 4 else "A").upper()
-assert mode in ("A", "C2")
+assert mode in ("A", "C2", "SCOPED")
 assert token_path.is_file() and token_path.stat().st_mode & 0o077 == 0
 assert binary.is_file() and os.access(binary, os.X_OK)
 token = token_path.read_text(encoding="ascii").strip()
@@ -80,6 +85,7 @@ def phase(name: str, **fields):
 def ready_probe() -> dict:
     env = os.environ.copy()
     env["BOXWEAVE_PR304_LAN_READY_PROBE"] = "1"
+    # Product SCOPED and historical A both leave lab C2 unset; only C2 sets it.
     if mode == "C2":
         env["BOXWEAVE_PR304_LAN_C2"] = "1"
     else:
@@ -104,6 +110,10 @@ def ready_probe() -> dict:
     mm = re.search(r"KA_READY_PROBE_MODE=(\S+)", text)
     if mm:
         out["mode_line"] = mm.group(1)
+    # R2-P2: product sealed Ready must report SCOPED, not full A.
+    if mode == "SCOPED" and out["pass"] and out.get("mode_line") != "SCOPED":
+        out["pass"] = False
+        out["error"] = "expected KA_READY_PROBE_MODE=SCOPED got %r" % (out.get("mode_line"),)
     return out
 
 

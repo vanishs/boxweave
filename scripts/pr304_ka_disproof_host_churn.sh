@@ -1,6 +1,6 @@
 #!/bin/sh
-# Ka disproof wrapper: mint token, run host/Incus churn under A or C2 Ready.
-# Usage: pr304_ka_disproof_host_churn.sh --exact-product-lab /path/to/install.test [A|C2]
+# Ka disproof wrapper: mint token, run host/Incus churn under A, C2, or SCOPED Ready.
+# Usage: pr304_ka_disproof_host_churn.sh --exact-product-lab /path/to/install.test [A|C2|SCOPED]
 set -eu
 [ "$#" -ge 2 ] && [ "$#" -le 3 ] || exit 2
 [ "$1" = --exact-product-lab ] || exit 2
@@ -9,8 +9,8 @@ MODE=${3:-A}
 [ -x "$BIN" ]
 [ "$(id -u)" -eq 0 ]
 case "$MODE" in
-A|C2|a|c2) ;;
-*) echo "mode must be A or C2" >&2; exit 2 ;;
+A|C2|SCOPED|a|c2|scoped) ;;
+*) echo "mode must be A, C2, or SCOPED" >&2; exit 2 ;;
 esac
 MODE=$(printf '%s' "$MODE" | tr 'a-z' 'A-Z')
 
