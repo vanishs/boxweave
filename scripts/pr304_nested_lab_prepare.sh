@@ -34,6 +34,15 @@ dpkg --compare-versions "${version#*:}" ge 7.5
 apt-get install -y "incus=$version"
 incus version
 incus admin waitready --timeout=60
+# API readiness can precede systemd active: ExecStartPost runs its own
+# waitready, so is-active may still report "activating" (exit 3).
+for _ in $(seq 1 120); do
+  if systemctl is-active --quiet incus.service; then
+    break
+  fi
+  sleep 1
+done
+systemctl is-active --quiet incus.service
 systemctl is-active incus.service
 incus project list
 incus storage list
