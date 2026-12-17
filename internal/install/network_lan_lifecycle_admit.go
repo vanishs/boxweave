@@ -127,6 +127,15 @@ func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nat
 	if err != nil {
 		return "", nil, nil, err
 	}
+	// R2-P2: when activate/migrate sealed inventory is present, use scoped Ready
+	// (no full Host Foreign equality). Tampered/mismatched seals refuse;
+	// missing seals keep the historical full Ready path until R2-P4 forces seal
+	// on all supported installs (never lazy-recapture here).
+	if _, sealErr := nativeLANInstalledInventoryLoadAt(dir, uid, p.InventoryDigest); sealErr == nil {
+		return nativeLANLifecycleReadyScopedAt(ctx, dir, uid, p)
+	} else if !errors.Is(sealErr, os.ErrNotExist) {
+		return "", nil, nil, sealErr
+	}
 	fence, guard, err := nativeLANReconstructPlans(ctx, p)
 	if err != nil {
 		return "", nil, nil, err

@@ -451,13 +451,15 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   owned-bridge checks instead of full Host inventory equality. Prove
   foreign bridge + Host addr/route churn leave routine ops available
   (no UNKNOWN) from clean baselines. Subject to R2-P3 before product
-  adoption. Status: **PARTIAL** on #327 (combined SCOPED host-churn
-  Create SUCCEEDED) — owner requires split addr-only / route-only /
-  combined from clean baselines with running foreign NIC and full
-  Create/Stop/Start/grant/revoke/Delete+traffic per case; durable
-  activated-state distinction (missing/tampered seal vs unactivated);
-  document/scope retained workload snapshot Own reads. P3 adoption
-  gated on corrected P1/P2.
+  adoption. Status: **PARTIAL** on #327 — durable
+  `installed-inventory-v1.json` sealed at activate/migrate; product
+  Ready uses scoped Own+uplink+guard when seal present (no env flag,
+  no lazy Ready recapture); unit seal/owned-prefix PASS; combined
+  SCOPED host-churn Create SUCCEEDED. Owner requires split addr-only /
+  route-only / combined from clean baselines with running foreign NIC
+  and full Create/Stop/Start/grant/revoke/Delete+traffic per case;
+  durable activated-state distinction; document/scope retained
+  workload Own reads. P3 adoption gated on corrected P1/P2.
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
