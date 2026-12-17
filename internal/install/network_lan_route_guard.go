@@ -16,7 +16,7 @@ import (
 // may install it before exact kernel readback, transaction ordering,
 // interface replacement fencing and real packet acceptance are implemented.
 type nativeLANRouteGuardPlan struct {
-	Table, Ruleset, DigestSHA256 string
+	Table, Ruleset, ExpectedKernelJSON, DigestSHA256 string
 }
 
 var nativeLANNFTIfName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
@@ -138,6 +138,11 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line(" }")
 	line("}")
 	rules := b.String()
-	digest := sha256.Sum256([]byte("boxweave/lan-route-guard/v1/candidate\n" + rules))
-	return nativeLANRouteGuardPlan{Table: name, Ruleset: rules, DigestSHA256: hex.EncodeToString(digest[:])}, nil
+	expected, err := nativeLANExpectedKernel(top, policy, own4, own6, gw4, gw6)
+	if err != nil {
+		return zero, err
+	}
+	plan := nativeLANRouteGuardPlan{Table: name, Ruleset: rules, ExpectedKernelJSON: expected}
+	plan.DigestSHA256 = nativeLANRouteGuardDigest(plan)
+	return plan, nil
 }

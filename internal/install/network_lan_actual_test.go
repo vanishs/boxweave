@@ -72,6 +72,24 @@ func TestNativeLANActualTopology(t *testing.T) {
 		t.Fatal(err)
 	}
 	switch mode {
+	case "guard-readback", "guard-tamper":
+		plan, err := nativeLANRouteGuardCompile(target, w, h, uplinks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = nativeLANRouteGuardKernelReadback(ctx, plan)
+		if mode == "guard-tamper" {
+			if err == nil {
+				t.Fatal("tampered actual kernel policy accepted")
+			}
+			t.Logf("actual kernel tamper refused: %v", err)
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("actual kernel readback matched %s", plan.DigestSHA256)
+		return
 	case "guard-export":
 		plan, err := nativeLANRouteGuardCompile(target, w, h, uplinks)
 		if err != nil {
