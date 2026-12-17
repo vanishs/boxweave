@@ -177,6 +177,22 @@ durable versioned convergence. The candidate has no Root writer,
 independent kernel JSON verifier, persisted uplink review or runtime
 activation. Do not use it to relax the existing ACL yet.
 
+### P2.1 versioned ACL compiler (not activated)
+
+`internal/install/network_lan_policy_identity.go` and
+`network_lan_acl_compiler.go` define explicit policy identities
+`legacy-blocked-ranges-v1` and `topology-lan-v1`. Compilation admits only
+matching evidence: legacy refuses topology inventory/review digests;
+topology requires both and a canonical contract digest. The topology
+path derives reject destinations from `lanpolicy.Compile`, keeps the
+same directional Peer allow/drop shaping, records the internet flag in
+the contract without rewriting per-NIC default egress, and preserves
+catch-all quarantine independently of identity. Historical
+`nativePrepareACL`, `nativeACLPrivateEgressSafe`, blocked-range
+constants and receipt digests remain the legacy verifiers. No
+create/lifecycle/boot caller selects `topology-lan-v1` yet; P2.2 must
+install the independent guard before any relaxation.
+
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles
 the actual guard against observed Linux namespace links/routes plus

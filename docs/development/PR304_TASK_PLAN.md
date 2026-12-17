@@ -126,7 +126,7 @@ Prerequisite P1. Source entry points:
 (all under internal/install). Review exact callers and existing state
 proofs first. Preserve old policy as a versioned verifier.
 
-- [ ] **P2.1 — Versioned contract and ACL compiler.** Define explicit
+- [x] **P2.1 — Versioned contract and ACL compiler.** Define explicit
   old/new policy identity, root-owned bounded uplink review/inventory
   evidence, canonical digest and fail-closed admission. Map current
   native ACL compile/verify paths; derive new egress rules with separate
@@ -146,8 +146,12 @@ proofs first. Preserve old policy as a versioned verifier.
   policy identity from an ACL description. Explicitly preserve native
   gateway/protocol handling and per-NIC default egress semantics; the
   separate P1 route guard denies host and routed workload bypasses.
-  P2.1 audit started; compiler/digest and persisted policy contract not
-  yet implemented. No P2 completion or P3 eligibility claimed.
+  Implemented versioned compiler in `network_lan_policy_identity.go` and
+  `network_lan_acl_compiler.go`: identities `legacy-blocked-ranges-v1` and
+  `topology-lan-v1`, inventory/review digests, quarantine catch-all, internet
+  flag in contract only. Production create/lifecycle callers unchanged.
+  Focused tests `TestPR304P21*` PASS; see PR comment for exact head and
+  lab originals. P2.2 eligible. No production ACL relaxation.
 - [ ] **P2.2 — Root guard writer and fence.** Implement scoped nft
   installation/replacement and independent readback using P1.2, under
   root-only existing transaction/lock model. Record original intent,
