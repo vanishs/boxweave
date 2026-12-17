@@ -355,11 +355,14 @@ recovery tools only in owned disposable labs; preserve durable receipts.
   and restrictive fallback before guest traffic; preserve boot flags.
   Sibling #321 lab PASS (`P7_2_LIVE_RESTART_BOOT_PASS` +
   `P7_2_MISSING_TABLE_BOOT_RESTORE_PASS`; op `a837510d…`).
-- [ ] **P7.3 — Recovery and retirement.** Test reviewed repair/rollback
+- [x] **P7.3 — Recovery and retirement.** Test reviewed repair/rollback
   on supported pair, duplicate recovery and exact retirement/uninstall
   boundaries; preserve unrelated native resources, original history
   and retained user data as contracted. Re-run affected P3 traffic
   controls after recovery. Record retained or safely cleaned lab state.
+  Sibling #323 lab PASS (`P7_3_RECOVERY_RETIRE_PASS`; op `a588817d…`
+  on lab `0dcadb16-…`). Forward PlanLive refuses orphan `bw_lan_*`
+  without installed policy (`partial LAN migrate observed`).
 
 ## P8 — final integration and merge readiness
 
