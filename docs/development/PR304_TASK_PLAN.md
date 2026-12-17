@@ -301,6 +301,8 @@ new protected native state.
   transitions. Test refused transition leaves state unchanged.
   PASS: both directions and actual effects verified; if policy forbids
   a specific state, show exact refusal rather than claim it migrated.
+  In progress on lab `0dcadb16-…`: `TestPR304P43NativeMigrateReverse` +
+  `scripts/pr304_p4_lan_reverse.sh` / `pr304_p4_reverse_acceptance.sh`.
 
 ## P5 — dynamic topology and edge-protocol acceptance
 
