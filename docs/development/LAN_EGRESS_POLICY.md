@@ -132,3 +132,56 @@ changes between observations still require semantic admission and
 independent enforcement. The read-only smoke test uses
 `BOXWEAVE_TEST_LAN_HOST_READ=1` on an explicitly selected owned Linux lab.
 It is not an installed packet or migration acceptance test.
+
+### P1 reconciled boundaries and route guard candidate
+
+The reconciliation candidate binds each managed Linux bridge to its
+exact native gateway/prefix and each active Incus NIC's volatile
+host-side veth to a kernel port on that bridge. Missing or extra
+bridge ports, ambiguous lifecycle, overlapping prefixes, host address
+drift and unverified link kinds are refused. A stopped NIC's stale
+volatile name is not treated as an active port. No non-workload
+interface is automatically an uplink; the root deployment review
+input must independently identify a physical or relative nested
+uplink. The review input is not exposed to MCP and is not persisted yet.
+
+All-table route review classifies each observed path, including inline
+multipath and lookup policy rules, as workload, reviewed uplink,
+protocol-local, non-forwarding or fenced. It does not predict the
+kernel's per-packet routing decision. Unmodeled named nexthop objects,
+encapsulation, unsupported selectors/actions and conflicting gateway
+or workload paths refuse the candidate. VPN/tunnel/VRF and external
+routed-workload semantics still require review before activation.
+
+The pure inet nftables guard compiler produces controller-scoped
+FORWARD and INPUT chains. Both bridge name and index dispatch to
+strict identity checks. Routed owner traffic is denied before the
+reviewed uplink/conntrack direction permits; DNAT and workload/host
+destinations are fenced, and other output paths default drop.
+Unsolicited routed ingress is denied; reply and narrowly typed related
+ICMP are separate from authorization of a new flow. Host INPUT only
+permits candidate DHCP/DNS/ND tuples, not every gateway service.
+This does not alter existing L2 Peer, native anti-spoof or Internet
+switch controls. Positive DNS/DHCP/RA, L2 bridge-netfilter interaction,
+Forward/proxy behavior, discovery, same- and cross-Project packet
+acceptance and runtime compatibility are still required.
+
+A name/index pair alone is not a lifetime identity: whole-interface
+replacement, out-of-band topology changes, boot and transaction races
+still need a separately installed, verified restrictive fence and
+durable versioned convergence. The candidate has no Root writer,
+independent kernel JSON verifier, persisted uplink review or runtime
+activation. Do not use it to relax the existing ACL yet.
+
+The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
+dedicated owned Linux lab only. It runs positive controls, compiles
+the actual guard against observed Linux namespace links/routes plus
+synthetic Incus identities, validates nft syntax and then checks
+IPv4/IPv6 TCP allow/drop outcomes and native counters, including a
+DNAT hairpin. It never configures the outer Host or an existing
+namespace. Build the exact input with
+`go test -c -o /tmp/pr304-lan-guard.test ./internal/install`, then verify
+the binary and script digest in the lab before running
+`python3 scripts/lan_route_guard_namespace.py --dedicated-lab --test-binary /tmp/pr304-lan-guard.test`.
+Synthetic packet evidence is independent of installed Incus,
+BoxWeave lifecycle and upgrade acceptance.

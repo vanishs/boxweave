@@ -22,8 +22,8 @@ func nativeLANInventoryFixture() (NativePrepareTarget, []api.Project, []api.Netw
 		{Name: "lan0", Type: "physical", Managed: false},
 	}
 	instances := []api.Instance{
-		{Name: "owner", Project: "user-1001", InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": "owner-id"}}, ExpandedDevices: api.DevicesMap{"eth0": {"type": "nic", "network": target.Network}}},
-		{Name: "foreign", Project: "other", InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": "foreign-id"}}, ExpandedDevices: api.DevicesMap{"eth0": {"type": "nic", "network": "foreign", "ipv4.address": "11.22.33.7"}}},
+		{Name: "owner", Project: "user-1001", Status: "Stopped", InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": "owner-id"}}, ExpandedDevices: api.DevicesMap{"eth0": {"type": "nic", "network": target.Network}}},
+		{Name: "foreign", Project: "other", Status: "Stopped", InstancePut: api.InstancePut{Config: api.ConfigMap{"volatile.uuid": "foreign-id"}}, ExpandedDevices: api.DevicesMap{"eth0": {"type": "nic", "network": "foreign", "ipv4.address": "11.22.33.7"}}},
 	}
 	return target, projects, networks, instances
 }
@@ -78,6 +78,8 @@ func TestNativeLANWorkloadInventoryRefusesUnknown(t *testing.T) {
 			p[2].Config["features.networks"] = "false"
 			i[1].ExpandedDevices["eth0"]["network"] = "incusbr-1001"
 		}},
+		{"uncertain lifecycle", func(p []api.Project, n []api.Network, i []api.Instance) { i[1].Status = "Starting" }},
+		{"running port missing", func(p []api.Project, n []api.Network, i []api.Instance) { i[1].Status = "Running" }},
 		{"missing expanded devices", func(p []api.Project, n []api.Network, i []api.Instance) { i[1].ExpandedDevices = nil }},
 		{"duplicate instance identity", func(p []api.Project, n []api.Network, i []api.Instance) { i[1].Config["volatile.uuid"] = "owner-id" }},
 	}

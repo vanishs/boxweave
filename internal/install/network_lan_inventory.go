@@ -26,11 +26,14 @@ type nativeLANWorkloadInventory struct {
 type nativeLANBridge struct {
 	Project, Name string
 	Prefixes      []netip.Prefix
+	Gateways      []netip.Prefix
 }
 
 type nativeLANNIC struct {
 	Project, Instance, UUID, Device, NetworkProject, Network string
 	Addresses                                                []netip.Addr
+	HostPort                                                 string
+	Active                                                   bool
 }
 
 // nativeLANWorkloadSnapshot is a read-only candidate root observation. The
@@ -132,6 +135,7 @@ func nativeLANWorkloadFromInventory(target NativePrepareTarget, projects []api.P
 					return zero, fmt.Errorf("unverified managed bridge address %q/%q", nw.Project, nw.Name)
 				}
 				b.Prefixes = append(b.Prefixes, p.Masked())
+				b.Gateways = append(b.Gateways, p)
 			}
 			// Routed prefixes can include workloads outside the directly
 			// connected subnet. The owner bridge must not acquire this
@@ -183,6 +187,18 @@ func nativeLANWorkloadFromInventory(target NativePrepareTarget, projects []api.P
 				return zero, fmt.Errorf("unverified NIC boundary %q/%q/%q", inst.Project, inst.Name, name)
 			}
 			nic := nativeLANNIC{Project: inst.Project, Instance: inst.Name, UUID: uuid, Device: name, NetworkProject: project, Network: b.Name}
+			switch inst.Status {
+			case "Running", "Ready":
+				nic.Active = true
+				nic.HostPort = inst.Config["volatile."+name+".host_name"]
+				if !nativePeerGuardHostVethName.MatchString(nic.HostPort) {
+					return zero, errors.New("unverified active native NIC host port")
+				}
+			case "Stopped":
+				// The old volatile host name is not a live port claim.
+			default:
+				return zero, errors.New("uncertain native NIC lifecycle")
+			}
 			for _, family := range []struct {
 				name string
 				v6   bool
