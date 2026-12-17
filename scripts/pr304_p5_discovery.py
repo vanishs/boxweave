@@ -118,7 +118,7 @@ print("P5_3_INFRA_DNS_PASS", flush=True)
 
 def start_udp_listener(name: str, tag: str, port: int, mcast: str | None) -> None:
     """Background UDP listener inside guest; always writes .got before exit."""
-    join_lines = "pass"
+    join_lines = "pass\n"
     if mcast:
         join_lines = (
             "try:\n"
