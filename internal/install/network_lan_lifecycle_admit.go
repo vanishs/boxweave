@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -121,6 +122,13 @@ func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nat
 	}
 	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
 	if errors.Is(err, os.ErrNotExist) {
+		// Orphan seal without installed policy is damaged activated state, not
+		// a historical unactivated install — refuse (do not admit legacy).
+		if _, sealStatErr := os.Lstat(nativeLANInstalledInventoryPathAt(dir)); sealStatErr == nil {
+			return "", nil, nil, errors.New("LAN topology Ready refused: inventory seal present without installed policy")
+		} else if !errors.Is(sealStatErr, os.ErrNotExist) {
+			return "", nil, nil, fmt.Errorf("LAN topology Ready refused: seal inspect without policy: %w", sealStatErr)
+		}
 		id, e := nativeLANLifecycleAdmit(nil, false)
 		return id, nil, nil, e
 	}

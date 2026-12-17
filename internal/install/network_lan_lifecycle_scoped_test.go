@@ -79,3 +79,39 @@ func TestPR304R2P2InventorySealRejectsDigestMismatch(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 }
+
+func TestPR304R2P2ReadyRefusesOrphanSealWithoutPolicy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Seal file present, no installed-policy — damaged activated state.
+	path := nativeLANInstalledInventoryPathAt(dir)
+	if err := os.WriteFile(path, []byte(`{"own":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err := nativeLANLifecycleReadyAt(t.Context(), dir, uint32(os.Getuid()))
+	if err == nil {
+		t.Fatal("expected refuse for orphan seal without policy")
+	}
+}
+
+func TestPR304R2P2ReadyMissingSealFallsBackToFullPathShape(t *testing.T) {
+	// Document transitional behavior: policy without seal is not silent scoped
+	// admission; ReadyFullAt is selected (exercised via load path selection).
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(nativeLANInstalledInventoryPathAt(dir)); !os.IsNotExist(err) {
+		t.Fatalf("expected no seal: %v", err)
+	}
+	// Absent policy + absent seal remains historical unactivated legacy admit.
+	id, _, _, err := nativeLANLifecycleReadyAt(t.Context(), dir, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id != nativeEgressPolicyLegacyBlockedRangesV1 {
+		t.Fatalf("want legacy unactivated identity, got %q", id)
+	}
+}

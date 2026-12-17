@@ -12,6 +12,12 @@ Modes:
   A — historical full Host inventory Ready (lab C2 env off)
   C2 — lab-only BOXWEAVE_PR304_LAN_C2=1 (experimental #325)
   SCOPED — product R2-P2 path: no C2 env; expects sealed inventory Ready
+
+Scenario (KA_DISPROOF_SCENARIO, default combined):
+  foreign  — foreign bridge + running NIC from clean baseline
+  addr     — Host address-only churn from clean baseline
+  route    — Host route-only churn from clean baseline
+  combined — foreign then addr then route stacked (legacy shape)
 """
 from __future__ import annotations
 
@@ -33,6 +39,8 @@ token_path = pathlib.Path(sys.argv[1])
 binary = pathlib.Path(sys.argv[2])
 mode = (sys.argv[3] if len(sys.argv) == 4 else "A").upper()
 assert mode in ("A", "C2", "SCOPED")
+scenario = os.environ.get("KA_DISPROOF_SCENARIO", "combined").strip().lower()
+assert scenario in ("foreign", "addr", "route", "combined")
 assert token_path.is_file() and token_path.stat().st_mode & 0o077 == 0
 assert binary.is_file() and os.access(binary, os.X_OK)
 token = token_path.read_text(encoding="ascii").strip()
@@ -58,6 +66,7 @@ DUMMY = "pr304kadummy"
 KEY = "pr304-ka-disproof-"
 evidence: dict = {
     "mode": mode,
+    "scenario": scenario,
     "policy": installed.get("identity"),
     "inventory_digest_prefix": str(installed.get("inventory_digest", ""))[:16],
     "phases": [],
@@ -377,16 +386,63 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             raise inject_err
         raise AssertionError("inject-fail did not raise as required")
 
-    traffic = subprocess.Popen(
-        [
-            "bash",
-            "-lc",
-            f"while true; do incus exec {name_a} --project {project} -- "
-            f"ping -c 1 -W 2 {ip_b} >/dev/null 2>&1 || true; sleep 2; done",
-        ]
-    )
+    def clear_foreign() -> None:
+        run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
+        run("incus", "network", "delete", FOREIGN_NET, "--project", "default", timeout=60)
 
-    try:
+    def clear_dummy() -> None:
+        run("ip", "route", "del", "203.0.113.0/24", "dev", DUMMY, timeout=30)
+        run("ip", "addr", "del", "198.51.100.8/32", "dev", DUMMY, timeout=30)
+        run("ip", "link", "del", DUMMY, timeout=30)
+
+    def ensure_clean_host_churn() -> None:
+        """Verified clean baseline before an independent churn case."""
+        clear_foreign()
+        clear_dummy()
+        time.sleep(1)
+        probe = ready_probe()
+        phase("clean_baseline_ready", scenario=scenario, probe=probe)
+        assert probe["pass"], probe
+
+    def lifecycle_under_churn(tag: str) -> None:
+        """Full Create / revoke→grant / Stop→Start / Delete under active churn."""
+        create_c = create_box("c", name_c)
+        phase(
+            tag + "_create",
+            box_id=create_c or None,
+            create_state=ops.get("create-c", {}).get("wait_state"),
+            create_error=ops.get("create-c", {}).get("wait_error"),
+        )
+        assert create_c and ops.get("create-c", {}).get("wait_state") == "SUCCEEDED", ops.get("create-c")
+        rev1 = peer_transition(tag + "-revoke", boxes["a"], boxes["b"], allow=False)
+        phase(tag + "_peer_revoke", peer=rev1, traffic=guest_ping(name_a, ip_b))
+        assert not guest_ping(name_a, ip_b), "revoke must deny guest traffic"
+        grant2 = peer_transition(tag + "-regrant", boxes["a"], boxes["b"], allow=True)
+        phase(tag + "_peer_regrant", peer=grant2, traffic=guest_ping(name_a, ip_b))
+        assert guest_ping(name_a, ip_b), "regrant must restore guest traffic"
+        peer_transition(tag + "-revoke-before-stop", boxes["a"], boxes["b"], allow=False)
+        stop_r = wait(admit("box_stop", tag + "-stop-b", box_id=boxes["b"]), 180)
+        require_peer(stop_r, expect="SUCCEEDED", label=tag + "-stop-b")
+        start_r = wait(admit("box_start", tag + "-start-b", box_id=boxes["b"]), 180)
+        require_peer(start_r, expect="SUCCEEDED", label=tag + "-start-b")
+        grant_after = peer_transition(tag + "-grant-after-start", boxes["a"], boxes["b"], allow=True)
+        phase(
+            tag + "_stop_start",
+            stop=stop_r.get("state"),
+            start=start_r.get("state"),
+            grant_after=grant_after,
+            traffic_after=guest_ping(name_a, ip_b),
+        )
+        assert guest_ping(name_a, ip_b), "traffic must work after stop/start regrant"
+        # Delete create-c under churn (stop first).
+        product_stop_delete(boxes["c"], tag + "-c")
+        del boxes["c"]
+        # Recreate peer path for subsequent cases if needed.
+        if not guest_ping(name_a, ip_b):
+            peer_transition(tag + "-restore-grant", boxes["a"], boxes["b"], allow=True)
+            assert guest_ping(name_a, ip_b)
+
+    def add_foreign_running_nic() -> None:
         must_run(
             "incus",
             "network",
@@ -399,7 +455,6 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             "ipv6.address=none",
         )
         run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
-        # Prefer images:ubuntu/24.04; if launch fails, still keep bridge for Ready probe.
         launch = run(
             "incus",
             "launch",
@@ -420,71 +475,84 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             launch_exit=launch.returncode,
             launch_err=(launch.stderr or "")[-400:],
         )
+        assert launch.returncode == 0, "foreign guest launch required (running NIC)"
         time.sleep(3)
-        probe1 = ready_probe()
-        phase("foreign_bridge_add_ready", probe=probe1)
+        probe = ready_probe()
+        phase("foreign_bridge_add_ready", probe=probe)
 
-        create_c = create_box("c", name_c)
-        phase(
-            "foreign_bridge_add_create",
-            box_id=create_c or None,
-            create_state=ops.get("create-c", {}).get("wait_state"),
-            create_error=ops.get("create-c", {}).get("wait_error"),
-        )
-        # Genuine denied→grant→revoke under foreign churn (not duplicate allow).
-        rev1 = peer_transition("revoke-ab1", boxes["a"], boxes["b"], allow=False)
-        phase("foreign_bridge_add_peer_revoke", peer=rev1, traffic=guest_ping(name_a, ip_b))
-        assert not guest_ping(name_a, ip_b), "revoke must deny guest traffic"
-        grant2 = peer_transition("grant-ab2", boxes["a"], boxes["b"], allow=True)
-        phase("foreign_bridge_add_peer_regrant2", peer=grant2, traffic=guest_ping(name_a, ip_b))
-        assert guest_ping(name_a, ip_b), "regrant must restore guest traffic"
-
-        # Stop/Start requires peer revoke first (DEPENDENCY_REVIEW_REQUIRED).
-        rev_stop = peer_transition("revoke-before-stop", boxes["a"], boxes["b"], allow=False)
-        phase("foreign_bridge_add_revoke_before_stop", peer=rev_stop, traffic=guest_ping(name_a, ip_b))
-        stop_r = wait(admit("box_stop", "stop-b", box_id=boxes["b"]), 180)
-        require_peer(stop_r, expect="SUCCEEDED", label="stop-b")
-        start_r = wait(admit("box_start", "start-b", box_id=boxes["b"]), 180)
-        require_peer(start_r, expect="SUCCEEDED", label="start-b")
-        grant_after = peer_transition("grant-after-start", boxes["a"], boxes["b"], allow=True)
-        phase(
-            "foreign_bridge_add_stop_start",
-            stop=stop_r.get("state"),
-            start=start_r.get("state"),
-            grant_after=grant_after,
-            traffic_after=guest_ping(name_a, ip_b),
-        )
-        assert guest_ping(name_a, ip_b), "traffic must work after stop/start regrant"
-
-        run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
-        must_run("incus", "network", "delete", FOREIGN_NET, "--project", "default")
-        time.sleep(2)
-        probe2 = ready_probe()
-        phase("foreign_bridge_remove_ready", probe=probe2)
-
+    def add_host_addr_only() -> None:
         must_run("ip", "link", "add", DUMMY, "type", "dummy")
         must_run("ip", "link", "set", DUMMY, "up")
         must_run("ip", "addr", "add", "198.51.100.8/32", "dev", DUMMY)
-        probe3 = ready_probe()
-        phase("host_addr_add_ready", probe=probe3)
-        # Host churn: exercise real revoke→grant, not duplicate allow.
-        peer_transition("revoke-ab3", boxes["a"], boxes["b"], allow=False)
-        grant3 = peer_transition("grant-ab3", boxes["a"], boxes["b"], allow=True)
-        phase("host_addr_add_peer", peer=grant3, traffic=guest_ping(name_a, ip_b))
-        assert guest_ping(name_a, ip_b)
+        probe = ready_probe()
+        phase("host_addr_add_ready", probe=probe)
 
+    def add_host_route_only() -> None:
+        # Route-only from clean baseline: dummy device + route, no test address.
+        must_run("ip", "link", "add", DUMMY, "type", "dummy")
+        must_run("ip", "link", "set", DUMMY, "up")
         must_run("ip", "route", "add", "203.0.113.0/24", "dev", DUMMY)
-        probe4 = ready_probe()
-        phase("host_route_add_ready", probe=probe4)
-        peer_transition("revoke-ab4", boxes["a"], boxes["b"], allow=False)
-        grant4 = peer_transition("grant-ab4", boxes["a"], boxes["b"], allow=True)
-        phase("host_route_add_peer", peer=grant4, traffic=guest_ping(name_a, ip_b))
-        assert guest_ping(name_a, ip_b)
+        probe = ready_probe()
+        phase("host_route_add_ready", probe=probe)
 
-        run("ip", "route", "del", "203.0.113.0/24", "dev", DUMMY, timeout=30)
-        run("ip", "link", "del", DUMMY, timeout=30)
-        probe5 = ready_probe()
-        phase("host_churn_cleared_ready", probe=probe5)
+    traffic = subprocess.Popen(
+        [
+            "bash",
+            "-lc",
+            f"while true; do incus exec {name_a} --project {project} -- "
+            f"ping -c 1 -W 2 {ip_b} >/dev/null 2>&1 || true; sleep 2; done",
+        ]
+    )
+
+    try:
+        phase("scenario_start", scenario=scenario)
+        if scenario == "foreign":
+            ensure_clean_host_churn()
+            add_foreign_running_nic()
+            lifecycle_under_churn("foreign")
+            clear_foreign()
+            probe = ready_probe()
+            phase("foreign_bridge_remove_ready", probe=probe)
+            assert probe["pass"], probe
+        elif scenario == "addr":
+            ensure_clean_host_churn()
+            add_host_addr_only()
+            lifecycle_under_churn("addr")
+            clear_dummy()
+            probe = ready_probe()
+            phase("host_addr_cleared_ready", probe=probe)
+            assert probe["pass"], probe
+        elif scenario == "route":
+            ensure_clean_host_churn()
+            add_host_route_only()
+            lifecycle_under_churn("route")
+            clear_dummy()
+            probe = ready_probe()
+            phase("host_route_cleared_ready", probe=probe)
+            assert probe["pass"], probe
+        else:  # combined — stacked foreign then addr then route (legacy matrix shape)
+            ensure_clean_host_churn()
+            add_foreign_running_nic()
+            lifecycle_under_churn("foreign")
+            clear_foreign()
+            probe = ready_probe()
+            phase("foreign_bridge_remove_ready", probe=probe)
+            add_host_addr_only()
+            peer_transition("combined-addr-revoke", boxes["a"], boxes["b"], allow=False)
+            grant3 = peer_transition("combined-addr-grant", boxes["a"], boxes["b"], allow=True)
+            phase("host_addr_add_peer", peer=grant3, traffic=guest_ping(name_a, ip_b))
+            assert guest_ping(name_a, ip_b)
+            must_run("ip", "route", "add", "203.0.113.0/24", "dev", DUMMY)
+            probe4 = ready_probe()
+            phase("host_route_add_ready", probe=probe4)
+            peer_transition("combined-route-revoke", boxes["a"], boxes["b"], allow=False)
+            grant4 = peer_transition("combined-route-grant", boxes["a"], boxes["b"], allow=True)
+            phase("host_route_add_peer", peer=grant4, traffic=guest_ping(name_a, ip_b))
+            assert guest_ping(name_a, ip_b)
+            clear_dummy()
+            probe5 = ready_probe()
+            phase("host_churn_cleared_ready", probe=probe5)
+        phase("scenario_pass", scenario=scenario)
 
     except Exception as exc:  # noqa: BLE001 — keep partial evidence; exit after write
         evidence["fatal_error"] = str(exc)
@@ -508,25 +576,30 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
                 except Exception as exc:  # noqa: BLE001 — record; do not raw-delete
                     phase("cleanup_delete_error", label=label, box_id=bid, error=str(exc))
             product_delete_named(name_a, name_b, name_c)
-            run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
-            run("incus", "network", "delete", FOREIGN_NET, "--project", "default", timeout=60)
-            run("ip", "link", "del", DUMMY, timeout=30)
+            clear_foreign()
+            clear_dummy()
 
-path = OUT / f"disproof-host-churn-{mode.lower()}.json"
+path = OUT / f"disproof-host-churn-{mode.lower()}-{scenario}.json"
 path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 print("KA_DISPROOF_JSON=" + str(path), flush=True)
 
-ready_during_foreign = None
+ready_during = None
 for p in evidence["phases"]:
-    if p["name"] == "foreign_bridge_add_ready":
-        ready_during_foreign = p.get("probe")
+    if p["name"] in (
+        "foreign_bridge_add_ready",
+        "host_addr_add_ready",
+        "host_route_add_ready",
+    ):
+        ready_during = p.get("probe")
+        break
 print(
     "KA_DISPROOF_SUMMARY="
     + json.dumps(
         {
             "mode": mode,
-            "ready_during_foreign_pass": bool((ready_during_foreign or {}).get("pass")),
-            "ready_during_foreign_error": (ready_during_foreign or {}).get("error"),
+            "scenario": scenario,
+            "ready_during_pass": bool((ready_during or {}).get("pass")),
+            "ready_during_error": (ready_during or {}).get("error"),
             "create_c_state": ops.get("create-c", {}).get("wait_state"),
             "phases": len(evidence["phases"]),
             "fatal_error": evidence.get("fatal_error"),
@@ -535,7 +608,7 @@ print(
     ),
     flush=True,
 )
-print("KA_DISPROOF_HOST_CHURN_DONE mode=" + mode, flush=True)
+print("KA_DISPROOF_HOST_CHURN_DONE mode=" + mode + " scenario=" + scenario, flush=True)
 if evidence.get("fatal_error"):
     sys.exit(1)
 # Required assertions already raise into fatal_error; keep explicit nonzero exit.

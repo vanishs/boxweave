@@ -37,6 +37,9 @@ func nativeLANLifecycleReadyScopedAt(ctx context.Context, dir string, uid uint32
 	if err := nativeLANScopedUplinkPinsPresent(ctx, p.Uplinks); err != nil {
 		return "", nil, nil, err
 	}
+	// Retained global-ish query: project/network workload snapshot (Own only).
+	// Scoped Ready does not consume Foreign/Host catalogs from this snapshot;
+	// measure and keep until an owned-bridge-only Own observer replaces it.
 	work, err := nativeLANWorkloadSnapshot(ctx, NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"})
 	if err != nil {
 		return "", nil, nil, err
