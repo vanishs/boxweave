@@ -301,7 +301,7 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             try:
                 listed = m.call("box_list", {"name": name, "limit": 5}).structured
             except MCPToolError as exc:
-                phase("preflight_list_error", name=name, error=str(exc))
+                phase("preflight_list_error", box_name=name, error=str(exc))
                 continue
             for b in listed.get("boxes") or []:
                 bid = b.get("box_id") or b.get("id")
@@ -310,7 +310,7 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
                 try:
                     product_stop_delete(str(bid), "preflight-" + name)
                 except Exception as exc:  # noqa: BLE001 — keep going; Create will fail loudly
-                    phase("preflight_delete_error", name=name, box_id=bid, error=str(exc))
+                    phase("preflight_delete_error", box_name=name, box_id=bid, error=str(exc))
 
     product_delete_named(name_a, name_b, name_c, "pr304-ka-dbg1")
     # Foreign Host/Incus fixtures are outside the owned project.
