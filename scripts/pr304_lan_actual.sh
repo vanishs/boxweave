@@ -3,10 +3,11 @@
 # Keep the native objects for independent inspection; remove only temporary
 # extra-port and unreviewed-route devices that this script created.
 set -euo pipefail
-[[ $# == 2 && $1 == --fresh-disposable-nested-lab ]]
+[[ $# == 2 && $1 == --fresh-disposable-nested-lab || $# == 3 && $1 == --resume-after-static-ipv6-refusal ]]
 binary=$(realpath "$2")
 [[ -x $binary && $(id -u) == 0 ]]
 incus version
+if [[ $1 == --fresh-disposable-nested-lab ]]; then
 # Do not initialize or mutate an existing configured lab/daemon.
 python3 - <<'PY'
 import json, subprocess
@@ -34,15 +35,32 @@ profiles:
 EOF
 incus project create pr304-owner -c features.networks=false -c features.profiles=false -c features.images=false
 incus project create pr304-foreign -c features.networks=false -c features.profiles=false -c features.images=false
-incus network create pr304-own ipv4.address=10.83.0.1/24 ipv6.address=fd83::1/64 ipv4.nat=true ipv6.nat=true
-incus network create pr304-other ipv4.address=198.19.55.1/24 ipv6.address=fd84::1/64 ipv4.nat=true ipv6.nat=true
+incus network create pr304-own ipv4.address=10.83.0.1/24 ipv6.address=fd83::1/64 ipv4.nat=true ipv6.nat=true ipv6.dhcp.stateful=true
+incus network create pr304-other ipv4.address=198.19.55.1/24 ipv6.address=fd84::1/64 ipv4.nat=true ipv6.nat=true ipv6.dhcp.stateful=true
 incus image copy images:alpine/3.22 local: --alias pr304-alpine
+else
+    # Resume only the exact stopped instance left by a rejected static IPv6 update.
+    python3 - "$3" <<'PY'
+import json, subprocess, sys
+items = json.loads(subprocess.check_output(["incus", "list", "--all-projects", "--format=json"]))
+assert len(items) == 1
+inst = items[0]
+assert (inst["project"], inst["name"], inst["status"], inst["config"]["volatile.uuid"]) == ("pr304-owner", "running", "Stopped", sys.argv[1])
+assert inst["devices"]["eth0"] == {"name":"eth0", "network":"pr304-own", "type":"nic"}
+PY
+    incus network set pr304-own ipv6.dhcp.stateful=true
+    incus network set pr304-other ipv6.dhcp.stateful=true
+fi
 create() {
     local project=$1 name=$2 network=$3 ipv4=$4 ipv6=$5
     incus init pr304-alpine "$name" --project "$project" --network "$network"
     incus config device set "$name" eth0 ipv4.address="$ipv4" ipv6.address="$ipv6" --project "$project"
 }
-create pr304-owner running pr304-own 10.83.0.10 fd83::10
+if [[ $1 == --fresh-disposable-nested-lab ]]; then
+    create pr304-owner running pr304-own 10.83.0.10 fd83::10
+else
+    incus config device set running eth0 ipv4.address=10.83.0.10 ipv6.address=fd83::10 --project pr304-owner
+fi
 create pr304-owner stopped pr304-own 10.83.0.11 fd83::11
 create pr304-foreign foreign pr304-other 198.19.55.10 fd84::10
 incus start running --project pr304-owner
