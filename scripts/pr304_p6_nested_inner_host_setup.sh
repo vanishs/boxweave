@@ -22,8 +22,31 @@ incus_ready() {
   dpkg --compare-versions "$ver" ge 7.5
 }
 
+# Nested Incus under an enforcing ancestor cannot load dnsmasq/AppArmor
+# profiles (apparmor_parser exit 243). Official Incus env disables only this
+# daemon's AppArmor integration; keep the nesting host's inherited enforce.
+enable_nested_incus_apparmor_off() {
+  mkdir -p /etc/systemd/system/incus.service.d
+  cat >/etc/systemd/system/incus.service.d/10-nested-apparmor.conf <<'EOF'
+[Service]
+Environment=INCUS_SECURITY_APPARMOR=false
+EOF
+  systemctl daemon-reload
+  systemctl restart incus.service
+  for _ in $(seq 1 120); do
+    if systemctl is-active --quiet incus.service; then
+      break
+    fi
+    sleep 1
+  done
+  systemctl is-active --quiet incus.service
+  incus admin waitready --timeout=60
+  systemctl show incus.service -p Environment --value | grep -q 'INCUS_SECURITY_APPARMOR=false'
+}
+
 # Resume path: Zabbly Incus already healthy (e.g. prior bootstrap raced systemd).
 if incus_ready; then
+  enable_nested_incus_apparmor_off
   incus version
   echo P6_1_INNER_ZABBLY_INCUS_PASS
   exit 0
@@ -43,6 +66,7 @@ hash -r || true
 [[ ! -e /var/lib/incus ]]
 
 bash "$SCRIPT_DIR/pr304_nested_lab_prepare.sh" --fresh-disposable-nested-lab
+enable_nested_incus_apparmor_off
 incus version
 systemctl is-active --quiet incus.service
 echo P6_1_INNER_ZABBLY_INCUS_PASS

@@ -28,10 +28,20 @@ command -v conntrack >/dev/null
 command -v nft >/dev/null
 test -x /usr/sbin/conntrack
 
+# Nested daemon AppArmor off is required before bridge/dnsmasq creation.
+systemctl show incus.service -p Environment --value | grep -q 'INCUS_SECURITY_APPARMOR=false'
+
 if ! incus storage list --format csv | grep -q .; then
   incus admin init --auto --storage-backend=dir
+elif ! incus network list --format csv | awk -F, '$1=="incusbr0"{found=1} END{exit !found}'; then
+  # Resume after a prior admin-init that created storage but failed on
+  # AppArmor-gated bridge creation.
+  incus network create incusbr0 \
+    ipv4.address=auto ipv4.nat=true \
+    ipv6.address=auto ipv6.nat=true
 fi
 incus storage list
+incus network show incusbr0 >/dev/null
 test -S /var/lib/incus/unix.socket.user
 
 if ! getent passwd boxweave >/dev/null; then
@@ -49,6 +59,10 @@ PROJECT="user-$(id -u boxweave)"
 runuser -u boxweave -- incus project list
 incus project show "$PROJECT"
 incus network show "incusbr-$(id -u boxweave)"
+# Allow exact lxc.apparmor.profile=unchanged for workload Boxes under the
+# inherited enforcing ancestor (see NESTING / BH-019 nested Incus notes).
+incus project set "$PROJECT" restricted.containers.lowlevel=allow
+incus project show "$PROJECT" | grep -q 'restricted.containers.lowlevel: allow'
 
 plan_out=$(mktemp)
 trap 'rm -f "$plan_out"' EXIT

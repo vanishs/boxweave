@@ -107,6 +107,9 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
                 "internet": True,
                 "start": True,
                 "boot.autostart": False,
+                # Inherit nesting-host enforce label; generated/unconfined
+                # transitions fail under INCUS_SECURITY_APPARMOR=false.
+                "lxc.apparmor.profile": "unchanged",
                 "idempotency_key": KEY + "create-" + label,
                 "work_ref": "pr304/p61-peer",
                 "agent_ref": "pr304-p6",
