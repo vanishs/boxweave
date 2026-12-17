@@ -2,7 +2,7 @@
 
 Status: active implementation plan; not a release or acceptance receipt.
 Planning input: `7dc4d1decbb3fa699867cfafecdb43edc756ff9b`.
-Scope: [LAN design and OAuth scope](LAN_EGRESS_POLICY.md); [PR discussion](https://github.com/vanishs/boxweave/pull/304).
+Scope: [LAN design](LAN_EGRESS_POLICY.md); [PR discussion](https://github.com/vanishs/boxweave/pull/304).
 The owner may dispatch one task ID (for example P2 or P2.2) to a new agent
 without copying prior conversations. This file is the task contract.
 
@@ -13,7 +13,7 @@ without copying prior conversations. This file is the task contract.
    status, recent comments and predecessor evidence; do not assume this
    planning SHA is still the head. Work on the PR branch
    `fix/lan-egress-topology-policy`, never directly on v1.
-2. A parent task (P2, O2, etc.) means finish its listed children in order,
+2. A parent task (P2, P3, etc.) means finish its listed children in order,
    including focused tests and evidence, within that parent only.
    A child ID means only that child. Read dependencies; do not silently
    skip or implement missing predecessor contracts. If blocked, finish
@@ -33,7 +33,7 @@ without copying prior conversations. This file is the task contract.
    Do not rerun full CI after every small edit or wait for unrelated CI
    before all focused work is saved. Final exact-head gates are P8.
    Never weaken assertions to get green. Distinguish FAIL, NOT_RUN,
-   BLOCKED and PASS; a generic SDK test is not actual Cursor proof.
+   BLOCKED and PASS; source and installed-native proof are distinct.
 5. Commit work to this PR and post a concise PR comment: task ID, exact
    commit/tree, files and outcomes, commands plus exit status, native
    operation IDs and observations when applicable, remaining gaps and
@@ -50,17 +50,12 @@ without copying prior conversations. This file is the task contract.
   `internal/install/network_lan_{inventory,host_inventory,reconcile,route_review,route_guard}.go`.
   Prior exact candidate b29a89e5 has source and isolated kernel packet
   evidence (4 allows, 8 drops, positive controls), not installed
-  Incus/product proof; P1 remains open. Do not reimplement those candidates.
+  Incus/product proof. P1 is now complete at candidate scope; see its
+  exact evidence below. Do not reimplement those candidates.
 - LAN track order: P1 -> P2 -> P3 -> P4 -> P5 -> P6 -> P7 -> P8.
-- OAuth track: O0 -> O1 -> O2 -> O3 -> O4. O0 may run before P1;
-  if actual Cursor is unavailable, record the missing client evidence
-  and proceed with the standards-based O1–O3 work; do not mark O0 PASS
-  or claim the original problem fixed. Revisit that evidence in O4.
-- Recommended owner dispatch: P1, P2, P3, then O0–O4, then P4–P7 and P8.
-  P4 must test the combined final schema/layout candidate *after* O2/O3.
-  O4 can share an installed HTTPS fixture, but cannot substitute for
-  LAN proof. Integration fixes discovered during P3–P7 return to the
-  responsible component and require rerunning impacted evidence.
+- P4 must test the final LAN policy migration candidate after P3.
+  Integration fixes discovered during P3–P7 return to the responsible
+  component and require rerunning impacted evidence.
 - Common sources: [network](../design/NETWORK.md), [security](../design/SECURITY.md),
   [quality gates](../process/QUALITY_GATES.md), [install and compatible lineage](../getting-started/MANUAL_INSTALL.md),
   [acceptance](../verification/ACCEPTANCE.md), [recovery](../process/DOCTOR_RECOVER.md).
@@ -224,7 +219,7 @@ and positive controls (not mere generated ACL strings).
 
 ## P4 — compatible upgrade and downgrade
 
-Prerequisite P3 and O2/O3 schema contract finalized (prefer O4 complete).
+Prerequisite P3.
 Inspect `internal/install/forward_upgrade_{plan,apply,gate,receipt,witness}.go`,
 `internal/state/schema_migration_{registry,pair,apply,witness}.go`,
 current installed upgrade scripts and published release compatibility.
@@ -236,24 +231,22 @@ new protected native state.
   approved migration plan; fence before changing ACL, independently
   verify guard and native/SQLite poststate before publishing migration.
   Retain old receipts and ownership, no reinstall/manual ACL edit.
-  Coordinate with O2 schema edge; do not invent a second schema writer.
-  Define supported reverse transition, including confidential OAuth
-  clients: never silently turn a secret-bearing client into public.
-  Refuse a downgrade that cannot safely preserve/disable the feature
-  under existing reviewed downgrade policy. Test positive and refusal
+  Use the existing schema evolution contract if a schema change is needed.
+  Define the supported reverse transition for the LAN policy. Refuse a
+  downgrade that cannot safely preserve protection under the existing
+  reviewed downgrade policy. Test positive and refusal
   plans, stale digest and partial migration handling.
 - [ ] **P4.2 — Installed upgrade acceptance.** Install exact published
   v1.7.1 in independent lab; populate actual Boxes, Peer grants/revokes,
   static addresses, MAC, boot flags, data/volumes, artifacts, Forward
-  modes and OAuth/Bearer grants. Upgrade through reviewed entrypoint.
-  Compare state and kernel/native identities, actual traffic and
-  credentials before/after; prove unrelated resources untouched.
+  modes and existing controller state. Upgrade through reviewed entrypoint.
+  Compare state and kernel/native identities and actual traffic before/after;
+  prove unrelated resources untouched.
 - [ ] **P4.3 — Installed reverse and forward again.** Exercise documented
   compatible downgrade/re-upgrade with real version pairs and state
   populated after the upgrade. Verify legacy protection on downgrade,
-  existing public grants retained and any unsupported confidential
-  client state refused or handled only by an explicitly approved,
-  documented policy. Test refused transition leaves state unchanged.
+  preserved controller state and refusal of unsupported LAN policy
+  transitions. Test refused transition leaves state unchanged.
   PASS: both directions and actual effects verified; if policy forbids
   a specific state, show exact refusal rather than claim it migrated.
 
@@ -314,136 +307,13 @@ recovery tools only in owned disposable labs; preserve durable receipts.
   and retained user data as contracted. Re-run affected P3 traffic
   controls after recovery. Record retained or safely cleaned lab state.
 
-## O0 — Cursor investigation
-
-References: [connection guide](../getting-started/CONNECT_MCP.md),
-`internal/control/oauth.go`, `internal/state/oauth.go`, RFC 7591,
-RFC 8252 and MCP authorization specification. Current server only
-advertises none, rejects secrets, accepts HTTPS or HTTP loopback
-redirects, requires exact registered redirect/resource and S256;
-no requested application scopes. Cursor supports static client ID
-with optional secret; desktop and web callback surfaces differ.
-
-- [ ] **O0.1 — Reproduce and classify.** Identify actual Cursor version
-  and surface, use isolated authorized HTTPS controller and sanitized
-  MCP output/wire metadata. Inspect anonymous 401, protected resource
-  and issuer metadata, register method and redirects, authorize query
-  parameter names (redact values as needed), callback and token result.
-  Distinguish tunnel/configuration, invalid custom-scheme redirect,
-  mismatched callback, DCR/auth method and missing resource/PKCE.
-  Never record raw credentials, codes, tokens, state or verifier.
-  Record actual failure stage and reproducible request shape. If Cursor
-  unavailable, record BLOCKED with exact requested user action, plus
-  independent source/protocol tests; do not guess root cause.
-- [ ] **O0.2 — Contract choice.** Document exact supported callback
-  forms and token methods based on evidence. Prefer static public
-  client registration; maintain DCR for other clients. Do not accept
-  missing resource, broaden redirect matching or add scopes just for
-  compatibility. Any redirect scheme expansion needs explicit security
-  review; prefer exact supported HTTPS/loopback. No new dependency.
-
-## O1 — static public-client registration
-
-Prerequisite O0 source/protocol review; actual Cursor evidence may
-remain blocked. `cmd/boxweave/main.go`, `internal/state/oauth.go`,
-`internal/state/credential_inventory.go`.
-
-- [ ] **O1.1 — Store path.** Separate reusable validation and bounded
-  atomic registration from public DCR admission/rate controls. Add
-  host-local pre-registration using existing oauth_clients table,
-  generated ID, reviewed exact redirect(s), same 200 capacity; maintain
-  existing DCR behavior. No new schema expected. Test bad redirects,
-  duplicate/capacity races, unknown ID and public authorize+refresh.
-- [ ] **O1.2 — CLI.** Add proposed `oauth-create-client` using current
-  dedicated service-account, Project and local permission checks.
-  Interactive selection/name/redirect confirmation and safe scriptable
-  input if needed; show client ID once/with inventory, not approval
-  password. Add help, argument validation and unauthorized caller
-  refusal tests. Verify manual ID skips DCR against a protocol client;
-  browser approval and PKCE still required. No MCP admin tool.
-
-## O2 — optional static secret
-
-Prerequisite O1. Reuse Go crypto, go-oauth2 v4, SDK and SQLite; retain
-the existing atomic state implementation, not library Manager.
-
-- [ ] **O2.1 — Schema and secure registration.** Add explicit per-client
-  auth method and digest-only storage of high-entropy server-generated
-  secret; default all existing clients to none. Enforce method/digest
-  constraints, register static secret locally only; never accept
-  caller-supplied secret at DCR endpoint. Use supported next schema
-  edge, fixture/fingerprint and forward/reverse review; do not erase
-  or reinterpret legacy grants. If downgrade cannot represent
-  confidential clients, refuse rather than silently remove protection.
-  Tests for existing database, new public/confidential rows, rollback
-  and secret absence from SQL inventory outputs.
-- [ ] **O2.2 — Token endpoint/client authentication.** Implement supported
-  basic/post methods based on observed interoperability and RFC;
-  use explicit stored method, constant-time digest comparison and
-  reject mixed/duplicated or missing/wrong credentials. Validate before
-  consuming code or rotating refresh; bind validation and grant mutation
-  atomically against concurrent rotation/revocation. Keep exact
-  redirect/resource, PKCE and original stable Actor. DCR public
-  none continues; advertise only actually supported methods.
-  Test successful code and refresh for all advertised methods,
-  wrong/missing secret no-state-effect, replay, wrong ID/resource/
-  redirect/PKCE, malformed Basic/form, and concurrent exchange/refresh.
-- [ ] **O2.3 — Integration and migration source gates.** Verify
-  `internal/state`, `internal/control`, `cmd/boxweave` targeted tests,
-  race tests where applicable, schema registry and CLI migration
-  fixture tests including no-op failures. Coordinate installed
-  upgrade with P4. Confirm go.mod/go.sum unchanged.
-
-## O3 — credential lifecycle
-
-Prerequisite O2. Use existing `credential_inventory.go`,
-`oauth-list-clients`, `oauth-remove-unused-client`, grant revoke.
-
-- [ ] **O3.1 — Operator flow and inventory.** Extend local create CLI
-  with explicit public/confidential selection; protect terminal one-time
-  secret delivery, never arguments/env logs, MCP or returned inventory.
-  Show auth method and non-secret status in bounded inventory; reuse
-  existing client/grant references and removal constraints. Test
-  service-account permission, pagination, secrets redacted, capacity.
-- [ ] **O3.2 — Rotation/revocation.** Define/document precise semantics:
-  old client secret immediately fails future exchanges/refresh; existing
-  access/grants remain governed by explicit grant revocation and expiry
-  (unless approved stronger policy is documented). Preserve retained
-  grant history and Actor identity. Add local rotation command using
-  existing review/permission pattern, test concurrent token mutation,
-  wrong/old secret, new secret, revoke and unused client removal.
-  No password reset or broad revoke as a side effect.
-
-## O4 — compatibility acceptance and documentation
-
-Prerequisite O3. Reuse `scripts/s4_oauth_installed_probe.go`,
-`scripts/s4_oauth_native_integration.sh`, existing HTTP/control tests.
-- [ ] **O4.1 — Installed OAuth matrix.** Dedicated installed controller
-  through reachable HTTPS: DCR and registered public/confidential
-  clients; browser approval, code+PKCE, refresh, old-secret rejection,
-  revoked grant, list and owned-only authenticated `host_status`/
-  `box_list`. Test unauthenticated and invalid requests unchanged.
-  Record source/binary and independent protocol observations.
-- [ ] **O4.2 — Real clients.** Actual Cursor static ID-only and ID+secret
-  where supported; appropriate DCR regression; confirm authorization
-  window, password approval, callback, discovery, read-only tools,
-  reconnect/refresh. Test ChatGPT and Codex real client flows where
-  available. If unavailable, record exact client gap; protocol
-  emulation cannot certify a real client. Revisit O0 blockage.
-- [ ] **O4.3 — User/developer docs.** Update connection guide and CLI
-  documentation/affected Skills with actual commands, config examples,
-  exact callback and method behavior, credential handling/rotation,
-  existing DCR guidance, migration and limitations. Run format/link
-  checks. Do not document proposed commands as implemented until
-  verified. Mark O4 complete only with applicable actual evidence.
-
 ## P8 — final integration and merge readiness
 
-Prerequisite P1–P7 and O0–O4 completed or explicitly owner-dispositioned
+Prerequisite P1–P7 completed or explicitly owner-dispositioned
 unavailable evidence (never relabel NOT_RUN as PASS).
 - [ ] **P8.1 — Contract and integration review.** Review exact whole PR
   diff and all task comments; verify no missed caller, accidental scope
-  expansion, secret exposure, stale docs, mixed policy/schema,
+  expansion, stale docs, mixed policy/schema,
   unsafe rollback, unrelated change or unapproved dependency.
   Run repository formatting/source gates and focused final regression
   on exact tree; revalidate changed installed evidence as applicable.
@@ -453,6 +323,6 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   cancelled/stale/deferred != PASS. Record exact tree, native acceptance
   matrix and limitations. Do not loosen CI/branch protection.
 - [ ] **P8.3 — Handoff.** Update PR description/comment with factual
-  implementation and validation summary, supported version/credential
-  consequences and remaining limitations. Ready only when both tracks
-  meet gates. No merge or Stable publication unless separately instructed.
+  implementation and validation summary, supported version consequences
+  and remaining limitations. Ready only when the LAN acceptance gates
+  are met. No merge or Stable publication unless separately instructed.
