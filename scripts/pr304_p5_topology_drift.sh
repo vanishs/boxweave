@@ -98,7 +98,8 @@ parts=[int(x) for x in ip.split(".")]
 print(f"{parts[0]}.{parts[1]}.{parts[2]}.129/25")
 PY
 )
-FOREIGN=pr304-p51-overlap
+# Incus managed bridge iface name must be ≤15 characters.
+FOREIGN=pr304-p51-ovlp
 incus network delete "$FOREIGN" --project default >/dev/null 2>&1 || true
 incus network create "$FOREIGN" --project default \
   ipv4.address="$OVERLAP_IP" ipv4.nat=false ipv6.address=none
