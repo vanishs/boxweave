@@ -268,7 +268,7 @@ current installed upgrade scripts and published release compatibility.
 Do not cross the Schema 10 baseline or assume old binaries understand
 new protected native state.
 
-- [ ] **P4.1 — Review and migration implementation.** Exact source
+- [x] **P4.1 — Review and migration implementation.** Exact source
   release v1.7.1 plus supported lineage; review preimages, version and
   approved migration plan; fence before changing ACL, independently
   verify guard and native/SQLite poststate before publishing migration.
@@ -278,6 +278,11 @@ new protected native state.
   downgrade that cannot safely preserve protection under the existing
   reviewed downgrade policy. Test positive and refusal
   plans, stale digest and partial migration handling.
+  Implemented `network_lan_migrate.go`: forward plan/apply
+  (fence→guard→ACL rewrite→policy store; empty Boxes ≡ activate), reverse
+  `restore-legacy-acls`, refuse active NIC/stale digest/partial/unsupported
+  reverse. No schema change. Focused `TestPR304P41*` PASS. Installed
+  v1.7.1 upgrade packet proof remains P4.2.
 - [ ] **P4.2 — Installed upgrade acceptance.** Install exact published
   v1.7.1 in independent lab; populate actual Boxes, Peer grants/revokes,
   static addresses, MAC, boot flags, data/volumes, artifacts, Forward
