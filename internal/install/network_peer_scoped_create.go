@@ -345,7 +345,9 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 	if _, _, err = c.GetNetworkACL(b.ACL); !api.StatusErrorCheck(err, http.StatusNotFound) {
 		return zero, errors.New("scoped ACL collision or absence uncertain")
 	}
-	acl, err := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: uuid, IPv4: b.IPv4, IPv6: b.IPv6})
+	acl, err := nativePeerScopedACLForLifecycle(ctx,
+		NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, nil, nil,
+		NativePeerACLSubject{UUID: uuid, IPv4: b.IPv4, IPv6: b.IPv6}, p.Intent.Internet)
 	if err != nil {
 		return zero, err
 	}

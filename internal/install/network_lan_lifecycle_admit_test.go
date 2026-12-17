@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -68,6 +69,30 @@ func TestPR304P24LifecycleCompileLegacyMatchesScoped(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("legacy lifecycle ACL diverged from scoped compiler")
+	}
+}
+
+func TestPR304P24CreateLifecycleAbsentMatchesSnapshot(t *testing.T) {
+	target := NativePrepareTarget{Project: "user-1001", Network: "incusbr-1001", ACL: "bw-pr304-create"}
+	bridge := s4b2UnitBridge()
+	subject := NativePeerACLSubject{
+		UUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		IPv4: "10.55.8.11",
+		IPv6: "fd55:8::11",
+	}
+	want, err := NativePeerScopedACLFromPolicySnapshot(target, bridge, nil, nil, subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Absent installed policy: ready keeps legacy and create-lifecycle must
+	// match the historical pure snapshot compiler.
+	id, policy, inv, err := nativeLANLifecycleReadyAt(context.Background(), filepath.Join(t.TempDir(), "absent"), 0)
+	if err != nil || id != nativeEgressPolicyLegacyBlockedRangesV1 || policy != nil || inv != nil {
+		t.Fatalf("absent ready: id=%v policy=%v inv=%v err=%v", id, policy, inv, err)
+	}
+	got, contract, err := nativeLANLifecycleCompileOwnedACL(id, target, bridge, nil, nil, policy, inv, true)
+	if err != nil || !reflect.DeepEqual(got, want) || contract.Identity != nativeEgressPolicyLegacyBlockedRangesV1 {
+		t.Fatalf("create lifecycle legacy diverged: %+v %v", contract, err)
 	}
 }
 

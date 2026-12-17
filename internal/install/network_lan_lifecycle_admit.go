@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"errors"
 	"os"
 
@@ -85,4 +86,57 @@ func nativeLANLifecycleCompileOwnedACL(
 	default:
 		return zero, contract, errors.New("unsupported lifecycle egress identity")
 	}
+}
+
+// nativeLANLifecycleReady observes the durable installed policy and, when
+// present, reconstructs plans and independently witnesses the live guard.
+// Absent policy keeps legacy create/lifecycle behavior. Present policy without
+// a verified live guard fails closed.
+func nativeLANLifecycleReady(ctx context.Context) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	return nativeLANLifecycleReadyAt(ctx, nativeLANRouteGuardRootJournalDir, 0)
+}
+
+func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
+	if errors.Is(err, os.ErrNotExist) {
+		id, e := nativeLANLifecycleAdmit(nil, false)
+		return id, nil, nil, e
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
+	fence, guard, err := nativeLANReconstructPlans(ctx, p)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if err := nativeLANRouteGuardKernelReadback(ctx, guard); err != nil {
+		return "", nil, nil, errors.New("LAN topology lifecycle refused: live guard unverified")
+	}
+	// Fence may still be present mid-transition; prefer exact guard witness.
+	_ = fence
+	work, err := nativeLANWorkloadSnapshot(ctx, NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	host, err := nativeLANHostSnapshot(ctx)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	uplinks, err := nativeLANResolveReviewedUplinks(host, p.Uplinks)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	top, err := nativeLANReconcile(NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}, work, host, uplinks)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	inv := nativeLANInventoryForPolicy(work, top)
+	if nativeLANInventoryDigest(inv) != p.InventoryDigest {
+		return "", nil, nil, errors.New("LAN topology lifecycle inventory drifted")
+	}
+	id, err := nativeLANLifecycleAdmit(&p, true)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return id, &p, &inv, nil
 }
