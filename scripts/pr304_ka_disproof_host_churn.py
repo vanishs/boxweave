@@ -126,11 +126,17 @@ def guest_ping(name: str, dest: str) -> bool:
     return r.returncode == 0
 
 
-def guest_ipv4(name: str) -> str:
-    out = must_run("incus", "list", name, "--project", project, "-c", "4", "-f", "csv")
-    m = re.search(r"(\d+\.\d+\.\d+\.\d+)", out)
-    assert m, out
-    return m.group(1)
+def guest_ipv4(name: str, attempts: int = 30, delay_s: float = 1.0) -> str:
+    # box_wait_ready can return before Incus CSV address column is populated.
+    last = ""
+    for _ in range(attempts):
+        out = must_run("incus", "list", name, "--project", project, "-c", "4", "-f", "csv")
+        last = out
+        m = re.search(r"(\d+\.\d+\.\d+\.\d+)", out)
+        if m:
+            return m.group(1)
+        time.sleep(delay_s)
+    raise AssertionError("guest ipv4 missing for %s after %ss: %r" % (name, attempts * delay_s, last))
 
 
 with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
