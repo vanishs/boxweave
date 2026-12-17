@@ -105,6 +105,15 @@ Read current function signatures instead of assuming the proposed names.
   reuse, and ordering for writer in P2. No runtime activation. PASS:
   real kernel candidate positive/negative controls, documented unsupported
   topology behavior and reviewed fence design; no claim of lifecycle proof.
+  Progress and marker ownership design: [PR304 drift fence](PR304_DRIFT_FENCE.md).
+  Work order refined by actual findings: P1.3a prefix and external-interface
+  fencing; P1.3b numeric group lifetime marker (same name/index reuse,
+  collision and readback); P1.3c bridge-netfilter, Peer/conntrack and
+  DHCP/DNS/ND/RA protocol/host boundary controls. P1.3a passed in the
+  isolated namespace; independent group feasibility passed; P1.3b
+  marked compiler source/actual readback passed, packet rerun pending.
+  P1.3c remains open. Do not start production ACL relaxation or mark
+  P2/P3 eligible before P1.3 closes.
 
 ## P2 — versioned runtime integration
 
