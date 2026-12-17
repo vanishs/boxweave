@@ -374,12 +374,20 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   unsafe rollback, unrelated change or unapproved dependency.
   Run repository formatting/source gates and focused final regression
   on exact tree; revalidate changed installed evidence as applicable.
+  Progress: focused gates PASS on #323 tip; whole-stack still needs
+  merge onto `fix/lan-egress-topology-policy` before #304 whole-diff
+  review can close.
 - [ ] **P8.2 — Exact head CI and evidence.** Inspect actual applicable
   required source, native, distribution and schema/Forward workflow
   jobs for current HEAD/current base. Fix real failures; pending,
   cancelled/stale/deferred != PASS. Record exact tree, native acceptance
   matrix and limitations. Do not loosen CI/branch protection.
+  Progress: #304 @ `97db4663` had 45 success / 1 failure (`quality-gate`
+  LAYOUT sync). Fix in #324 (and #323 tip); await CI then merge onto
+  #304 base. Sibling empty Actions remain N/A (base≠v1).
 - [ ] **P8.3 — Handoff.** Update PR description/comment with factual
   implementation and validation summary, supported version consequences
   and remaining limitations. Ready only when the LAN acceptance gates
   are met. No merge or Stable publication unless separately instructed.
+  Progress: draft handoff at agent-store
+  `internal/pr304-p8-handoff.md`; #304 remains draft / not merge-ready.
