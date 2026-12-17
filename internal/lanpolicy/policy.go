@@ -60,9 +60,13 @@ func Compile(in Inventory) (Policy, error) {
 		if !validPrefix(p) || !p.Addr().IsGlobalUnicast() {
 			return out, errors.New("invalid owned prefix")
 		}
-		if p.Addr().Is4() && !v4.IsValid() { v4 = p
-		} else if p.Addr().Is6() && !v6.IsValid() { v6 = p
-		} else { return out, errors.New("ambiguous owned address family") }
+		if p.Addr().Is4() && !v4.IsValid() {
+			v4 = p
+		} else if p.Addr().Is6() && !v6.IsValid() {
+			v6 = p
+		} else {
+			return out, errors.New("ambiguous owned address family")
+		}
 	}
 	if !v4.IsValid() || !v6.IsValid() {
 		return out, errors.New("dual-stack bridge inventory required")
@@ -111,8 +115,11 @@ func Compile(in Inventory) (Policy, error) {
 		own = next
 	}
 	for _, p := range append(protected, own...) {
-		if p.Addr().Is4() { out.RejectIPv4 = append(out.RejectIPv4, p)
-		} else { out.RejectIPv6 = append(out.RejectIPv6, p) }
+		if p.Addr().Is4() {
+			out.RejectIPv4 = append(out.RejectIPv4, p)
+		} else {
+			out.RejectIPv6 = append(out.RejectIPv6, p)
+		}
 	}
 	out.RejectIPv4 = canonical(out.RejectIPv4)
 	out.RejectIPv6 = canonical(out.RejectIPv6)
@@ -127,7 +134,9 @@ func validPrefix(p netip.Prefix) bool {
 }
 
 func subtractHost(p netip.Prefix, a netip.Addr) []netip.Prefix {
-	if !p.Contains(a) { return []netip.Prefix{p} }
+	if !p.Contains(a) {
+		return []netip.Prefix{p}
+	}
 	var out []netip.Prefix
 	for p.Bits() < a.BitLen() {
 		bit := p.Bits()
@@ -135,23 +144,39 @@ func subtractHost(p netip.Prefix, a netip.Addr) []netip.Prefix {
 		raw := p.Addr().AsSlice()
 		raw[bit/8] ^= 1 << uint(7-bit%8)
 		other, ok := netip.AddrFromSlice(raw)
-		if !ok { panic("validated IP address has invalid length") }
+		if !ok {
+			panic("validated IP address has invalid length")
+		}
 		right := netip.PrefixFrom(other, bit+1).Masked()
-		if left.Contains(a) { out = append(out, right); p = left
-		} else { out = append(out, left); p = right }
+		if left.Contains(a) {
+			out = append(out, right)
+			p = left
+		} else {
+			out = append(out, left)
+			p = right
+		}
 	}
 	return out
 }
 func canonical(prefixes []netip.Prefix) []netip.Prefix {
 	slices.SortFunc(prefixes, func(a, b netip.Prefix) int {
-		if a.Bits() != b.Bits() { return a.Bits()-b.Bits() }
+		if a.Bits() != b.Bits() {
+			return a.Bits() - b.Bits()
+		}
 		return a.Addr().Compare(b.Addr())
 	})
 	out := make([]netip.Prefix, 0, len(prefixes))
 	for _, p := range prefixes {
 		covered := false
-		for _, q := range out { if q.Contains(p.Addr()) { covered = true; break } }
-		if !covered { out = append(out, p) }
+		for _, q := range out {
+			if q.Contains(p.Addr()) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, p)
+		}
 	}
 	return out
 }
