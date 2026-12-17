@@ -40,7 +40,7 @@ func nativeScopedPeerRecoverWithDriver(ctx context.Context, dir string, uid uint
 		if e != nil {
 			return zero, e
 		}
-		plan, e := NativePeerScopedRootTransitionFromEvidence(p, s.Network, s.Evidence)
+		plan, e := nativePeerScopedRootTransitionForLifecycle(ctx, p, s.Network, s.Evidence)
 		if e != nil || nativePrepareStateDigest("scoped-peer-full-sequence-v2", plan) != last.PlanSHA256 || plan.GuardAfter != current {
 			return zero, errors.New("recovery plan differs from original")
 		}

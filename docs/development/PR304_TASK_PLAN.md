@@ -204,9 +204,12 @@ proofs first. Preserve old policy as a versioned verifier.
   PASS: positive and negative transition tests including interrupted
   grants/revokes and wrong incarnation; no arbitrary network editor.
   Progress: Delete/offline/Create-recovery/lifecycle-inventory ACL
-  preimages use `nativePeerScopedACLForLifecycle` (legacy-compatible when
-  topology absent). Pure `NativePeerScopedRootTransitionFromEvidence`
-  proposal compiler still historical—apply-path topology integration next.
+  preimages use `nativePeerScopedACLForLifecycle`. Live Peer
+  apply/execute/recover/collector compile via
+  `nativePeerScopedRootTransitionForLifecycle` (absent topology keeps
+  historical ACL bytes; present without verified LAN guard fails closed).
+  Pure `NativePeerScopedRootTransitionFromEvidence` remains the unit-test
+  historical compiler. Peer nft/conntrack sequences unchanged.
 - [ ] **P2.6 — Diagnostics, full caller audit.** Trace all old blocked-range
   and policy/digest callers, including offline Doctor, state audit,
   degraded boot, retirement, upgrade readiness and recovery. Select

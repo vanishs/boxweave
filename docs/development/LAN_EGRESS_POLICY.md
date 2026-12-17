@@ -232,11 +232,14 @@ absent installed policy keeps `legacy-blocked-ranges-v1`; present policy
 without an independent verified route guard fails closed; both present
 admits `topology-lan-v1` for the versioned compiler. Legacy lifecycle
 compile remains byte-compatible with `nativeScopedACLWithDeniedPeers`.
-Scoped Create review now calls `nativePeerScopedACLForLifecycle`, which
-keeps historical ACL bytes when topology policy is absent and requires a
-verified live guard before compiling `topology-lan-v1`. Peer grant/revoke
-compilers and other lifecycle consumers remain on the historical path
-until P2.5.
+Scoped Create/Delete/offline/recovery and Peer apply/execute/recover
+compile owned ACLs through lifecycle admission
+(`nativePeerScopedACLForLifecycle` /
+`nativePeerScopedRootTransitionForLifecycle`). Absent topology policy
+keeps historical ACL bytes; present policy requires a verified live LAN
+route guard. The pure `NativePeerScopedRootTransitionFromEvidence` helper
+remains the historical unit-test compiler and does not perform live
+admission.
 
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles
