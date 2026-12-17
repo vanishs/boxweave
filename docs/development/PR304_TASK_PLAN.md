@@ -355,11 +355,14 @@ recovery tools only in owned disposable labs; preserve durable receipts.
   and restrictive fallback before guest traffic; preserve boot flags.
   Sibling #321 lab PASS (`P7_2_LIVE_RESTART_BOOT_PASS` +
   `P7_2_MISSING_TABLE_BOOT_RESTORE_PASS`; op `a837510d…`).
-- [ ] **P7.3 — Recovery and retirement.** Test reviewed repair/rollback
+- [x] **P7.3 — Recovery and retirement.** Test reviewed repair/rollback
   on supported pair, duplicate recovery and exact retirement/uninstall
   boundaries; preserve unrelated native resources, original history
   and retained user data as contracted. Re-run affected P3 traffic
   controls after recovery. Record retained or safely cleaned lab state.
+  Sibling #323 lab PASS (`P7_3_RECOVERY_RETIRE_PASS`; op `a588817d…`
+  on lab `0dcadb16-…`). Forward PlanLive refuses orphan `bw_lan_*`
+  without installed policy (`partial LAN migrate observed`).
 
 ## P8 — final integration and merge readiness
 
@@ -371,12 +374,20 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   unsafe rollback, unrelated change or unapproved dependency.
   Run repository formatting/source gates and focused final regression
   on exact tree; revalidate changed installed evidence as applicable.
+  Progress: focused gates PASS on #323 tip; whole-stack still needs
+  merge onto `fix/lan-egress-topology-policy` before #304 whole-diff
+  review can close.
 - [ ] **P8.2 — Exact head CI and evidence.** Inspect actual applicable
   required source, native, distribution and schema/Forward workflow
   jobs for current HEAD/current base. Fix real failures; pending,
   cancelled/stale/deferred != PASS. Record exact tree, native acceptance
   matrix and limitations. Do not loosen CI/branch protection.
+  Progress: #304 @ `97db4663` had 45 success / 1 failure (`quality-gate`
+  LAYOUT sync). Fix in #324 (and #323 tip); await CI then merge onto
+  #304 base. Sibling empty Actions remain N/A (base≠v1).
 - [ ] **P8.3 — Handoff.** Update PR description/comment with factual
   implementation and validation summary, supported version consequences
   and remaining limitations. Ready only when the LAN acceptance gates
   are met. No merge or Stable publication unless separately instructed.
+  Progress: draft handoff at agent-store
+  `internal/pr304-p8-handoff.md`; #304 remains draft / not merge-ready.
