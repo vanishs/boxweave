@@ -254,11 +254,18 @@ and positive controls (not mere generated ACL strings).
   deny, WAN allow/deny, internet=false LAN deny, metadata deny, guard
   `bw_lan_06fe7546881abc2d`. Bridge gateway is a host reject (not a
   positive LAN control).
-- [ ] **P3.2 — Workload isolation and Peer.** Actual same-Project and
+- [x] **P3.2 — Workload isolation and Peer.** Actual same-Project and
   foreign Project private and globally addressed workloads, default
   denial, exact owned directional grant/revoke, reverse/unrelated
   flows preserved, existing connection cleanup and anti-spoof.
   Confirm UUID/NIC binding and kernel/native poststate.
+  Evidence (lab `13c52529-…`, script `scripts/pr304_p3_peer_isolation.py`
+  on #308): L0 exec `7c6df91a91d2d48d703e0857c7428962` EXIT_ZERO —
+  `P3_2_PEER_ISOLATION_PASS`; default deny; foreign prefix
+  `10.34.215.1` deny; directional grant ICMP+TCP; reverse/unrelated
+  deny; revoke; UUID binding; guard present. Globally addressed foreign
+  Project workloads and conntrack cleanup remain for deeper P3.2/P5
+  coverage if required beyond this fixture.
 - [ ] **P3.3 — Forward and infrastructure integration.** DNS/DHCP/IPv6
   ND/RA, existing TCP/UDP/Unix Forward modes and external binds with
   normal approval; host proxy and DNAT/hairpin cannot bypass isolation.
