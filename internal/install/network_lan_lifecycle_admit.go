@@ -46,6 +46,36 @@ func nativeLANLifecycleAdmitAt(dir string, uid uint32, guardVerified bool) (nati
 	return id, &p, nil
 }
 
+// nativeLANLifecyclePlanningInput is one immutable Ready observation reused
+// across a planning phase (Ka experiment B). Not a product API; product
+// lifecycle still calls nativeLANLifecycleReady per compile today.
+type nativeLANLifecyclePlanningInput struct {
+	Identity  nativeEgressPolicyIdentity
+	Policy    *nativeLANInstalledPolicy
+	Inventory *lanpolicy.Inventory
+}
+
+// nativeLANLifecyclePlanningCapture observes Ready once for a planning phase.
+func nativeLANLifecyclePlanningCapture(ctx context.Context) (nativeLANLifecyclePlanningInput, error) {
+	var zero nativeLANLifecyclePlanningInput
+	id, policy, inv, err := nativeLANLifecycleReady(ctx)
+	if err != nil {
+		return zero, err
+	}
+	return nativeLANLifecyclePlanningInput{Identity: id, Policy: policy, Inventory: inv}, nil
+}
+
+// nativeLANLifecyclePlanningCaptureNarrow observes Ready once using the Ka C
+// single-pass path (reconstruct inventory reused; no second snapshot pair).
+func nativeLANLifecyclePlanningCaptureNarrow(ctx context.Context) (nativeLANLifecyclePlanningInput, error) {
+	var zero nativeLANLifecyclePlanningInput
+	id, policy, inv, err := nativeLANLifecycleReadyNarrow(ctx)
+	if err != nil {
+		return zero, err
+	}
+	return nativeLANLifecyclePlanningInput{Identity: id, Policy: policy, Inventory: inv}, nil
+}
+
 // nativeLANLifecycleCompileOwnedACL compiles the subject-scoped owned ACL
 // under the admitted identity. Legacy remains byte-compatible with
 // nativeScopedACLWithDeniedPeers. Topology requires inventory matching the
@@ -97,6 +127,9 @@ func nativeLANLifecycleReady(ctx context.Context) (nativeEgressPolicyIdentity, *
 }
 
 func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	if lanObserveCountsEnabled() {
+		lanObserveReadyCalls.Add(1)
+	}
 	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
 	if errors.Is(err, os.ErrNotExist) {
 		id, e := nativeLANLifecycleAdmit(nil, false)
@@ -133,6 +166,42 @@ func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nat
 	inv := nativeLANInventoryForPolicy(work, top)
 	if nativeLANInventoryDigest(inv) != p.InventoryDigest {
 		return "", nil, nil, errors.New("LAN topology lifecycle inventory drifted")
+	}
+	id, err := nativeLANLifecycleAdmit(&p, true)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return id, &p, &inv, nil
+}
+
+// nativeLANLifecycleReadyNarrow is Ka experiment C1 (single scan): one
+// reconstruct (1 workload + 1 host snapshot) yields fence/guard/inventory,
+// then one guard readback. It skips the historical second snapshot pair.
+// Drift between those two observations is not disproved here. Product
+// lifecycle still uses nativeLANLifecycleReady; this is lab-only.
+func nativeLANLifecycleReadyNarrow(ctx context.Context) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	return nativeLANLifecycleReadyNarrowAt(ctx, nativeLANRouteGuardRootJournalDir, 0)
+}
+
+func nativeLANLifecycleReadyNarrowAt(ctx context.Context, dir string, uid uint32) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	if lanObserveCountsEnabled() {
+		lanObserveReadyCalls.Add(1)
+	}
+	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
+	if errors.Is(err, os.ErrNotExist) {
+		id, e := nativeLANLifecycleAdmit(nil, false)
+		return id, nil, nil, e
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
+	fence, guard, inv, err := nativeLANReconstructPlansInventory(ctx, p)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	_ = fence
+	if err := nativeLANRouteGuardKernelReadback(ctx, guard); err != nil {
+		return "", nil, nil, errors.New("LAN topology lifecycle refused: live guard unverified")
 	}
 	id, err := nativeLANLifecycleAdmit(&p, true)
 	if err != nil {

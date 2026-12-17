@@ -372,6 +372,9 @@ func nativeLANRouteGuardVerifyKernel(plan nativeLANRouteGuardPlan, data []byte) 
 
 // Root-only, bounded, read-only command; no activation caller yet.
 func nativeLANRouteGuardKernelReadback(ctx context.Context, plan nativeLANRouteGuardPlan) error {
+	if lanObserveCountsEnabled() {
+		lanObserveGuardReadbacks.Add(1)
+	}
 	if os.Geteuid() != 0 || !nativeLANRouteGuardTable.MatchString(plan.Table) || plan.DigestSHA256 != nativeLANRouteGuardDigest(plan) {
 		return errors.New("untrusted LAN guard readback")
 	}
