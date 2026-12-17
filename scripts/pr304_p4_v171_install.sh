@@ -9,6 +9,14 @@ command -v incus >/dev/null
 systemctl is-active --quiet incus.service
 [[ ! -e /var/lib/boxweave/state/ledger.sqlite ]]
 
+# Fresh-plan prerequisites (scoped peer guard / installer).
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends conntrack nftables iptables python3 zstd
+command -v conntrack >/dev/null
+command -v nft >/dev/null
+test -x /usr/sbin/conntrack
+
 # Fresh nested daemon: auto dir pool when uninitialized.
 if ! incus storage list --format csv | grep -q .; then
   incus admin init --auto --storage-backend=dir
