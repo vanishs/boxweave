@@ -78,6 +78,9 @@ func (b *nativeLANBoundedOutput) Write(p []byte) (int, error) {
 // is a separate fail-closed transaction/guard requirement.
 func nativeLANHostSnapshot(ctx context.Context) (nativeLANHostInventory, error) {
 	var zero nativeLANHostInventory
+	if lanObserveCountsEnabled() {
+		lanObserveHostSnapshots.Add(1)
+	}
 	if os.Geteuid() != 0 {
 		return zero, errors.New("kernel LAN inventory requires local root")
 	}

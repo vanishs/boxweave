@@ -62,13 +62,30 @@ func NativePeerScopedRootTransitionFromEvidence(proof state.ScopedPeerOriginalPr
 // nativePeerScopedRootTransitionForLifecycle compiles the same A->B proposal
 // under lifecycle egress admission: absent topology policy keeps historical
 // ACL bytes; present policy requires a verified live LAN route guard.
+// Ready is captured once for this planning phase; per-subject before/after
+// compiles reuse that immutable input (revision B). Apply still rechecks
+// native preimage, locks, ETags and poststate independently.
 func nativePeerScopedRootTransitionForLifecycle(ctx context.Context, proof state.ScopedPeerOriginalProof,
 	network *api.Network, obs NativePeerScopedRootEvidence) (NativePeerScopedRootTransition, error) {
+	before := lanObserveSnapshot()
+	plan, err := nativeLANLifecyclePlanningCapture(ctx)
+	if err != nil {
+		return NativePeerScopedRootTransition{}, err
+	}
 	compile := func(target NativePrepareTarget, network *api.Network,
 		active, revoked []state.PeerGrantBinding, subject NativePeerACLSubject) (api.NetworkACLsPost, error) {
-		return nativePeerScopedACLForLifecycle(ctx, target, network, active, revoked, subject, false)
+		legacy, e := NativePeerScopedACLFromPolicySnapshot(target, network, active, revoked, subject)
+		if e != nil {
+			return api.NetworkACLsPost{}, e
+		}
+		return nativePeerScopedACLForLifecycleFromReady(legacy, plan.Identity, plan.Policy, plan.Inventory,
+			target, network, active, revoked, subject, false)
 	}
-	return nativePeerScopedRootTransitionWithACL(proof, network, obs, compile)
+	out, err := nativePeerScopedRootTransitionWithACL(proof, network, obs, compile)
+	// Lab-only: correlate this planning phase to the Peer original_id so MCP
+	// grant/revoke harnesses can assert B counts inside the real transition.
+	nativeLANObserveRecordPlanningPhase(proof.OriginalID, before, lanObserveSnapshot())
+	return out, err
 }
 
 func nativePeerScopedRootTransitionWithACL(proof state.ScopedPeerOriginalProof,
