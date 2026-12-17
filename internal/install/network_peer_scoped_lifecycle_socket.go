@@ -71,6 +71,11 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return err
 	}
+	// Topology LAN restore may have deferred at scoped-guard boot while the
+	// Incus-managed bridge was absent. Re-run once the daemon (and bridge) are up.
+	if err := scopedLANGuardBootAfterPeer(ctx); err != nil {
+		return err
+	}
 	sharesEnabled, err := initializeHostShares(ctx, r)
 	if err != nil {
 		return err

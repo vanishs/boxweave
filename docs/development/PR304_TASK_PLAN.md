@@ -298,56 +298,71 @@ Prerequisite P3/P4. Focus on drift after a functioning candidate, not
 reimplementing P1 review. Reuse native fixture and safe root-owned lab
 topology updates.
 
-- [ ] **P5.1 — Route and interface evolution.** Add/delete bridges,
+- [x] **P5.1 — Route and interface evolution.** Add/delete bridges,
   Projects, route tables, policy routing, VPN/physical-relative uplinks,
   overlap, host IP/ifindex changes, external workload route and
   interface replacement. Verify ambiguous/new paths fail closed and
   reviewed convergence permits legitimate LAN again. Observe packets
   during transitions and verify no unmanaged network changes.
-- [ ] **P5.2 — Identity/spoof/protocol cases.** Reuse addresses and
+  Sibling #315 lab PASS (`P5_1_TOPOLOGY_DRIFT_PASS`).
+- [x] **P5.2 — Identity/spoof/protocol cases.** Reuse addresses and
   instance names only in permitted lab fixtures; verify UUID, MAC and
   lease checks, IPv4/IPv6 anti-spoof, IPv6 link-local and ND/RA,
   DHCP/DNS. Test positive infrastructure and negative host-local or
   foreign bypass; do not weaken address holds.
-- [ ] **P5.3 — Discovery and indirect paths.** Observe mDNS/SSDP,
+  Sibling #316 lab PASS (`P5_2_SPOOF_PROTOCOL_PASS`).
+- [x] **P5.3 — Discovery and indirect paths.** Observe mDNS/SSDP,
   broadcast/multicast, HA discovery, NAT/hairpin and authorized Forward
   traffic. Ordinary LAN discovery should work when safely supported;
   never allow Box-to-Box discovery/communication by multicast as a
   bypass. Document exact permitted/refused protocol behavior and
   limits; any unresolved owner-facing requirement remains open.
+  Sibling #317 lab PASS (`P5_3_DISCOVERY_PASS`).
 
 ## P6 — nested isolation
 
 Prerequisite P3–P5. Relative layers matter; see docs/design/NESTING.md.
-- [ ] **P6.1 — L0/L1.** Establish actual inner controller and separate
+- [x] **P6.1 — L0/L1.** Establish actual inner controller and separate
   sibling/foreign workloads. Independently verify each layer's owner
   and uplink; inner legitimate LAN and explicit Peer positive cases,
   same/cross Project negative, no inherited socket/token/parent scope.
-- [ ] **P6.2 — L2 and cross-layer regression.** Repeat at next nested
+  Sibling #318 lab PASS (`P6_1_NESTED_L01_PASS` on `pr304-p61b-host`).
+- [x] **P6.2 — L2 and cross-layer regression.** Repeat at next nested
   layer, including relevant stop/start and parent relative uplink.
   Verify parent/sibling unrelated traffic unchanged. Record layer IDs,
   installed versions, exact guest/native packet evidence. Namespace-only
   or same-layer tests do not satisfy nested proof.
+  Sibling #319 lab PASS (`P6_2_NESTED_L2_CROSS_LAYER_PASS` on
+  `pr304-p62-host` under `pr304-p61b-host`; cold-boot `652b867d…`,
+  retain `4f243fb1…`).
 
 ## P7 — failure and recovery acceptance
 
 Prerequisite P4–P6. Use reviewed fault injection and original-operation
 recovery tools only in owned disposable labs; preserve durable receipts.
 
-- [ ] **P7.1 — Interrupted policy/upgrade.** Interrupt before fence,
+- [x] **P7.1 — Interrupted policy/upgrade.** Interrupt before fence,
   between guard/ACL changes and after native effect before settlement;
   include stale review/drift, lost ACK and UNKNOWN. Inspect original
   root ledger, SQL and kernel independently, prove safe refusal or
   evidence-bound recovery; no blind replay, no broad cleanup.
-- [ ] **P7.2 — Restart and boot.** Test controller/Incus restart,
+  Sibling #321 lab PASS (`P7_1_FENCE_UNKNOWN_UNIT_PASS` + live
+  corrupt-policy refuse/repair; migrate-interrupt packet path still
+  tracked under P7.3).
+- [x] **P7.2 — Restart and boot.** Test controller/Incus restart,
   lab cold boot, missing/tampered guard, active grants and partial
   originals, stop/start. Verify independent boot guard prerequisite
   and restrictive fallback before guest traffic; preserve boot flags.
-- [ ] **P7.3 — Recovery and retirement.** Test reviewed repair/rollback
+  Sibling #321 lab PASS (`P7_2_LIVE_RESTART_BOOT_PASS` +
+  `P7_2_MISSING_TABLE_BOOT_RESTORE_PASS`; op `a837510d…`).
+- [x] **P7.3 — Recovery and retirement.** Test reviewed repair/rollback
   on supported pair, duplicate recovery and exact retirement/uninstall
   boundaries; preserve unrelated native resources, original history
   and retained user data as contracted. Re-run affected P3 traffic
   controls after recovery. Record retained or safely cleaned lab state.
+  Sibling #323 lab PASS (`P7_3_RECOVERY_RETIRE_PASS`; op `a588817d…`
+  on lab `0dcadb16-…`). Forward PlanLive refuses orphan `bw_lan_*`
+  without installed policy (`partial LAN migrate observed`).
 
 ## P8 — final integration and merge readiness
 
@@ -359,12 +374,20 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   unsafe rollback, unrelated change or unapproved dependency.
   Run repository formatting/source gates and focused final regression
   on exact tree; revalidate changed installed evidence as applicable.
+  Progress: focused gates PASS on #323 tip; whole-stack still needs
+  merge onto `fix/lan-egress-topology-policy` before #304 whole-diff
+  review can close.
 - [ ] **P8.2 — Exact head CI and evidence.** Inspect actual applicable
   required source, native, distribution and schema/Forward workflow
   jobs for current HEAD/current base. Fix real failures; pending,
   cancelled/stale/deferred != PASS. Record exact tree, native acceptance
   matrix and limitations. Do not loosen CI/branch protection.
+  Progress: #304 @ `97db4663` had 45 success / 1 failure (`quality-gate`
+  LAYOUT sync). Fix in #324 (and #323 tip); await CI then merge onto
+  #304 base. Sibling empty Actions remain N/A (base≠v1).
 - [ ] **P8.3 — Handoff.** Update PR description/comment with factual
   implementation and validation summary, supported version consequences
   and remaining limitations. Ready only when the LAN acceptance gates
   are met. No merge or Stable publication unless separately instructed.
+  Progress: draft handoff at agent-store
+  `internal/pr304-p8-handoff.md`; #304 remains draft / not merge-ready.
