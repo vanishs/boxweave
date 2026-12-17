@@ -56,6 +56,8 @@ BRIDGE="incusbr-$(id -u boxweave)"
 UPLINK=eth0
 ip link set dev "$BRIDGE" group default
 ip link set dev "$UPLINK" group default
+# New journal original: reverse retains the prior fence original receipt.
+export BOXWEAVE_PR304_LAN_ORIGINAL=a9b8c7d6e5f4039281706b5a4c3d2e1f
 bash "$SCRIPT_DIR/pr304_p4_lan_migrate.sh" --exact-product-lab "$TESTBIN"
 [[ -e $JOURNAL ]]
 start_all

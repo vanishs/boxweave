@@ -13,7 +13,15 @@ binary=$(realpath "$2")
 PROJECT="user-$(id -u boxweave)"
 BRIDGE="incusbr-$(id -u boxweave)"
 UPLINK=eth0
-ORIGINAL=d1e2f304a5b60718293c4d5e6f708192
+# Distinct original per forward effect; override for re-forward after reverse.
+ORIGINAL=${BOXWEAVE_PR304_LAN_ORIGINAL:-d1e2f304a5b60718293c4d5e6f708192}
+case "$ORIGINAL" in
+	*[!0-9a-f]* | "")
+		echo "invalid BOXWEAVE_PR304_LAN_ORIGINAL" >&2
+		exit 2
+		;;
+esac
+[ "${#ORIGINAL}" -eq 32 ]
 JOURNAL=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1
 
 [ "$(getent passwd boxweave)" ]
