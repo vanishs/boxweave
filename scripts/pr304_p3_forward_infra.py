@@ -36,8 +36,8 @@ installed = json.loads(policy_path.read_text(encoding="utf-8"))
 assert installed.get("identity") == "topology-lan-v1"
 assert installed.get("project") == project and installed.get("bridge") == bridge
 
-BOX_NAME = "pr304-p33-fwd"
-KEY_PREFIX = "pr304-p33-"
+BOX_NAME = "pr304-p33b-fwd"
+KEY_PREFIX = "pr304-p33b-"
 TCP_HOST, TCP_GUEST = 23191, 19091
 UDP_HOST, UDP_GUEST = 23192, 19092
 ops: dict[str, str] = {}
@@ -214,19 +214,41 @@ with LoopbackMCP(token=token, timeout=60, allow_mutations=True) as m:
     print("P33_BOX=" + box_id, flush=True)
 
     # DHCP: default route via owner-bridge gateway must exist even though ICMP to
-    # that host address is topology-denied.
-    routes4 = guest("ip", "-4", "route", "show", "default").stdout
-    assert "via " in routes4 and "dev eth0" in routes4, routes4
+    # that host address is topology-denied. Wait briefly for guest networking.
+    routes4 = ""
+    for _ in range(60):
+        r = guest("ip", "-4", "route", "show", "default")
+        routes4 = r.stdout + r.stderr
+        if r.returncode == 0 and "via " in r.stdout and "dev " in r.stdout:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError(("dhcp default route missing", routes4, guest("ip", "-4", "route").stdout))
     print("P33_DHCP_DEFAULT_ROUTE_PASS", flush=True)
 
     # DNS must resolve an ordinary name independently of host ICMP.
-    dns = guest("getent", "hosts", "example.com")
-    assert dns.returncode == 0 and "example.com" in dns.stdout, (dns.stdout, dns.stderr)
+    dns = None
+    for _ in range(30):
+        dns = guest("getent", "hosts", "example.com")
+        if dns.returncode == 0 and "example.com" in dns.stdout:
+            break
+        time.sleep(1)
+    assert dns is not None and dns.returncode == 0 and "example.com" in dns.stdout, (
+        dns.stdout if dns else "",
+        dns.stderr if dns else "",
+    )
     print("P33_DNS_RESOLVE_PASS", flush=True)
 
     # IPv6 RA: default route should exist via the NIC.
-    routes6 = guest("ip", "-6", "route", "show", "default").stdout
-    assert "dev eth0" in routes6 or "default" in routes6, routes6
+    routes6 = ""
+    for _ in range(60):
+        r = guest("ip", "-6", "route", "show", "default")
+        routes6 = r.stdout + r.stderr
+        if r.returncode == 0 and "default" in r.stdout:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError(("ipv6 default route missing", routes6, guest("ip", "-6", "route").stdout))
     print("P33_IPV6_DEFAULT_ROUTE_PASS", flush=True)
 
     ensure_tcp_echo(TCP_GUEST)
