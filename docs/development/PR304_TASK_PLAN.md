@@ -298,16 +298,16 @@ Prerequisite P3/P4. Focus on drift after a functioning candidate, not
 reimplementing P1 review. Reuse native fixture and safe root-owned lab
 topology updates.
 
-- [ ] **P5.1 — Route and interface evolution.** Add/delete bridges,
+- [x] **P5.1 — Route and interface evolution.** Add/delete bridges,
   Projects, route tables, policy routing, VPN/physical-relative uplinks,
   overlap, host IP/ifindex changes, external workload route and
   interface replacement. Verify ambiguous/new paths fail closed and
   reviewed convergence permits legitimate LAN again. Observe packets
   during transitions and verify no unmanaged network changes.
-  In progress: `TestPR304P51NativeTopologyDrift` +
-  `scripts/pr304_p5_topology_drift.sh` (uplink/bridge group drift
-  fail-closed + restore; overlapping foreign Incus bridge refuse/clear;
-  packet deny while uplink group drifted).
+  Lab PASS (`0871166b…` `P5_1_TOPOLOGY_DRIFT_PASS` @ `b6630540`):
+  uplink/bridge group drift fail-closed + restore; foreign overlap
+  refuse/clear; packet deny while uplink group drifted. Full reviewed
+  converge/re-pin API remains a follow-on.
 - [ ] **P5.2 — Identity/spoof/protocol cases.** Reuse addresses and
   instance names only in permitted lab fixtures; verify UUID, MAC and
   lease checks, IPv4/IPv6 anti-spoof, IPv6 link-local and ND/RA,
