@@ -140,6 +140,19 @@ proofs first. Preserve old policy as a versioned verifier.
   Add old/new fixture and deterministic-digest tests; refuse mixed or
   unsupported policy identity. PASS: new compiler and exact legacy
   verification coexist, no production relaxation yet.
+  Initial caller audit (exact code b42374b4, source original
+  `750785d125c79d9a76fdb10892b125db`, exit 0): the legacy
+  `NativePeerScopedACLFromPolicySnapshot` is consumed by create (two
+  paths), delete, lifecycle recovery, offline audit and root transition
+  (before/after). `nativeACLForVerifiedPeers` depends on the first two
+  legacy blocked-range rules; `nativePrepareACL`, `nativeACLPrivateEgressSafe`
+  and `nativePrepareStateDigest` in native_scope_common.go must remain
+  historical verifiers. Do not overwrite their constants or infer new
+  policy identity from an ACL description. Explicitly preserve native
+  gateway/protocol handling and per-NIC default egress semantics; the
+  separate P1 route guard denies host and routed workload bypasses.
+  P2.1 audit started; compiler/digest and persisted policy contract not
+  yet implemented. No P2 completion or P3 eligibility claimed.
 - [ ] **P2.2 — Root guard writer and fence.** Implement scoped nft
   installation/replacement and independent readback using P1.2, under
   root-only existing transaction/lock model. Record original intent,
