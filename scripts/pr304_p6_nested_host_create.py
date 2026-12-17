@@ -35,7 +35,8 @@ assert installed.get("identity") == "topology-lan-v1"
 assert installed.get("project") == project and installed.get("bridge") == bridge
 
 NAME = os.environ.get("BOXWEAVE_PR304_P61_HOST", "pr304-p61-host")
-KEY_PREFIX = "pr304-p61-"
+KEY_PREFIX = os.environ.get("BOXWEAVE_PR304_P61_KEY_PREFIX", "pr304-p61-")
+assert re.fullmatch(r"[A-Za-z0-9._-]{4,48}", KEY_PREFIX), KEY_PREFIX
 OUT = pathlib.Path(
     os.environ.get("BOXWEAVE_PR304_P61_OUT", "/root/pr304-p4/p61-host.json")
 )
@@ -97,7 +98,7 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         )
         assert m_uuid, out
         box_id = m_uuid.group(1)
-    ready = m.call(
+    ready_admit = m.call(
         "box_wait_ready",
         {
             "box_id": box_id,
@@ -106,12 +107,18 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             "agent_ref": "pr304-p6",
         },
     ).structured
+    wait_oid = ready_admit.get("operation_id")
+    assert re.fullmatch(r"[0-9a-f]{32}", wait_oid or ""), ready_admit
+    print("P61_ORIGINAL=wait-host:" + wait_oid, flush=True)
+    ready = m.poll_operation(wait_oid, seconds=420)
+    assert ready["state"] == "SUCCEEDED", ready
     print("P61_WAIT=" + json.dumps(ready, sort_keys=True), flush=True)
 
 payload = {
     "name": NAME,
     "box_id": box_id,
     "create_operation_id": oid,
+    "wait_operation_id": wait_oid,
     "project": project,
     "bridge": bridge,
     "parent_identity": installed.get("identity"),

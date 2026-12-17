@@ -326,8 +326,9 @@ Prerequisite P3–P5. Relative layers matter; see docs/design/NESTING.md.
   sibling/foreign workloads. Independently verify each layer's owner
   and uplink; inner legitimate LAN and explicit Peer positive cases,
   same/cross Project negative, no inherited socket/token/parent scope.
-  In progress: `scripts/pr304_p6_nested_host_create.*` +
-  `scripts/pr304_p6_nested_l01_accept.sh` on topology lab.
+  In progress on #318: nesting host create + full
+  `pr304_p6_nested_lab_bootstrap.sh` (Zabbly Incus, fresh candidate
+  install, topology activate, Peer matrix).
 - [ ] **P6.2 — L2 and cross-layer regression.** Repeat at next nested
   layer, including relevant stop/start and parent relative uplink.
   Verify parent/sibling unrelated traffic unchanged. Record layer IDs,
