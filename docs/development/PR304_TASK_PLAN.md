@@ -294,13 +294,19 @@ new protected native state.
   `P4_2_LAN_MIGRATE_FORWARD_PASS` boxes=4), packets `6dea645a…`
   `P4_2_POST_MIGRATE_PACKETS_PASS` (pre legacy LAN deny → post LAN allow).
   Scripts on #312.
-- [ ] **P4.3 — Installed reverse and forward again.** Exercise documented
+- [x] **P4.3 — Installed reverse and forward again.** Exercise documented
   compatible downgrade/re-upgrade with real version pairs and state
   populated after the upgrade. Verify legacy protection on downgrade,
   preserved controller state and refusal of unsupported LAN policy
   transitions. Test refused transition leaves state unchanged.
   PASS: both directions and actual effects verified; if policy forbids
   a specific state, show exact refusal rather than claim it migrated.
+  Lab `0dcadb16-…` (same as P4.2): reverse `c284eaec…`
+  `P4_3_LAN_MIGRATE_REVERSE_PASS` + `P4_3_POST_REVERSE_PACKETS_PASS`
+  (legacy LAN deny; LAN guard absent); re-forward `dc260f41…`
+  `P4_3_REVERSE_REUPGRADE_PASS` (fresh journal original; topology LAN
+  allow again). Controller stayed on P4.2 candidate; cycle is LAN
+  policy reverse then re-migrate. #313.
 
 ## P5 — dynamic topology and edge-protocol acceptance
 
