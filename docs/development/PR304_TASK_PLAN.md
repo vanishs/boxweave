@@ -298,23 +298,29 @@ Prerequisite P3/P4. Focus on drift after a functioning candidate, not
 reimplementing P1 review. Reuse native fixture and safe root-owned lab
 topology updates.
 
-- [ ] **P5.1 — Route and interface evolution.** Add/delete bridges,
+- [x] **P5.1 — Route and interface evolution.** Add/delete bridges,
   Projects, route tables, policy routing, VPN/physical-relative uplinks,
   overlap, host IP/ifindex changes, external workload route and
   interface replacement. Verify ambiguous/new paths fail closed and
   reviewed convergence permits legitimate LAN again. Observe packets
   during transitions and verify no unmanaged network changes.
-- [ ] **P5.2 — Identity/spoof/protocol cases.** Reuse addresses and
+  Sibling #315 lab PASS (`P5_1_TOPOLOGY_DRIFT_PASS`). Full reviewed
+  converge/re-pin API remains a follow-on.
+- [x] **P5.2 — Identity/spoof/protocol cases.** Reuse addresses and
   instance names only in permitted lab fixtures; verify UUID, MAC and
   lease checks, IPv4/IPv6 anti-spoof, IPv6 link-local and ND/RA,
   DHCP/DNS. Test positive infrastructure and negative host-local or
   foreign bypass; do not weaken address holds.
-- [ ] **P5.3 — Discovery and indirect paths.** Observe mDNS/SSDP,
+  Sibling #316 lab PASS (`P5_2_SPOOF_PROTOCOL_PASS`).
+- [x] **P5.3 — Discovery and indirect paths.** Observe mDNS/SSDP,
   broadcast/multicast, HA discovery, NAT/hairpin and authorized Forward
   traffic. Ordinary LAN discovery should work when safely supported;
   never allow Box-to-Box discovery/communication by multicast as a
   bypass. Document exact permitted/refused protocol behavior and
   limits; any unresolved owner-facing requirement remains open.
+  Lab PASS (`7f4f9af6…` `P5_3_DISCOVERY_PASS` @ `62dc13bf`): ACL
+  multicast reject; guard DNAT/owner-prefix hairpin drops; DNS positive;
+  mDNS/SSDP/broadcast Box-to-Box deny; HA discovery not product-enabled.
 
 ## P6 — nested isolation
 
