@@ -327,16 +327,33 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         grant2 = peer("grant-ab2", boxes["a"], boxes["b"], True)
         phase("foreign_bridge_add_peer_regrant2", peer=grant2, traffic=guest_ping(name_a, ip_b))
 
+        # Stop/Start requires peer revoke first (DEPENDENCY_REVIEW_REQUIRED).
+        if boxes.get("a") and boxes.get("b"):
+            rev_stop = peer("revoke-before-stop", boxes["a"], boxes["b"], False)
+            phase("foreign_bridge_add_revoke_before_stop", peer=rev_stop, traffic=guest_ping(name_a, ip_b))
         if boxes.get("b"):
-            stop_r = wait(admit("box_stop", "stop-b", box_id=boxes["b"]), 180)
-            start_r = wait(admit("box_start", "start-b", box_id=boxes["b"]), 180)
+            try:
+                stop_r = wait(admit("box_stop", "stop-b", box_id=boxes["b"]), 180)
+            except MCPToolError as exc:
+                stop_r = {"state": "ADMIT_FAIL", "error": str(exc)}
+                ops["stop-b"] = {"tool": "box_stop", "admit_error": str(exc)}
+            start_r: dict = {"state": None, "error": None}
+            if stop_r.get("state") == "SUCCEEDED":
+                try:
+                    start_r = wait(admit("box_start", "start-b", box_id=boxes["b"]), 180)
+                except MCPToolError as exc:
+                    start_r = {"state": "ADMIT_FAIL", "error": str(exc)}
+                    ops["start-b"] = {"tool": "box_start", "admit_error": str(exc)}
+                # Restore peer after start so later phases can exercise grants.
+                if boxes.get("a") and start_r.get("state") == "SUCCEEDED":
+                    peer("grant-after-start", boxes["a"], boxes["b"], True)
             phase(
                 "foreign_bridge_add_stop_start",
                 stop=stop_r.get("state"),
                 start=start_r.get("state"),
                 stop_error=stop_r.get("error"),
                 start_error=start_r.get("error"),
-                traffic_after=guest_ping(name_a, ip_b),
+                traffic_after=guest_ping(name_a, ip_b) if boxes.get("b") else False,
             )
 
         run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
@@ -364,6 +381,9 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         probe5 = ready_probe()
         phase("host_churn_cleared_ready", probe=probe5)
 
+    except Exception as exc:  # noqa: BLE001 — keep partial evidence; exit after write
+        evidence["fatal_error"] = str(exc)
+        phase("fatal", error=str(exc))
     finally:
         traffic.terminate()
         try:
@@ -394,9 +414,12 @@ print(
             "ready_during_foreign_error": (ready_during_foreign or {}).get("error"),
             "create_c_state": ops.get("create-c", {}).get("wait_state"),
             "phases": len(evidence["phases"]),
+            "fatal_error": evidence.get("fatal_error"),
         },
         sort_keys=True,
     ),
     flush=True,
 )
 print("KA_DISPROOF_HOST_CHURN_DONE mode=" + mode, flush=True)
+if evidence.get("fatal_error"):
+    sys.exit(1)
