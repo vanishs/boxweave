@@ -281,6 +281,18 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     name_b = PREFIX + "b"
     name_c = PREFIX + "c"
 
+    def product_stop_delete(box_id: str, label: str) -> None:
+        """Stop then delete one owned Box via MCP (DELETE_REQUIRES_STOPPED)."""
+        try:
+            stop_r = wait(admit("box_stop", label + "-stop", box_id=str(box_id)), 180)
+            phase(label + "_stop", box_id=box_id, state=stop_r.get("state"))
+        except Exception as exc:  # noqa: BLE001 — already stopped is fine
+            phase(label + "_stop_error", box_id=box_id, error=str(exc))
+        del_r = wait(admit("box_delete", label + "-del", box_id=str(box_id)), 180)
+        phase(label + "_delete", box_id=box_id, state=del_r.get("state"))
+        if del_r.get("state") != "SUCCEEDED":
+            raise AssertionError(label + " delete failed: " + json.dumps(del_r, default=str))
+
     def product_delete_named(*names: str) -> None:
         """Delete owned Boxes via MCP only. Never use raw incus delete -f on
         project instances: that orphans ledger OWNED rows and peer ACLs under
@@ -296,9 +308,7 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
                 if not bid:
                     continue
                 try:
-                    oid = admit("box_delete", "preflight-del-" + name, box_id=str(bid))
-                    fin = wait(oid, 180)
-                    phase("preflight_delete", name=name, box_id=bid, state=fin.get("state"))
+                    product_stop_delete(str(bid), "preflight-" + name)
                 except Exception as exc:  # noqa: BLE001 — keep going; Create will fail loudly
                     phase("preflight_delete_error", name=name, box_id=bid, error=str(exc))
 
@@ -342,7 +352,7 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             )
         except AssertionError as exc:
             inject_err = exc
-        # Revoke live peer directions before delete (DEPENDENCY_REVIEW_REQUIRED).
+        # Revoke → stop → delete (DEPENDENCY_REVIEW_REQUIRED / DELETE_REQUIRES_STOPPED).
         if boxes.get("a") and boxes.get("b"):
             try:
                 peer_transition("inject-cleanup-revoke", boxes["a"], boxes["b"], allow=False)
@@ -350,9 +360,7 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
                 phase("inject_cleanup_revoke_error", error=str(exc))
         for label, bid in list(boxes.items()):
             try:
-                oid = admit("box_delete", "inject-cleanup-" + label, box_id=str(bid))
-                fin = wait(oid, 180)
-                phase("inject_cleanup_delete", label=label, box_id=bid, state=fin.get("state"))
+                product_stop_delete(str(bid), "inject-cleanup-" + label)
             except Exception as exc:  # noqa: BLE001 — still fail the inject proof
                 phase("inject_cleanup_error", label=label, box_id=bid, error=str(exc))
         if inject_err is not None:
@@ -478,12 +486,15 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         except Exception:
             traffic.kill()
         if os.environ.get("KA_DISPROOF_CLEANUP") == "1":
-            # Product delete only — raw incus delete -f orphans scoped ledger/ACLs.
+            # Product stop+delete only — raw incus delete -f orphans scoped ledger/ACLs.
+            if boxes.get("a") and boxes.get("b"):
+                try:
+                    peer_transition("cleanup-revoke", boxes["a"], boxes["b"], allow=False)
+                except Exception as exc:  # noqa: BLE001 — best-effort
+                    phase("cleanup_revoke_error", error=str(exc))
             for label, bid in list(boxes.items()):
                 try:
-                    oid = admit("box_delete", "cleanup-del-" + label, box_id=str(bid))
-                    fin = wait(oid, 180)
-                    phase("cleanup_delete", label=label, box_id=bid, state=fin.get("state"))
+                    product_stop_delete(str(bid), "cleanup-" + label)
                 except Exception as exc:  # noqa: BLE001 — record; do not raw-delete
                     phase("cleanup_delete_error", label=label, box_id=bid, error=str(exc))
             product_delete_named(name_a, name_b, name_c)
