@@ -95,7 +95,7 @@ Read current function signatures instead of assuming the proposed names.
   nft readback in isolated lab and confirm existing bridge guard unaffected.
   PASS: compiled/install/readback agreement and all tamper cases refused.
   Evidence: `5803a6f285002327d29907aac883dff0eb5f6b76`, tree `7f4bf14a0e50bc6b1ca6a5a1f84c18e8a0639a2d`, focused source/build original `d7bdf0a818ae3fc853736803a3522bd4` exit 0, actual isolated nft 1.0.9 readback/tamper original `389a9877fb55b4a07e63ebdd0d530333` exit 0. JSON resolves ifindices to names even under `-n`; handle-bound raw netlink diagnostic verifies the actual number. Unknown ABI/interval forms refuse. The independent bridge test table was unchanged; installed product Peer lifecycle remains P2/P3. No runtime activation.
-- [ ] **P1.3 — Enforcement boundary and protocol candidate.** Extend
+- [x] **P1.3 — Enforcement boundary and protocol candidate.** Extend
   route review/guard and namespace fixture to cover actual effective routes,
   external workload fencing, interface replacement, bridge-netfilter
   interaction, owned Peer traffic and conntrack, DHCP/DNS/ND/RA and
@@ -111,9 +111,14 @@ Read current function signatures instead of assuming the proposed names.
   collision and readback); P1.3c bridge-netfilter, Peer/conntrack and
   DHCP/DNS/ND/RA protocol/host boundary controls. P1.3a passed in the
   isolated namespace; independent group feasibility passed; P1.3b
-  marked compiler source/actual readback passed, packet rerun pending.
-  P1.3c remains open. Do not start production ACL relaxation or mark
-  P2/P3 eligible before P1.3 closes.
+  marked compiler source, actual readback and replacement packet controls
+  passed; P1.3c combined Peer/conntrack and actual Incus protocol passed.
+  Exact code `b42374b49ba91f2e21079de053f8eb526037c642`, tree
+  `d17917f0826324c17869246ad5bc13c0057b6025`; source/build original
+  `4dee71442e7d91310dde27b6a0bfc7e8`, packet `18eab4957734613840097a84e033d127`,
+  actual Incus `fdbb522ac5e0a1582e55eac1ef93a271`, combined Peer
+  `de895c43fac030bdda8e321ccee3af2a` all exit 0. See [evidence comment](https://github.com/vanishs/boxweave/pull/304#issuecomment-7794734670).
+  P1 complete as candidate; P2.1 eligible. No production relaxation.
 
 ## P2 — versioned runtime integration
 
