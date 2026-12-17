@@ -54,3 +54,16 @@ func NativeLANObservePredictedPlanningCounts(n int) map[string]int {
 		"guard_readbacks":    2 * n,
 	}
 }
+
+// NativeLANObservePredictedPlanningCountsB documents experiment B: one Ready
+// (immutable planning input) per phase, then 2N compiles from that cache.
+// Snapshot/readback counts are constant in N.
+func NativeLANObservePredictedPlanningCountsB(n int) map[string]int {
+	_ = n
+	return map[string]int{
+		"ready_calls":        1,
+		"workload_snapshots": 2,
+		"host_snapshots":     2,
+		"guard_readbacks":    1,
+	}
+}

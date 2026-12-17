@@ -46,6 +46,25 @@ func nativeLANLifecycleAdmitAt(dir string, uid uint32, guardVerified bool) (nati
 	return id, &p, nil
 }
 
+// nativeLANLifecyclePlanningInput is one immutable Ready observation reused
+// across a planning phase (Ka experiment B). Not a product API; product
+// lifecycle still calls nativeLANLifecycleReady per compile today.
+type nativeLANLifecyclePlanningInput struct {
+	Identity  nativeEgressPolicyIdentity
+	Policy    *nativeLANInstalledPolicy
+	Inventory *lanpolicy.Inventory
+}
+
+// nativeLANLifecyclePlanningCapture observes Ready once for a planning phase.
+func nativeLANLifecyclePlanningCapture(ctx context.Context) (nativeLANLifecyclePlanningInput, error) {
+	var zero nativeLANLifecyclePlanningInput
+	id, policy, inv, err := nativeLANLifecycleReady(ctx)
+	if err != nil {
+		return zero, err
+	}
+	return nativeLANLifecyclePlanningInput{Identity: id, Policy: policy, Inventory: inv}, nil
+}
+
 // nativeLANLifecycleCompileOwnedACL compiles the subject-scoped owned ACL
 // under the admitted identity. Legacy remains byte-compatible with
 // nativeScopedACLWithDeniedPeers. Topology requires inventory matching the

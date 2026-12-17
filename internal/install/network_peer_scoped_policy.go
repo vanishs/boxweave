@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/lanpolicy"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/state"
 )
@@ -107,7 +108,6 @@ func nativePeerScopedACLForLifecycle(ctx context.Context,
 	internetRequested bool,
 ) (api.NetworkACLsPost, error) {
 	var zero api.NetworkACLsPost
-	// Reuse the pure snapshot validation/filter before identity selection.
 	legacy, err := NativePeerScopedACLFromPolicySnapshot(target, bridge, active, revoked, subject)
 	if err != nil {
 		return zero, err
@@ -116,6 +116,22 @@ func nativePeerScopedACLForLifecycle(ctx context.Context,
 	if err != nil {
 		return zero, err
 	}
+	return nativePeerScopedACLForLifecycleFromReady(legacy, identity, policy, inventory,
+		target, bridge, active, revoked, subject, internetRequested)
+}
+
+// nativePeerScopedACLForLifecycleFromReady compiles from an already-captured
+// Ready triple (Ka experiment B amortization). Does not re-scan host/workload.
+func nativePeerScopedACLForLifecycleFromReady(
+	legacy api.NetworkACLsPost,
+	identity nativeEgressPolicyIdentity,
+	policy *nativeLANInstalledPolicy,
+	inventory *lanpolicy.Inventory,
+	target NativePrepareTarget, bridge *api.Network,
+	active, revoked []state.PeerGrantBinding, subject NativePeerACLSubject,
+	internetRequested bool,
+) (api.NetworkACLsPost, error) {
+	var zero api.NetworkACLsPost
 	if identity == nativeEgressPolicyLegacyBlockedRangesV1 {
 		return legacy, nil
 	}
