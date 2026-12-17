@@ -30,11 +30,11 @@ EOF
 apt-get update
 apt-cache policy incus
 version=$(apt-cache policy incus | awk '/Candidate:/ {print $2}')
-dpkg --compare-versions "$version" ge 7.5
+dpkg --compare-versions "${version#*:}" ge 7.5
 apt-get install -y "incus=$version"
 incus version
-systemctl is-active incus.service
 incus admin waitready --timeout=60
+systemctl is-active incus.service
 incus project list
 incus storage list
 incus network list
