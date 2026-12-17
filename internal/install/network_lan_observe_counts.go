@@ -1,8 +1,12 @@
 package install
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"sync/atomic"
+	"time"
 )
 
 // Test-only observation counters for Ka A/B scan-cost experiments.
@@ -35,6 +39,14 @@ func lanObserveSnapshot() map[string]uint64 {
 	}
 }
 
+func lanObserveDelta(before, after map[string]uint64) map[string]uint64 {
+	out := make(map[string]uint64, len(after))
+	for k, v := range after {
+		out[k] = v - before[k]
+	}
+	return out
+}
+
 // NativeLANObserveCountsReset clears Ka A/B observation counters (lab harness).
 func NativeLANObserveCountsReset() { lanObserveReset() }
 
@@ -56,8 +68,8 @@ func NativeLANObservePredictedPlanningCounts(n int) map[string]int {
 }
 
 // NativeLANObservePredictedPlanningCountsB documents revision B: one Ready
-// (immutable planning input) per phase, then 2N compiles from that cache.
-// Snapshot/readback counts are constant in N.
+// (immutable planning input) per phase, then FromReady compiles from that cache.
+// Snapshot/readback counts are constant in N (independent of member count).
 func NativeLANObservePredictedPlanningCountsB(n int) map[string]int {
 	_ = n
 	return map[string]int{
@@ -66,4 +78,49 @@ func NativeLANObservePredictedPlanningCountsB(n int) map[string]int {
 		"host_snapshots":     2,
 		"guard_readbacks":    1,
 	}
+}
+
+// NativeLANObserveAssertPlanningBDelta fails unless delta matches B prediction.
+// Used by lab harnesses to detect a per-member Ready regression.
+func NativeLANObserveAssertPlanningBDelta(delta map[string]uint64, n int) error {
+	want := NativeLANObservePredictedPlanningCountsB(n)
+	for k, w := range want {
+		if int(delta[k]) != w {
+			return fmt.Errorf("planning B %s: got %d want %d (n=%d)", k, delta[k], w, n)
+		}
+	}
+	return nil
+}
+
+// nativeLANObserveRecordPlanningPhase appends one JSON line correlating a Peer
+// original_id to in-process Ready/snapshot/guard deltas for that planning phase.
+// Lab-only; enabled with BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1. Path override:
+// BOXWEAVE_PR304_LAN_OBSERVE_LOG (default under /root/pr304-ka-delivery/).
+func nativeLANObserveRecordPlanningPhase(originalID string, before, after map[string]uint64) {
+	if !lanObserveCountsEnabled() || originalID == "" {
+		return
+	}
+	path := os.Getenv("BOXWEAVE_PR304_LAN_OBSERVE_LOG")
+	if path == "" {
+		path = "/root/pr304-ka-delivery/observe-planning-realpath.jsonl"
+	}
+	delta := lanObserveDelta(before, after)
+	row := map[string]any{
+		"ts_unix_ns":  time.Now().UnixNano(),
+		"original_id": originalID,
+		"delta":       delta,
+		"cumulative":  after,
+		"match_b":     NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+	}
+	raw, err := json.Marshal(row)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(raw, '\n'))
 }

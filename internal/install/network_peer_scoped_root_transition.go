@@ -67,6 +67,7 @@ func NativePeerScopedRootTransitionFromEvidence(proof state.ScopedPeerOriginalPr
 // native preimage, locks, ETags and poststate independently.
 func nativePeerScopedRootTransitionForLifecycle(ctx context.Context, proof state.ScopedPeerOriginalProof,
 	network *api.Network, obs NativePeerScopedRootEvidence) (NativePeerScopedRootTransition, error) {
+	before := lanObserveSnapshot()
 	plan, err := nativeLANLifecyclePlanningCapture(ctx)
 	if err != nil {
 		return NativePeerScopedRootTransition{}, err
@@ -80,7 +81,11 @@ func nativePeerScopedRootTransitionForLifecycle(ctx context.Context, proof state
 		return nativePeerScopedACLForLifecycleFromReady(legacy, plan.Identity, plan.Policy, plan.Inventory,
 			target, network, active, revoked, subject, false)
 	}
-	return nativePeerScopedRootTransitionWithACL(proof, network, obs, compile)
+	out, err := nativePeerScopedRootTransitionWithACL(proof, network, obs, compile)
+	// Lab-only: correlate this planning phase to the Peer original_id so MCP
+	// grant/revoke harnesses can assert B counts inside the real transition.
+	nativeLANObserveRecordPlanningPhase(proof.OriginalID, before, lanObserveSnapshot())
+	return out, err
 }
 
 func nativePeerScopedRootTransitionWithACL(proof state.ScopedPeerOriginalProof,

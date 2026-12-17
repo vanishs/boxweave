@@ -14,8 +14,11 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 )
 
-// TestPR304KaLANObservePlanningB measures amortized Ready (Ka experiment B):
-// one immutable planning capture, then 2N compiles from that cache.
+// TestPR304KaLANObservePlanningB is a microbenchmark only: one immutable
+// planning capture, then 2N FromReady compiles with a fixed subject.
+// It does NOT exercise nativePeerScopedRootTransitionForLifecycle or MCP
+// Peer grant/revoke. Real-path R2-P1.2 evidence uses the observe JSONL
+// emitted from the live transition (see scripts/pr304_r2p1_realpath_observe.sh).
 //
 // Env:
 //

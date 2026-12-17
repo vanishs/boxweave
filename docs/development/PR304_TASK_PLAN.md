@@ -426,14 +426,22 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   (inject-fail `KA_R2P1_INJECT_FAIL_PASS`; full A records Ready digest
   drift + create-c UNKNOWN `e1fd6cc7…` as expected A verdict; MCP
   stop→delete cleanup; `phase(box_name=…)` TypeError fixed).
-- [x] **R2-P1.2 — B once-per-planning-phase capture.** Wire
+- [ ] **R2-P1.2 — B once-per-planning-phase capture.** Wire
   `nativeLANLifecyclePlanningCapture` +
   `nativePeerScopedACLForLifecycleFromReady` into
   `nativePeerScopedRootTransitionForLifecycle`. Preserve apply
   rechecks/locks/ETags. Predicted B counts independent of N.
-  Status: **PASS** — product path + unit equivalence; native
-  `KA_OBSERVE_PLANNING_B_PASS` N=2/8 both observe ready/workload/host/guard
-  **1/2/2/1** (independent of N).
+  Status: **REOPENED** (owner 2026-12-17) — product wiring + unit
+  equivalence remain; `KA_OBSERVE_PLANNING_B_PASS` demoted to
+  **microbenchmark only** (fixed subject / FromReady loop; does not
+  prove real root transition). Required: MCP grant/revoke on activated
+  fixtures with **2 and 8 distinct real members**; observe counters
+  inside the process executing the actual transition; correlate each
+  planning phase to its operation ID; assert **1/2/2/1** per successful
+  B build (separate from apply rechecks); prove counter harness detects
+  a per-member Ready regression; include activated A/B output
+  equivalence and plan→apply drift refusal. Leave P1 open until
+  demonstrated.
 
 ### R2-P2 — scoped admission and lifecycle integration
 
@@ -443,13 +451,20 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   owned-bridge checks instead of full Host inventory equality. Prove
   foreign bridge + Host addr/route churn leave routine ops available
   (no UNKNOWN) from clean baselines. Subject to R2-P3 before product
-  adoption. Status: **NOT_RUN** (starts after R2-P1).
+  adoption. Status: **PARTIAL** on #327 (combined SCOPED host-churn
+  Create SUCCEEDED) — owner requires split addr-only / route-only /
+  combined from clean baselines with running foreign NIC and full
+  Create/Stop/Start/grant/revoke/Delete+traffic per case; durable
+  activated-state distinction (missing/tampered seal vs unactivated);
+  document/scope retained workload snapshot Own reads. P3 adoption
+  gated on corrected P1/P2.
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
 - [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **NOT_RUN**.
+  Status: **GATED** on corrected R2-P1.2 / R2-P2 evidence (sibling
+  #329 opened; no adoption until P1/P2 close).
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
