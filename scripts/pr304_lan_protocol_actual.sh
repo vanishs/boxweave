@@ -64,12 +64,15 @@ incus start stopped --project pr304-owner
 started=true
 for _ in $(seq 1 30); do
     addresses=$(incus exec stopped --project pr304-owner -- ip address show dev eth0)
-    if grep -q '10.83.0.11/24' <<<"$addresses" && grep -q 'fd83::11/' <<<"$addresses"; then break; fi
+    if printf '%s\n' "$addresses" | grep -q '10.83.0.11/24' &&
+        printf '%s\n' "$addresses" | grep -q 'fd83::11/'; then
+        break
+    fi
     sleep 1
 done
 printf '%s\n' "$addresses"
-grep -q '10.83.0.11/24' <<<"$addresses"
-grep -q 'fd83::11/' <<<"$addresses"
+printf '%s\n' "$addresses" | grep -q '10.83.0.11/24'
+printf '%s\n' "$addresses" | grep -q 'fd83::11/'
 incus exec stopped --project pr304-owner -- ip route show | grep '^default '
 incus exec stopped --project pr304-owner -- ip -6 route show | grep '^default '
 incus exec stopped --project pr304-owner -- nslookup "running.$domain" 10.83.0.1

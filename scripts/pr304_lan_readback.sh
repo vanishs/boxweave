@@ -10,7 +10,10 @@ binary=$(realpath "$2")
 table=$(python3 -c 'import hashlib; print("bw_lan_"+hashlib.sha256(b"pr304-owner\0pr304-own").hexdigest()[:16])')
 bridge=bw_pg_3040000000000000
 tables=$(nft list tables)
-if grep -Fx "table inet $table" <<<"$tables" || grep -Fx "table bridge $bridge" <<<"$tables"; then exit 1; fi
+if printf '%s\n' "$tables" | grep -Fx "table inet $table" ||
+    printf '%s\n' "$tables" | grep -Fx "table bridge $bridge"; then
+    exit 1
+fi
 path=$(mktemp -d)
 created_inet=false
 created_bridge=false
