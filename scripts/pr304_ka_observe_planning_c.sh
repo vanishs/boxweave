@@ -1,5 +1,6 @@
 #!/bin/sh
-# Ka experiment C: narrow Ready (single reconstruct) + 2N cached compiles.
+# Ka experiment C1 (single scan): narrow Ready + 2N cached compiles.
+# Does not prove the historical second observation is redundant under drift.
 # Usage: pr304_ka_observe_planning_c.sh --exact-product-lab /path/to/install.test [N]
 set -eu
 [ "$#" -ge 2 ] && [ "$#" -le 3 ] || exit 2

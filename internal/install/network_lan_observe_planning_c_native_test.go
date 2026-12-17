@@ -12,8 +12,9 @@ import (
 	"github.com/lxc/incus/v7/shared/api"
 )
 
-// TestPR304KaLANObservePlanningC measures Ka experiment C: B amortize + narrow
-// Ready (one reconstruct pass → inventory; no second snapshot pair).
+// TestPR304KaLANObservePlanningC measures Ka experiment C1 (single scan):
+// B amortize + narrow Ready (one reconstruct → inventory; no second pair).
+// Drift between the two historical observations is not covered here.
 //
 // Env:
 //

@@ -68,8 +68,9 @@ func NativeLANObservePredictedPlanningCountsB(n int) map[string]int {
 	}
 }
 
-// NativeLANObservePredictedPlanningCountsC documents experiment C: B amortize
-// plus narrow Ready (single reconstruct pass; no second snapshot pair).
+// NativeLANObservePredictedPlanningCountsC documents experiment C1 (single
+// scan): B amortize plus narrow Ready (one reconstruct; no second snapshot
+// pair). Does not prove the second observation is redundant under drift.
 func NativeLANObservePredictedPlanningCountsC(n int) map[string]int {
 	_ = n
 	return map[string]int{

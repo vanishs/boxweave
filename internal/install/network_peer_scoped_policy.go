@@ -112,7 +112,16 @@ func nativePeerScopedACLForLifecycle(ctx context.Context,
 	if err != nil {
 		return zero, err
 	}
-	identity, policy, inventory, err := nativeLANLifecycleReady(ctx)
+	var (
+		identity  nativeEgressPolicyIdentity
+		policy    *nativeLANInstalledPolicy
+		inventory *lanpolicy.Inventory
+	)
+	if nativeLANC2Enabled() {
+		identity, policy, inventory, err = nativeLANLifecycleReadyC2(ctx)
+	} else {
+		identity, policy, inventory, err = nativeLANLifecycleReady(ctx)
+	}
 	if err != nil {
 		return zero, err
 	}

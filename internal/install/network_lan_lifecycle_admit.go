@@ -174,10 +174,11 @@ func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nat
 	return id, &p, &inv, nil
 }
 
-// nativeLANLifecycleReadyNarrow is the Ka experiment C Ready path: one
+// nativeLANLifecycleReadyNarrow is Ka experiment C1 (single scan): one
 // reconstruct (1 workload + 1 host snapshot) yields fence/guard/inventory,
 // then one guard readback. It skips the historical second snapshot pair.
-// Product lifecycle still uses nativeLANLifecycleReady; this is lab-only.
+// Drift between those two observations is not disproved here. Product
+// lifecycle still uses nativeLANLifecycleReady; this is lab-only.
 func nativeLANLifecycleReadyNarrow(ctx context.Context) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
 	return nativeLANLifecycleReadyNarrowAt(ctx, nativeLANRouteGuardRootJournalDir, 0)
 }
