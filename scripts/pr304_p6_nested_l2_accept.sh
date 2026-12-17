@@ -73,19 +73,21 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     assert status.get("ready") is True, status
     for label, name in (("a", "pr304-p61-a"), ("b", "pr304-p61-b")):
         listed = subprocess.check_output(
-            ["incus","list",name,"--project",project,"--format","csv","-c","n,s,u"],
+            ["incus","list",name,"--project",project,"--format","csv","-c","n,s"],
             text=True,
         ).strip()
         if not listed or name not in listed:
             print("P62_L1_PEER_BOX_ABSENT=" + name, flush=True)
             continue
-        m_uuid = re.search(
-            r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
-            listed,
+        box_id = subprocess.check_output(
+            ["incus","config","get",name,"volatile.uuid","--project",project],
+            text=True,
+        ).strip()
+        assert re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+            box_id,
             re.I,
-        )
-        assert m_uuid, listed
-        box_id = m_uuid.group(1)
+        ), box_id
         ip = wait_ip(name)
         baseline["boxes"][label] = {"name": name, "box_id": box_id, "ipv4": ip}
         print("P62_L1_BOX=" + label + " " + box_id + " " + ip, flush=True)
