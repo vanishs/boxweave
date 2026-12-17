@@ -2,6 +2,7 @@
 # R2-P3: reuse reviewed P3.1/P3.2 under product SCOPED Ready (seal present).
 # Usage: pr304_r2p3_scoped_p3_reuse.sh --exact-product-lab
 set -eu
+set -o pipefail
 [ "$#" -eq 1 ] || exit 2
 [ "$1" = --exact-product-lab ] || exit 2
 [ "$(id -u)" -eq 0 ]

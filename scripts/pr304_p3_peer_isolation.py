@@ -62,18 +62,34 @@ def guest(name: str, *argv: str, timeout: int = 90) -> subprocess.CompletedProce
 
 
 def guest_ipv4(name: str) -> str:
-    out = must_run("incus", "list", name, "--project", project, "-c", "4", "-f", "csv")
-    # csv like: 10.x.x.x (eth0)
-    m = re.search(r"(\d+\.\d+\.\d+\.\d+)", out)
-    assert m, out
-    return m.group(1)
+    deadline = time.time() + 90
+    while True:
+        out = must_run("incus", "list", name, "--project", project, "-c", "4", "-f", "csv")
+        # csv like: 10.x.x.x (eth0)
+        m = re.search(r"(\d+\.\d+\.\d+\.\d+)", out)
+        if m:
+            return m.group(1)
+        if time.time() >= deadline:
+            raise AssertionError(f"guest_ipv4 {name}: {out!r}")
+        time.sleep(2)
 
 
 def guest_ipv6(name: str) -> str:
-    out = must_run("incus", "list", name, "--project", project, "-c", "6", "-f", "csv")
-    m = re.search(r"([0-9a-f:]+)", out, re.I)
-    assert m and ":" in m.group(1), out
-    return m.group(1)
+    deadline = time.time() + 90
+    while True:
+        out = must_run("incus", "list", name, "--project", project, "-c", "6", "-f", "csv")
+        # Prefer a global/ULA address (contains more than link-local fe80::).
+        addrs = re.findall(r"([0-9a-f:]+)", out, re.I)
+        for addr in addrs:
+            if ":" in addr and not addr.lower().startswith("fe80:"):
+                return addr
+        if addrs:
+            for addr in addrs:
+                if ":" in addr:
+                    return addr
+        if time.time() >= deadline:
+            raise AssertionError(f"guest_ipv6 {name}: {out!r}")
+        time.sleep(2)
 
 
 def ping_ok(src: str, dest: str, family: str = "ipv4") -> bool:
