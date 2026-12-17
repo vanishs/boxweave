@@ -180,9 +180,12 @@ proofs first. Preserve old policy as a versioned verifier.
   systemd oneshot prerequisite; root-only `nativeLANTopologyActivate`
   stores policy only after verified fence/guard. Decision: production
   `scopedFreshPrepare` stays legacy-absent until uplink review is bound
-  into fresh-review identity (no auto-selected interfaces). Remaining:
-  nested-lab activate + boot restore acceptance; optional fresh-review
-  uplink binding. No ACL relaxation.
+  into fresh-review identity (no auto-selected interfaces). Opt-in
+  nested activate/boot witness: `TestPR304P23NativeActivateBoot` +
+  `scripts/pr304_lan_activate.sh` (remounts owned fixture under
+  `user-0` for journal scope). Remaining: nested-lab activate + boot
+  restore acceptance evidence; optional fresh-review uplink binding.
+  No ACL relaxation.
 - [x] **P2.4 — Create and lifecycle.** Integrate policy with UUID-derived
   ACL, stopped quarantine, NIC/lease/anti-spoof and lifecycle admission
   for create/start/stop/restart/delete and applicable clone/import/
