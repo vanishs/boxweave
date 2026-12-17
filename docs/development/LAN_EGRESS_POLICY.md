@@ -251,7 +251,25 @@ description text. Remaining intentional historical callers:
 quarantine prepare), pure `NativePeerScopedACLFromPolicySnapshot` /
 `NativePeerScopedRootTransitionFromEvidence` (unit-test compilers), and
 fresh-admission path refusal of LAN journal paths. No Doctor repair mutates
-LAN policy in this change; existing-install migration remains P4.
+LAN policy in this change; existing-install migration is P4.
+
+### P4 migration (legacy → topology and reverse)
+
+`network_lan_migrate.go` provides root-reviewed plan/apply for existing
+installs that still run `legacy-blocked-ranges-v1` (including published
+v1.7.1). Forward migrate verifies inventory/uplink/fence/guard digests and
+per-Box ACL before/after digests, refuses active NICs and stale plans, and
+detects partial state (guard table without installed policy). Apply order
+is fence→guard, rewrite owned ACLs to topology (preserving Peer bindings),
+then durable policy store and independent guard readback. Empty Box
+inventory is activate-equivalent after plan digest verification. No SQLite
+schema change: LAN identity remains the journaled installed-policy file.
+
+Supported reverse mode is `restore-legacy-acls`: restore legacy ACL shape
+while the topology guard remains, delete the LAN guard table, then remove
+the installed policy only when digests match. Unsupported reverse modes
+and digest/preimage drift refuse without mutation. Installed upgrade and
+reverse packet acceptance remain P4.2/P4.3.
 
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles
