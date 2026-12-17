@@ -49,10 +49,10 @@ bash "$SCRIPT_DIR/pr304_p4_lan_migrate.sh" --exact-product-lab "$TESTBIN"
 # Start Boxes again for packet proof.
 while IFS= read -r name; do
   [[ -n $name ]] || continue
-  incus start "$name" --project "$PROJECT"
+  incus start "$name" --project "$PROJECT" || true
 done < <(incus list --project "$PROJECT" --format csv -c n)
 # Wait for Running.
-for i in $(seq 1 60); do
+for i in $(seq 1 90); do
   pending=$(incus list --project "$PROJECT" --format csv -c n,s | awk -F, '$2!="RUNNING"{print}' || true)
   [[ -z $pending ]] && break
   sleep 2

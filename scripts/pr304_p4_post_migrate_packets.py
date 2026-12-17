@@ -9,6 +9,7 @@ import pwd
 import re
 import subprocess
 import sys
+import time
 
 assert os.geteuid() == 0
 assert len(sys.argv) == 2
@@ -58,6 +59,17 @@ for key, box_id in pre["boxes"].items():
     print("P42_BOX_RUNNING=" + key + ":" + box_id, flush=True)
 
 on = BOX_PREFIX + "wan-on"
+# Guest networking can lag start; wait for a default route before claims.
+ready = False
+for _ in range(60):
+    routes = guest(on, "ip", "-4", "route", "show", "default", timeout=30)
+    if routes.returncode == 0 and "default" in routes.stdout:
+        ready = True
+        break
+    time.sleep(2)
+assert ready, "wan-on default route missing after start"
+print("P42_GUEST_DEFAULT_ROUTE_READY", flush=True)
+
 p4 = guest(on, "ping", "-c", "2", "-W", "3", lan4)
 assert p4.returncode == 0, ("post-migrate wan-on lan4", p4.stdout, p4.stderr)
 print("P42_POST_LAN_ALLOW_PASS=ipv4", flush=True)
