@@ -251,16 +251,25 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     print("P6_2_L2_HOST_START_PASS", flush=True)
 PY
 
-# After restart, L2 boxweave should come back (boot dependency on Incus).
-for _ in $(seq 1 60); do
-  if incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave.service 2>/dev/null; then
+# After restart, scoped-guard then Incus then boxweave must return. Guard boot
+# restores durable LAN plans without dialing Incus (avoids Requires deadlock).
+for _ in $(seq 1 90); do
+  if incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave-scoped-guard.service 2>/dev/null \
+    && incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet incus.service 2>/dev/null \
+    && incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave.service 2>/dev/null; then
     break
   fi
   sleep 2
 done
+incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave-scoped-guard.service
+incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet incus.service
 incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave.service
 incus exec "$NAME" --project "$PROJECT" -- test -f \
   /var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-policy-v1.json
+incus exec "$NAME" --project "$PROJECT" -- test -f \
+  /var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-fence-plan-v1.json
+incus exec "$NAME" --project "$PROJECT" -- test -f \
+  /var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-guard-plan-v1.json
 echo P6_2_L2_POST_RESTART_CONTROLLER_PASS
 
 # L1 policy unchanged after L2 work + host stop/start.

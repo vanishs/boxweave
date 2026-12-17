@@ -241,8 +241,10 @@ func nativeLANRouteGuardLiveAdapters(fence, guard nativeLANRouteGuardPlan) (
 }
 
 // scopedLANGuardBootAfterPeer restores the topology LAN route guard after the
-// Peer bridge guard. Absent policy keeps legacy boot. Present policy
-// reconstructs live plans and fence-first restores them.
+// Peer bridge guard. Absent policy keeps legacy boot. Present policy restores
+// from durable fence/guard plans so boot never connects to Incus (Incus
+// Requires this unit; socket activation would deadlock). When durable plans
+// are missing and Incus is already ACTIVE, live reconstruct seals plans once.
 func scopedLANGuardBootAfterPeer(ctx context.Context) error {
 	return scopedLANGuardBootAfterPeerAt(ctx, nativeLANRouteGuardRootJournalDir, 0)
 }
@@ -255,9 +257,23 @@ func scopedLANGuardBootAfterPeerAt(ctx context.Context, dir string, uid uint32) 
 	if err != nil {
 		return err
 	}
-	fence, guard, err := nativeLANReconstructPlans(ctx, p)
+	fence, guard, err := nativeLANInstalledPlansLoadAt(dir, uid, p)
 	if err != nil {
-		return fmt.Errorf("LAN boot reconstruction refused: %w", err)
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("LAN boot durable plans refused: %w", err)
+		}
+		// Pre-Incus boot must not dial the unix socket: Incus Requires this
+		// unit, so socket activation deadlocks. Seal only when already ACTIVE.
+		if !nativeLANIncusDaemonActive(ctx) {
+			return errors.New("LAN boot durable plans absent and Incus inactive; refuse socket activation")
+		}
+		fence, guard, err = nativeLANReconstructPlans(ctx, p)
+		if err != nil {
+			return fmt.Errorf("LAN boot reconstruction refused: %w", err)
+		}
+		if err := nativeLANInstalledPlansStoreAt(dir, uid, p, fence, guard); err != nil {
+			return fmt.Errorf("LAN boot plan seal refused: %w", err)
+		}
 	}
 	observe, witness, write := nativeLANRouteGuardLiveAdapters(fence, guard)
 	return nativeLANRouteGuardBootRestore(ctx, dir, uid, fence, guard, observe, witness, write)
@@ -337,6 +353,9 @@ func nativeLANTopologyActivate(ctx context.Context, target NativePrepareTarget, 
 	}
 	if err := nativeLANInstalledPolicyStoreAt(nativeLANRouteGuardRootJournalDir, 0, policy); err != nil {
 		return zero, fmt.Errorf("LAN topology guard installed but policy store refused: %w", err)
+	}
+	if err := nativeLANInstalledPlansStoreAt(nativeLANRouteGuardRootJournalDir, 0, policy, fence, guard); err != nil {
+		return zero, fmt.Errorf("LAN topology guard installed but plan store refused: %w", err)
 	}
 	return policy, nil
 }

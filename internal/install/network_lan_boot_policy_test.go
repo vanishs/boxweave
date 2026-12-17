@@ -164,7 +164,7 @@ func TestPR304P23ReconstructPlansMatchInstalled(t *testing.T) {
 	}
 }
 
-func TestPR304P23PresentPolicyBootFailsClosedWithoutLive(t *testing.T) {
+func TestPR304P23PresentPolicyBootFailsClosedWithoutDurablePlans(t *testing.T) {
 	fence, guard := pr304LANWriterPlans(t)
 	uid := uint32(os.Geteuid())
 	dir := filepath.Join(t.TempDir(), "lan-boot-fail-closed")
@@ -173,10 +173,57 @@ func TestPR304P23PresentPolicyBootFailsClosedWithoutLive(t *testing.T) {
 	}
 	err := scopedLANGuardBootAfterPeerAt(context.Background(), dir, uid)
 	if err == nil {
-		t.Fatal("present topology policy must refuse boot without live reconstruction")
+		t.Fatal("present topology policy must refuse boot without durable plans when Incus is inactive")
 	}
-	if !strings.Contains(err.Error(), "LAN boot reconstruction refused") {
+	if !strings.Contains(err.Error(), "LAN boot durable plans absent") &&
+		!strings.Contains(err.Error(), "LAN boot reconstruction refused") &&
+		!strings.Contains(err.Error(), "LAN boot plan seal refused") {
 		t.Fatalf("unexpected fail-closed error: %v", err)
+	}
+}
+
+func TestPR304P23BootFromDurablePlansWithoutIncus(t *testing.T) {
+	fence, guard := pr304LANWriterPlans(t)
+	uid := uint32(os.Geteuid())
+	dir := filepath.Join(t.TempDir(), "lan-boot-durable")
+	policy := pr304LANInstalledPolicy(t, fence, guard)
+	if err := nativeLANInstalledPolicyStoreAt(dir, uid, policy); err != nil {
+		t.Fatal(err)
+	}
+	if err := nativeLANInstalledPlansStoreAt(dir, uid, policy, fence, guard); err != nil {
+		t.Fatal(err)
+	}
+	presence := nativeLANRouteGuardAbsent
+	current := ""
+	writes := 0
+	// Override live adapters by calling BootRestore directly: durable load
+	// must succeed even when Incus is inactive (no socket dial).
+	gotFence, gotGuard, err := nativeLANInstalledPlansLoadAt(dir, uid, policy)
+	if err != nil || gotFence.DigestSHA256 != fence.DigestSHA256 || gotGuard.DigestSHA256 != guard.DigestSHA256 {
+		t.Fatalf("durable plan load failed: %v", err)
+	}
+	observe := func(context.Context, string) (nativeLANRouteGuardPresence, string, error) {
+		return presence, current, nil
+	}
+	witness := func(_ context.Context, plan nativeLANRouteGuardPlan) error {
+		if current != plan.DigestSHA256 {
+			return errors.New("witness mismatch")
+		}
+		return nil
+	}
+	write := func(_ context.Context, script string) error {
+		writes++
+		if strings.HasPrefix(script, "delete table inet ") {
+			current = guard.DigestSHA256
+			presence = nativeLANRouteGuardPresent
+			return nil
+		}
+		current = fence.DigestSHA256
+		presence = nativeLANRouteGuardPresent
+		return nil
+	}
+	if err := nativeLANRouteGuardBootRestore(context.Background(), dir, uid, gotFence, gotGuard, observe, witness, write); err != nil || writes != 2 {
+		t.Fatalf("durable boot restore failed: %v writes=%d", err, writes)
 	}
 }
 
