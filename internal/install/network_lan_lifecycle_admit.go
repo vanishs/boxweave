@@ -136,6 +136,21 @@ func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nat
 	} else if !errors.Is(sealErr, os.ErrNotExist) {
 		return "", nil, nil, sealErr
 	}
+	return nativeLANLifecycleReadyFullAt(ctx, dir, uid)
+}
+
+// nativeLANLifecycleReadyFullAt is the historical full Host inventory Ready
+// path (policy A). Used when no sealed inventory is present, and by the
+// explicit lab reseal helper — never as a silent fallback from a tampered seal.
+func nativeLANLifecycleReadyFullAt(ctx context.Context, dir string, uid uint32) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
+	if errors.Is(err, os.ErrNotExist) {
+		id, e := nativeLANLifecycleAdmit(nil, false)
+		return id, nil, nil, e
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
 	fence, guard, err := nativeLANReconstructPlans(ctx, p)
 	if err != nil {
 		return "", nil, nil, err
