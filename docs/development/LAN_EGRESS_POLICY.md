@@ -1,5 +1,9 @@
 # Routed LAN egress: topology policy candidate
 
+**Task dispatch:** [PR304 executable task plan](PR304_TASK_PLAN.md) is the detailed
+implementation, dependency, acceptance and handoff checklist for LAN P1–P8
+and OAuth O0–O4. A task ID alone selects its corresponding section there.
+
 ## Problem and scope
 
 On v1.7.1 a Box with `internet=true` cannot reach ordinary LAN equipment
