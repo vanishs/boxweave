@@ -166,7 +166,7 @@ proofs first. Preserve old policy as a versioned verifier.
   `V2NativeLANRouteGuard`, fresh-admission path refusal. Not wired to
   MCP/installer/Root Helper. Focused `TestPR304P22*` PASS; see PR comment.
   P2.3 eligible. No production ACL relaxation.
-- [ ] **P2.3 — Fresh install and boot.** Wire new policy into reviewed
+- [x] **P2.3 — Fresh install and boot.** Wire new policy into reviewed
   fresh prepare/install, systemd guard prerequisite and boot restore.
   Preserve native autostart rules and existing cold-boot degraded policy
   only with proven restrictive guard; no new uncontrolled boot fallback.
@@ -174,15 +174,19 @@ proofs first. Preserve old policy as a versioned verifier.
   tampered tables, configuration drift, failure ordering and uninstall
   ownership. PASS: real fresh lab install, guard independently verified
   before start/ACL relaxation; failure remains fenced.
-  Progress: durable `installed-policy-v1.json` with pinned uplinks;
-  live reconstruction + fence-first boot restore
+  Durable `installed-policy-v1.json` with pinned uplinks; live
+  reconstruction + fence-first boot restore
   (`network_lan_boot_{policy,reconstruct}.go`); existing scoped-guard
   systemd oneshot prerequisite; root-only `nativeLANTopologyActivate`
   stores policy only after verified fence/guard. Decision: production
   `scopedFreshPrepare` stays legacy-absent until uplink review is bound
-  into fresh-review identity (no auto-selected interfaces). Remaining:
-  nested-lab activate + boot restore acceptance; optional fresh-review
-  uplink binding. No ACL relaxation.
+  into fresh-review identity (no auto-selected interfaces). Nested
+  activate/boot PASS: `TestPR304P23NativeActivateBoot` +
+  `scripts/pr304_lan_activate.sh` on lab `56316312-…`, original
+  `ad838e082c38ba4a57ef1b7feb0262be` exit 0, tree `2d4c4ed2`, table
+  `bw_lan_f49c5eac0b0f01c2`, project `user-0`. Optional remaining:
+  fresh-review uplink binding into `scopedFreshPrepare`. No ACL
+  relaxation without verified guard.
 - [x] **P2.4 — Create and lifecycle.** Integrate policy with UUID-derived
   ACL, stopped quarantine, NIC/lease/anti-spoof and lifecycle admission
   for create/start/stop/restart/delete and applicable clone/import/
