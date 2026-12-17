@@ -265,7 +265,9 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 		if err = native.ValidatePeerACLBox(inst, r.Project, r.Bridge, acl, native.PeerACLBox{Name: b.Name, UUID: b.UUID, MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6}, false); err != nil {
 			return err
 		}
-		want, err := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: acl}, nw, policy.Active, policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
+		want, err := nativePeerScopedACLForLifecycle(ctx,
+			NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: acl}, nw,
+			policy.Active, policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6}, false)
 		if err != nil {
 			return err
 		}
@@ -345,7 +347,9 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 	if _, _, err = c.GetNetworkACL(b.ACL); !api.StatusErrorCheck(err, http.StatusNotFound) {
 		return zero, errors.New("scoped ACL collision or absence uncertain")
 	}
-	acl, err := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: uuid, IPv4: b.IPv4, IPv6: b.IPv6})
+	acl, err := nativePeerScopedACLForLifecycle(ctx,
+		NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, nil, nil,
+		NativePeerACLSubject{UUID: uuid, IPv4: b.IPv4, IPv6: b.IPv6}, p.Intent.Internet)
 	if err != nil {
 		return zero, err
 	}

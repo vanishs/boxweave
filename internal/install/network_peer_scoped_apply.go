@@ -52,7 +52,7 @@ func nativeScopedPeerApply(ctx context.Context, db *state.Store, id string) (sta
 	if e != nil {
 		return zero, e
 	}
-	plan, e := NativePeerScopedRootTransitionFromEvidence(proof, base.Network, base.Evidence)
+	plan, e := nativePeerScopedRootTransitionForLifecycle(ctx, proof, base.Network, base.Evidence)
 	if e != nil || plan.GuardBefore != current {
 		return zero, errors.New("current published guard differs from staged original")
 	}

@@ -157,7 +157,7 @@ func nativePeerScopedRootReadOnlyWithDriver(ctx context.Context, r nativePeerSco
 	if e != nil {
 		return zero, e
 	}
-	plan, e := NativePeerScopedRootTransitionFromEvidence(proof, first.Network, first.Evidence)
+	plan, e := nativePeerScopedRootTransitionForLifecycle(ctx, proof, first.Network, first.Evidence)
 	if e != nil {
 		return zero, e
 	}

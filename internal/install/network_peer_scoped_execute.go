@@ -32,7 +32,7 @@ func nativeScopedPeerExecute(ctx context.Context, dir string, uid uint32, host s
 	if e != nil {
 		return zero, e
 	}
-	p, e := NativePeerScopedRootTransitionFromEvidence(proof, base.Network, base.Evidence)
+	p, e := nativePeerScopedRootTransitionForLifecycle(ctx, proof, base.Network, base.Evidence)
 	if e != nil {
 		return zero, e
 	}

@@ -93,6 +93,11 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 		if err := nativePeerFreshGuardRestorePlan(ctx, current); err != nil {
 			return err
 		}
+		// Topology LAN route guard restore is fail-closed when an installed
+		// policy is present; absent policy preserves legacy boot behavior.
+		if err := scopedLANGuardBootAfterPeer(ctx); err != nil {
+			return err
+		}
 		return hostshares.RestoreViews(ctx, shareLineageObserver(ctx, r), pre.defaultShares())
 	}, func() error {
 		if err := CheckScopedGuardDegraded(); err != nil {

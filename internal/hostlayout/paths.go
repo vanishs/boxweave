@@ -38,6 +38,8 @@ const (
 	V2NativeScriptletLock        = "/var/lib/boxweave/maintenance/boxweave-native-scriptlet-v1.lock"
 	V1NativePeerGuard            = "/var/lib/boxweave-native-peer-guard-v1"
 	V2NativePeerGuard            = "/var/lib/boxweave/maintenance/boxweave-native-peer-guard-v1"
+	V1NativeLANRouteGuard        = "/var/lib/boxweave-native-lan-route-guard-v1"
+	V2NativeLANRouteGuard        = "/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1"
 	V1NativePeerConntrackDir     = "/var/lib/boxweave-native-peer-conntrack-v1"
 	V2NativePeerConntrackDir     = "/var/lib/boxweave/maintenance/boxweave-native-peer-conntrack-v1"
 	V1NativePeerConntrackJournal = "/var/lib/boxweave-native-peer-conntrack-v1.json"
