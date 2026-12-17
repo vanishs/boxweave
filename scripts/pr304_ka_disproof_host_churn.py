@@ -20,7 +20,7 @@ import sys
 import time
 import uuid
 
-from mcp_testkit import LoopbackMCP
+from mcp_testkit import LoopbackMCP, MCPToolError
 
 assert os.geteuid() == 0
 assert len(sys.argv) in (3, 4)
@@ -142,15 +142,28 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
 
     def admit(tool: str, suffix: str, **args):
         key = KEY + mode.lower() + "-" + suffix + "-" + uuid.uuid4().hex[:8]
-        result = m.call(
-            tool,
-            dict(
-                args,
-                idempotency_key=key,
-                work_ref="pr304/ka-disproof",
-                agent_ref="pr304-ka",
-            ),
-        ).structured
+        try:
+            result = m.call(
+                tool,
+                dict(
+                    args,
+                    idempotency_key=key,
+                    work_ref="pr304/ka-disproof",
+                    agent_ref="pr304-ka",
+                ),
+            ).structured
+        except MCPToolError as exc:
+            ops[suffix] = {
+                "tool": tool,
+                "admit_error": str(exc),
+                "diagnostic": getattr(exc, "diagnostic", None),
+            }
+            print(
+                "KA_DISPROOF_ADMIT_FAIL="
+                + json.dumps(ops[suffix], sort_keys=True, default=str),
+                flush=True,
+            )
+            raise
         oid = result["operation_id"]
         assert re.fullmatch(r"[0-9a-f]{32}", oid), result
         ops[suffix] = {"tool": tool, "operation_id": oid, "admit": {"duplicate": result.get("duplicate")}}
@@ -212,6 +225,13 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     probe0 = ready_probe()
     phase("baseline_ready", probe=probe0)
     assert probe0["pass"], probe0
+    hs = m.host_status()
+    phase(
+        "baseline_host_status",
+        default_image_local_ready=hs.get("native", {}).get("default_image_local_ready"),
+        mcp_ready=hs.get("mcp_ready"),
+        address_level=(hs.get("address_capacity") or {}).get("level"),
+    )
 
     name_a = PREFIX + "a"
     name_b = PREFIX + "b"
@@ -221,8 +241,18 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
     run("incus", "network", "delete", FOREIGN_NET, "--project", "default", timeout=60)
     run("ip", "link", "del", DUMMY, timeout=30)
+    run("incus", "delete", "-f", "pr304-ka-dbg1", "--project", project, timeout=60)
 
-    assert create_box("a", name_a)
+    # Warm default image if needed (nested labs often start with local_ready=false).
+    for attempt in range(1, 4):
+        try:
+            if create_box("a", name_a):
+                break
+        except MCPToolError:
+            phase("baseline_create_a_retry", attempt=attempt)
+            time.sleep(5)
+    else:
+        raise AssertionError("baseline create a failed after retries: " + json.dumps(ops.get("create-a"), default=str))
     assert create_box("b", name_b)
     ip_b = guest_ipv4(name_b)
     grant0 = peer("grant-ab0", boxes["a"], boxes["b"], True)
