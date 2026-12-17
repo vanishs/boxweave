@@ -214,7 +214,9 @@ func scopedOfflineTarget(ctx context.Context, c incus.InstanceServer, r nativePe
 	if e := nativeScopedCreateLeaseCheck(c.UseProject(r.Project), r.Bridge, b.Name, binding, true); e != nil {
 		return zero, e
 	}
-	want, e := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, l.Policy.Active, l.Policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
+	want, e := nativePeerScopedACLForLifecycle(ctx,
+		NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw,
+		l.Policy.Active, l.Policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6}, false)
 	if e != nil {
 		return zero, e
 	}

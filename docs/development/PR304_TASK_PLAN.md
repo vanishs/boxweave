@@ -203,6 +203,10 @@ proofs first. Preserve old policy as a versioned verifier.
   Verify native guard plus ACL and journal readback before settlement.
   PASS: positive and negative transition tests including interrupted
   grants/revokes and wrong incarnation; no arbitrary network editor.
+  Progress: Delete/offline/Create-recovery/lifecycle-inventory ACL
+  preimages use `nativePeerScopedACLForLifecycle` (legacy-compatible when
+  topology absent). Pure `NativePeerScopedRootTransitionFromEvidence`
+  proposal compiler still historical—apply-path topology integration next.
 - [ ] **P2.6 — Diagnostics, full caller audit.** Trace all old blocked-range
   and policy/digest callers, including offline Doctor, state audit,
   degraded boot, retirement, upgrade readiness and recovery. Select
