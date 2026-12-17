@@ -16,6 +16,7 @@ nft -c -f "$path/guard.nft"
 nft -f "$path/guard.nft"
 trap 'nft delete table inet "$table"; rm -rf "$path"' EXIT
 nft -j -a -n list table inet "$table"
+nft -d netlink -j -a list table inet "$table"
 nft delete table inet "$table"
 trap 'rm -rf "$path"' EXIT
 ! nft list tables | grep -Fx "table inet $table"
