@@ -374,26 +374,29 @@ recovery tools only in owned disposable labs; preserve durable receipts.
 
 Prerequisite P1–P7 completed or explicitly owner-dispositioned
 unavailable evidence (never relabel NOT_RUN as PASS).
-- [ ] **P8.1 — Contract and integration review.** Review exact whole PR
+- [x] **P8.1 — Contract and integration review.** Review exact whole PR
   diff and all task comments; verify no missed caller, accidental scope
   expansion, stale docs, mixed policy/schema,
   unsafe rollback, unrelated change or unapproved dependency.
   Run repository formatting/source gates and focused final regression
   on exact tree; revalidate changed installed evidence as applicable.
-  Progress: focused gates PASS; P3–P7 sibling content landed onto
-  `fix/lan-egress-topology-policy` (#304 head) for whole-diff review.
-- [ ] **P8.2 — Exact head CI and evidence.** Inspect actual applicable
+  PASS: P3–P7 sibling content + #324 LAYOUT sync landed on
+  `fix/lan-egress-topology-policy`; focused source/layout gates and
+  `ci_source_checks` shell PASS on exact head `59fd6478`.
+- [x] **P8.2 — Exact head CI and evidence.** Inspect actual applicable
   required source, native, distribution and schema/Forward workflow
   jobs for current HEAD/current base. Fix real failures; pending,
   cancelled/stale/deferred != PASS. Record exact tree, native acceptance
   matrix and limitations. Do not loosen CI/branch protection.
-  Progress: #324 LAYOUT sync merged; remaining stack landed onto #304
-  head; awaiting exact-head CI green. Sibling empty Actions remain N/A
-  (base≠v1).
-- [ ] **P8.3 — Handoff.** Update PR description/comment with factual
+  PASS: exact head `59fd6478afc9c5e1625c1351f39054ce711a4fb9` — required
+  checks green (quality-gate, distribution-build, S2 native, Forward
+  install-policy, schema evolution); 50 SUCCESS / 0 failed / 8 skipped.
+  Sibling empty Actions remain N/A (base≠v1); lab PASS retained on
+  #307–#323.
+- [x] **P8.3 — Handoff.** Update PR description/comment with factual
   implementation and validation summary, supported version consequences
   and remaining limitations. Ready only when the LAN acceptance gates
   are met. No merge or Stable publication unless separately instructed.
-  Progress: draft handoff at agent-store
-  `internal/pr304-p8-handoff.md`; report ready for Ka review once
-  exact-head CI is green.
+  PASS: handoff at agent-store `internal/pr304-p8-handoff.md`; #304
+  remains draft and is **ready for Ka review** (no undraft/merge/Stable
+  without Ka).
