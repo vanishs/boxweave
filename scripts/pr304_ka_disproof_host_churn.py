@@ -280,12 +280,33 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     name_a = PREFIX + "a"
     name_b = PREFIX + "b"
     name_c = PREFIX + "c"
-    for n in (name_a, name_b, name_c):
-        run("incus", "delete", "-f", n, "--project", project, timeout=60)
+
+    def product_delete_named(*names: str) -> None:
+        """Delete owned Boxes via MCP only. Never use raw incus delete -f on
+        project instances: that orphans ledger OWNED rows and peer ACLs under
+        activated topology-lan-v1 and blocks later Create/inventory."""
+        for name in names:
+            try:
+                listed = m.call("box_list", {"name": name, "limit": 5}).structured
+            except MCPToolError as exc:
+                phase("preflight_list_error", name=name, error=str(exc))
+                continue
+            for b in listed.get("boxes") or []:
+                bid = b.get("box_id") or b.get("id")
+                if not bid:
+                    continue
+                try:
+                    oid = admit("box_delete", "preflight-del-" + name, box_id=str(bid))
+                    fin = wait(oid, 180)
+                    phase("preflight_delete", name=name, box_id=bid, state=fin.get("state"))
+                except Exception as exc:  # noqa: BLE001 — keep going; Create will fail loudly
+                    phase("preflight_delete_error", name=name, box_id=bid, error=str(exc))
+
+    product_delete_named(name_a, name_b, name_c, "pr304-ka-dbg1")
+    # Foreign Host/Incus fixtures are outside the owned project.
     run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
     run("incus", "network", "delete", FOREIGN_NET, "--project", "default", timeout=60)
     run("ip", "link", "del", DUMMY, timeout=30)
-    run("incus", "delete", "-f", "pr304-ka-dbg1", "--project", project, timeout=60)
 
     # Warm default image if needed (nested labs often start with local_ready=false).
     for attempt in range(1, 4):
@@ -309,12 +330,34 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     assert guest_ping(name_a, ip_b), "duplicate grant must not drop live traffic"
 
     # Injected failure proof: unmet required assertion must exit nonzero.
+    # Clean owned Boxes via MCP before re-raising — this path never reaches
+    # the later try/finally, and raw incus delete would orphan ledger state.
     if os.environ.get("KA_DISPROOF_INJECT_FAIL") == "1":
-        require_peer(
-            {"state": "FAILED", "operation_id": "inject", "error": "forced"},
-            expect="SUCCEEDED",
-            label="inject-fail",
-        )
+        inject_err: BaseException | None = None
+        try:
+            require_peer(
+                {"state": "FAILED", "operation_id": "inject", "error": "forced"},
+                expect="SUCCEEDED",
+                label="inject-fail",
+            )
+        except AssertionError as exc:
+            inject_err = exc
+        # Revoke live peer directions before delete (DEPENDENCY_REVIEW_REQUIRED).
+        if boxes.get("a") and boxes.get("b"):
+            try:
+                peer_transition("inject-cleanup-revoke", boxes["a"], boxes["b"], allow=False)
+            except Exception as exc:  # noqa: BLE001 — best-effort before delete
+                phase("inject_cleanup_revoke_error", error=str(exc))
+        for label, bid in list(boxes.items()):
+            try:
+                oid = admit("box_delete", "inject-cleanup-" + label, box_id=str(bid))
+                fin = wait(oid, 180)
+                phase("inject_cleanup_delete", label=label, box_id=bid, state=fin.get("state"))
+            except Exception as exc:  # noqa: BLE001 — still fail the inject proof
+                phase("inject_cleanup_error", label=label, box_id=bid, error=str(exc))
+        if inject_err is not None:
+            raise inject_err
+        raise AssertionError("inject-fail did not raise as required")
 
     traffic = subprocess.Popen(
         [
@@ -435,8 +478,15 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         except Exception:
             traffic.kill()
         if os.environ.get("KA_DISPROOF_CLEANUP") == "1":
-            for n in (name_a, name_b, name_c):
-                run("incus", "delete", "-f", n, "--project", project, timeout=60)
+            # Product delete only — raw incus delete -f orphans scoped ledger/ACLs.
+            for label, bid in list(boxes.items()):
+                try:
+                    oid = admit("box_delete", "cleanup-del-" + label, box_id=str(bid))
+                    fin = wait(oid, 180)
+                    phase("cleanup_delete", label=label, box_id=bid, state=fin.get("state"))
+                except Exception as exc:  # noqa: BLE001 — record; do not raw-delete
+                    phase("cleanup_delete_error", label=label, box_id=bid, error=str(exc))
+            product_delete_named(name_a, name_b, name_c)
             run("incus", "delete", "-f", FOREIGN_BOX, "--project", "default", timeout=60)
             run("incus", "network", "delete", FOREIGN_NET, "--project", "default", timeout=60)
             run("ip", "link", "del", DUMMY, timeout=30)
