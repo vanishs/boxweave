@@ -15,6 +15,7 @@ SHA=$4
 [ "$(sha256sum "$CANDIDATE" | awk '{print $1}')" = "$SHA" ]
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+test -f "$SCRIPT_DIR/pr304_nested_lab_prepare.sh"
 test -f "$SCRIPT_DIR/pr304_p6_nested_inner_host_setup.sh"
 test -f "$SCRIPT_DIR/pr304_p4_v171_install.sh"
 test -f "$SCRIPT_DIR/pr304_ka_upgrade_candidate.sh"
