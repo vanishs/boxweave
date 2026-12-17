@@ -198,9 +198,23 @@ if foreign.returncode == 0 and foreign.stdout.strip():
 else:
     print("P5_2_FOREIGN_PREFIX_SKIP=no-incusbr0", flush=True)
 
-# Same-Project peer still denied without grant (identity is not a Peer).
-assert guest(A, "ping", "-c", "2", "-W", "3", identities[B]["ipv4"]).returncode != 0
-print("P5_2_PEER_DEFAULT_DENY_PASS", flush=True)
+# P4.2 populate left a directional Peer grant a→b with exact lease identity.
+# Verify the ACL allow matches held leases; unrelated and reverse stay denied.
+acl_a = must_run(
+    "incus", "network", "acl", "show", identities[A]["acl"], "--project", project
+)
+peer_allow = (
+    "source: " + identities[A]["ipv4"] + "/32" in acl_a
+    and "destination: " + identities[B]["ipv4"] + "/32" in acl_a
+    and "BoxWeave exact peer" in acl_a
+)
+assert peer_allow, ("missing exact peer allow on A ACL", acl_a)
+assert guest(A, "ping", "-c", "2", "-W", "3", identities[B]["ipv4"]).returncode == 0
+print("P5_2_PEER_GRANT_IDENTITY_PASS", flush=True)
+assert guest(B, "ping", "-c", "2", "-W", "3", identities[A]["ipv4"]).returncode != 0
+print("P5_2_PEER_REVERSE_DENY_PASS", flush=True)
+assert guest(A, "ping", "-c", "2", "-W", "3", identities[ON]["ipv4"]).returncode != 0
+print("P5_2_PEER_UNRELATED_DENY_PASS", flush=True)
 
 # --- IPv4 anti-spoof: claim peer-b's static address from peer-a -------------
 # Cleanup restores peer-a's exact held address only.
