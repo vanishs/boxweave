@@ -420,6 +420,14 @@ func nativeLANReapplyInstalledGroups(ctx context.Context, p nativeLANInstalledPo
 		if _, err := nativeLANGroup(group); err != nil {
 			return err
 		}
+		if _, err := os.Lstat("/sys/class/net/" + name); err != nil {
+			// Incus-managed bridges are absent until the daemon starts; skip
+			// and let post-Incus lifecycle restore re-apply.
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
 		cmd := exec.CommandContext(ctx, ipBin, "link", "set", "dev", name, "group", group)
 		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/bin"}
 		if out, err := cmd.CombinedOutput(); err != nil {

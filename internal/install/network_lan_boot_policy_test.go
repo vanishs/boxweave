@@ -168,10 +168,18 @@ func TestPR304P23PresentPolicyBootFailsClosedWithoutDurablePlans(t *testing.T) {
 	fence, guard := pr304LANWriterPlans(t)
 	uid := uint32(os.Geteuid())
 	dir := filepath.Join(t.TempDir(), "lan-boot-fail-closed")
-	if err := nativeLANInstalledPolicyStoreAt(dir, uid, pr304LANInstalledPolicy(t, fence, guard)); err != nil {
+	policy := pr304LANInstalledPolicy(t, fence, guard)
+	if err := nativeLANInstalledPolicyStoreAt(dir, uid, policy); err != nil {
 		t.Fatal(err)
 	}
 	err := scopedLANGuardBootAfterPeerAt(context.Background(), dir, uid)
+	if _, bridgeErr := os.Lstat("/sys/class/net/" + policy.Bridge); errors.Is(bridgeErr, os.ErrNotExist) {
+		// Guard boot defers LAN restore until the Incus-managed bridge exists.
+		if err != nil {
+			t.Fatalf("absent bridge must defer LAN boot, not fail: %v", err)
+		}
+		return
+	}
 	if err == nil {
 		t.Fatal("present topology policy must refuse boot without durable plans when Incus is inactive")
 	}

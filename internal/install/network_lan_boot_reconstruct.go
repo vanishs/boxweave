@@ -271,6 +271,15 @@ func scopedLANGuardBootAfterPeerAt(ctx context.Context, dir string, uid uint32) 
 	if err != nil {
 		return err
 	}
+	if _, err := os.Lstat("/sys/class/net/" + p.Bridge); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// Peer restore already finished. Incus-managed bridges appear only
+			// after the daemon starts; lifecycle re-runs LAN restore then.
+			fmt.Fprintln(os.Stderr, "LAN_BOOT_DEFER_UNTIL_BRIDGE:", p.Bridge)
+			return nil
+		}
+		return err
+	}
 	if err := nativeLANReapplyInstalledGroups(ctx, p); err != nil {
 		return fmt.Errorf("LAN boot group reapply refused: %w", err)
 	}
