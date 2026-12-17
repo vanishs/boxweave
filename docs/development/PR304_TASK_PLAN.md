@@ -312,13 +312,15 @@ topology updates.
   DHCP/DNS. Test positive infrastructure and negative host-local or
   foreign bypass; do not weaken address holds.
   Sibling #316 lab PASS (`P5_2_SPOOF_PROTOCOL_PASS`).
-- [ ] **P5.3 — Discovery and indirect paths.** Observe mDNS/SSDP,
+- [x] **P5.3 — Discovery and indirect paths.** Observe mDNS/SSDP,
   broadcast/multicast, HA discovery, NAT/hairpin and authorized Forward
   traffic. Ordinary LAN discovery should work when safely supported;
   never allow Box-to-Box discovery/communication by multicast as a
   bypass. Document exact permitted/refused protocol behavior and
   limits; any unresolved owner-facing requirement remains open.
-  In progress: `scripts/pr304_p5_discovery.py` on P4.2 lab fixtures.
+  Lab PASS (`7f4f9af6…` `P5_3_DISCOVERY_PASS` @ `62dc13bf`): ACL
+  multicast reject; guard DNAT/owner-prefix hairpin drops; DNS positive;
+  mDNS/SSDP/broadcast Box-to-Box deny; HA discovery not product-enabled.
 
 ## P6 — nested isolation
 
