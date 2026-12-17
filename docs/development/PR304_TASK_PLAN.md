@@ -327,11 +327,14 @@ Prerequisite P3–P5. Relative layers matter; see docs/design/NESTING.md.
   and uplink; inner legitimate LAN and explicit Peer positive cases,
   same/cross Project negative, no inherited socket/token/parent scope.
   Sibling #318 lab PASS (`P6_1_NESTED_L01_PASS` on `pr304-p61b-host`).
-- [ ] **P6.2 — L2 and cross-layer regression.** Repeat at next nested
+- [x] **P6.2 — L2 and cross-layer regression.** Repeat at next nested
   layer, including relevant stop/start and parent relative uplink.
   Verify parent/sibling unrelated traffic unchanged. Record layer IDs,
   installed versions, exact guest/native packet evidence. Namespace-only
   or same-layer tests do not satisfy nested proof.
+  Sibling #319 lab PASS (`P6_2_NESTED_L2_CROSS_LAYER_PASS` on
+  `pr304-p62-host` under `pr304-p61b-host`; cold-boot `652b867d…`,
+  retain `4f243fb1…`).
 
 ## P7 — failure and recovery acceptance
 
