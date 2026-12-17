@@ -304,6 +304,10 @@ topology updates.
   interface replacement. Verify ambiguous/new paths fail closed and
   reviewed convergence permits legitimate LAN again. Observe packets
   during transitions and verify no unmanaged network changes.
+  In progress: `TestPR304P51NativeTopologyDrift` +
+  `scripts/pr304_p5_topology_drift.sh` (uplink/bridge group drift
+  fail-closed + restore; overlapping foreign Incus bridge refuse/clear;
+  packet deny while uplink group drifted).
 - [ ] **P5.2 — Identity/spoof/protocol cases.** Reuse addresses and
   instance names only in permitted lab fixtures; verify UUID, MAC and
   lease checks, IPv4/IPv6 anti-spoof, IPv6 link-local and ND/RA,
