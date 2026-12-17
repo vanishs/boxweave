@@ -49,8 +49,13 @@ bash "$SCRIPT_DIR/pr304_p4_lan_reverse.sh" --exact-product-lab "$TESTBIN"
 start_all
 python3 "$SCRIPT_DIR/pr304_p4_post_reverse_packets.py" "$PRE"
 
-# Re-migrate forward (same candidate; uplink groups already exclusive).
+# Re-migrate forward. Forward script requires default groups then sets exclusive
+# markers; reverse leaves the reviewed exclusive groups in place.
 stop_all
+BRIDGE="incusbr-$(id -u boxweave)"
+UPLINK=eth0
+ip link set dev "$BRIDGE" group default
+ip link set dev "$UPLINK" group default
 bash "$SCRIPT_DIR/pr304_p4_lan_migrate.sh" --exact-product-lab "$TESTBIN"
 [[ -e $JOURNAL ]]
 start_all
