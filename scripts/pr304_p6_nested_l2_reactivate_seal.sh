@@ -62,8 +62,10 @@ JOURNAL=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1
 rm -f \"\$JOURNAL\"/installed-policy-v1.json \
   \"\$JOURNAL\"/installed-fence-plan-v1.json \
   \"\$JOURNAL\"/installed-guard-plan-v1.json \
+  \"\$JOURNAL\"/installed-workload-v1.json \
   \"\$JOURNAL\"/c0ffee00aabbccddeeff001122334455.json \
-  \"\$JOURNAL\"/c0ffee00aabbccddeeff001122334456.json
+  \"\$JOURNAL\"/c0ffee00aabbccddeeff001122334456.json \
+  \"\$JOURNAL\"/c0ffee00aabbccddeeff001122334457.json
 # Drop any live bw_lan tables.
 python3 - <<'PY'
 import json, subprocess
@@ -105,11 +107,13 @@ export BOXWEAVE_PR304_LAN_ACTIVATE=1
 export BOXWEAVE_PR304_LAN_PROJECT=\"\$PROJECT\"
 export BOXWEAVE_PR304_LAN_BRIDGE=\"\$BRIDGE\"
 export BOXWEAVE_PR304_LAN_UPLINK=eth0
-export BOXWEAVE_PR304_LAN_ORIGINAL=c0ffee00aabbccddeeff001122334456
+export BOXWEAVE_PR304_LAN_ORIGINAL=c0ffee00aabbccddeeff001122334457
 /root/pr304-p62/bin/install.test -test.run '^TestPR304P23NativeActivateBoot\$' -test.v -test.count=1
 test -f \"\$JOURNAL\"/installed-policy-v1.json
 test -f \"\$JOURNAL\"/installed-fence-plan-v1.json
 test -f \"\$JOURNAL\"/installed-guard-plan-v1.json
+test -f \"\$JOURNAL\"/installed-workload-v1.json
+python3 -c \"import json; p=json.load(open('\$JOURNAL/installed-policy-v1.json')); assert p.get('bridge_group'); print('bridge_group', p['bridge_group'])\"
 echo P6_2_L2_REACTIVATE_SEAL_PASS
 # Restore Requires drop-in for real cold-boot proof.
 if [[ -f /root/50-boxweave-scoped-guard.conf.p62park ]]; then

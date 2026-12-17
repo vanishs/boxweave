@@ -256,6 +256,7 @@ PY
 for _ in $(seq 1 90); do
   if incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave-scoped-guard.service 2>/dev/null \
     && incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet incus.service 2>/dev/null \
+    && incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave-scoped-lifecycle.service 2>/dev/null \
     && incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave.service 2>/dev/null; then
     break
   fi
@@ -263,6 +264,7 @@ for _ in $(seq 1 90); do
 done
 incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave-scoped-guard.service
 incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet incus.service
+incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave-scoped-lifecycle.service
 incus exec "$NAME" --project "$PROJECT" -- systemctl is-active --quiet boxweave.service
 incus exec "$NAME" --project "$PROJECT" -- test -f \
   /var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-policy-v1.json
