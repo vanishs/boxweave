@@ -114,3 +114,21 @@ an interface name or RFC1918 subnet identifies a workload.
 - Keep the legacy ACL unchanged until the independent routed guard,
   host protection and migration are implemented and verified. Neither
   candidate inventory nor pure compiler tests establish live readiness.
+
+### P1 kernel observation candidate
+
+`internal/install/network_lan_host_inventory.go` adds bounded read-only
+local-root Linux observation of link indices, names, master/peer
+relationships, interface addresses (including IPv6 link-local), both
+families' all-table routes and policy rules, and nexthop objects. Route,
+rule and nexthop JSON attributes are retained rather than reconstructing
+a lossy main-table-only view. Inconsistent direct link references and
+malformed/missing dumps are refused. An inner Host may have a veth uplink
+whose peer is outside its namespace; this is not inherently foreign
+workload traffic. These observations alone neither classify uplinks nor
+prove stable kernel identity or enforce any boundary. Multipath,
+policy routing selectors, nested nexthops, route encapsulation and
+changes between observations still require semantic admission and
+independent enforcement. The read-only smoke test uses
+`BOXWEAVE_TEST_LAN_HOST_READ=1` on an explicitly selected owned Linux lab.
+It is not an installed packet or migration acceptance test.
