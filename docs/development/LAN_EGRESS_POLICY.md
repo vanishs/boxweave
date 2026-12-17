@@ -204,14 +204,26 @@ original replay are refused. Independent readback continues to use
 `nativeLANRouteGuardKernelReadback`. The writer is not connected to
 MCP, fresh install, boot or ACL relaxation.
 
-### P2.3 boot policy progress (incomplete)
+### P2.3 installed policy, boot reconstruction, and activation seam
 
-`network_lan_boot_policy.go` persists a topology installed-policy record and
-provides a fence-first boot restore helper. `NativeScopedGuardBoot` calls
+`network_lan_boot_policy.go` and `network_lan_boot_reconstruct.go` persist a
+topology installed-policy record that pins reviewed uplinks by exact
+name/index/group/address. `NativeScopedGuardBoot` calls
 `scopedLANGuardBootAfterPeer` after Peer guard restore: absent policy keeps
-legacy behavior; a present policy fails closed until live inventory/review
-reconstruction can rebuild exact fence/guard plans. Fresh install does not
-yet store or activate topology policy.
+legacy behavior; present policy re-snapshots live inventory, resolves the
+stored uplink pins, recompiles fence/guard, requires digest match, then
+fence-first restores via the P2.2 writer. Drift, foreign `bw_lan_*` tables,
+or reconstruction failure refuse boot (fail closed). The existing
+`boxweave-scoped-guard.service` oneshot remains the systemd prerequisite;
+no separate LAN unit is introduced.
+
+`nativeLANTopologyActivate` is the root-only fresh-install writer: journaled
+fence-first install, independent kernel readback, then exclusive store of
+`installed-policy-v1.json`. It does not rewrite Box ACLs and is not exposed
+to MCP. Production `scopedFreshPrepare` still leaves topology policy absent
+until a root-reviewed uplink set is bound into the fresh-review identity
+(without auto-selecting interfaces). Nested/lab callers supply that review
+explicitly.
 
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles

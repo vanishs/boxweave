@@ -29,6 +29,7 @@ type nativeLANInstalledPolicy struct {
 	FenceSHA256     string                     `json:"fence_sha256"`
 	GuardSHA256     string                     `json:"guard_sha256"`
 	Table           string                     `json:"table"`
+	Uplinks         []nativeLANInstalledUplink `json:"uplinks"`
 }
 
 const nativeLANInstalledPolicyName = "installed-policy-v1.json"
@@ -52,6 +53,12 @@ func nativeLANInstalledPolicyValid(p nativeLANInstalledPolicy) error {
 	}
 	if p.FenceSHA256 == p.GuardSHA256 {
 		return errors.New("LAN installed policy missing fence-to-guard delta")
+	}
+	if len(p.Uplinks) > 128 {
+		return errors.New("unbounded LAN installed uplink review")
+	}
+	if nativeLANUplinkReviewDigest(p.Uplinks) != p.ReviewDigest {
+		return errors.New("LAN installed policy uplink review digest mismatch")
 	}
 	return nil
 }
@@ -164,21 +171,4 @@ func nativeLANRouteGuardBootRestore(ctx context.Context, dir string, uid uint32,
 		return errors.New("LAN boot restore incomplete")
 	}
 	return nil
-}
-
-// scopedLANGuardBootAfterPeer runs after the existing Peer bridge guard is
-// restored. Absent topology policy keeps legacy behavior. A present but
-// incomplete topology policy fails closed and must not relax ACLs.
-func scopedLANGuardBootAfterPeer(ctx context.Context) error {
-	_, err := nativeLANInstalledPolicyLoadAt(nativeLANRouteGuardRootJournalDir, 0)
-	if err == nil {
-		// Live inventory/review reconstruction is required before a stored
-		// topology policy may restore nft state at boot. Until that wiring
-		// lands, refuse rather than skip or invent plans.
-		return errors.New("LAN topology installed policy present without boot reconstruction")
-	}
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
 }
