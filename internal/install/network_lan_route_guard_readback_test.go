@@ -57,8 +57,17 @@ func TestNativeLANRouteGuardReadbackStrict(t *testing.T) {
 	}{
 		{"positive", nil},
 		{"counter", func(o []map[string]map[string]any, d string) ([]map[string]map[string]any, string) {
-			expr := o[11]["rule"]["expr"].([]any)
-			expr[1].(map[string]any)["counter"].(map[string]any)["packets"] = float64(12)
+			for _, item := range o {
+				if expr, ok := item["rule"]["expr"].([]any); ok {
+					for _, part := range expr {
+						if c, ok := part.(map[string]any)["counter"].(map[string]any); ok {
+							c["packets"] = float64(12)
+							return o, d
+						}
+					}
+				}
+			}
+			t.Fatal("counter fixture unavailable")
 			return o, d
 		}},
 		{"table", func(o []map[string]map[string]any, d string) ([]map[string]map[string]any, string) {

@@ -59,7 +59,7 @@ def main():
     if os.geteuid()!=0 or not binary.is_file():
         raise RuntimeError("requires local root and an exact test binary")
     base=f"bwlan-{os.getpid()}"
-    router,owner,foreign,lan=[base+"-"+x for x in ("r","o","f","l")]
+    router,owner,foreign,lan,external=[base+"-"+x for x in ("r","o","f","l","e")]
     created=[]
     processes=[]
     def ns(name,*argv,**kw):
@@ -91,7 +91,7 @@ def main():
             raise RuntimeError(f"probe {source} -> {dest}: expected {expected} got {result.returncode}: {result.stderr}")
         print(f"{'ALLOW' if allow else 'DROP'} {source.rsplit('-',1)[1]} -> {dest}",flush=True)
     try:
-        for name in (router,owner,foreign,lan):
+        for name in (router,owner,foreign,lan,external):
             run("ip","netns","add",name)
             created.append(name)
             link(name,"lo","up")
@@ -105,17 +105,20 @@ def main():
         pair("vethowner",owner,"incusbr-1001")
         pair("vethforeign",foreign,"foreign")
         pair("eth0",lan)
+        pair("ext0",external)
+        addr(router,"ext0","198.18.44.1/24","fd90::1/64")
+        addr(external,"eth0","198.18.44.230/24","fd90::230/64")
         addr(router,"eth0","192.168.9.2/24","fd99::2/64")
         addr(owner,"eth0","10.83.0.2/24","fd83::2/64")
         addr(foreign,"eth0","11.22.33.7/24","2001:4860:1::7/64")
         addr(lan,"eth0","192.168.9.230/24","fd99::230/64")
-        for name,v4,v6 in ((owner,"10.83.0.1","fd83::1"),(foreign,"11.22.33.1","2001:4860:1::1"),(lan,"192.168.9.2","fd99::2")):
+        for name,v4,v6 in ((owner,"10.83.0.1","fd83::1"),(foreign,"11.22.33.1","2001:4860:1::1"),(lan,"192.168.9.2","fd99::2"),(external,"198.18.44.1","fd90::1")):
             ip(name,"route","add","default","via",v4)
             ip(name,"-6","route","add","default","via",v6)
         # Wait for IPv6 DAD to finish in the fresh namespaces.
         import time
         time.sleep(2)
-        for name in (router,owner,foreign,lan):server(name)
+        for name in (router,owner,foreign,lan,external):server(name)
         nat="""table ip bw_fixture_nat {\n chain pre {\n  type nat hook prerouting priority dstnat; policy accept;\n  ip daddr 192.168.9.231 tcp dport 8443 dnat to 11.22.33.7:8443\n }\n}"""
         ns(router,"nft","-f","-",input=nat+"\n")
         cases=[
@@ -125,6 +128,8 @@ def main():
             (owner,"192.168.9.2",False),(owner,"192.168.9.231",False),
             (lan,"10.83.0.2",False),(lan,"fd83::2",False),
             (lan,"11.22.33.7",True),(lan,"192.168.9.2",True),
+            (owner,"198.18.44.230",False),(owner,"fd90::230",False),
+            (lan,"198.18.44.230",True),(lan,"fd90::230",True),
         ]
         print("Unguarded positive controls",flush=True)
         for source,dest,_ in cases:probe(source,dest,True)
@@ -147,6 +152,33 @@ def main():
                       for part in item.get("rule",{}).get("expr",[]) if "counter" in part]
             if sum(counters)<=0:raise RuntimeError("no native guard drop counter observed")
             print(f"NATIVE_GUARD_PACKET_MATRIX=PASS drops={sum(counters)}",flush=True)
+            # One-field drift then replacement with BOTH a new name and index.
+            ip(router,"link","set","incusbr-1001","name","bw-renamed")
+            probe(owner,"192.168.9.230",False)
+            probe(owner,"fd99::230",False)
+            ip(router,"link","set","bw-renamed","name","incusbr-1001")
+            probe(owner,"192.168.9.230",True)
+            probe(owner,"fd99::230",True)
+            ip(router,"link","set","vethowner","nomaster")
+            ip(router,"link","del","incusbr-1001")
+            ip(router,"link","add","bw-replaced","type","bridge")
+            link(router,"bw-replaced","up")
+            addr(router,"bw-replaced","10.83.0.1/24","fd83::1/64")
+            link(router,"vethowner","master","bw-replaced")
+            time.sleep(2)
+            probe(owner,"192.168.9.230",False)
+            probe(owner,"fd99::230",False)
+            probe(lan,"10.83.0.2",False)
+            probe(lan,"fd83::2",False)
+            probe(lan,"198.18.44.230",True)
+            probe(lan,"fd90::230",True)
+            # Independently prove replacement paths remain functional.
+            ns(router,"nft","delete","table","inet",table)
+            probe(owner,"192.168.9.230",True)
+            probe(owner,"fd99::230",True)
+            probe(lan,"10.83.0.2",True)
+            probe(lan,"fd83::2",True)
+            print("NATIVE_GUARD_PREFIX_DRIFT_MATRIX=PASS",flush=True)
     finally:
         for p in processes:
             p.terminate()

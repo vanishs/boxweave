@@ -83,6 +83,13 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line("  meta iifname %q jump from_owner", top.Owner.Name)
 	line("  meta oif %d jump to_owner", top.Owner.Index)
 	line("  meta oifname %q jump to_owner", top.Owner.Name)
+	// Prefix anchors catch a recreated/renamed bridge whose name AND index
+	// changed, while the reviewed owner addresses remain pinned. They are
+	// not an incarnation proof when both fields are reused by a replacement.
+	line("  ip saddr %s jump from_owner", own4)
+	line("  ip6 saddr %s jump from_owner", own6)
+	line("  ip daddr %s jump to_owner", own4)
+	line("  ip6 daddr %s jump to_owner", own6)
 	line(" }")
 	line(" chain from_owner {")
 	line("  meta iif != %d counter drop", top.Owner.Index)
@@ -119,6 +126,8 @@ func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadI
 	line("  type filter hook input priority -150; policy accept;")
 	line("  meta iif %d jump from_owner_local", top.Owner.Index)
 	line("  meta iifname %q jump from_owner_local", top.Owner.Name)
+	line("  ip saddr %s jump from_owner_local", own4)
+	line("  ip6 saddr %s jump from_owner_local", own6)
 	line(" }")
 	line(" chain from_owner_local {")
 	line("  meta iif != %d counter drop", top.Owner.Index)

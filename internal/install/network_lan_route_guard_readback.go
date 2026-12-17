@@ -126,6 +126,10 @@ func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, o
 				nativeLANKernelJump(nativeLANKernelMeta("iifname", owner, "=="), "from_owner"),
 				nativeLANKernelJump(nativeLANKernelMeta("oif", owner, "=="), "to_owner"),
 				nativeLANKernelJump(nativeLANKernelMeta("oifname", owner, "=="), "to_owner"),
+				nativeLANKernelJump(nativeLANKernelPayload("ip", "saddr", nativeLANKernelPrefix(p4), "=="), "from_owner"),
+				nativeLANKernelJump(nativeLANKernelPayload("ip6", "saddr", nativeLANKernelPrefix(p6), "=="), "from_owner"),
+				nativeLANKernelJump(nativeLANKernelPayload("ip", "daddr", nativeLANKernelPrefix(p4), "=="), "to_owner"),
+				nativeLANKernelJump(nativeLANKernelPayload("ip6", "daddr", nativeLANKernelPrefix(p6), "=="), "to_owner"),
 			}},
 			{Name: "from_owner", Rules: [][]any{
 				nativeLANKernelDrop(nativeLANKernelMeta("iif", owner, "!=")),
@@ -149,6 +153,8 @@ func nativeLANExpectedKernel(top nativeLANReconciled, policy lanpolicy.Policy, o
 			{Name: "host_input", Hook: "input", Rules: [][]any{
 				nativeLANKernelJump(nativeLANKernelMeta("iif", owner, "=="), "from_owner_local"),
 				nativeLANKernelJump(nativeLANKernelMeta("iifname", owner, "=="), "from_owner_local"),
+				nativeLANKernelJump(nativeLANKernelPayload("ip", "saddr", nativeLANKernelPrefix(p4), "=="), "from_owner_local"),
+				nativeLANKernelJump(nativeLANKernelPayload("ip6", "saddr", nativeLANKernelPrefix(p6), "=="), "from_owner_local"),
 			}},
 			{Name: "from_owner_local", Rules: [][]any{
 				nativeLANKernelDrop(nativeLANKernelMeta("iif", owner, "!=")),
