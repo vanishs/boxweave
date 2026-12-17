@@ -1,8 +1,8 @@
 # Routed LAN egress: topology policy candidate
 
 **Task dispatch:** [PR304 executable task plan](PR304_TASK_PLAN.md) is the detailed
-implementation, dependency, acceptance and handoff checklist for LAN P1–P8
-and OAuth O0–O4. A task ID alone selects its corresponding section there.
+implementation, dependency, acceptance and handoff checklist for LAN P1–P8.
+A task ID alone selects its corresponding section there.
 
 ## Problem and scope
 
@@ -189,44 +189,3 @@ the binary and script digest in the lab before running
 `python3 scripts/lan_route_guard_namespace.py --dedicated-lab --test-binary /tmp/pr304-lan-guard.test`.
 Synthetic packet evidence is independent of installed Incus,
 BoxWeave lifecycle and upgrade acceptance.
-
-
-## Additional PR scope: static OAuth client compatibility (O0–O4)
-
-Owner-approved alongside the LAN work; independent workstream, not a
-replacement for P1–P8. Existing DCR and browser approval remain supported.
-Current source advertises only `none` and rejects client secrets.
-Cursor's actual failure has not been reproduced; static registration is
-a feature, not yet a proven fix. No new third-party dependencies are
-planned: reuse go-oauth2, MCP Go SDK, Go crypto and SQLite. Obtain owner
-approval before adding a dependency.
-
-- [ ] O0: Capture sanitized Cursor discovery, registration, authorization,
-  callback and token behavior on an isolated endpoint. Check redirect URI,
-  resource, scope and client authentication method against the current
-  contract. Never collect passwords, codes, secrets or tokens in logs.
-- [ ] O1: Add host-local service-account CLI for pre-registering public
-  clients with exact reviewed redirect URIs, reusing existing client
-  inventory and capacity controls; no schema change expected.
-- [ ] O2: Add optional generated static client secret, stored only as a
-  digest, with explicit per-client authentication method. Review
-  client_secret_basic/post interoperability, reject ambiguous or mixed
-  credentials, authenticate both code exchange and refresh before any
-  state mutation. Preserve PKCE, exact redirect, resource binding, atomic
-  code consumption and refresh rotation. Do not treat a desktop app's
-  shared secret as proof of user identity or replace browser approval.
-  Update discovery metadata and use supported schema migration and
-  downgrade policy; existing DCR clients remain public.
-- [ ] O3: Integrate local credential inventory, rotation/revocation,
-  protected one-time secret delivery and CLI command admission. Specify
-  rotation effects and test races; never expose secrets via MCP, logs,
-  arguments or inventory. Preserve existing authorization boundaries.
-- [ ] O4: Test public/static flows, wrong/missing secret, wrong redirect,
-  PKCE, resource, replay, refresh, rotation and migration; verify existing
-  ChatGPT/Codex flows and actual Cursor browser approval where available.
-  Update connection guide, CLI documentation and affected skills/tests.
-  Record exact-head evidence and unresolved client-side limitations.
-
-Both workstreams must satisfy applicable acceptance before PR readiness.
-No live controller changes or release publication are authorized by this
-planning update.
