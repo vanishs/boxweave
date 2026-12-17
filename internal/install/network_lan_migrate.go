@@ -13,6 +13,7 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostlayout"
 	"github.com/vanishs/boxweave/internal/lanpolicy"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"github.com/vanishs/boxweave/internal/state"
@@ -336,6 +337,21 @@ func nativeLANTopologyMigratePartialObserved(policyPresent, tableObserved bool) 
 		return errors.New("partial LAN migrate observed: guard table without installed policy")
 	}
 	return nil
+}
+
+// nativeLANMigratePeerPolicy loads durable terminal Peer grants for migrate
+// plan/apply. Callers must still supply independently reviewed uplinks.
+func nativeLANMigratePeerPolicy(ctx context.Context, project, bridge string) (active, revoked []state.PeerGrantBinding, err error) {
+	s, err := state.Open(hostlayout.V2Ledger)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer s.Close()
+	policy, err := s.ReadScopedTerminalPeerPolicy(ctx, project, bridge)
+	if err != nil {
+		return nil, nil, err
+	}
+	return policy.Active, policy.Revoked, nil
 }
 
 func nativeLANTopologyMigratePlanLive(ctx context.Context, target NativePrepareTarget,
