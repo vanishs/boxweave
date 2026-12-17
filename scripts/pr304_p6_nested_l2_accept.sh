@@ -112,19 +112,13 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         )
         assert rc == 0, rc
         print("P6_2_L1_PEER_BASELINE_PASS", flush=True)
-        # Free L1 memory before creating the L2 nesting host.
+        # Free L1 memory via native stop before creating the L2 nesting host.
+        # Capacity management only — L2 lifecycle still uses MCP stop/start.
         for label in ("a", "b"):
             box = baseline["boxes"][label]
-            stop = m.call(
-                "box_stop",
-                {
-                    "box_id": box["box_id"],
-                    "idempotency_key": "pr304-p62-l1-stop-" + label,
-                    "work_ref": "pr304/p62-cross",
-                    "agent_ref": "pr304-p6",
-                },
-            ).structured
-            m.poll_operation(stop["operation_id"], seconds=180)
+            subprocess.check_call(
+                ["incus", "stop", box["name"], "--project", project]
+            )
             print("P62_L1_STOPPED=" + label, flush=True)
     else:
         print("P6_2_L1_PEER_BASELINE_SKIP", flush=True)
@@ -287,45 +281,26 @@ if len(boxes) != 2:
     raise SystemExit(0)
 project = baseline["project"]
 a, b = boxes["a"], boxes["b"]
+import time
+def wait_ip(name, seconds=90):
+    deadline = time.time() + seconds
+    last = ""
+    while time.time() < deadline:
+        last = subprocess.check_output(
+            ["incus","list",name,"--project",project,"--format","csv","-c","4"],
+            text=True,
+        ).strip()
+        m_ip = re.search(r"(\d+\.\d+\.\d+\.\d+)", last)
+        if m_ip:
+            return m_ip.group(1)
+        time.sleep(2)
+    raise AssertionError("no ipv4 for " + name + ": " + last)
+for label, box in (("a", a), ("b", b)):
+    subprocess.check_call(["incus", "start", box["name"], "--project", project])
+    print("P62_L1_STARTED=" + label, flush=True)
+a["ipv4"] = wait_ip(a["name"])
+b["ipv4"] = wait_ip(b["name"])
 with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
-    for label, box in (("a", a), ("b", b)):
-        start = m.call(
-            "box_start",
-            {
-                "box_id": box["box_id"],
-                "idempotency_key": "pr304-p62-l1-start-" + label,
-                "work_ref": "pr304/p62-cross",
-                "agent_ref": "pr304-p6",
-            },
-        ).structured
-        m.poll_operation(start["operation_id"], seconds=300)
-        ready = m.call(
-            "box_wait_ready",
-            {
-                "box_id": box["box_id"],
-                "idempotency_key": "pr304-p62-l1-ready-" + label,
-                "work_ref": "pr304/p62-cross",
-                "agent_ref": "pr304-p6",
-            },
-        ).structured
-        m.poll_operation(ready["operation_id"], seconds=300)
-    # Refresh IPv4 after restart.
-    import time
-    def wait_ip(name, seconds=90):
-        deadline = time.time() + seconds
-        last = ""
-        while time.time() < deadline:
-            last = subprocess.check_output(
-                ["incus","list",name,"--project",project,"--format","csv","-c","4"],
-                text=True,
-            ).strip()
-            m_ip = re.search(r"(\d+\.\d+\.\d+\.\d+)", last)
-            if m_ip:
-                return m_ip.group(1)
-            time.sleep(2)
-        raise AssertionError("no ipv4 for " + name + ": " + last)
-    a["ipv4"] = wait_ip(a["name"])
-    b["ipv4"] = wait_ip(b["name"])
     grant = m.call(
         "box_peer_set",
         {
