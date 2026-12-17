@@ -416,18 +416,53 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 ### R2-P1 — trustworthy harness and B in the real planning path
 
-- [ ] **R2-P1.1 — Host-churn harness assertions.** Inspect FAILED grants
+- [x] **R2-P1.1 — Host-churn harness assertions.** Inspect FAILED grants
   `111a5598…`, `7cbdf536…`, `c229e235…` (nested ledger
   `SCOPED_PEER_V2_PRE_DISPATCH_REFUSED` on duplicate `allow:true`).
   Separate duplicate-grant tests from revoke→grant→revoke transitions;
   fail harness on unmet required peer/stop/start states; inject-fail
   path (`KA_DISPROOF_INJECT_FAIL=1`) exits nonzero.
-  Status: **IN_PROGRESS** (script fixed on sibling branch; lab re-run
-  NOT_RUN on this head).
-- [ ] **R2-P1.2 — B once-per-planning-phase capture.** Wire
+  Status: **PASS** on #326 `934c5977` / lab `c250e24a…`
+  (inject-fail `KA_R2P1_INJECT_FAIL_PASS`; full A records Ready digest
+  drift + create-c UNKNOWN `e1fd6cc7…` as expected A verdict; MCP
+  stop→delete cleanup; `phase(box_name=…)` TypeError fixed).
+- [x] **R2-P1.2 — B once-per-planning-phase capture.** Wire
   `nativeLANLifecyclePlanningCapture` +
   `nativePeerScopedACLForLifecycleFromReady` into
   `nativePeerScopedRootTransitionForLifecycle`. Preserve apply
   rechecks/locks/ETags. Predicted B counts independent of N.
-  Status: **IN_PROGRESS** (product path + unit equivalence; native
-  N=2/8 transition count on activated lab NOT_RUN).
+  Status: **PASS** — product path + unit equivalence; native
+  `KA_OBSERVE_PLANNING_B_PASS` N=2/8 both observe ready/workload/host/guard
+  **1/2/2/1** (independent of N).
+
+### R2-P2 — scoped admission and lifecycle integration
+
+- [ ] **R2-P2.** Replace lab-only C2 switch / lazy file with versioned
+  root-owned durable policy during explicit install/migration. Trace
+  Create/Start/Stop/Delete/Peer/offline/recovery/boot with targeted
+  owned-bridge checks instead of full Host inventory equality. Prove
+  foreign bridge + Host addr/route churn leave routine ops available
+  (no UNKNOWN) from clean baselines. Subject to R2-P3 before product
+  adoption. Status: **NOT_RUN** (starts after R2-P1).
+
+### R2-P3 — packet safety gate before adopting scoped policy
+
+- [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
+  protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
+  Status: **NOT_RUN**.
+
+### R2-P4 — ordinary installation, upgrade and compatibility
+
+- [ ] **R2-P4.** Fresh + v1.7.1→candidate install/upgrade with documented
+  user commands; retain Boxes/Peer/Forward; reboot checks.
+  Status: **NOT_RUN**.
+
+### R2-P5 — end-to-end, interruption and nesting
+
+- [ ] **R2-P5.** MCP N=2/8 timing; interrupt/recovery; L1/L2 isolation.
+  Status: **NOT_RUN**.
+
+### R2-P6 — simplify and verify the actual deliverable
+
+- [ ] **R2-P6.** Remove experiment flags; evidence index; quality gates
+  on integrated #304 head. Status: **NOT_RUN**.
