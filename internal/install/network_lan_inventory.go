@@ -40,6 +40,9 @@ type nativeLANNIC struct {
 // all-Project queries are not an atomic snapshot. P2 must install a fence
 // before relaxation and revalidate topology across the transaction.
 func nativeLANWorkloadSnapshot(ctx context.Context, target NativePrepareTarget) (nativeLANWorkloadInventory, error) {
+	if lanObserveCountsEnabled() {
+		lanObserveWorkloadSnapshots.Add(1)
+	}
 	if os.Geteuid() != 0 {
 		return nativeLANWorkloadInventory{}, errors.New("native LAN inventory requires local root")
 	}

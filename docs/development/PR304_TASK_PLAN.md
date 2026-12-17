@@ -400,3 +400,34 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   PASS: handoff at agent-store `internal/pr304-p8-handoff.md`; #304
   remains draft and is **ready for Ka review** (no undraft/merge/Stable
   without Ka).
+
+## R2 — LAN revision 2 (owner plan 2026-12-17)
+
+Owner comment: https://github.com/vanishs/boxweave/pull/304#issuecomment-7818493454  
+R2 IDs are distinct from historical P1–P8. Prior PASS labels do not sign
+off this revision. Keep #304 draft; #325 experimental. Implement **B**
+first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
+
+### R2-P0 — architecture review (design decision only)
+
+- [x] **R2-P0.** Decision recorded: implement B first; C2 only after
+  P2/P3; do not ship C1 by default. Evidence: A host-churn FAIL /
+  C2 host-churn PASS on prior Ka labs; B microbenchmark only.
+
+### R2-P1 — trustworthy harness and B in the real planning path
+
+- [ ] **R2-P1.1 — Host-churn harness assertions.** Inspect FAILED grants
+  `111a5598…`, `7cbdf536…`, `c229e235…` (nested ledger
+  `SCOPED_PEER_V2_PRE_DISPATCH_REFUSED` on duplicate `allow:true`).
+  Separate duplicate-grant tests from revoke→grant→revoke transitions;
+  fail harness on unmet required peer/stop/start states; inject-fail
+  path (`KA_DISPROOF_INJECT_FAIL=1`) exits nonzero.
+  Status: **IN_PROGRESS** (script fixed on sibling branch; lab re-run
+  NOT_RUN on this head).
+- [ ] **R2-P1.2 — B once-per-planning-phase capture.** Wire
+  `nativeLANLifecyclePlanningCapture` +
+  `nativePeerScopedACLForLifecycleFromReady` into
+  `nativePeerScopedRootTransitionForLifecycle`. Preserve apply
+  rechecks/locks/ETags. Predicted B counts independent of N.
+  Status: **IN_PROGRESS** (product path + unit equivalence; native
+  N=2/8 transition count on activated lab NOT_RUN).
