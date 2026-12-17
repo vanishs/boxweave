@@ -183,20 +183,21 @@ proofs first. Preserve old policy as a versioned verifier.
   into fresh-review identity (no auto-selected interfaces). Remaining:
   nested-lab activate + boot restore acceptance; optional fresh-review
   uplink binding. No ACL relaxation.
-- [ ] **P2.4 — Create and lifecycle.** Integrate policy with UUID-derived
+- [x] **P2.4 — Create and lifecycle.** Integrate policy with UUID-derived
   ACL, stopped quarantine, NIC/lease/anti-spoof and lifecycle admission
   for create/start/stop/restart/delete and applicable clone/import/
   restore consumers. Never attach an active unverified policy or
   accidentally authorize address reuse. Exercise focused lifecycle
   and exact native/ledger checks; verify failed Create/Delete originals
   remain recoverable and unrelated resources untouched.
-  Progress: `network_lan_lifecycle_admit.go` admits topology only with
-  installed policy + verified live guard (else legacy; present+unverified
-  fails closed). `nativePeerScopedACLForLifecycle` wired into scoped
-  Create review; absent policy keeps historical ACL bytes. Start/stop/
-  clone/import/restore consumers and Peer grant compilers still historical
-  (P2.5 for Peer). No ACL relaxation without live guard witness.
-- [ ] **P2.5 — Peer transitions and recovery.** Integrate exact directional
+  `network_lan_lifecycle_admit.go` admits topology only with installed
+  policy + verified live guard (else legacy; present+unverified fails
+  closed). `nativePeerScopedACLForLifecycle` wired into scoped
+  Create/Delete/offline/recovery review. Quarantine/start/stop shape
+  checks retain historical anti-spoof and internet switch. Clone/import/
+  restore share Create ACL admission. No ACL relaxation without live
+  guard witness. Focused `TestPR304P24*` PASS.
+- [x] **P2.5 — Peer transitions and recovery.** Integrate exact directional
   grant/revoke, ACL ETag CAS, root transition and conntrack cleanup,
   boot journal updates, root recovery and original-bound UNKNOWN.
   Preserve deny-first revoke/allow-last grant and reverse/unrelated flows.
@@ -210,7 +211,8 @@ proofs first. Preserve old policy as a versioned verifier.
   historical ACL bytes; present without verified LAN guard fails closed).
   Pure `NativePeerScopedRootTransitionFromEvidence` remains the unit-test
   historical compiler. Peer nft/conntrack sequences unchanged.
-- [ ] **P2.6 — Diagnostics, full caller audit.** Trace all old blocked-range
+  Focused `TestPR304P25*` PASS.
+- [x] **P2.6 — Diagnostics, full caller audit.** Trace all old blocked-range
   and policy/digest callers, including offline Doctor, state audit,
   degraded boot, retirement, upgrade readiness and recovery. Select
   behavior by stored version, not guessed current policy. Doctor
@@ -219,6 +221,11 @@ proofs first. Preserve old policy as a versioned verifier.
   no unversioned live compile/verify path, mismatch refusal tests,
   focused integration green. Do not implement existing-install migration
   here; old deployments remain on verified legacy policy pending P4.
+  Doctor `root_policy.lan_egress` read-only observation;
+  `nativeLANEgressSelectVerifier` from stored identity only; caller audit
+  documented in LAN_EGRESS_POLICY.md. Focused `TestPR304P26*` PASS.
+  Production create/Peer paths use versioned lifecycle admission; historical
+  prepare/quarantine verifiers retained. No Doctor LAN repair; migration is P4.
 
 ## P3 — fresh installed network acceptance
 

@@ -189,9 +189,10 @@ same directional Peer allow/drop shaping, records the internet flag in
 the contract without rewriting per-NIC default egress, and preserves
 catch-all quarantine independently of identity. Historical
 `nativePrepareACL`, `nativeACLPrivateEgressSafe`, blocked-range
-constants and receipt digests remain the legacy verifiers. No
-create/lifecycle/boot caller selects `topology-lan-v1` yet; P2.2 must
-install the independent guard before any relaxation.
+constants and receipt digests remain the legacy verifiers. Live
+create/Peer/lifecycle callers select identity only through lifecycle
+admission backed by the durable installed policy and verified LAN
+route guard (see P2.3–P2.5).
 
 ### P2.2 root LAN route guard writer (not activated)
 
@@ -225,7 +226,7 @@ until a root-reviewed uplink set is bound into the fresh-review identity
 (without auto-selecting interfaces). Nested/lab callers supply that review
 explicitly.
 
-### P2.4 lifecycle admission (partial)
+### P2.4–P2.5 lifecycle and Peer admission
 
 `network_lan_lifecycle_admit.go` selects egress identity for create/lifecycle:
 absent installed policy keeps `legacy-blocked-ranges-v1`; present policy
@@ -235,11 +236,22 @@ compile remains byte-compatible with `nativeScopedACLWithDeniedPeers`.
 Scoped Create/Delete/offline/recovery and Peer apply/execute/recover
 compile owned ACLs through lifecycle admission
 (`nativePeerScopedACLForLifecycle` /
-`nativePeerScopedRootTransitionForLifecycle`). Absent topology policy
-keeps historical ACL bytes; present policy requires a verified live LAN
-route guard. The pure `NativePeerScopedRootTransitionFromEvidence` helper
-remains the historical unit-test compiler and does not perform live
-admission.
+`nativePeerScopedRootTransitionForLifecycle`). The pure
+`NativePeerScopedRootTransitionFromEvidence` helper remains the historical
+unit-test compiler and does not perform live admission.
+
+### P2.6 diagnostics and caller audit
+
+`ObserveDiagnosticLANEgress` / Doctor `root_policy.lan_egress` reports the
+durable installed-policy identity read-only: absent → legacy identity,
+present topology → OBSERVED, tamper → UNSAFE. Verifier selection uses
+`nativeLANEgressSelectVerifier` from stored identity only—never from ACL
+description text. Remaining intentional historical callers:
+`nativePrepareACL` / `nativeACLPrivateEgressSafe` (legacy constants and
+quarantine prepare), pure `NativePeerScopedACLFromPolicySnapshot` /
+`NativePeerScopedRootTransitionFromEvidence` (unit-test compilers), and
+fresh-admission path refusal of LAN journal paths. No Doctor repair mutates
+LAN policy in this change; existing-install migration remains P4.
 
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles

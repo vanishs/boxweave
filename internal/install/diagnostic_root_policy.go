@@ -10,15 +10,16 @@ import (
 )
 
 type DiagnosticRootPolicy struct {
-	State                          string `json:"state"`
-	Kernel                         string `json:"kernel_guard"`
-	Sequence                       *int   `json:"sequence,omitempty"`
-	ActiveDirections               *int   `json:"active_directions,omitempty"`
-	HistoryLimit                   int    `json:"history_limit,omitempty"`
-	NewGrantHistoryAvailable       *bool  `json:"new_grant_history_available,omitempty"`
-	RemainingGrantEventsUpperBound *int   `json:"remaining_grant_events_upper_bound,omitempty"`
-	GrantHistoryLevel              string `json:"grant_history_level,omitempty"`
-	Conntrack                      string `json:"conntrack_executable"`
+	State                          string              `json:"state"`
+	Kernel                         string              `json:"kernel_guard"`
+	Sequence                       *int                `json:"sequence,omitempty"`
+	ActiveDirections               *int                `json:"active_directions,omitempty"`
+	HistoryLimit                   int                 `json:"history_limit,omitempty"`
+	NewGrantHistoryAvailable       *bool               `json:"new_grant_history_available,omitempty"`
+	RemainingGrantEventsUpperBound *int                `json:"remaining_grant_events_upper_bound,omitempty"`
+	GrantHistoryLevel              string              `json:"grant_history_level,omitempty"`
+	Conntrack                      string              `json:"conntrack_executable"`
+	LANEgress                      DiagnosticLANEgress `json:"lan_egress,omitempty"`
 }
 
 func diagnosticExecutableState(path string, uid uint32) string {
@@ -49,6 +50,7 @@ func verifyScopedPrerequisiteExecutables() error {
 // label the kernel healthy or recommend a restart solely from this read.
 func ObserveDiagnosticRootPolicy(ctx context.Context, project string, identity DiagnosticInstallation) DiagnosticRootPolicy {
 	out := DiagnosticRootPolicy{State: "UNVERIFIED", Kernel: "NOT_CHECKED", Conntrack: "NOT_CHECKED"}
+	out.LANEgress = ObserveDiagnosticLANEgress(ctx)
 	if identity.Mode == "LEGACY" {
 		out.State = "NOT_APPLICABLE"
 		return out
