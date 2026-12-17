@@ -426,48 +426,43 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   (inject-fail `KA_R2P1_INJECT_FAIL_PASS`; full A records Ready digest
   drift + create-c UNKNOWN `e1fd6cc7…` as expected A verdict; MCP
   stop→delete cleanup; `phase(box_name=…)` TypeError fixed).
-- [ ] **R2-P1.2 — B once-per-planning-phase capture.** Wire
+- [x] **R2-P1.2 — B once-per-planning-phase capture.** Wire
   `nativeLANLifecyclePlanningCapture` +
   `nativePeerScopedACLForLifecycleFromReady` into
   `nativePeerScopedRootTransitionForLifecycle`. Preserve apply
   rechecks/locks/ETags. Predicted B counts independent of N.
-  Status: **REOPENED** (owner 2026-12-17) — product wiring + unit
-  equivalence remain; `KA_OBSERVE_PLANNING_B_PASS` demoted to
-  **microbenchmark only** (fixed subject / FromReady loop; does not
-  prove real root transition). Required: MCP grant/revoke on activated
-  fixtures with **2 and 8 distinct real members**; observe counters
-  inside the process executing the actual transition; correlate each
-  planning phase to its operation ID; assert **1/2/2/1** per successful
-  B build (separate from apply rechecks); prove counter harness detects
-  a per-member Ready regression; include activated A/B output
-  equivalence and plan→apply drift refusal. Leave P1 open until
-  demonstrated.
+  Status: **PASS** (lab 2026-12-17) on activated `c250e24a…` with
+  candidate `3e367802` / sha256 `61f1b556…`. Real MCP grant/revoke for
+  **N=2** and **N=8** distinct members; in-process JSONL rows correlated
+  to Peer `original_id`; each planning phase delta **1/2/2/1**
+  (`match_b`); grant/revoke each recorded 2 phases (apply+execute) under
+  one original. Unit proves harness rejects per-member Ready regression.
+  Outer exec `782a0fec…` → `KA_R2P1_REALPATH_OBSERVE_SCRIPT_PASS`.
+  Harness fix `adebb6dc` (multi-phase rows). `KA_OBSERVE_PLANNING_B_PASS`
+  remains microbenchmark-only.
 
 ### R2-P2 — scoped admission and lifecycle integration
 
-- [ ] **R2-P2.** Replace lab-only C2 switch / lazy file with versioned
+- [x] **R2-P2.** Replace lab-only C2 switch / lazy file with versioned
   root-owned durable policy during explicit install/migration. Trace
   Create/Start/Stop/Delete/Peer/offline/recovery/boot with targeted
   owned-bridge checks instead of full Host inventory equality. Prove
   foreign bridge + Host addr/route churn leave routine ops available
   (no UNKNOWN) from clean baselines. Subject to R2-P3 before product
-  adoption. Status: **PARTIAL** on #327 — durable
-  `installed-inventory-v1.json` sealed at activate/migrate; product
-  Ready uses scoped Own+uplink+guard when seal present (no env flag,
-  no lazy Ready recapture); unit seal/owned-prefix PASS; harness
-  `SCOPED` mode; combined SCOPED host-churn Create SUCCEEDED. Owner
-  requires split addr-only / route-only / combined from clean
-  baselines with running foreign NIC and full
-  Create/Stop/Start/grant/revoke/Delete+traffic per case; durable
-  activated-state distinction; document/scope retained workload Own
-  reads. P3 adoption gated on corrected P1/P2.
+  adoption. Status: **PASS** (lab 2026-12-17) on #327 / `c250e24a…`
+  candidate `3e367802`. Split matrix from clean baselines under
+  `MODE=SCOPED`: **foreign** (bridge + running foreign NIC), **addr**,
+  **route**, then **combined** — each Create/Stop/Start/grant/revoke/
+  Delete + traffic PASS; outer exec `dc9f456b…` →
+  `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
+  Ready (unit). Product adoption still subject to R2-P3 packet safety.
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
 - [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **GATED** on corrected R2-P1.2 / R2-P2 evidence (sibling
-  #329 opened; no adoption until P1/P2 close).
+  Status: **OPEN** on #329 — P1.2/P2 lab evidence landed 2026-12-17;
+  packet matrix still **NOT_RUN**; no product adoption until P3 PASS.
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
