@@ -15,7 +15,7 @@ BOXWEAVE_PR304_LAN_WITNESS=guard-export BOXWEAVE_PR304_GUARD_EXPORT="$path/guard
 nft -c -f "$path/guard.nft"
 nft -f "$path/guard.nft"
 trap 'nft delete table inet "$table"; rm -rf "$path"' EXIT
-nft -j -a list table inet "$table"
+nft -j -a -n list table inet "$table"
 nft delete table inet "$table"
 trap 'rm -rf "$path"' EXIT
 ! nft list tables | grep -Fx "table inet $table"
