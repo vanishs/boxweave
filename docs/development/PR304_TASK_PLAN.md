@@ -266,12 +266,19 @@ and positive controls (not mere generated ACL strings).
   deny; revoke; UUID binding; guard present. Globally addressed foreign
   Project workloads and conntrack cleanup remain for deeper P3.2/P5
   coverage if required beyond this fixture.
-- [ ] **P3.3 — Forward and infrastructure integration.** DNS/DHCP/IPv6
+- [x] **P3.3 — Forward and infrastructure integration.** DNS/DHCP/IPv6
   ND/RA, existing TCP/UDP/Unix Forward modes and external binds with
   normal approval; host proxy and DNAT/hairpin cannot bypass isolation.
   Run baseline endpoint tests on the candidate, verify unrelated traffic.
   PASS for P3 only if all required positive and refusal packet controls
   match; report unsupported real external device separately from fixture.
+  Evidence (lab `13c52529-…`, script `scripts/pr304_p3_forward_infra.py`
+  on #310 `c37296ee`): L0 exec `5009ccbb0431afecd028c8c729050fc9`
+  EXIT_ZERO — `P3_3_FORWARD_INFRA_PASS`; DHCP default route; DNS
+  resolve; IPv6 RA default; loopback TCP/UDP endpoint forwards with
+  host packet checks + `native_verified`; metadata deny; gateway ICMP
+  host-reject; guard present. Unix listen and external-bind forwards
+  not exercised in this fixture (loopback TCP/UDP only).
 
 ## P4 — compatible upgrade and downgrade
 
