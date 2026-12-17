@@ -97,6 +97,9 @@ func nativeLANLifecycleReady(ctx context.Context) (nativeEgressPolicyIdentity, *
 }
 
 func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	if lanObserveCountsEnabled() {
+		lanObserveReadyCalls.Add(1)
+	}
 	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
 	if errors.Is(err, os.ErrNotExist) {
 		id, e := nativeLANLifecycleAdmit(nil, false)
