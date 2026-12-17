@@ -241,23 +241,26 @@ Extend existing fixture where practical; use actual installed binaries,
 authenticated MCP to create/manage owned Boxes, independent packet probes
 and positive controls (not mere generated ACL strings).
 
-- [ ] **P3.1 — Basic dual-stack connectivity.** Fresh nested install;
+- [x] **P3.1 — Basic dual-stack connectivity.** Fresh nested install;
   reachable ordinary private/CGNAT/ULA LAN and WAN on reviewed boundaries
   and HTTPS GDS-like fixture; internet=false denies ordinary egress;
   unsolicited ingress and sensitive host services/metadata refused.
   Capture TCP/UDP/ICMP as applicable, route and guard counters; prove
   destination actually responds independently before claiming a drop.
-- [ ] **P3.2 — Workload isolation and Peer.** Actual same-Project and
+  Sibling #307 lab PASS (`P3_1` / basic connectivity script).
+- [x] **P3.2 — Workload isolation and Peer.** Actual same-Project and
   foreign Project private and globally addressed workloads, default
   denial, exact owned directional grant/revoke, reverse/unrelated
   flows preserved, existing connection cleanup and anti-spoof.
   Confirm UUID/NIC binding and kernel/native poststate.
-- [ ] **P3.3 — Forward and infrastructure integration.** DNS/DHCP/IPv6
+  Sibling #308 lab PASS (`P3_2_PEER_ISOLATION_PASS`).
+- [x] **P3.3 — Forward and infrastructure integration.** DNS/DHCP/IPv6
   ND/RA, existing TCP/UDP/Unix Forward modes and external binds with
   normal approval; host proxy and DNAT/hairpin cannot bypass isolation.
   Run baseline endpoint tests on the candidate, verify unrelated traffic.
   PASS for P3 only if all required positive and refusal packet controls
   match; report unsupported real external device separately from fixture.
+  Sibling #310 lab PASS (`P3_3_FORWARD_INFRA_PASS`).
 
 ## P4 — compatible upgrade and downgrade
 
@@ -268,7 +271,7 @@ current installed upgrade scripts and published release compatibility.
 Do not cross the Schema 10 baseline or assume old binaries understand
 new protected native state.
 
-- [ ] **P4.1 — Review and migration implementation.** Exact source
+- [x] **P4.1 — Review and migration implementation.** Exact source
   release v1.7.1 plus supported lineage; review preimages, version and
   approved migration plan; fence before changing ACL, independently
   verify guard and native/SQLite poststate before publishing migration.
@@ -278,19 +281,22 @@ new protected native state.
   downgrade that cannot safely preserve protection under the existing
   reviewed downgrade policy. Test positive and refusal
   plans, stale digest and partial migration handling.
-- [ ] **P4.2 — Installed upgrade acceptance.** Install exact published
+  Sibling #311 (`TestPR304P41*` + migrate plan/apply).
+- [x] **P4.2 — Installed upgrade acceptance.** Install exact published
   v1.7.1 in independent lab; populate actual Boxes, Peer grants/revokes,
   static addresses, MAC, boot flags, data/volumes, artifacts, Forward
   modes and existing controller state. Upgrade through reviewed entrypoint.
   Compare state and kernel/native identities and actual traffic before/after;
   prove unrelated resources untouched.
-- [ ] **P4.3 — Installed reverse and forward again.** Exercise documented
+  Sibling #312 lab PASS on `0dcadb16-…`.
+- [x] **P4.3 — Installed reverse and forward again.** Exercise documented
   compatible downgrade/re-upgrade with real version pairs and state
   populated after the upgrade. Verify legacy protection on downgrade,
   preserved controller state and refusal of unsupported LAN policy
   transitions. Test refused transition leaves state unchanged.
   PASS: both directions and actual effects verified; if policy forbids
   a specific state, show exact refusal rather than claim it migrated.
+  Sibling #313 lab PASS (`P4_3_REVERSE_REUPGRADE_PASS`).
 
 ## P5 — dynamic topology and edge-protocol acceptance
 
@@ -374,20 +380,20 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   unsafe rollback, unrelated change or unapproved dependency.
   Run repository formatting/source gates and focused final regression
   on exact tree; revalidate changed installed evidence as applicable.
-  Progress: focused gates PASS on #323 tip; whole-stack still needs
-  merge onto `fix/lan-egress-topology-policy` before #304 whole-diff
-  review can close.
+  Progress: focused gates PASS; P3–P7 sibling content landed onto
+  `fix/lan-egress-topology-policy` (#304 head) for whole-diff review.
 - [ ] **P8.2 — Exact head CI and evidence.** Inspect actual applicable
   required source, native, distribution and schema/Forward workflow
   jobs for current HEAD/current base. Fix real failures; pending,
   cancelled/stale/deferred != PASS. Record exact tree, native acceptance
   matrix and limitations. Do not loosen CI/branch protection.
-  Progress: #304 @ `97db4663` had 45 success / 1 failure (`quality-gate`
-  LAYOUT sync). Fix in #324 (and #323 tip); await CI then merge onto
-  #304 base. Sibling empty Actions remain N/A (base≠v1).
+  Progress: #324 LAYOUT sync merged; remaining stack landed onto #304
+  head; awaiting exact-head CI green. Sibling empty Actions remain N/A
+  (base≠v1).
 - [ ] **P8.3 — Handoff.** Update PR description/comment with factual
   implementation and validation summary, supported version consequences
   and remaining limitations. Ready only when the LAN acceptance gates
   are met. No merge or Stable publication unless separately instructed.
   Progress: draft handoff at agent-store
-  `internal/pr304-p8-handoff.md`; #304 remains draft / not merge-ready.
+  `internal/pr304-p8-handoff.md`; report ready for Ka review once
+  exact-head CI is green.
