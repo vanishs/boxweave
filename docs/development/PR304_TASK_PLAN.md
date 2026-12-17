@@ -86,7 +86,7 @@ Read current function signatures instead of assuming the proposed names.
   route refusal; fix observed candidate bugs in its files. PASS: positive
   actual topology and negative independent observations, legacy ACL unchanged.
   Evidence: exact witness source `a4388150add18592640d3c8eda2a19a0472c3199`, tree `65c3155a48a6c49a561a04c4355648de9f914a86`; actual Incus 7.7 nested lab operations `4ef7c4e25217c015eade4fee0ece1d48` and `586b7274068f4d8cb39cf37c84c3a773` exit 0. See PR comment and fixture scripts. No runtime guard/ACL changes.
-- [ ] **P1.2 — Kernel readback and guard verification.** Add independent
+- [x] **P1.2 — Kernel readback and guard verification.** Add independent
   bounded nft JSON verification for the candidate inet chains following
   the existing Peer readback approach. Verify table identity, hook,
   priority, policy, order, interface/name/index matches, addresses,
@@ -94,6 +94,7 @@ Read current function signatures instead of assuming the proposed names.
   a rule, order/hook, missing/extra rule and invalid JSON. Exercise actual
   nft readback in isolated lab and confirm existing bridge guard unaffected.
   PASS: compiled/install/readback agreement and all tamper cases refused.
+  Evidence: `5803a6f285002327d29907aac883dff0eb5f6b76`, tree `7f4bf14a0e50bc6b1ca6a5a1f84c18e8a0639a2d`, focused source/build original `d7bdf0a818ae3fc853736803a3522bd4` exit 0, actual isolated nft 1.0.9 readback/tamper original `389a9877fb55b4a07e63ebdd0d530333` exit 0. JSON resolves ifindices to names even under `-n`; handle-bound raw netlink diagnostic verifies the actual number. Unknown ABI/interval forms refuse. The independent bridge test table was unchanged; installed product Peer lifecycle remains P2/P3. No runtime activation.
 - [ ] **P1.3 — Enforcement boundary and protocol candidate.** Extend
   route review/guard and namespace fixture to cover actual effective routes,
   external workload fencing, interface replacement, bridge-netfilter
