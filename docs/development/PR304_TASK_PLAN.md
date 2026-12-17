@@ -77,7 +77,7 @@ relaxing runtime ACLs. Use existing `network_lan_*.go`, existing
 `network_peer_guard_kernel_readback.go`, and the namespace fixture.
 Read current function signatures instead of assuming the proposed names.
 
-- [ ] **P1.1 — Actual Incus topology witness.** On dedicated nested lab
+- [x] **P1.1 — Actual Incus topology witness.** On dedicated nested lab
   create/register controlled owned and foreign Projects, managed dual-stack
   bridges and running/stopped NICs. Run exact candidate inventory/reconcile
   against actual Incus plus Linux, not synthetic workload inventory.
@@ -85,6 +85,7 @@ Read current function signatures instead of assuming the proposed names.
   ports, conflicting prefixes, missing identity and external/unreviewed
   route refusal; fix observed candidate bugs in its files. PASS: positive
   actual topology and negative independent observations, legacy ACL unchanged.
+  Evidence: exact witness source `a4388150add18592640d3c8eda2a19a0472c3199`, tree `65c3155a48a6c49a561a04c4355648de9f914a86`; actual Incus 7.7 nested lab operations `4ef7c4e25217c015eade4fee0ece1d48` and `586b7274068f4d8cb39cf37c84c3a773` exit 0. See PR comment and fixture scripts. No runtime guard/ACL changes.
 - [ ] **P1.2 — Kernel readback and guard verification.** Add independent
   bounded nft JSON verification for the candidate inet chains following
   the existing Peer readback approach. Verify table identity, hook,
