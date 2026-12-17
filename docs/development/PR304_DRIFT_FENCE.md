@@ -83,3 +83,28 @@ this checkpoint.
   with group default denied both; exact table deletion restored connectivity.
   JSON exposes numeric iifgroup/oifgroup and netlink diagnostic exposes
   comparison. This proves feasibility in isolated Linux, not a root writer.
+
+- Marked compiler exact 8b5f7e1e328712d5cfa7b66c1ca4e3b0f77274df,
+  tree de3a2defa0b7dbd1d3ecadfae013a8e5d3ad6e92, source/build
+  original 9907f46892a4488f016034bb753212ae exit 0, actual nft readback
+  and add/replace/delete tamper original 7a648b71f5098d17afb915a78c09a520
+  exit 0 (guard digest 170beb99b8be421451f70d58a579e45f2f4b15c9381ca472c02af2e1521286f6).
+  Namespace packet original fc5acb253d79920e5dd59321b27c245d exit 0:
+  6 allows and 10 drops, all positive controls, 20 drop-counter packets;
+  uplink marker removal denied and restoration allowed, one-field rename,
+  both-new-name/index and exact-original-name/index replacement all denied,
+  unrelated flows unchanged and paths restored after scoped rule removal.
+  This establishes the marked guard's packet behavior, not root marker ownership.
+- Protocol script 014556e58450ababf89dd171cfaf8114ecfae850, exact marked
+  binary 8b5f7e1e, actual Incus original 06728e9ec673f6ac3fcf33312734d470
+  exit 0. Before guard, both gateway echo/DNS worked; afterward echo
+  refused, an originally stopped owned guest obtained 10.83.0.11/24 and
+  fd83::11/128 and v4/v6 default routes, DNS at both gateways resolved
+  running.incus and same-bridge direct ping worked on both families.
+  Original state restored and readback reverified. Bridge per-device
+  nf_call_iptables/nf_call_ip6tables were zero, global sysctls absent.
+  This was a fixture without actual product ACL/Peer grants.
+- Bridge-netfilter gating and combined existing Peer conntrack fixture
+  source b42374b49ba91f2e21079de053f8eb526037c642: support only observed
+  disabled/absent global and explicit zero per-bridge flags, refuse
+  unknown/enabled state. Combined actual test pending at this checkpoint.
