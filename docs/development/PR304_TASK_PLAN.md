@@ -190,6 +190,11 @@ proofs first. Preserve old policy as a versioned verifier.
   accidentally authorize address reuse. Exercise focused lifecycle
   and exact native/ledger checks; verify failed Create/Delete originals
   remain recoverable and unrelated resources untouched.
+  Progress: `network_lan_lifecycle_admit.go` admits topology only with
+  installed policy + verified guard (else legacy; present+unverified
+  fails closed). Lifecycle compile helper keeps legacy byte-compatible
+  with `nativeScopedACLWithDeniedPeers`. Create/start/stop callers not
+  switched yet—wire next with live guard witness before any topology ACL.
 - [ ] **P2.5 — Peer transitions and recovery.** Integrate exact directional
   grant/revoke, ACL ETag CAS, root transition and conntrack cleanup,
   boot journal updates, root recovery and original-bound UNKNOWN.

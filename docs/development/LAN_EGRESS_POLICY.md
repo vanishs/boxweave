@@ -225,6 +225,16 @@ until a root-reviewed uplink set is bound into the fresh-review identity
 (without auto-selecting interfaces). Nested/lab callers supply that review
 explicitly.
 
+### P2.4 lifecycle admission (partial)
+
+`network_lan_lifecycle_admit.go` selects egress identity for create/lifecycle:
+absent installed policy keeps `legacy-blocked-ranges-v1`; present policy
+without an independent verified route guard fails closed; both present
+admits `topology-lan-v1` for the versioned compiler. Legacy lifecycle
+compile remains byte-compatible with `nativeScopedACLWithDeniedPeers`.
+Production create/start/stop/delete paths still use the historical scoped
+ACL compiler until the live guard witness is wired into those callers.
+
 The reusable `scripts/lan_route_guard_namespace.py` fixture uses a
 dedicated owned Linux lab only. It runs positive controls, compiles
 the actual guard against observed Linux namespace links/routes plus
