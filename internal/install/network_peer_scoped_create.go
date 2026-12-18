@@ -229,6 +229,12 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 	if err != nil {
 		return err
 	}
+	if !lan.matchesBridge(nw) {
+		return errors.New("unreviewed lifecycle bridge")
+	}
+	if _, err = lan.ownedNames(owned); err != nil {
+		return err
+	}
 	if err = nativeLANPorts(ctx, r.Bridge, owned); err != nil {
 		return err
 	}

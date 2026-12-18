@@ -154,6 +154,13 @@ that exit. Use an empty value only on a verified ordinary LAN with no such
 destinations. If you cannot distinguish protected traffic, stop before approval.
 Do not install over a historical network baseline.
 
+Use `--lan-uplink @default` only when the main IPv4 and IPv6 default routes
+select a single reviewed exit. A family with no default route is allowed.
+Multiple exits, unresolved nexthops and unavailable route evidence block this
+selection. The installer resolves it again before applying and binds the
+concrete link to the approved digest. This selection does not classify VPN,
+policy routing, or remote workloads. Review those paths separately.
+
 ```sh
 sudo sh install.sh --plan --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"
 sudo sh install.sh --interactive --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"

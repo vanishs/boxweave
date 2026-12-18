@@ -286,6 +286,12 @@ func nativeLANVerifyIndexDiagnostic(table string, debug []byte, rules map[uint64
 // Accept only the observed nft JSON schema; normalized fields are counters
 // and handles, with raw handle-bound index checks from the same capture.
 func nativeLANRouteGuardVerifyKernel(plan nativeLANRouteGuardPlan, data []byte) error {
+	return nativeLANVerifyHandle(plan, data, nil)
+}
+
+// Take the handle from the very same capture as the rules and raw ifindexes.
+// A separate list-tables query cannot authenticate the object just verified.
+func nativeLANVerifyHandle(plan nativeLANRouteGuardPlan, data []byte, handle *uint64) error {
 	if !nativeLANRouteGuardTable.MatchString(plan.Table) || plan.DigestSHA256 != nativeLANRouteGuardDigest(plan) || len(data) == 0 || len(data) > 4<<20 || len(plan.ExpectedKernelJSON) > 1<<20 {
 		return errors.New("invalid bounded LAN guard readback or plan")
 	}
@@ -367,11 +373,20 @@ func nativeLANRouteGuardVerifyKernel(plan nativeLANRouteGuardPlan, data []byte) 
 			rules[uint64(v["handle"].(float64))] = nativeLANIndexChecks(expr, indexes)
 		}
 	}
-	return nativeLANVerifyIndexDiagnostic(plan.Table, data[:start], rules)
+	if err := nativeLANVerifyIndexDiagnostic(plan.Table, data[:start], rules); err != nil {
+		return err
+	}
+	if handle != nil {
+		*handle = uint64(tbl["handle"].(float64))
+	}
+	return nil
 }
 
 // Root-only, bounded, read-only command.
 func nativeLANRouteGuardKernelReadback(ctx context.Context, plan nativeLANRouteGuardPlan) error {
+	return nativeLANReadbackHandle(ctx, plan, nil)
+}
+func nativeLANReadbackHandle(ctx context.Context, plan nativeLANRouteGuardPlan, handle *uint64) error {
 	if os.Geteuid() != 0 || !nativeLANRouteGuardTable.MatchString(plan.Table) || plan.DigestSHA256 != nativeLANRouteGuardDigest(plan) {
 		return errors.New("untrusted LAN guard readback")
 	}
@@ -385,7 +400,7 @@ func nativeLANRouteGuardKernelReadback(ctx context.Context, plan nativeLANRouteG
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("LAN guard kernel readback uncertain: %w", err)
 	}
-	return nativeLANRouteGuardVerifyKernel(plan, out.buf.Bytes())
+	return nativeLANVerifyHandle(plan, out.buf.Bytes(), handle)
 }
 
 type nativeLANBoundedOutput struct{ buf bytes.Buffer }

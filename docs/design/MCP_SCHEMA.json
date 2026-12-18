@@ -2924,7 +2924,7 @@
             "type": "string"
           },
           "internet": {
-            "description": "Defaults to true for image creation, false for archive import.",
+            "description": "Allows WAN and ordinary LAN access via the reviewed exit. Defaults to true for image creation, false for archive import.",
             "type": [
               "null",
               "boolean"
@@ -9980,7 +9980,7 @@
             "type": "string"
           },
           "internet": {
-            "description": "Omit to preserve; explicit false disables Internet access.",
+            "description": "Omit to preserve. Explicit false disables WAN and ordinary LAN access.",
             "type": [
               "null",
               "boolean"

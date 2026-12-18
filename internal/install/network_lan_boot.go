@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/lxc/incus/v7/shared/api"
 )
 
 // The bridge need not exist yet. No ifindex in a boot fence can become
@@ -20,23 +23,34 @@ func (b nativeLANBoundary) bootFence() (nativeLANRouteGuardPlan, error) {
 		return p, err
 	}
 	name := b.Owner.Name
+	v4, v6 := b.Gateway4.Masked(), b.Gateway6.Masked()
 	p.Ruleset = fmt.Sprintf(`table inet %s {
  chain boot_forward {
   type filter hook forward priority -150; policy accept;
   meta iifname %q counter drop
   meta oifname %q counter drop
+  ip saddr %s counter drop
+  ip6 saddr %s counter drop
+  ip daddr %s counter drop
+  ip6 daddr %s counter drop
  }
  chain boot_input {
   type filter hook input priority -150; policy accept;
   meta iifname %q counter drop
+  ip saddr %s counter drop
+  ip6 saddr %s counter drop
  }
 }
-`, p.Table, name, name, name)
+`, p.Table, name, name, v4, v6, v4, v6, name, v4, v6)
 	in := nativeLANKernelDrop(nativeLANKernelMeta("iifname", name, "=="))
 	out := nativeLANKernelDrop(nativeLANKernelMeta("oifname", name, "=="))
+	src4 := nativeLANKernelDrop(nativeLANKernelPayload("ip", "saddr", nativeLANKernelPrefix(v4), "=="))
+	src6 := nativeLANKernelDrop(nativeLANKernelPayload("ip6", "saddr", nativeLANKernelPrefix(v6), "=="))
+	dst4 := nativeLANKernelDrop(nativeLANKernelPayload("ip", "daddr", nativeLANKernelPrefix(v4), "=="))
+	dst6 := nativeLANKernelDrop(nativeLANKernelPayload("ip6", "daddr", nativeLANKernelPrefix(v6), "=="))
 	data, err := json.Marshal(nativeLANKernelExpected{Chains: []nativeLANKernelChain{
-		{Name: "boot_forward", Hook: "forward", Rules: [][]any{in, out}},
-		{Name: "boot_input", Hook: "input", Rules: [][]any{in}},
+		{Name: "boot_forward", Hook: "forward", Rules: [][]any{in, out, src4, src6, dst4, dst6}},
+		{Name: "boot_input", Hook: "input", Rules: [][]any{in, src4, src6}},
 	}})
 	p.ExpectedKernelJSON = string(data)
 	p.DigestSHA256 = nativeLANRouteGuardDigest(p)
@@ -80,15 +94,12 @@ func nativeLANHandle(ctx context.Context, table string) (uint64, error) {
 }
 
 func (r nativeLANRecord) witness(ctx context.Context, p nativeLANRouteGuardPlan, create bool) (uint64, error) {
-	h, err := nativeLANHandle(ctx, p.Table)
-	if err != nil || h == 0 {
-		return 0, errors.New("missing LAN table handle")
-	}
-	if err = nativeLANRouteGuardKernelReadback(ctx, p); err != nil {
+	var h uint64
+	if err := nativeLANReadbackHandle(ctx, p, &h); err != nil {
 		return 0, err
 	}
-	if end, e := nativeLANHandle(ctx, p.Table); e != nil || end != h {
-		return 0, errors.New("LAN table changed during readback")
+	if h == 0 {
+		return 0, errors.New("missing LAN table handle")
 	}
 	value := fmt.Sprintf("%d %s\n", h, p.DigestSHA256)
 	path := r.receipt()
@@ -109,7 +120,7 @@ func (r nativeLANRecord) witness(ctx context.Context, p nativeLANRouteGuardPlan,
 	if err != nil || st.Mode() != 0600 || st.Size() != int64(len(value)) || st.Sys().(*syscall.Stat_t).Uid != 0 || st.Sys().(*syscall.Stat_t).Nlink != 1 {
 		return 0, errors.New("untrusted LAN boot receipt")
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // exact root-only boot receipt
 	if err != nil || string(data) != value {
 		return 0, errors.New("LAN guard incarnation changed")
 	}
@@ -180,6 +191,56 @@ func (b nativeLANBoundary) mark(ctx context.Context, clear bool) error {
 	return nil
 }
 
+// observeOwned is shared by cold activation and the read-only pre-dispatch gate.
+// Every SDK call is scoped to the reviewed tenant or its default-project bridge.
+func (b nativeLANBoundary) observeOwned(ctx context.Context) error {
+	c, err := prepareClient(ctx)
+	if err != nil {
+		return err
+	}
+	root := c.UseProject("default")
+	def, dt, err := root.GetProject("default")
+	if err != nil || dt == "" || def == nil || def.Name != "default" || def.Config["features.networks"] != "true" {
+		return errors.New("default LAN network namespace unverified")
+	}
+	nw, tag, err := c.UseProject("default").GetNetwork(b.Owner.Name)
+	if err != nil || tag == "" || !b.matchesBridge(nw) {
+		return errors.New("Incus LAN bridge differs from reviewed scope")
+	}
+	project, pt, err := c.UseProject(b.Project).GetProject(b.Project)
+	if err != nil || pt == "" || project == nil || project.Name != b.Project || project.Config["features.networks"] != "false" || !scopedProjectScopeMatches(project.Config, b.Owner.Name) {
+		return errors.New("unverified LAN project network scope")
+	}
+	owned, err := c.UseProject(b.Project).GetInstances(api.InstanceTypeAny)
+	if err != nil {
+		return err
+	}
+	names, err := b.ownedNames(owned)
+	if err != nil {
+		return err
+	}
+	if err = nativePeerBridgeConsumersOwned(nw.UsedBy, b.Project, names); err != nil {
+		return err
+	}
+	if err = nativeLANPorts(ctx, b.Owner.Name, owned); err != nil {
+		return err
+	}
+
+	again, etag, err := c.UseProject("default").GetNetwork(b.Owner.Name)
+	if err != nil || !b.matchesBridge(again) || etag != tag || !sameLANConsumers(nw.UsedBy, again.UsedBy) {
+		return errors.New("LAN bridge changed during observation")
+	}
+	projectAgain, ptAgain, err := c.UseProject(b.Project).GetProject(b.Project)
+	if err != nil || projectAgain == nil || projectAgain.Name != b.Project || ptAgain != pt || !scopedProjectScopeMatches(projectAgain.Config, b.Owner.Name) {
+		return errors.New("LAN project changed during observation")
+	}
+	return ctx.Err()
+}
+
+func sameLANConsumers(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
 func (r nativeLANRecord) activate(ctx context.Context, fresh bool) error {
 	fence, err := r.Boundary.bootFence()
 	if err != nil {
@@ -200,34 +261,7 @@ func (r nativeLANRecord) activate(ctx context.Context, fresh bool) error {
 	if fresh && (b.Owner != r.Boundary.Owner || b.Uplinks[0] != r.Boundary.Uplinks[0]) {
 		return errors.New("LAN indexes changed since review")
 	}
-	c, err := prepareClient(ctx)
-	if err != nil {
-		return err
-	}
-	nw, tag, err := c.UseProject("default").GetNetwork(b.Owner.Name)
-	if err != nil || tag == "" || nw == nil || !nw.Managed || nw.Type != "bridge" || nw.Project != "default" || nw.Name != b.Owner.Name || nw.Config["ipv4.address"] != b.Gateway4.String() || nw.Config["ipv6.address"] != b.Gateway6.String() {
-		return errors.New("Incus LAN bridge differs from reviewed scope")
-	}
-	project, pt, err := c.UseProject(b.Project).GetProject(b.Project)
-	if err != nil || pt == "" || project == nil || project.Name != b.Project || !scopedProjectScopeMatches(project.Config, b.Owner.Name) {
-		return errors.New("unverified LAN project network scope")
-	}
-	owned, err := c.UseProject(b.Project).GetInstances("container")
-	if err != nil {
-		return err
-	}
-	names := map[string]string{}
-	for _, inst := range owned {
-		uuid := inst.Config["volatile.uuid"]
-		if inst.Project != b.Project || uuid == "" || names[inst.Name] != "" || inst.ExpandedDevices["eth0"]["network"] != b.Owner.Name {
-			return errors.New("ambiguous LAN bridge consumer")
-		}
-		names[inst.Name] = uuid
-	}
-	if err = nativePeerBridgeConsumersOwned(nw.UsedBy, b.Project, names); err != nil {
-		return err
-	}
-	if err = nativeLANPorts(ctx, b.Owner.Name, owned); err != nil {
+	if err = b.observeOwned(ctx); err != nil {
 		return err
 	}
 	if err = b.mark(ctx, false); err != nil {

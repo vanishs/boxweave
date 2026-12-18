@@ -11,6 +11,54 @@ func (*pr178RootNativeReadDriver) lanBoundary(context.Context, string, string) (
 	return nil, nil
 }
 
+func TestLANPreflightOriginalPhases(t *testing.T) {
+	for _, a := range []string{"box_create", "box_start", "box_restart", "box_update"} {
+		if !lanPreflightOriginal(a, "DISPATCHING", "") || lanPreflightOriginal(a, "UNKNOWN", "") || lanPreflightOriginal(a, "DISPATCHING", "id") || lanPreflightOriginal(a, "VERIFYING", "id") != (a == "box_create") {
+			t.Fatal(a)
+		}
+	}
+	if lanPreflightOriginal("box_stop", "DISPATCHING", "") || lanPreflightOriginal("box_create", "VERIFYING", "") {
+		t.Fatal("unrelated or unbound effect")
+	}
+}
+func TestLANPreflightIsReadOnlyOriginal(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	req := NativePeerRootRequest{OperationID: id, ReviewMode: lanPreflight}
+	if nativePeerRootValidateRequest(req) != nil || scopedLifecycleRequestKind(req, "box_create", "VERIFYING") != "" {
+		t.Fatal("preflight must not select an effect")
+	}
+	for _, bad := range []NativePeerRootRequest{{ReviewMode: lanPreflight}, {OperationID: id, ReviewMode: lanPreflight, ReconcileApproved: true}, {OperationID: id, ReviewMode: lanPreflight, Key: "unexpected"}, {OperationID: id, ReviewMode: lanPreflight, ActorID: id}} {
+		if nativePeerRootValidateRequest(bad) == nil {
+			t.Fatal("mixed preflight request accepted")
+		}
+	}
+}
+
+func TestLANHandleFromExactCapture(t *testing.T) {
+	p, err := lanTestBoundary().bootFence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects, debug := nativeLANKernelTestFixture(t, p)
+	verify := func() (uint64, error) {
+		raw, err := json.Marshal(map[string]any{"nftables": objects})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h uint64
+		err = nativeLANVerifyHandle(p, append([]byte(debug), raw...), &h)
+		return h, err
+	}
+	objects[1]["table"]["handle"] = 733
+	if h, e := verify(); e != nil || h != 733 {
+		t.Fatalf("missing exact handle: %d %v", h, e)
+	}
+	objects = objects[:len(objects)-1]
+	if h, e := verify(); e == nil || h != 0 {
+		t.Fatal("partial table exposed a trusted handle")
+	}
+}
+
 func TestLANRecordRejectsScopeDrift(t *testing.T) {
 	const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	r := nativeLANRecord{HostSHA256: digest, NativeReview: digest, UplinkMAC: "02:00:00:00:00:01"}
@@ -39,7 +87,7 @@ func TestLANBootFenceReadback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(p.Ruleset, "meta iif ") || strings.Contains(p.Ruleset, b.Uplinks[0].Name) || strings.Count(p.Ruleset, "counter drop") != 3 {
+	if strings.Contains(p.Ruleset, "meta iif ") || strings.Contains(p.Ruleset, b.Uplinks[0].Name) || strings.Count(p.Ruleset, "counter drop") != 9 || strings.Count(p.Ruleset, b.Gateway4.Masked().String()) != 3 || strings.Count(p.Ruleset, b.Gateway6.Masked().String()) != 3 {
 		t.Fatal("boot fence depends on a live interface")
 	}
 	objects, debug := nativeLANKernelTestFixture(t, p)

@@ -162,6 +162,23 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
 		}
+		if req.ReviewMode == lanPreflight {
+			orig, err := db.Get(callCtx, req.OperationID)
+			if err != nil || !lanPreflightOriginal(orig.Action, orig.State, orig.NativeOperationID) {
+				return NativePeerRootResponse{}, errors.New("invalid LAN preflight original")
+			}
+			if _, err = nativePeerFreshGuardCurrent(callCtx, r.Project, r.Bridge); err != nil {
+				return NativePeerRootResponse{}, err
+			}
+			record, err := nativeLANLoad(r.Project, r.Bridge)
+			if err != nil {
+				return NativePeerRootResponse{}, err
+			}
+			if err = record.Boundary.observeOwned(callCtx); err != nil {
+				return NativePeerRootResponse{}, err
+			}
+			return NativePeerRootResponse{Status: "LAN_READY"}, nil
+		}
 		if req.ReviewMode == "project_repair_apply" {
 			return nativeScopedReviewedProjectApply(callCtx, db, r.Project, req, projectExecutor)
 		}
@@ -209,6 +226,32 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		}
 		return NativePeerRootResponse{Status: receipt.Status, ScopedLifecycle: &receipt}, nil
 	})
+}
+
+const lanPreflight = "lan_preflight"
+
+func lanPreflightOriginal(action, phase, nativeID string) bool {
+	if phase == "VERIFYING" {
+		return action == "box_create" && nativeID != ""
+	}
+	if phase != "DISPATCHING" || nativeID != "" {
+		return false
+	}
+	switch action {
+	case "box_create", "box_start", "box_restart", "box_update":
+		return true
+	}
+	return false
+}
+
+// NativeLANPreflight never dispatches Incus writes. The caller decides
+// whether earlier effects require UNKNOWN. No original is settled here.
+func NativeLANPreflight(ctx context.Context, original string) error {
+	reply, err := nativeScopedRootCall(ctx, NativePeerRootRequest{OperationID: original, ReviewMode: lanPreflight})
+	if err != nil || reply != (NativePeerRootResponse{Status: "LAN_READY"}) {
+		return errors.New("LAN preflight unavailable or refused")
+	}
+	return nil
 }
 
 func NativeScopedLifecycleCall(ctx context.Context, original, kind string) (ScopedLifecycleReceipt, error) {

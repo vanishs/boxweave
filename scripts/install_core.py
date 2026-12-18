@@ -334,10 +334,36 @@ def retirement_reader_preflight(stat_path=os.stat):
     return True
 
 
+def reviewed_default_uplink():
+    """Resolve an explicit @default request again at every review boundary."""
+    exits = set()
+    for family in ("-4", "-6"):
+        try:
+            raw = subprocess.check_output(
+                ["/usr/sbin/ip", "-j", family, "route", "show", "table", "main", "default"],
+                timeout=5, env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+            routes = json.loads(raw)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED") from exc
+        if not isinstance(routes, list):
+            raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
+        for row in routes:
+            if (not isinstance(row, dict) or row.get("dst") != "default"
+                    or row.get("type", "unicast") != "unicast"
+                    or not isinstance(row.get("dev"), str) or not row["dev"]
+                    or "nexthops" in row or "nhid" in row or "encap" in row
+                    or row.get("flags", [])):
+                raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
+            exits.add(row["dev"])
+    if len(exits) != 1:
+        raise InstallError("LAN_DEFAULT_ROUTE_AMBIGUOUS: specify one reviewed --lan-uplink")
+    return exits.pop()
+
+
 def lan_flags(args):
     flags = []
     if args.lan_uplink:
-        flags.extend(["-lan-uplink", args.lan_uplink])
+        flags.extend(["-lan-uplink", reviewed_default_uplink() if args.lan_uplink == "@default" else args.lan_uplink])
     if args.lan_protected:
         flags.extend(["-lan-protected", args.lan_protected])
     return flags
@@ -1210,7 +1236,7 @@ def main():
     intent.add_argument("--downgrade", action="store_true", help="explicit supported downgrade review; requires exact target")
     intent.add_argument("--fresh", action="store_true", help="require a clean host; never upgrade")
     parser.add_argument("--upgrade-review-sha256", help="exact reviewed upgrade digest for --apply or --upgrade-resume")
-    parser.add_argument("--lan-uplink", help="one dedicated reviewed LAN exit interface for fresh installation")
+    parser.add_argument("--lan-uplink", help="reviewed LAN exit name or @default for a unique main-table exit")
     parser.add_argument("--lan-protected", help="additional protected IPv4/IPv6 prefixes, comma-separated")
     parser.add_argument("--project", help="pre-provisioned restricted native Incus Project")
     parser.add_argument("--pool", help=argparse.SUPPRESS)
@@ -1306,6 +1332,8 @@ def main():
             if status.get("phase") != "IDLE":
                 raise InstallError("UPGRADE_LAYOUT_LEGACY_ORIGINAL_UNVERIFIED")
             return
+        if args.upgrade_resume and not (Path(LAYOUT_V2_SCOPED_DIR) / "lan-boundary.json").is_file():
+            raise InstallError("LAN_BASELINE_REQUIRED: historical resume unsupported")
         if args.upgrade_resume and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
                                     or args.confirm_host_sha256 != host_digest):
             raise InstallError("upgrade resume requires exact host and original review digests")

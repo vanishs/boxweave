@@ -113,6 +113,12 @@ func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r n
 	if e != nil {
 		return fail(e)
 	}
+	if !lan.matchesBridge(nw) {
+		return fail(errors.New("unreviewed offline bridge"))
+	}
+	if _, e = lan.ownedNames(owned); e != nil {
+		return fail(e)
+	}
 	if e = nativeLANPorts(ctx, r.Bridge, owned); e != nil {
 		return fail(e)
 	}

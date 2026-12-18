@@ -124,6 +124,9 @@ func nativePeerScopedRootReadSnapshot(ctx context.Context, r nativePeerScopedRoo
 	if e != nil {
 		return zero, e
 	}
+	if out.Evidence.lan != nil && !out.Evidence.lan.matchesBridge(bridge) {
+		return zero, errors.New("unreviewed Peer bridge")
+	}
 	for _, name := range actualNames {
 		if e = ctx.Err(); e != nil {
 			return zero, e
@@ -147,6 +150,15 @@ func nativePeerScopedRootReadSnapshot(ctx context.Context, r nativePeerScopedRoo
 		out.InstanceETags[b.UUID] = instanceTag
 		out.Evidence.Observed[name] = NativePeerGuardObservedOwner{
 			Instance: inst, ACL: acl, ACLTag: aclTag,
+		}
+	}
+	if out.Evidence.lan != nil {
+		instances := make([]api.Instance, 0, len(actualNames))
+		for _, name := range actualNames {
+			instances = append(instances, *out.Evidence.Observed[name].Instance)
+		}
+		if _, e = out.Evidence.lan.ownedNames(instances); e != nil {
+			return zero, e
 		}
 	}
 	if e = ctx.Err(); e != nil {

@@ -73,6 +73,9 @@ func nativePeerRootPeerIdentity(conn *net.UnixConn, expected uint32, pid int) er
 }
 
 func nativePeerRootValidateRequest(req NativePeerRootRequest) error {
+	if req.ReviewMode == lanPreflight && scopedLifecycleID.MatchString(req.OperationID) && req == (NativePeerRootRequest{OperationID: req.OperationID, ReviewMode: lanPreflight}) {
+		return nil
+	}
 	if req.ReviewMode == "project_repair_apply" {
 		if req.ReconcileApproved || req.OperationID != "" || !scopedLifecycleID.MatchString(req.RecoveryID) || state.ValidateProjectRepairRequest(req.projectRepairRequest("user-1001")) != nil {
 			return errors.New("invalid admitted Project repair tuple")
