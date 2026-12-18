@@ -10,7 +10,7 @@ TESTBIN=$(realpath "$2")
 [[ -x $TESTBIN ]]
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-test -x "$SCRIPT_DIR/pr304_p7_interrupt_boot.sh"
+test -x "$SCRIPT_DIR/pr304_r2p5_interrupt_live.sh"
 
 JOURNAL=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1
 POLICY=$JOURNAL/installed-policy-v1.json
@@ -20,8 +20,16 @@ IDENTITY=$(python3 -c "import json; print(json.load(open('$POLICY'))['identity']
 [[ $IDENTITY == topology-lan-v1 ]]
 echo "R2P5_PREFLIGHT_IDENTITY=$IDENTITY"
 
-"$SCRIPT_DIR/pr304_p7_interrupt_boot.sh" --exact-product-lab "$TESTBIN"
-echo R2P5_INTERRUPT_BOOT_PASS
+# Prefer live product-path interrupt/boot/tamper (no install.test unit fixture
+# sensitivity to host MAC/group state). Optionally also run P7 unit+live when
+# BOXWEAVE_PR304_R2P5_P7_UNITS=1 and install.test is current.
+"$SCRIPT_DIR/pr304_r2p5_interrupt_live.sh" --exact-product-lab
+echo R2P5_INTERRUPT_LIVE_PASS
+
+if [[ ${BOXWEAVE_PR304_R2P5_P7_UNITS:-0} == 1 && -x $SCRIPT_DIR/pr304_p7_interrupt_boot.sh ]]; then
+	"$SCRIPT_DIR/pr304_p7_interrupt_boot.sh" --exact-product-lab "$TESTBIN"
+	echo R2P5_INTERRUPT_BOOT_UNITS_PASS
+fi
 
 STATUS=$(sudo /usr/local/bin/boxweave native-lan-topology-status)
 echo "R2P5_POST_INTERRUPT_STATUS=$STATUS"

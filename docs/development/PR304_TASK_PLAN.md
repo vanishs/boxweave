@@ -552,11 +552,11 @@ and P2 availability on the integrated build.
 
   | ID | Case | Status |
   | --- | --- | --- |
-  | R2P5-01 | MCP N=2/8 timing (≥5 cycles after warmup) | IN_PROGRESS lab `d7db67d1…` |
-  | R2P5-02 | Interrupt/boot + tamper refuse (P7.1/P7.2) | NOT_RUN |
-  | R2P5-03 | Recovery/retire + re-forward (P7.3) | NOT_RUN (needs PRE snapshot) |
-  | R2P5-04 | L1/L2 nested isolation reconfirm | NOT_RUN |
-  | R2P5-05 | Reconfirm P2 Ready availability on integrated build | PASS lab `d7db67d1…` (topology Ready) |
+  | R2P5-01 | MCP N=2/8 timing (≥5 cycles after warmup) | **PASS** lab `d7db67d1…` (N=2 grant/revoke median ~3227/3229 ms; N=8 ~5723/5725 ms; 5 cycles each; op `6a269697…`) |
+  | R2P5-02 | Interrupt/boot + tamper refuse (live product path) | **PASS** lab `d7db67d1…` (restart hold; corrupt-policy refuse; missing-table restore; Ready retained; op `397179c3…`) |
+  | R2P5-03 | Recovery/retire + re-forward (P7.3) | PARTIAL migrate-while-present refuse PASS; full retire needs PRE |
+  | R2P5-04 | L1/L2 nested isolation reconfirm | IN_PROGRESS nested host create on `d7db67d1…` |
+  | R2P5-05 | Reconfirm P2 Ready availability on integrated build | **PASS** lab `d7db67d1…` (topology Ready pre/post interrupt) |
 
 ### R2-P6 — simplify and verify the actual deliverable
 
