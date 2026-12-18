@@ -20,6 +20,12 @@ import (
 // nativeLANInstalledPolicy is the durable boot/install identity for the
 // topology LAN route guard. Absent means legacy blocked-range installs.
 // Present records do not by themselves authorize ACL relaxation.
+//
+// InventorySealed is durable activate/migrate transaction evidence that a
+// matching installed-inventory-v1.json seal was required. Historically
+// unsealed policies omit the field (false); Ready may use the full path.
+// When true, a missing or unreadable seal is damaged activated state and
+// must refuse — never fall back to full Host inventory equality.
 type nativeLANInstalledPolicy struct {
 	Schema          int                        `json:"schema"`
 	Identity        nativeEgressPolicyIdentity `json:"identity"`
@@ -28,6 +34,7 @@ type nativeLANInstalledPolicy struct {
 	BridgeGroup     string                     `json:"bridge_group,omitempty"`
 	HostSHA256      string                     `json:"host_sha256"`
 	InventoryDigest string                     `json:"inventory_digest"`
+	InventorySealed bool                       `json:"inventory_sealed,omitempty"`
 	ReviewDigest    string                     `json:"review_digest"`
 	FenceSHA256     string                     `json:"fence_sha256"`
 	GuardSHA256     string                     `json:"guard_sha256"`

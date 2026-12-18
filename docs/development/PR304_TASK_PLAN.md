@@ -455,7 +455,18 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   **route**, then **combined** — each Create/Stop/Start/grant/revoke/
   Delete + traffic PASS; outer exec `dc9f456b…` →
   `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
-  Ready (unit). Product adoption still subject to R2-P3 packet safety.
+  Ready (unit). **Availability PASS retained.** Damaged-state coverage
+  uses durable `inventory_sealed` activate/migrate evidence (not bare
+  file presence). Product adoption still subject to R2-P3.
+
+  | ID | Case | Status |
+  | --- | --- | --- |
+  | R2P2-D1 | Missing required seal (`inventory_sealed`) refuses | **PASS** unit |
+  | R2P2-D2 | Historically unsealed policy keeps full Ready select | **PASS** unit |
+  | R2P2-D3 | Residual plans/seal without policy refuses | **PASS** unit |
+  | R2P2-D4 | Interrupted/truncated seal refuses (no full fallback) | **PASS** unit |
+  | R2P2-D5 | Same-name uplink: strict refuse vs boot AllowIndexDrift | **PASS** unit |
+  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **OPEN** lab |
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
