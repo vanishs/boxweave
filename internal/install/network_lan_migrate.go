@@ -621,8 +621,9 @@ func nativeLANTopologyMigrateApply(ctx context.Context, plan nativeLANTopologyMi
 	policy := nativeLANInstalledPolicy{
 		Schema: 1, Identity: nativeEgressPolicyTopologyLANV1,
 		Project: plan.Project, Bridge: plan.Bridge, HostSHA256: hostID,
-		InventoryDigest: plan.InventoryDigest, ReviewDigest: plan.ReviewDigest,
-		FenceSHA256: fence.DigestSHA256, GuardSHA256: guard.DigestSHA256,
+		InventoryDigest: plan.InventoryDigest, InventorySealed: true,
+		ReviewDigest: plan.ReviewDigest,
+		FenceSHA256:  fence.DigestSHA256, GuardSHA256: guard.DigestSHA256,
 		Table: guard.Table, Uplinks: uplinks,
 	}
 	if err := nativeLANInstalledPolicyStoreAt(nativeLANRouteGuardRootJournalDir, 0, policy); err != nil {
