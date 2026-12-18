@@ -508,8 +508,10 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | --- | --- | --- |
   | R2P4-CLI | Product activate/migrate CLI + docs (no test env flags) | **PASS** unit |
   | R2P4-02u | Ambiguous/missing exclusive uplink refuses in activate-plan | **PASS** unit |
+  | R2P4-ST | `native-lan-topology-status` on activated lab | **PASS** lab `4e6efc97…` |
+  | R2P4-02a | Activate-plan refuses when installed policy already present | **PASS** lab `4e6efc97…` |
   | R2P4-01 | Documented fresh install → topology via user commands | NOT_RUN lab |
-  | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | NOT_RUN lab |
+  | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | NOT_RUN lab (unit covers; needs unsealed host) |
   | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | NOT_RUN |
   | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | NOT_RUN |
   | R2P4-05 | After reboot: internet on/off + Peer isolation hold | NOT_RUN |
