@@ -445,15 +445,16 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
     `nativePeerGuardKernelPortsExactAt`; Ready now also calls
     `nativeLANOwnedBoundaryKernelPortsExactAt` (owned HostPorts vs
     `/sys/class/net/<bridge>/brif`) so Project NIC enum alone is not
-    sufficient.     Live foreign attach/detach + owned baseline PASS under Ka
-    `7830983904` harness (volatile host_name). Ready-refuse row correctly
-    **FAIL**s on repeatable Create UNKNOWN `1e21f6a1…`
-    (`VERIFY_CREATE_ROOT_CALL_UNVERIFIED` after native quarantine write,
-    Root CREATE call) — recorded as **product_fault**, discard withheld.
-    Start under foreign SUCCEEDED; kernel `bw_lan_*` is independent
-    witness (detector fixed). Same-name bridge replace OPEN. Evidence:
-    `internal/pr304-r3-bridge-port-lab-remeasure.md`,
-    `internal/pr304-r3-bridge-port-product-fault.md`.
+    sufficient.     Live foreign attach/detach + owned baseline PASS (Ka `7830983904`).
+    Ready-refuse correctly FAIL on Create UNKNOWN `1e21f6a1…`; Root log
+    proves `owned bridge has 5 live ports, expected 4` — still **retain
+    UNKNOWN** (Ka `7831443629`; no auto FAILED map;
+    `PENDING_SETTLEMENT_SEMANTICS`). Start under foreign SUCCEEDED →
+    isolation **OPEN** until traffic+Peer Guard/INPUT/FORWARD rows (nft
+    table name ≠ PASS). Clean-lab isolation script
+    `pr304_r3_foreign_brif_isolation.py` parallel. Same-name replace OPEN.
+    Evidence: `…-bridge-port-lab-remeasure.md`, `…-product-fault.md`,
+    `…-create-unknown-diagnosis.md`.
   Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`,
   `internal/pr304-r3-peer-planning-b-reverify.md`,
   `internal/pr304-r3-lifecycle-matrix-remeasure.md` (PASS; supersedes voided
