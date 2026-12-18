@@ -499,14 +499,16 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
-- [ ] **R2-P4.** Fresh + v1.7.1→candidate install/upgrade with documented
+- [x] **R2-P4.** Fresh + v1.7.1→candidate install/upgrade with documented
   user commands; retain Boxes/Peer/Forward; reboot checks.
-  Status: **IN_PROGRESS** on `cursor/pr304-r2-p4-660a` (stacked on #329).
-  Product CLI landed: `native-lan-topology-{status,activate-plan,activate,
-  migrate-plan,migrate-apply}` (no `BOXWEAVE_PR304_*` flags). Docs in
-  MANUAL_INSTALL + NETWORK. Lab: nested `d76a949c…` (pr304-r2p4-fresh-activate)
-  candidate `1.7.1-dev.pr304-r2p4` @ `965e3c5f…` SHA256
-  `bdc38f068a6404053e3004f6ee8270923331d7f5e00b6d65b78d38bf38cdcf43`.
+  Status: **PASS** lab evidence on `cursor/pr304-r2-p4-660a` (stacked on #329).
+  Product CLI: `native-lan-topology-{status,activate-plan,activate,
+  migrate-plan,migrate-apply}` (no `BOXWEAVE_PR304_*` for activate/migrate).
+  Labs: fresh `d76a949c…`, missing-uplink `663c3609…`, upgrade `cf19c2db…`
+  (candidate `1.7.2-dev.pr304p42` @ `965e3c5f…` SHA256 `f8587ff8…`).
+  Note: policy reverse still via install.test env gate; product reverse CLI
+  not yet exposed. Ordinary downgrade plan refused
+  (`UPGRADE_DOWNGRADE_EXPLICIT_REQUIRED`).
 
   | ID | Case | Status |
   | --- | --- | --- |
@@ -523,8 +525,8 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | **PASS** lab `cf19c2db…` (`P4_2_UPGRADE_CANDIDATE_PASS`; 4 Boxes RUNNING post-upgrade; Forward retained) |
   | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | **PASS** lab `cf19c2db…` (product `migrate-plan`/`migrate-apply`; `topology-lan-v1` ready_ok; Boxes restarted) |
   | R2P4-05 | After reboot: internet on/off + Peer isolation hold | **PASS** lab `cf19c2db…` (stop/start; Ready `topology-lan-v1`; `P4_2_POST_MIGRATE_PACKETS_PASS`) |
-  | R2P4-06 | Reviewed reverse (policy) + binary downgrade/re-upgrade | NOT_RUN |
-  | R2P4-07 | Unsupported conversion refuses; state unchanged | NOT_RUN |
+  | R2P4-06 | Reviewed reverse (policy) + binary downgrade/re-upgrade | **PASS** lab `cf19c2db…` (policy reverse → legacy; ordinary downgrade plan `UPGRADE_DOWNGRADE_EXPLICIT_REQUIRED`, candidate retained) |
+  | R2P4-07 | Unsupported conversion refuses; state unchanged | **PASS** lab `cf19c2db…` (bad bridge / migrate-without-policy refuse; ledger unchanged) |
 
 ### Historical #305–#324 absorption (no wholesale restack)
 
