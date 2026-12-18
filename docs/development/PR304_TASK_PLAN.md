@@ -457,11 +457,12 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
   Ready (unit). **Availability PASS retained.** Damaged-state coverage
   uses durable `inventory_sealed` activate/migrate evidence (not bare
-  file presence). Unit rows D1–D5 **PASS**; **D6 REOPENED** after Ka
-  bus review (restart/ExecStart/TESTBIN/CLI are preflight only — need
-  real boot + per-service running binary identity + Ready through each
-  path + damaged-state negatives). Prior lab `0da29955…` retained as
-  preflight evidence only.
+  file presence). Unit rows D1–D5 **PASS**; **D6 PASS** on lab
+  `d7db67d1…` with #330 `d80701e1` digest `455036bee5…` (hard
+  stop/start + SCOPED Ready + damaged-state refuse). Boot recompile
+  now tolerates ephemeral bridge ports and reseals live uplink
+  indexes; owned-stale reclaim uses the refreshed policy digests.
+  Prior lab `0da29955…` retained as preflight evidence only.
 
   | ID | Case | Status |
   | --- | --- | --- |
@@ -470,7 +471,7 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P2-D3 | Residual plans/seal without policy refuses | **PASS** unit |
   | R2P2-D4 | Interrupted/truncated seal refuses (no full fallback) | **PASS** unit |
   | R2P2-D5 | Same-name uplink: strict refuse vs boot AllowIndexDrift | **PASS** unit |
-  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **OPEN** (script rewritten; lab pending) |
+  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **PASS** lab `d7db67d1…` / `d80701e1` |
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
@@ -509,7 +510,7 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | --- | --- | --- |
   | R2P4-CLI | Product activate/migrate CLI + docs (no test env flags) | **PASS** unit |
   | R2P4-02u | Ambiguous/missing exclusive uplink refuses in activate-plan | **PASS** unit |
-  | R2P4-BOOT | Typed FOREIGN refuse; owned-stale fence-first reclaim | **PASS** unit |
+  | R2P4-BOOT | Typed FOREIGN refuse; owned-stale fence-first reclaim | **PASS** unit + lab D6 (`d80701e1`) |
   | R2P4-ACT | Activate binds live inventory; owned Boxes → migrate | **PASS** unit |
   | R2P4-PEER | Migrate loads Peer snapshot; BridgeGroup stored | **PASS** unit |
   | R2P4-RET | Downgrade retires satellite files (audit set) | **PASS** unit |
