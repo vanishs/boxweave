@@ -359,7 +359,7 @@ func scopedLANGuardBootAfterPeerAt(ctx context.Context, dir string, uid uint32) 
 	if err := nativeLANReapplyInstalledGroups(ctx, p); err != nil {
 		return fmt.Errorf("LAN boot group reapply refused: %w", err)
 	}
-	fence, guard, err := nativeLANBootPlansForRestore(ctx, dir, uid, p)
+	fence, guard, p, err := nativeLANBootPlansForRestore(ctx, dir, uid, p)
 	if err != nil {
 		return err
 	}
@@ -433,13 +433,13 @@ func nativeLANRouteGuardBootReplaceOwnedStale(ctx context.Context, p nativeLANIn
 	return nil
 }
 
-// nativeLANBootPlansForRestore returns fence/guard for pre-Incus boot. Prefers
-// live recompile from durable workload + live host with ifindex drift allowed.
-// Live uplink identity failure refuses closed and never falls back to cached
-// plans. Other live reconcile/inventory mismatches still fall through to
-// durable sealed plans so nft restore can continue without rewriting groups
-// from an unverified inventory.
-func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p nativeLANInstalledPolicy) (nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, error) {
+// nativeLANBootPlansForRestore returns fence/guard for pre-Incus boot and the
+// effective installed policy (possibly refreshed). Prefers live recompile from
+// durable workload + live host with ifindex drift allowed. Live uplink
+// identity failure refuses closed and never falls back to cached plans. Other
+// live compile failures fall through to durable sealed plans so nft restore
+// can continue without rewriting groups from an unverified inventory.
+func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p nativeLANInstalledPolicy) (nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, nativeLANInstalledPolicy, error) {
 	var zero nativeLANRouteGuardPlan
 	work, workErr := nativeLANInstalledWorkloadLoadAt(dir, uid)
 	host, hostErr := nativeLANHostSnapshot(ctx)
@@ -447,7 +447,7 @@ func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p
 		resolved, err := nativeLANResolveReviewedUplinksAllowIndexDrift(host, p.Uplinks)
 		if err != nil {
 			// Ka: live device identity failure must not silently use cached plans.
-			return zero, zero, fmt.Errorf("LAN boot live uplink identity refused (no cached-plan fallback): %w", err)
+			return zero, zero, p, fmt.Errorf("LAN boot live uplink identity refused (no cached-plan fallback): %w", err)
 		}
 		target := NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}
 		// Boot nft restore encodes owner+uplink only. Ephemeral bridge ports
@@ -458,11 +458,11 @@ func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p
 		if err1 == nil && err2 == nil && fence.Table == p.Table && guard.Table == p.Table {
 			liveUplinks, uerr := nativeLANInstalledUplinksFromLinks(resolved)
 			if uerr != nil {
-				return zero, zero, fmt.Errorf("LAN boot live uplink seal refused: %w", uerr)
+				return zero, zero, p, fmt.Errorf("LAN boot live uplink seal refused: %w", uerr)
 			}
 			liveReview := nativeLANUplinkReviewDigest(liveUplinks)
 			if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 && liveReview == p.ReviewDigest {
-				return fence, guard, nil
+				return fence, guard, p, nil
 			}
 			updated := p
 			updated.FenceSHA256 = fence.DigestSHA256
@@ -470,39 +470,41 @@ func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p
 			updated.Uplinks = liveUplinks
 			updated.ReviewDigest = liveReview
 			if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
-				return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
+				return zero, zero, p, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
 			}
 			if err := nativeLANInstalledPlansReplaceAt(dir, uid, updated, fence, guard); err != nil {
-				return zero, zero, fmt.Errorf("LAN boot plan refresh refused: %w", err)
+				return zero, zero, p, fmt.Errorf("LAN boot plan refresh refused: %w", err)
 			}
-			return fence, guard, nil
+			// Return refreshed policy so owned-stale replace witnesses against
+			// the same digests just sealed (not the pre-refresh snapshot).
+			return fence, guard, updated, nil
 		}
 		// Live uplink identity held; compile failure falls through to durable
 		// plans rather than refusing the whole boot unit.
 	}
 	fence, guard, err := nativeLANInstalledPlansLoadAt(dir, uid, p)
 	if err == nil {
-		return fence, guard, nil
+		return fence, guard, p, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return zero, zero, fmt.Errorf("LAN boot durable plans refused: %w", err)
+		return zero, zero, p, fmt.Errorf("LAN boot durable plans refused: %w", err)
 	}
 	if !nativeLANIncusDaemonActive(ctx) {
-		return zero, zero, errors.New("LAN boot durable plans absent and Incus inactive; refuse socket activation")
+		return zero, zero, p, errors.New("LAN boot durable plans absent and Incus inactive; refuse socket activation")
 	}
 	fence, guard, err = nativeLANReconstructPlans(ctx, p)
 	if err != nil {
-		return zero, zero, fmt.Errorf("LAN boot reconstruction refused: %w", err)
+		return zero, zero, p, fmt.Errorf("LAN boot reconstruction refused: %w", err)
 	}
 	if err := nativeLANInstalledPlansStoreAt(dir, uid, p, fence, guard); err != nil {
-		return zero, zero, fmt.Errorf("LAN boot plan seal refused: %w", err)
+		return zero, zero, p, fmt.Errorf("LAN boot plan seal refused: %w", err)
 	}
 	if workErr != nil {
 		if w, werr := nativeLANWorkloadSnapshot(ctx, NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}); werr == nil {
 			_ = nativeLANInstalledWorkloadStoreAt(dir, uid, w)
 		}
 	}
-	return fence, guard, nil
+	return fence, guard, p, nil
 }
 
 // nativeLANTopologyActivate installs the fence-first topology guard and stores
