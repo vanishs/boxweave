@@ -37,6 +37,7 @@ A_LEGACY_KEYS = (
 )
 # One Peer original records apply + execute planning phases.
 EXPECTED_PHASES_PER_PEER = 2
+PEER_PLANNING_PHASES = ("apply", "execute")
 
 
 def require_int_delta(delta: Any, key: str) -> int:
@@ -158,8 +159,12 @@ def assert_peer_planning_bundle(
         "revoke_phases": len(revoke_rows),
         "a_unmeasurable": [],
         "deltas": [],
+        "planning_phase_tags": {},
     }
     for phase_name, phase_rows in (("grant", grant_rows), ("revoke", revoke_rows)):
+        summary["planning_phase_tags"][phase_name] = _assert_distinct_planning_phases(
+            phase_rows, label=label, tag=phase_name
+        )
         for i, row in enumerate(phase_rows):
             delta = row.get("delta")
             tag = f"{phase_name}[{i}]"
@@ -167,7 +172,14 @@ def assert_peer_planning_bundle(
                 assert_b_planning_delta(delta, label=tag)
                 if row.get("match_b") is not True:
                     raise AssertionError(f"{tag} match_b want True got {row.get('match_b')!r}")
-                summary["deltas"].append({"phase": tag, "delta": delta, "match_b": True})
+                summary["deltas"].append(
+                    {
+                        "phase": tag,
+                        "planning_phase": row.get("planning_phase"),
+                        "delta": delta,
+                        "match_b": True,
+                    }
+                )
             else:
                 classified = classify_a_delta(delta)
                 summary["a_unmeasurable"] = sorted(
@@ -176,9 +188,40 @@ def assert_peer_planning_bundle(
                 summary["deltas"].append(
                     {
                         "phase": tag,
+                        "planning_phase": row.get("planning_phase"),
                         "measured": classified["measured"],
                         "unmeasurable": classified["unmeasurable"],
                         "match_b": row.get("match_b"),
                     }
                 )
     return summary
+
+
+def _assert_distinct_planning_phases(
+    rows: list[dict], *, label: str, tag: str
+) -> dict[str, Any]:
+    """B requires apply+execute once each; A without tags is unmeasurable."""
+    phases = [r.get("planning_phase") for r in rows if isinstance(r, dict)]
+    tagged = [p for p in phases if p in PEER_PLANNING_PHASES]
+    if label != "B":
+        if not tagged:
+            return {
+                "verdict": "UNMEASURABLE",
+                "reason": "A rows lack planning_phase apply/execute",
+            }
+        # If A somehow emits tags, still enforce distinctness.
+    if len(tagged) != len(rows):
+        raise AssertionError(
+            f"{tag}: planning_phase missing on B (or partial); "
+            f"got {phases!r} want apply+execute"
+        )
+    counts: dict[str, int] = {}
+    for p in tagged:
+        counts[p] = counts.get(p, 0) + 1
+    for want in PEER_PLANNING_PHASES:
+        if counts.get(want, 0) != 1:
+            raise AssertionError(
+                f"{tag}: planning_phase {want!r} count={counts.get(want, 0)} want 1 "
+                f"(duplicate cannot replace missing); seen={counts}"
+            )
+    return {"verdict": "PASS", "phases": sorted(counts.keys())}

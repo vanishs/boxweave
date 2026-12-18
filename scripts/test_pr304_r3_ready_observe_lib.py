@@ -22,11 +22,26 @@ def b_delta(**overrides):
     return d
 
 
-def row(oid: str, delta: dict, *, match_b: bool | None = True):
+def row(
+    oid: str,
+    delta: dict,
+    *,
+    match_b: bool | None = True,
+    planning_phase: str | None = None,
+):
     out = {"original_id": oid, "delta": delta}
     if match_b is not None:
         out["match_b"] = match_b
+    if planning_phase is not None:
+        out["planning_phase"] = planning_phase
     return out
+
+
+def b_phase_rows(oid: str):
+    return [
+        row(oid, b_delta(), planning_phase="apply"),
+        row(oid, b_delta(), planning_phase="execute"),
+    ]
 
 
 GRANT = "a" * 32
@@ -80,41 +95,59 @@ class BundleNegativeTests(unittest.TestCase):
             assert_peer_planning_bundle(label="B", grant_rows=[], revoke_rows=[])
 
     def test_only_grant_cannot_pass(self):
-        grant = [row(GRANT, b_delta()), row(GRANT, b_delta())]
+        grant = b_phase_rows(GRANT)
         with self.assertRaisesRegex(AssertionError, "empty peer observe"):
             assert_peer_planning_bundle(label="B", grant_rows=grant, revoke_rows=[])
 
     def test_partial_phases_cannot_pass(self):
-        grant = [row(GRANT, b_delta())]  # only one of two
-        revoke = [row(REVOKE, b_delta()), row(REVOKE, b_delta())]
+        grant = [row(GRANT, b_delta(), planning_phase="apply")]  # only one of two
+        revoke = b_phase_rows(REVOKE)
         with self.assertRaisesRegex(AssertionError, "incomplete peer phases"):
             assert_peer_planning_bundle(label="B", grant_rows=grant, revoke_rows=revoke)
 
     def test_missing_b_field_cannot_pass(self):
         bad = dict(B_PLANNING_WANT)
         del bad["global_networks"]
-        grant = [row(GRANT, bad), row(GRANT, bad)]
-        revoke = [row(REVOKE, b_delta()), row(REVOKE, b_delta())]
+        grant = [
+            row(GRANT, bad, planning_phase="apply"),
+            row(GRANT, bad, planning_phase="execute"),
+        ]
+        revoke = b_phase_rows(REVOKE)
         with self.assertRaisesRegex(AssertionError, "missing key"):
             assert_peer_planning_bundle(label="B", grant_rows=grant, revoke_rows=revoke)
 
     def test_nonzero_global_cannot_pass(self):
-        grant = [row(GRANT, b_delta(global_projects=1)), row(GRANT, b_delta())]
-        revoke = [row(REVOKE, b_delta()), row(REVOKE, b_delta())]
+        grant = [
+            row(GRANT, b_delta(global_projects=1), planning_phase="apply"),
+            row(GRANT, b_delta(), planning_phase="execute"),
+        ]
+        revoke = b_phase_rows(REVOKE)
         with self.assertRaisesRegex(AssertionError, "global_projects"):
             assert_peer_planning_bundle(label="B", grant_rows=grant, revoke_rows=revoke)
 
     def test_b_match_b_false_cannot_pass(self):
-        grant = [row(GRANT, b_delta(), match_b=False), row(GRANT, b_delta())]
-        revoke = [row(REVOKE, b_delta()), row(REVOKE, b_delta())]
+        grant = [
+            row(GRANT, b_delta(), match_b=False, planning_phase="apply"),
+            row(GRANT, b_delta(), planning_phase="execute"),
+        ]
+        revoke = b_phase_rows(REVOKE)
         with self.assertRaisesRegex(AssertionError, "match_b"):
+            assert_peer_planning_bundle(label="B", grant_rows=grant, revoke_rows=revoke)
+
+    def test_duplicate_phase_cannot_pass(self):
+        grant = [
+            row(GRANT, b_delta(), planning_phase="apply"),
+            row(GRANT, b_delta(), planning_phase="apply"),
+        ]
+        revoke = b_phase_rows(REVOKE)
+        with self.assertRaisesRegex(AssertionError, "duplicate cannot replace missing"):
             assert_peer_planning_bundle(label="B", grant_rows=grant, revoke_rows=revoke)
 
 
 class BundlePositiveTests(unittest.TestCase):
     def test_b_full_bundle_passes(self):
-        grant = [row(GRANT, b_delta()), row(GRANT, b_delta())]
-        revoke = [row(REVOKE, b_delta()), row(REVOKE, b_delta())]
+        grant = b_phase_rows(GRANT)
+        revoke = b_phase_rows(REVOKE)
         summary = assert_peer_planning_bundle(
             label="B", grant_rows=grant, revoke_rows=revoke
         )
@@ -135,16 +168,19 @@ class BundlePositiveTests(unittest.TestCase):
         )
         self.assertIn("owned_boundary", summary["a_unmeasurable"])
         self.assertIn("global_instances", summary["a_unmeasurable"])
+        self.assertEqual(
+            summary["planning_phase_tags"]["grant"]["verdict"], "UNMEASURABLE"
+        )
 
 
 class WaitOriginalTests(unittest.TestCase):
     def test_ignores_unrelated_concurrent_original(self):
         rows = [
             row(OTHER, b_delta()),
-            row(GRANT, b_delta()),
-            row(GRANT, b_delta()),
-            row(REVOKE, b_delta()),
-            row(REVOKE, b_delta()),
+            row(GRANT, b_delta(), planning_phase="apply"),
+            row(GRANT, b_delta(), planning_phase="execute"),
+            row(REVOKE, b_delta(), planning_phase="apply"),
+            row(REVOKE, b_delta(), planning_phase="execute"),
             row(OTHER, b_delta()),
         ]
         got = wait_rows_for_originals(

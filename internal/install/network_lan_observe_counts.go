@@ -149,21 +149,27 @@ func nativeLANObserveAppendRow(row map[string]any) {
 
 // nativeLANObserveRecordPlanningPhase appends one JSON line correlating a Peer
 // original_id to in-process Ready/snapshot/guard deltas for that planning phase.
-// Lab-only; enabled with BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1. Path override:
+// planningPhase must be "apply" or "execute" for Peer grant/revoke harnesses
+// (duplicate phase labels cannot replace a missing phase). Lab-only; enabled
+// with BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1. Path override:
 // BOXWEAVE_PR304_LAN_OBSERVE_LOG (default under /root/pr304-ka-delivery/).
-func nativeLANObserveRecordPlanningPhase(originalID string, before, after map[string]uint64) {
+func nativeLANObserveRecordPlanningPhase(originalID, planningPhase string, before, after map[string]uint64) {
 	if !lanObserveCountsEnabled() || originalID == "" {
 		return
 	}
+	if planningPhase != "apply" && planningPhase != "execute" && planningPhase != "other" {
+		planningPhase = "other"
+	}
 	delta := lanObserveDelta(before, after)
 	nativeLANObserveAppendRow(map[string]any{
-		"kind":        "peer_planning",
-		"service":     lanObserveServiceTag(),
-		"ts_unix_ns":  time.Now().UnixNano(),
-		"original_id": originalID,
-		"delta":       delta,
-		"cumulative":  after,
-		"match_b":     NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+		"kind":           "peer_planning",
+		"service":        lanObserveServiceTag(),
+		"ts_unix_ns":     time.Now().UnixNano(),
+		"original_id":    originalID,
+		"planning_phase": planningPhase,
+		"delta":          delta,
+		"cumulative":     after,
+		"match_b":        NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
 	})
 }
 

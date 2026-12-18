@@ -10,6 +10,7 @@ LABEL=$2
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 test -f "$SCRIPT_DIR/pr304_r3_lifecycle_observe.py"
+test -f "$SCRIPT_DIR/pr304_r3_lifecycle_observe_lib.py"
 test -f "$SCRIPT_DIR/pr304_r3_ready_observe_lib.py"
 test -f "$SCRIPT_DIR/mcp_testkit.py"
 

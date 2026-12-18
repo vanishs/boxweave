@@ -434,7 +434,12 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
     **scoped-lifecycle** JSONL (apply/execute). Empty / missing-key /
     grant-only cannot PASS. A format marks `owned_boundary`/`global_*`
     **unmeasurable**, not measured 0.
-  - **R3-1.lifecycle-matrix** IN_PROGRESS (`pr304_r3_lifecycle_observe.sh`).
+  - **R3-1.lifecycle-matrix** **OPEN** (Ka `7830260712`). Prior B run
+    `48210540…` / store `pr304-r3-lifecycle-matrix-b-pass.md` is **voided**
+    as acceptance until harness proves expected Ready per op (missing ≠
+    PASS; Stop/Start N/A only with path proof), per-row validate before
+    sum, split Stop/Delete and grant/revoke with SUCCEEDED, apply≠execute.
+    Harness rewrite on this branch; lab re-measure pending.
   - **R3-1.packet-equiv** OPEN.
   - Kernel port path: Peer already uses
     `nativePeerGuardKernelPortsExactAt`; Ready now also calls
@@ -447,7 +452,7 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
     OPEN.
   Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`,
   `internal/pr304-r3-peer-planning-b-reverify.md`,
-  `internal/pr304-r3-lifecycle-matrix-b-pass.md`,
+  `internal/pr304-r3-lifecycle-matrix-open.md` (supersedes voided B PASS),
   `internal/pr304-r3-bridge-port-lab-partial.md`.
 
 ### R3-2 — independent policy reduction
