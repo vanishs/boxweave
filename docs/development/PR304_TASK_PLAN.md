@@ -455,31 +455,36 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   **route**, then **combined** — each Create/Stop/Start/grant/revoke/
   Delete + traffic PASS; outer exec `dc9f456b…` →
   `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
-  Ready (unit). Product adoption still subject to R2-P3 packet safety.
+  Ready (unit). **Availability PASS retained.** Damaged-state coverage
+  (missing required seal after activation vs historical unsealed;
+  interrupted writes; same-name uplink index change; boot/service
+  agreement) remains **OPEN** per owner 2026-12-18 review — separate
+  from churn availability. Product adoption still subject to R2-P3.
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
-- [x] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
+- [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **PASS** (lab 2026-12-18) on #329 / `d7db67d1…`
-  (incident `c250e24a…` retained). Outer continuous-probe
-  `e2eef586…` → `KA_R2P3_CONTINUOUS_PROBE_SCRIPT_PASS`; reuse
-  `c68171b6…` → `KA_R2P3_SCOPED_P3_REUSE_PASS`. Product adoption
-  still subject to R2-P4+.
+  Status: **REOPENED** (owner 2026-12-18) — scoped-mode witness must
+  affirm running candidate digests + `TestPR304KaLifecycleReadyProbe`
+  RUN/PASS/`SCOPED` (no discarded/`|| true` probe). Prior packet
+  outs on `d7db67d1…` retained but not signed off until re-tied.
+  Incident `c250e24a…` UNKNOWN preserved.
 
   | ID | Case | Status |
   | --- | --- | --- |
-  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **PASS** |
-  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **PASS** |
-  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **PASS** |
-  | R2P3-04 | Real foreign guest `198.19.77.52` denied (not only GW) | **PASS** |
-  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **PASS** |
-  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **PASS** |
-  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** |
-  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** |
-  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **PASS** |
-  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL from R2-P1; SCOPED held) | **PASS** |
-  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **PASS** |
+  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | RETAINED — re-tie after witness |
+  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | RETAINED — re-tie after witness |
+  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | RETAINED — re-tie after witness |
+  | R2P3-04 | Real foreign guest denied (not only GW) | RETAINED — re-tie after witness |
+  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | RETAINED — re-tie after witness |
+  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | RETAINED — re-tie after witness |
+  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | REOPENED — weak witness |
+  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | REOPENED — weak witness |
+  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | RETAINED — re-tie after witness |
+  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL from R2-P1; SCOPED held) | RETAINED — re-tie after witness |
+  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | RETAINED — re-tie after witness |
+  | R2P3-W | Affirmative SCOPED Ready + service digest witness | NOT_RUN |
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 

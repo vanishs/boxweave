@@ -16,11 +16,15 @@ esac
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 test -f "$SCRIPT_DIR/pr304_r2p3_continuous_probe.py"
 test -f "$SCRIPT_DIR/mcp_testkit.py"
+test -x "$SCRIPT_DIR/pr304_r2p3_scoped_ready_witness.sh"
 
 JOURNAL=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1
 [ -f "$JOURNAL/installed-policy-v1.json" ]
 [ -f "$JOURNAL/installed-inventory-v1.json" ]
 systemctl is-active --quiet boxweave.service
+
+# Affirmative SCOPED Ready + service digest witness before packet matrix.
+"$SCRIPT_DIR/pr304_r2p3_scoped_ready_witness.sh" --exact-product-lab "$BIN"
 
 PROJECT="user-$(id -u boxweave)"
 tokdir=$(mktemp -d /tmp/pr304-r2p3-probe-token.XXXXXX)
