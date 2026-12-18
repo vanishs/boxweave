@@ -136,7 +136,7 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             "result": result,
             "ready_deltas": per_svc,
         }
-        phase("window", name=name, ready_deltas=per_svc)
+        phase("window", window=name, ready_deltas=per_svc)
         if label == "B":
             # Ready admission runs in scoped-lifecycle (root). MCP User=boxweave
             # may emit zero Ready windows for the same mutation — record that as
