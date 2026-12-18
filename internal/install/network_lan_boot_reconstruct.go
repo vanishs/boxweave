@@ -435,8 +435,10 @@ func nativeLANRouteGuardBootReplaceOwnedStale(ctx context.Context, p nativeLANIn
 
 // nativeLANBootPlansForRestore returns fence/guard for pre-Incus boot. Prefers
 // live recompile from durable workload + live host with ifindex drift allowed.
-// Live identity failure refuses closed and never falls back to cached plans.
-// Durable plans are used only when live host/workload evidence is unavailable.
+// Live uplink identity failure refuses closed and never falls back to cached
+// plans. Other live reconcile/inventory mismatches still fall through to
+// durable sealed plans so nft restore can continue without rewriting groups
+// from an unverified inventory.
 func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p nativeLANInstalledPolicy) (nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, error) {
 	var zero nativeLANRouteGuardPlan
 	work, workErr := nativeLANInstalledWorkloadLoadAt(dir, uid)
@@ -444,42 +446,36 @@ func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p
 	if workErr == nil && hostErr == nil {
 		resolved, err := nativeLANResolveReviewedUplinksAllowIndexDrift(host, p.Uplinks)
 		if err != nil {
+			// Ka: live device identity failure must not silently use cached plans.
 			return zero, zero, fmt.Errorf("LAN boot live uplink identity refused (no cached-plan fallback): %w", err)
 		}
 		target := NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}
 		top, err := nativeLANReconcile(target, work, host, resolved)
-		if err != nil {
-			return zero, zero, fmt.Errorf("LAN boot live reconcile refused (no cached-plan fallback): %w", err)
+		if err == nil {
+			inv := nativeLANInventoryForPolicy(work, top)
+			if nativeLANInventoryDigest(inv) == p.InventoryDigest {
+				fence, err1 := nativeLANRouteGuardFenceCompile(target, work, host)
+				guard, err2 := nativeLANRouteGuardCompile(target, work, host, resolved)
+				if err1 == nil && err2 == nil && fence.Table == p.Table && guard.Table == p.Table {
+					if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 {
+						return fence, guard, nil
+					}
+					// ifindex-only change: refresh durable digests/plans.
+					updated := p
+					updated.FenceSHA256 = fence.DigestSHA256
+					updated.GuardSHA256 = guard.DigestSHA256
+					if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
+						return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
+					}
+					if err := nativeLANInstalledPlansReplaceAt(dir, uid, updated, fence, guard); err != nil {
+						return zero, zero, fmt.Errorf("LAN boot plan refresh refused: %w", err)
+					}
+					return fence, guard, nil
+				}
+			}
 		}
-		inv := nativeLANInventoryForPolicy(work, top)
-		if nativeLANInventoryDigest(inv) != p.InventoryDigest {
-			return zero, zero, errors.New("LAN boot live inventory digest drifted (no cached-plan fallback)")
-		}
-		fence, err1 := nativeLANRouteGuardFenceCompile(target, work, host)
-		guard, err2 := nativeLANRouteGuardCompile(target, work, host, resolved)
-		if err1 != nil {
-			return zero, zero, err1
-		}
-		if err2 != nil {
-			return zero, zero, err2
-		}
-		if fence.Table != p.Table || guard.Table != p.Table {
-			return zero, zero, errors.New("LAN boot live plans drifted from installed table")
-		}
-		if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 {
-			return fence, guard, nil
-		}
-		// ifindex-only change: refresh durable digests/plans.
-		updated := p
-		updated.FenceSHA256 = fence.DigestSHA256
-		updated.GuardSHA256 = guard.DigestSHA256
-		if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
-			return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
-		}
-		if err := nativeLANInstalledPlansReplaceAt(dir, uid, updated, fence, guard); err != nil {
-			return zero, zero, fmt.Errorf("LAN boot plan refresh refused: %w", err)
-		}
-		return fence, guard, nil
+		// Live uplink identity held; inventory/reconcile drift falls through to
+		// durable plans rather than refusing the whole boot unit.
 	}
 	fence, guard, err := nativeLANInstalledPlansLoadAt(dir, uid, p)
 	if err == nil {
