@@ -82,6 +82,7 @@ func (b nativeLANBoundary) acl(t NativePrepareTarget, nw *api.Network, active, r
 	if err != nil {
 		return zero, err
 	}
+	policy = policy.NICRejects(b.Gateway4.Addr(), b.Gateway6.Addr())
 	base.Description = "BoxWeave LAN boundary for " + t.Project
 	for i, set := range [][]netip.Prefix{policy.RejectIPv4, policy.RejectIPv6} {
 		base.Egress[i] = api.NetworkACLRule{Action: "reject", State: "enabled", Destination: nativeLANJoinPrefixes(set), Description: "BoxWeave protected destinations"}
@@ -232,6 +233,11 @@ func (top nativeLANBoundary) compileGuard(fence bool) (nativeLANRouteGuardPlan, 
 	line("  ip saddr %s ip daddr %s tcp dport 53 accept", own4, gw4)
 	line("  ip6 saddr %s ip6 daddr %s udp dport 53 accept", own6, gw6)
 	line("  ip6 saddr %s ip6 daddr %s tcp dport 53 accept", own6, gw6)
+	// The NIC default still denies echo with internet off. No Host transport
+	// listener is opened. A link-local router is scoped to the verified iif.
+	line("  ip saddr %s ip daddr %s icmp type echo-request accept", own4, gw4)
+	line("  ip6 saddr %s ip6 daddr %s icmpv6 type echo-request accept", own6, gw6)
+	line("  ip6 saddr fe80::/10 ip6 daddr fe80::/10 icmpv6 type echo-request accept")
 	line("  counter drop")
 	line(" }")
 	line("}")

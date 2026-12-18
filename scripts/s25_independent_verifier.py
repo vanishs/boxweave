@@ -473,9 +473,12 @@ def verify_r12_foreign():
         cp=as_json(inner("cat","/root/s25-inner-checkpoint.json"))
         require(pin["uuid"]==cp["uuid"] and pin["original"]==cp["create_op"],
                 "foreign packet evidence not bound to original L2")
-    require(data["evidence"]["acl_private_egress"]["private_ipv4_rejected"] and
-            data["evidence"]["acl_private_egress"]["private_ipv6_ula_rejected"],
-            "native parent private/ULA ACL egress not independently verified")
+        require(data["evidence"]["acl_private_egress"]["foreign_exit_counter_verified"] is True,
+                "missing scoped foreign exit counter evidence")
+    else:
+        require(data["evidence"]["acl_private_egress"]["private_ipv4_rejected"] and
+                data["evidence"]["acl_private_egress"]["private_ipv6_ula_rejected"],
+                "native parent private/ULA ACL egress not independently verified")
     output = cli("sudo", "incus", "exec", "bw-s25-mcp-l1", "--project",
                  project, "--", "env", "BW_S25_R12_DISPOSABLE=1",
                  "P1B_S25_SCOPED="+os.environ.get("P1B_S25_SCOPED","0"), "python3",

@@ -13,6 +13,21 @@ the boot receipt under /run, group cleanup after retirement and unchanged
 Forward paths before considering release. No installed result is implied.
 One topic PR against v1, four implementation steps. Cursor continues [#304](https://github.com/vanishs/boxweave/pull/304) independently. This change does not import the experimental stack.
 
+## Second source pass and independent checks
+
+The implementation follows the scoped observations in [#332](https://github.com/vanishs/boxweave/pull/332) and the packet controls in [#329](https://github.com/vanishs/boxweave/pull/329). Use [#330](https://github.com/vanishs/boxweave/pull/330) for guard ordering and [#331](https://github.com/vanishs/boxweave/pull/331) for timing comparisons. None of their results certify this branch.
+
+| Check | Required evidence on this head |
+| --- | --- |
+| Pre-dispatch | Inject an unowned bridge port before Create. Expect LAN_CREATE_PREFLIGHT_UNVERIFIED with the original Root log showing the port mismatch and zero quarantine or image publication. Repeat during the handoff. Preserve uncertainty after any possible dispatch. |
+| Power | Start, restart and enabling internet require original-bound Root observation. Verify a stopped Box remains stopped on refusal. Stop and disabling internet must remain usable for containment. Confirm no extra authority is accepted by the local socket. |
+| Gateway | With internet enabled, verify IPv4 echo, IPv6 gateway echo including the link-local default router, DNS, DHCP and ordinary LAN HTTPS. With internet off verify echo and ordinary egress stop. Keep required native bootstrap. Verify arbitrary gateway TCP and UDP services remain unreachable from the Box. |
+| Forward | Verify HTTP via both Host loopback and the Host's own bridge address, then prove the same wildcard listener denies a Box request. Test dual stack. A prefix alone does not identify a Box packet arriving on loopback. |
+| Nested | Run the S25 foreign fixture. Require the exact owned-prefix and protocol reject sets minus the two gateway addresses, stable table and rule identities, live final exit-drop counter increases, working positive controls and failed guest delivery in both directions. Rerun after NIC churn. |
+| Boot | Check the early fence's name and prefix anchors before Incus starts. Confirm the activation witness binds the exact same table handle, ordered rules and raw interface indexes. Lose or replace the boot receipt and verify refusal. |
+
+The local link group scan and inherited collision checks still cost work. Do not claim zero global reads without instrumentation. No prior installation may be converted in place.
+
 ## Decision and scope
 
 Start at `7d149da4fa0febce4f6715edd3d436a337b119f1`. The [comparison with v1.7.1](https://github.com/vanishs/boxweave/compare/v1.7.1...7d149da4fa0febce4f6715edd3d436a337b119f1) changes only CURRENT_STABLE_RELEASE.md and V1_PUBLISHED_RELEASE. Follow the [owner's fresh-install decision](https://github.com/vanishs/boxweave/pull/304#issuecomment-7828941630). This is the first supported network baseline. No historical conversion, downgrade, alternate LAN mode, manual interface editing or post-install activation. Leave old installations intact on refusal. Keep same-baseline maintenance and a versioned boundary for future releases. Do not edit published release metadata.
@@ -22,7 +37,7 @@ Use one reviewed owner bridge and explicit approved egress interfaces. Preserve 
 | Traffic | Enforcement and expected behavior |
 | --- | --- |
 | Same bridge | Keep dual-stack identity, anti-spoof, per-incarnation NIC ACL and existing directional bridge Peer Guard. Neither IP range nor conntrack alone authorizes a peer. |
-| Local Host | Scoped INPUT denies ordinary services including new Host IPs and proxy listeners. Preserve only required gateway DNS, DHCP and IPv6 control traffic with exact interface, address and protocol conditions. |
+| Local Host | Scoped INPUT denies ordinary services including new Host IPs and proxy listeners. Preserve only gateway echo diagnostics subject to the internet switch, required DNS, DHCP and IPv6 control traffic with exact interface, address and protocol conditions. |
 | Routed out | Per-NIC internet permission plus Host FORWARD. Match the actual owned boundary, source family/prefix and approved output. Deny unreviewed exits, protected destinations, metadata, misrouted own addresses and unauthorized translation/hairpin. Do not generalize LAN access to every reserved range. |
 | Routed in | Restrict replies to verified paths and appropriate connection direction, including necessary ICMP errors and PMTU. No unsolicited access. Preserve unrelated host traffic. |
 | Explicit Forward | Existing instance-owned non-NAT proxy, including Unix endpoints. No general DNAT exception. Test a published service from an authorized client and from an unauthorized Box. |

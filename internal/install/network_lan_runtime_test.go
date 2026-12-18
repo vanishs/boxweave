@@ -137,3 +137,26 @@ func TestLANHostLoopbackOnlyAfterOwnerChecks(t *testing.T) {
 		t.Fatal("loopback was accepted as an exit")
 	}
 }
+
+func TestLANGatewayEchoIsNotHostServiceAccess(t *testing.T) {
+	b := lanTestBoundary()
+	p, e := b.compileGuard(false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, chain, _ := strings.Cut(p.Ruleset, "chain from_owner_local {")
+	for _, clause := range []string{
+		"ip saddr 10.83.0.0/24 ip daddr 10.83.0.1 icmp type echo-request accept",
+		"ip6 saddr fd83::/64 ip6 daddr fd83::1 icmpv6 type echo-request accept",
+		"ip6 saddr fe80::/10 ip6 daddr fe80::/10 icmpv6 type echo-request accept",
+	} {
+		if !strings.Contains(chain, clause) {
+			t.Fatal(clause)
+		}
+	}
+	for _, line := range strings.Split(chain, "\n") {
+		if strings.Contains(line, "accept") && !strings.Contains(line, "dport 53 ") && !strings.Contains(line, "sport 68 udp dport 67") && !strings.Contains(line, "sport 546 udp dport 547") && !strings.Contains(line, "icmpv6 type { nd-router-solicit") && !strings.Contains(line, "type echo-request") {
+			t.Fatal("unexpected Host allowance", line)
+		}
+	}
+}

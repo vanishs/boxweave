@@ -50,7 +50,7 @@ def clean(work):
     metadata.unlink()
     print("S25_SIMWAN6_NAMESPACE_CLEAN=PASS")
 
-def start(work, bridge):
+def start(work, bridge, stage_ipv4):
     require(os.geteuid() == 0 and os.environ.get("BW_S25_SIMWAN_LAB") == "1",
             "explicit disposable root-only LAB flag required")
     require(bridge.startswith("incusbr-") and bridge[8:].isdigit(),
@@ -82,6 +82,18 @@ def start(work, bridge):
         ["ip", "-n", NS, "link", "set", PEER_IF, "up"],
         ["ip", "-n", NS, "-6", "route", "add", str(guest_net), "via", HOST_IP],
     ]
+    if stage_ipv4:
+        # The inner Host still needs the outer package relay, so never shadow
+        # its address by installing the staging subnet a second time.
+        guest4 = ipaddress.ip_interface(run("incus", "network", "get", bridge, "ipv4.address")).network
+        staging = ipaddress.ip_network("172.31.254.248/30")
+        require(guest4.version == 4 and not guest4.overlaps(staging), "staging network overlaps guest")
+        require(not run("ip", "-4", "route", "show", "exact", str(staging)), "staging route collision")
+        commands.extend([
+            ["ip", "-4", "addr", "add", "172.31.254.249/30", "dev", HOST_IF],
+            ["ip", "-n", NS, "-4", "addr", "add", "172.31.254.250/30", "dev", PEER_IF],
+            ["ip", "-n", NS, "-4", "route", "add", str(guest4), "via", "172.31.254.249"],
+        ])
     try:
         for command in commands:
             run(*command)
@@ -160,6 +172,7 @@ def main():
         p.add_argument("--workdir", required=True)
         if action == "start":
             p.add_argument("--bridge", required=True)
+            p.add_argument("--stage-ipv4", action="store_true")
     p = sub.add_parser("serve")
     p.add_argument("--cert", required=True)
     p.add_argument("--key", required=True)
@@ -171,7 +184,7 @@ def main():
                 "disposable-root-only simulation")
         work = Path(args.workdir).resolve()
         if args.action == "start":
-            start(work, args.bridge)
+            start(work, args.bridge, args.stage_ipv4)
         else:
             clean(work)
 

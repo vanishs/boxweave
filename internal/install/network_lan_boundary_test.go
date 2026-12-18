@@ -36,7 +36,7 @@ func TestLANBoundaryACL(t *testing.T) {
 		deny bool
 	}{
 		{"192.168.9.230", false}, {"192.168.9.232", true}, {"192.168.9.2", true}, {"fd99::230", false}, {"fd99::231", true},
-		{"10.55.8.99", true}, {"169.254.169.254", true}, {"11.22.33.7", true}, {"2001:4860:1::7", true}, {pair.TargetIPv4.String(), false}, {pair.TargetIPv6.String(), false},
+		{"10.55.8.1", false}, {"fd55:8::1", false}, {"fd55:8::99", true}, {"10.55.8.99", true}, {"169.254.169.254", true}, {"11.22.33.7", true}, {"2001:4860:1::7", true}, {pair.TargetIPv4.String(), false}, {pair.TargetIPv6.String(), false},
 	} {
 		a := netip.MustParseAddr(tc.addr)
 		index := 0

@@ -175,6 +175,8 @@ def main():
                "-test.run=^TestNativeLANRouteGuardExportNamespace$","-test.v")
             print("Guarded packet matrix",flush=True)
             for source,dest,allow in cases:probe(source,dest,allow)
+            for family,gateway in (("-4","10.83.0.1"),("-6","fd83::1")):
+                ns(owner,"ping",family,"-c","1","-W","2",gateway)
             result=ns(router,"nft","-j","list","table","inet",table,capture_output=True)
             counters=[part["counter"]["packets"] for item in json.loads(result.stdout)["nftables"]
                       for part in item.get("rule",{}).get("expr",[]) if "counter" in part]

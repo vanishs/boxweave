@@ -196,6 +196,16 @@ func nativeLANExpectedKernel(top nativeLANBoundary, policy lanpolicy.Policy, gro
 			e.Chains[4].Rules = append(e.Chains[4].Rules, nativeLANKernelAccept(nativeLANKernelPayload(f.proto, "saddr", nativeLANKernelPrefix(f.prefix), "=="), nativeLANKernelPayload(f.proto, "daddr", f.gateway, "=="), nativeLANKernelPayload(proto, "dport", 53, "==")))
 		}
 	}
+	linkLocal := netip.MustParsePrefix("fe80::/10")
+	for _, f := range []struct {
+		family, proto string
+		source        netip.Prefix
+		dest          any
+	}{
+		{"ip", "icmp", p4, gw4}, {"ip6", "icmpv6", p6, gw6}, {"ip6", "icmpv6", linkLocal, nativeLANKernelPrefix(linkLocal)},
+	} {
+		e.Chains[4].Rules = append(e.Chains[4].Rules, nativeLANKernelAccept(nativeLANKernelPayload(f.family, "saddr", nativeLANKernelPrefix(f.source), "=="), nativeLANKernelPayload(f.family, "daddr", f.dest, "=="), nativeLANKernelPayload(f.proto, "type", "echo-request", "==")))
+	}
 	e.Chains[4].Rules = append(e.Chains[4].Rules, nativeLANKernelDrop())
 	b, err := json.Marshal(e)
 	return string(b), err

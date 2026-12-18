@@ -133,6 +133,20 @@ func validPrefix(p netip.Prefix) bool {
 	return p.IsValid() && !p.Addr().Is4In6() && p == p.Masked() && p.Bits() > 0
 }
 
+// NICRejects leaves only the two reviewed gateway addresses to the
+// independent Host INPUT filter and the NIC default egress action. Forward
+// rules must retain the original rejects, including both gateway addresses.
+func (p Policy) NICRejects(v4, v6 netip.Addr) Policy {
+	except := func(prefixes []netip.Prefix, gw netip.Addr) []netip.Prefix {
+		var result []netip.Prefix
+		for _, prefix := range prefixes {
+			result = append(result, subtractHost(prefix, gw)...)
+		}
+		return canonical(result)
+	}
+	return Policy{RejectIPv4: except(p.RejectIPv4, v4), RejectIPv6: except(p.RejectIPv6, v6)}
+}
+
 func subtractHost(p netip.Prefix, a netip.Addr) []netip.Prefix {
 	if !p.Contains(a) {
 		return []netip.Prefix{p}

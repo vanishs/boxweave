@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import unittest
 
-from s25_r12_foreign_l1 import BLOCKED4, BLOCKED6, expected_denied_prefixes
+from s25_r12_foreign_l1 import SPECIAL4, SPECIAL6, expected_denied_prefixes
 
 
 class ScopedSetup(unittest.TestCase):
@@ -87,8 +87,8 @@ class ScopedImageWitness(unittest.TestCase):
 class ScopedPolicyOracle(unittest.TestCase):
     def test_exact_gateway_exclusion_not_subnet_exclusion(self):
         for blocked, gateway, peers, permitted in (
-            (BLOCKED4, "10.44.8.1", ("10.44.8.0", "10.44.8.2", "192.168.0.1", "198.18.0.1"), ("1.1.1.1",)),
-            (BLOCKED6, "fd42:abcd::1", ("fd42:abcd::", "fd42:abcd::2", "::1"), ("fe80::1", "2001:db8:25:2026::2")),
+            (SPECIAL4 + ",10.44.8.0/24", "10.44.8.1", ("10.44.8.0", "10.44.8.2", "169.254.169.254"), ("1.1.1.1", "192.168.0.1", "198.18.0.1")),
+            (SPECIAL6 + ",fd42:abcd::/64", "fd42:abcd::1", ("fd42:abcd::", "fd42:abcd::2", "::1"), ("fe80::1", "fd43::1", "2001:db8:25:2026::2")),
         ):
             ranges=expected_denied_prefixes(blocked,gateway)
             self.assertEqual(len(ranges),len(set(ranges)))

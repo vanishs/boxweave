@@ -158,6 +158,8 @@ net="incusbr-$uid"
 incus network show "$net" >/dev/null
 
 candidate=/usr/local/bin/boxweave-s25-candidate
+# Approve the actual routed test exit before installing the controller.
+BW_S25_SIMWAN_LAB=1 python3 /root/s25_simwan6.py start --bridge "$net" --workdir /root/s25simwan6
  sh /root/pr191_s25_scoped_setup.sh install "$candidate" "$binary_sha" "$project" /root
 for name in admin1 admin2 peer; do
  runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_HOME \
@@ -190,7 +192,6 @@ echo S25_INNER_EXACT_V1_SERVICE_LOOPBACK=PASS
 
 # A separate routed IPv6 HTTPS upstream within this isolated unprivileged L1.
 # Do not use the L0 bridge gateway as a simulated Internet endpoint.
-BW_S25_SIMWAN_LAB=1 python3 /root/s25_simwan6.py start --bridge "$net" --workdir /root/s25simwan6
 export BW_S25_SIMWAN6_CERT_FILE=/root/s25simwan6/simwan6.crt
 export BW_S25_SIMWAN6_URL='https://[2001:db8:25:2026::2]:18479/witness'
 echo S25_INNER_SIMWAN6_TLS_NAMESPACE_READY=PASS
