@@ -479,12 +479,12 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P3-04 | Real foreign guest denied (not only GW) | RETAINED — re-tie after witness |
   | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | RETAINED — re-tie after witness |
   | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | RETAINED — re-tie after witness |
-  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | REOPENED — weak witness |
-  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | REOPENED — weak witness |
-  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | RETAINED — re-tie after witness |
-  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL from R2-P1; SCOPED held) | RETAINED — re-tie after witness |
-  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | RETAINED — re-tie after witness |
-  | R2P3-W | Affirmative SCOPED Ready + service digest witness | NOT_RUN |
+  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** re-tied outer `29900964…` + witness |
+  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** re-tied same outer |
+  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | RETAINED — continuous re-tie next |
+  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL from R2-P1; SCOPED held) | RETAINED — continuous re-tie next |
+  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | RETAINED — continuous re-tie next |
+  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** outer `22228b98…` / reuse `29900964…` |
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
