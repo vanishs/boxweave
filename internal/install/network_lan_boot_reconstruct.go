@@ -450,32 +450,28 @@ func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p
 			return zero, zero, fmt.Errorf("LAN boot live uplink identity refused (no cached-plan fallback): %w", err)
 		}
 		target := NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}
-		top, err := nativeLANReconcile(target, work, host, resolved)
-		if err == nil {
-			inv := nativeLANInventoryForPolicy(work, top)
-			if nativeLANInventoryDigest(inv) == p.InventoryDigest {
-				fence, err1 := nativeLANRouteGuardFenceCompile(target, work, host)
-				guard, err2 := nativeLANRouteGuardCompile(target, work, host, resolved)
-				if err1 == nil && err2 == nil && fence.Table == p.Table && guard.Table == p.Table {
-					if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 {
-						return fence, guard, nil
-					}
-					// ifindex-only change: refresh durable digests/plans.
-					updated := p
-					updated.FenceSHA256 = fence.DigestSHA256
-					updated.GuardSHA256 = guard.DigestSHA256
-					if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
-						return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
-					}
-					if err := nativeLANInstalledPlansReplaceAt(dir, uid, updated, fence, guard); err != nil {
-						return zero, zero, fmt.Errorf("LAN boot plan refresh refused: %w", err)
-					}
-					return fence, guard, nil
-				}
+		// Prefer exact inventory match, but when reconcile/inventory drifts
+		// (ephemeral bridge ports) still recompile from durable workload +
+		// live uplink identity so ifindex renumber refreshes sealed plans.
+		fence, err1 := nativeLANRouteGuardFenceCompile(target, work, host)
+		guard, err2 := nativeLANRouteGuardCompile(target, work, host, resolved)
+		if err1 == nil && err2 == nil && fence.Table == p.Table && guard.Table == p.Table {
+			if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 {
+				return fence, guard, nil
 			}
+			updated := p
+			updated.FenceSHA256 = fence.DigestSHA256
+			updated.GuardSHA256 = guard.DigestSHA256
+			if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
+				return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
+			}
+			if err := nativeLANInstalledPlansReplaceAt(dir, uid, updated, fence, guard); err != nil {
+				return zero, zero, fmt.Errorf("LAN boot plan refresh refused: %w", err)
+			}
+			return fence, guard, nil
 		}
-		// Live uplink identity held; inventory/reconcile drift falls through to
-		// durable plans rather than refusing the whole boot unit.
+		// Live uplink identity held; compile failure falls through to durable
+		// plans rather than refusing the whole boot unit.
 	}
 	fence, guard, err := nativeLANInstalledPlansLoadAt(dir, uid, p)
 	if err == nil {
