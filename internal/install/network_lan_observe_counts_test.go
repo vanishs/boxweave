@@ -75,8 +75,16 @@ func TestPR304R2P1ObserveDetectsPerMemberReadyRegression(t *testing.T) {
 }
 
 func TestPR304R2P1ObserveDeltaSubtracts(t *testing.T) {
-	before := map[string]uint64{"ready_calls": 3, "workload_snapshots": 6, "host_snapshots": 6, "guard_readbacks": 3}
-	after := map[string]uint64{"ready_calls": 4, "workload_snapshots": 8, "host_snapshots": 8, "guard_readbacks": 4}
+	before := map[string]uint64{
+		"ready_calls": 3, "owned_boundary": 3, "workload_snapshots": 1,
+		"host_snapshots": 1, "guard_readbacks": 3,
+		"global_projects": 2, "global_networks": 2, "global_instances": 2,
+	}
+	after := map[string]uint64{
+		"ready_calls": 4, "owned_boundary": 4, "workload_snapshots": 1,
+		"host_snapshots": 1, "guard_readbacks": 4,
+		"global_projects": 2, "global_networks": 2, "global_instances": 2,
+	}
 	delta := lanObserveDelta(before, after)
 	if err := NativeLANObserveAssertPlanningBDelta(delta, 8); err != nil {
 		t.Fatal(err)

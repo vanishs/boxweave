@@ -401,12 +401,46 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   remains draft and is **ready for Ka review** (no undraft/merge/Stable
   without Ka).
 
+## R3 — network boundary experiment (active)
+
+Owner handoff: https://github.com/vanishs/boxweave/pull/304#issuecomment-7829138142  
+Plan: [PR304_BOUNDARY_EXPERIMENT.md](PR304_BOUNDARY_EXPERIMENT.md).
+
+Takes priority over expanding R2 topology machinery. Fresh-install
+baseline only; no historical upgrade/downgrade. Drafts; no merge.
+
+- Control **A**: pin `#331` code `03170cccfdfac07422fde4cd6d6b45b4c58b8e10`.
+- Candidate **B**: branch `cursor/pr304-r3-boundary-660a` from docs
+  `d83670ba` (this experiment).
+- Carry forward applicable security/recovery/delivery gates from R2.
+
+### R3-0 — pin and measure
+
+- [ ] **R3-0.** Matched labs; trace Create/Start/Stop/Delete/Peer through
+  both services; count global GetProjects / GetNetworksAllProjects /
+  GetInstancesAllProjects. Status: **IN_PROGRESS**.
+
+### R3-1 — remove routine global reads (packet rules unchanged)
+
+- [ ] **R3-1.** Replace scoped Ready Own workload snapshot with exact
+  owned Project/bridge observation. Status: **IN_PROGRESS** on B
+  (`nativeLANOwnedBoundaryObserve` wired into
+  `nativeLANLifecycleReadyScopedAt`). Unit: owned bridge/NIC refuse
+  cases. Lab A vs B counters OPEN.
+
+### R3-2 … R3-5
+
+See [PR304_BOUNDARY_EXPERIMENT.md](PR304_BOUNDARY_EXPERIMENT.md). All
+start OPEN until measured.
+
 ## R2 — LAN revision 2 (owner plan 2026-12-17)
 
 Owner comment: https://github.com/vanishs/boxweave/pull/304#issuecomment-7818493454  
 R2 IDs are distinct from historical P1–P8. Prior PASS labels do not sign
 off this revision. Keep #304 draft; #325 experimental. Implement **B**
 first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
+**Superseded for active work by R3 boundary experiment above**; retain
+as historical evidence and applicable gate carry-forward.
 
 ### R2-P0 — architecture review (design decision only)
 

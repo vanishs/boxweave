@@ -37,14 +37,13 @@ func nativeLANLifecycleReadyScopedAt(ctx context.Context, dir string, uid uint32
 	if err := nativeLANScopedUplinkPinsPresent(ctx, p.Uplinks); err != nil {
 		return "", nil, nil, err
 	}
-	// Retained global-ish query: project/network workload snapshot (Own only).
-	// Scoped Ready does not consume Foreign/Host catalogs from this snapshot;
-	// measure and keep until an owned-bridge-only Own observer replaces it.
-	work, err := nativeLANWorkloadSnapshot(ctx, NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"})
+	// R3-1: exact owned Project/bridge observation for Own prefixes. Sealed
+	// Foreign/Host catalogs remain authoritative; packet rules unchanged.
+	bound, err := nativeLANOwnedBoundaryObserve(ctx, NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"})
 	if err != nil {
 		return "", nil, nil, err
 	}
-	if err := nativeLANScopedOwnedPrefixesMatch(work.Own, sealed.Own); err != nil {
+	if err := nativeLANScopedOwnedPrefixesMatch(bound.Own, sealed.Own); err != nil {
 		return "", nil, nil, err
 	}
 	inv := sealed
