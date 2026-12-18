@@ -457,7 +457,8 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
   Ready (unit). **Availability PASS retained.** Damaged-state coverage
   uses durable `inventory_sealed` activate/migrate evidence (not bare
-  file presence). Product adoption still subject to R2-P3.
+  file presence). Unit rows D1–D5 **PASS**; lab boot/service agreement
+  D6 remains **OPEN**. Product adoption still subject to R2-P3.
 
   | ID | Case | Status |
   | --- | --- | --- |
@@ -470,10 +471,28 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
-- [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
+- [x] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **OPEN** on #329 — P1.2/P2 lab evidence landed 2026-12-17;
-  packet matrix still **NOT_RUN**; no product adoption until P3 PASS.
+  Status: **PASS** (re-tied 2026-12-18 after owner witness review) on
+  #329 / `d7db67d1…` candidate `61f1b556…`. Required witness
+  `KA_R2P3_SCOPED_READY_WITNESS_PASS`; reuse `29900964…`; continuous
+  `a389fa8e…`. Incident `c250e24a…` UNKNOWN preserved. Product
+  adoption still subject to R2-P4+ and P2 D6 lab agreement.
+
+  | ID | Case | Status |
+  | --- | --- | --- |
+  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** |
+  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **PASS** re-tied |
+  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **PASS** re-tied |
+  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **PASS** re-tied |
+  | R2P3-04 | Real foreign guest `198.19.77.195` denied (not only GW) | **PASS** re-tied |
+  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **PASS** re-tied |
+  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **PASS** re-tied |
+  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** re-tied |
+  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** re-tied |
+  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **PASS** re-tied |
+  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL from R2-P1; SCOPED held) | **PASS** re-tied |
+  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **PASS** re-tied |
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
