@@ -405,26 +405,35 @@ try:
         )
 
         # --- Control create after detach (same candidate shape) must SUCCEEDED.
-        control = admit_wait(
-            m,
-            "box_create",
-            name="pr304-r3-brifok-" + uuid.uuid4().hex[:6],
-            cpu=1,
-            memory_mib=512,
-            disk_gib=4,
-            internet=True,
-            start=True,
-        )
-        control_ok = control.get("state") == "SUCCEEDED"
-        control_detail = {
-            "operation_id": control.get("_operation_id"),
-            "state": control.get("state"),
-            "error_class": control.get("error_class"),
-        }
-        cid = box_id_from(control)
-        if cid:
-            created.append(cid)
-            rows["created_box_ids"].append(cid)
+        # Catch MCPToolError so UNKNOWN_BLOCKER (secondary to foreign UNKNOWN)
+        # still records the control row and writes evidence.
+        try:
+            control = admit_wait(
+                m,
+                "box_create",
+                name="pr304-r3-brifok-" + uuid.uuid4().hex[:6],
+                cpu=1,
+                memory_mib=512,
+                disk_gib=4,
+                internet=True,
+                start=True,
+            )
+            control_ok = control.get("state") == "SUCCEEDED"
+            control_detail = {
+                "operation_id": control.get("_operation_id"),
+                "state": control.get("state"),
+                "error_class": control.get("error_class"),
+            }
+            cid = box_id_from(control)
+            if cid:
+                created.append(cid)
+                rows["created_box_ids"].append(cid)
+        except MCPToolError as e:
+            control_ok = False
+            control_detail = {
+                "mcp_tool_error": str(e),
+                "diagnostic": getattr(e, "diagnostic", {}) or {},
+            }
         rows["rows"].append(
             {
                 "name": "create_after_detach_control",
@@ -433,6 +442,8 @@ try:
             }
         )
 
+except BaseException as e:  # noqa: BLE001 — still emit evidence/markers
+    rows.setdefault("fatal", {"type": type(e).__name__, "error": str(e)})
 finally:
     # Cleanup self-created Boxes (best-effort) then veth/token via shell trap.
     try:
@@ -446,18 +457,18 @@ finally:
                     )
     except Exception as e:  # noqa: BLE001
         rows.setdefault("cleanup_residuals", []).append({"mcp": str(e)})
+    open(evidence_path, "w", encoding="utf-8").write(
+        json.dumps(rows, indent=2, sort_keys=True, default=str) + "\n"
+    )
+    print("KA_R3_BRIDGE_PORT_JSON=" + evidence_path, flush=True)
 
-open(evidence_path, "w", encoding="utf-8").write(
-    json.dumps(rows, indent=2, sort_keys=True, default=str) + "\n"
-)
-print("KA_R3_BRIDGE_PORT_JSON=" + evidence_path, flush=True)
 fails = [r for r in rows["rows"] if not r.get("pass")]
 if rows.get("product_faults"):
     print(
         "KA_R3_BRIDGE_PORT_PRODUCT_FAULT count=" + str(len(rows["product_faults"])),
         flush=True,
     )
-if fails:
+if fails or rows.get("fatal"):
     print("KA_R3_BRIDGE_PORT_LAB_FAIL count=" + str(len(fails)), flush=True)
     for f in fails:
         print(
