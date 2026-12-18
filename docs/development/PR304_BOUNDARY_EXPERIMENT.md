@@ -1,6 +1,15 @@
 # PR #304 — R3 network boundary experiment
 
-Status — active investigation. All gates start OPEN. Cursor owns implementation and lab evidence. Keep the existing stack as the control. Continue independent work without waiting for acknowledgement. Keep drafts open and do not merge or publish.
+Status — active investigation. Cursor owns implementation and lab evidence. Keep the existing stack as the control. Continue independent work without waiting for acknowledgement. Keep drafts open and do not merge or publish.
+
+| Gate | Status |
+| --- | --- |
+| R3-0 pin/measure | IN_PROGRESS — A pinned `#331@03170ccc`; B=`cursor/pr304-r3-boundary-660a`; lifecycle matrix B **PASS** after Ka `7830260712` re-measure |
+| R3-1 owned-boundary Ready | IN_PROGRESS — peer-planning PASS; lifecycle-matrix B PASS (`bbfa9e04…`); packet-equiv OPEN |
+| R3-2 policy reductions | OPEN |
+| R3-3 durable state/recovery | OPEN |
+| R3-4 packet/delivery | OPEN |
+| R3-5 decision | OPEN |
 
 ## Scope and decision
 

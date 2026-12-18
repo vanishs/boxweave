@@ -118,9 +118,16 @@ func nativeLANLifecycleReady(ctx context.Context) (nativeEgressPolicyIdentity, *
 }
 
 func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
+	before := lanObserveSnapshot()
 	if lanObserveCountsEnabled() {
 		lanObserveReadyCalls.Add(1)
 	}
+	id, policy, inv, err := nativeLANLifecycleReadyBodyAt(ctx, dir, uid)
+	nativeLANObserveRecordReadyPhase(before, lanObserveSnapshot())
+	return id, policy, inv, err
+}
+
+func nativeLANLifecycleReadyBodyAt(ctx context.Context, dir string, uid uint32) (nativeEgressPolicyIdentity, *nativeLANInstalledPolicy, *lanpolicy.Inventory, error) {
 	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
 	if errors.Is(err, os.ErrNotExist) {
 		// Residual activation evidence without installed policy is damaged

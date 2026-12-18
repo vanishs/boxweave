@@ -61,13 +61,22 @@ func nativeLANWorkloadRead(ctx context.Context, root incus.InstanceServer, targe
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
+	if lanObserveCountsEnabled() {
+		lanObserveGlobalProjects.Add(1)
+	}
 	projects, err := root.GetProjects()
 	if err != nil {
 		return zero, fmt.Errorf("native LAN Project inventory: %w", err)
 	}
+	if lanObserveCountsEnabled() {
+		lanObserveGlobalNetworks.Add(1)
+	}
 	networks, err := root.GetNetworksAllProjects()
 	if err != nil {
 		return zero, fmt.Errorf("native LAN all-Project network inventory: %w", err)
+	}
+	if lanObserveCountsEnabled() {
+		lanObserveGlobalInstances.Add(1)
 	}
 	instances, err := root.GetInstancesAllProjects(api.InstanceTypeAny)
 	if err != nil {

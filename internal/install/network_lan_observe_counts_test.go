@@ -16,12 +16,15 @@ func TestNativeLANObservePredictedPlanningCounts(t *testing.T) {
 }
 
 func TestNativeLANObservePredictedPlanningCountsBIndependentOfN(t *testing.T) {
+	// R3-1 sealed Ready prediction (owned-boundary; zero LAN-wide enums).
+	// Historical seal-aside 1/2/2/1 is not the sealed Ready claim.
+	want := map[string]int{
+		"ready_calls": 1, "owned_boundary": 1, "workload_snapshots": 0,
+		"host_snapshots": 0, "guard_readbacks": 1,
+		"global_projects": 0, "global_networks": 0, "global_instances": 0,
+	}
 	for _, n := range []int{2, 8, 64} {
 		got := NativeLANObservePredictedPlanningCountsB(n)
-		want := map[string]int{
-			"ready_calls": 1, "workload_snapshots": 2,
-			"host_snapshots": 2, "guard_readbacks": 1,
-		}
 		for k, v := range want {
 			if got[k] != v {
 				t.Fatalf("n=%d %s: got %d want %d", n, k, got[k], v)
@@ -75,8 +78,16 @@ func TestPR304R2P1ObserveDetectsPerMemberReadyRegression(t *testing.T) {
 }
 
 func TestPR304R2P1ObserveDeltaSubtracts(t *testing.T) {
-	before := map[string]uint64{"ready_calls": 3, "workload_snapshots": 6, "host_snapshots": 6, "guard_readbacks": 3}
-	after := map[string]uint64{"ready_calls": 4, "workload_snapshots": 8, "host_snapshots": 8, "guard_readbacks": 4}
+	before := map[string]uint64{
+		"ready_calls": 3, "owned_boundary": 3, "workload_snapshots": 1,
+		"host_snapshots": 1, "guard_readbacks": 3,
+		"global_projects": 2, "global_networks": 2, "global_instances": 2,
+	}
+	after := map[string]uint64{
+		"ready_calls": 4, "owned_boundary": 4, "workload_snapshots": 1,
+		"host_snapshots": 1, "guard_readbacks": 4,
+		"global_projects": 2, "global_networks": 2, "global_instances": 2,
+	}
 	delta := lanObserveDelta(before, after)
 	if err := NativeLANObserveAssertPlanningBDelta(delta, 8); err != nil {
 		t.Fatal(err)

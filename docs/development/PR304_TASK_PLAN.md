@@ -401,12 +401,88 @@ unavailable evidence (never relabel NOT_RUN as PASS).
   remains draft and is **ready for Ka review** (no undraft/merge/Stable
   without Ka).
 
+## R3 — network boundary experiment (active)
+
+Owner handoff: https://github.com/vanishs/boxweave/pull/304#issuecomment-7829138142  
+Plan: [PR304_BOUNDARY_EXPERIMENT.md](PR304_BOUNDARY_EXPERIMENT.md).
+
+Takes priority over expanding R2 topology machinery. Fresh-install
+baseline only; no historical upgrade/downgrade. Drafts; no merge.
+
+- Control **A**: pin `#331` code `03170cccfdfac07422fde4cd6d6b45b4c58b8e10`.
+- Candidate **B**: branch `cursor/pr304-r3-boundary-660a` from docs
+  `d83670ba` (this experiment).
+- Carry forward applicable security/recovery/delivery gates from R2.
+
+### R3-0 — pin and measure
+
+- [ ] **R3-0.** Matched labs; trace Create/Start/Stop/Delete/Peer through
+  both services; count global GetProjects / GetNetworksAllProjects /
+  GetInstancesAllProjects. Status: **IN_PROGRESS** — Create/Start Ready
+  windows on scoped-lifecycle show `global_*=0` (lab `d7db67d1…`); Stop
+  has no Ready path (recorded). Peer-planning baseline: A (`03170ccc`) /
+  B (`e7bd2bcc…` @ `4a13ffce+`).
+
+### R3-1 — remove routine global reads (packet rules unchanged)
+
+- [ ] **R3-1.** Replace scoped Ready Own workload snapshot with exact
+  owned Project/bridge observation + local kernel brif membership.
+  Status: **PARTIAL** —
+  - **R3-1.peer-planning** PASS on B (re-verify op `c6b0399c…` with
+    hardened harness; prior `d421af1f…` retained). Harness binds
+    grant/revoke `original_id`, expects 2 phases each; reads
+    **scoped-lifecycle** JSONL (apply/execute). Empty / missing-key /
+    grant-only cannot PASS. A format marks `owned_boundary`/`global_*`
+    **unmeasurable**, not measured 0.
+  - **R3-1.lifecycle-matrix** **PASS** on B after Ka `7830260712` harness
+    tighten + lab re-measure (op `bbfa9e04…`; binary `988de426…` @
+    `5c7d597e`). Prior voided run `48210540…` superseded. Expected Ready
+    per op; Stop/Start N/A with path proof; split Stop/Delete +
+    grant/revoke; apply≠execute. Evidence:
+    `internal/pr304-r3-lifecycle-matrix-remeasure.md`.
+  - **R3-1.packet-equiv** OPEN.
+  - Kernel port path: Peer already uses
+    `nativePeerGuardKernelPortsExactAt`; Ready now also calls
+    `nativeLANOwnedBoundaryKernelPortsExactAt` (owned HostPorts vs
+    `/sys/class/net/<bridge>/brif`) so Project NIC enum alone is not
+    sufficient.     Live foreign attach/detach + owned baseline PASS (Ka `7830983904`).
+    Ready-refuse correctly FAIL on Create UNKNOWN `1e21f6a1…`; Root log
+    proves `owned bridge has 5 live ports, expected 4` — still **retain
+    UNKNOWN** (Ka `7831443629`; no auto FAILED map;
+    `PENDING_SETTLEMENT_SEMANTICS`). Start under foreign SUCCEEDED →
+    isolation **OPEN** until traffic+Peer Guard/INPUT/FORWARD rows (nft
+    table name ≠ PASS). Clean-lab isolation script
+    `pr304_r3_foreign_brif_isolation.py` parallel. Same-name replace OPEN.
+    Evidence: `…-bridge-port-lab-remeasure.md`, `…-product-fault.md`,
+    `…-create-unknown-diagnosis.md`.
+  Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`,
+  `internal/pr304-r3-peer-planning-b-reverify.md`,
+  `internal/pr304-r3-lifecycle-matrix-remeasure.md` (PASS; supersedes voided
+  `…-b-pass.md` / OPEN note), `internal/pr304-r3-bridge-port-lab-partial.md`
+  (Create UNKNOWN discarded `cdf5dc64…` after install re-seal).
+
+### R3-2 — independent policy reduction
+
+- [ ] **R3-2.** Start with host-address enumeration (H1) then foreign-prefix
+  duplication (F1). ACL-only unit
+  `TestGatewayOnlyHostNarrowsReject` shows gateway-only Host drops
+  uplink-host rejects — **not** system INPUT/Forward reachability.
+  Keep full-Host protection; H1 blocked until real traffic rows cover
+  those destinations. Status: **IN_PROGRESS**.
+
+### R3-3 … R3-5
+
+See [PR304_BOUNDARY_EXPERIMENT.md](PR304_BOUNDARY_EXPERIMENT.md). Remain
+OPEN until measured.
+
 ## R2 — LAN revision 2 (owner plan 2026-12-17)
 
 Owner comment: https://github.com/vanishs/boxweave/pull/304#issuecomment-7818493454  
 R2 IDs are distinct from historical P1–P8. Prior PASS labels do not sign
 off this revision. Keep #304 draft; #325 experimental. Implement **B**
 first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
+**Superseded for active work by R3 boundary experiment above**; retain
+as historical evidence and applicable gate carry-forward.
 
 ### R2-P0 — architecture review (design decision only)
 

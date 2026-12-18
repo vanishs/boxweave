@@ -17,6 +17,10 @@ var (
 	lanObserveHostSnapshots     atomic.Uint64
 	lanObserveReadyCalls        atomic.Uint64
 	lanObserveGuardReadbacks    atomic.Uint64
+	lanObserveOwnedBoundary     atomic.Uint64
+	lanObserveGlobalProjects    atomic.Uint64
+	lanObserveGlobalNetworks    atomic.Uint64
+	lanObserveGlobalInstances   atomic.Uint64
 )
 
 func lanObserveCountsEnabled() bool {
@@ -28,6 +32,10 @@ func lanObserveReset() {
 	lanObserveHostSnapshots.Store(0)
 	lanObserveReadyCalls.Store(0)
 	lanObserveGuardReadbacks.Store(0)
+	lanObserveOwnedBoundary.Store(0)
+	lanObserveGlobalProjects.Store(0)
+	lanObserveGlobalNetworks.Store(0)
+	lanObserveGlobalInstances.Store(0)
 }
 
 func lanObserveSnapshot() map[string]uint64 {
@@ -36,6 +44,10 @@ func lanObserveSnapshot() map[string]uint64 {
 		"host_snapshots":     lanObserveHostSnapshots.Load(),
 		"ready_calls":        lanObserveReadyCalls.Load(),
 		"guard_readbacks":    lanObserveGuardReadbacks.Load(),
+		"owned_boundary":     lanObserveOwnedBoundary.Load(),
+		"global_projects":    lanObserveGlobalProjects.Load(),
+		"global_networks":    lanObserveGlobalNetworks.Load(),
+		"global_instances":   lanObserveGlobalInstances.Load(),
 	}
 }
 
@@ -67,16 +79,25 @@ func NativeLANObservePredictedPlanningCounts(n int) map[string]int {
 	}
 }
 
-// NativeLANObservePredictedPlanningCountsB documents revision B: one Ready
-// (immutable planning input) per phase, then FromReady compiles from that cache.
-// Snapshot/readback counts are constant in N (independent of member count).
+// NativeLANObservePredictedPlanningCountsB documents sealed/scoped Ready under
+// R3-1: one Ready per planning phase using owned-boundary observation only.
+// LAN-wide GetProjects / GetNetworksAllProjects / GetInstancesAllProjects stay
+// at zero. Snapshot/readback counts are constant in N.
+//
+// Historical R2-P1.2 seal-aside runs forced full Ready (reconstruct+live) and
+// observed 1/2/2/1; that harness remains valid only with the seal temporarily
+// aside. Do not treat microbenchmark seal-aside counts as sealed Ready proof.
 func NativeLANObservePredictedPlanningCountsB(n int) map[string]int {
 	_ = n
 	return map[string]int{
 		"ready_calls":        1,
-		"workload_snapshots": 2,
-		"host_snapshots":     2,
+		"owned_boundary":     1,
+		"workload_snapshots": 0,
+		"host_snapshots":     0,
 		"guard_readbacks":    1,
+		"global_projects":    0,
+		"global_networks":    0,
+		"global_instances":   0,
 	}
 }
 
@@ -92,26 +113,27 @@ func NativeLANObserveAssertPlanningBDelta(delta map[string]uint64, n int) error 
 	return nil
 }
 
-// nativeLANObserveRecordPlanningPhase appends one JSON line correlating a Peer
-// original_id to in-process Ready/snapshot/guard deltas for that planning phase.
-// Lab-only; enabled with BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1. Path override:
-// BOXWEAVE_PR304_LAN_OBSERVE_LOG (default under /root/pr304-ka-delivery/).
-func nativeLANObserveRecordPlanningPhase(originalID string, before, after map[string]uint64) {
-	if !lanObserveCountsEnabled() || originalID == "" {
-		return
-	}
+func lanObserveLogPath() string {
 	path := os.Getenv("BOXWEAVE_PR304_LAN_OBSERVE_LOG")
 	if path == "" {
 		path = "/root/pr304-ka-delivery/observe-planning-realpath.jsonl"
 	}
-	delta := lanObserveDelta(before, after)
-	row := map[string]any{
-		"ts_unix_ns":  time.Now().UnixNano(),
-		"original_id": originalID,
-		"delta":       delta,
-		"cumulative":  after,
-		"match_b":     NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+	return path
+}
+
+func lanObserveServiceTag() string {
+	s := os.Getenv("BOXWEAVE_PR304_LAN_OBSERVE_SERVICE")
+	if s == "" {
+		return "unknown"
 	}
+	return s
+}
+
+func nativeLANObserveAppendRow(row map[string]any) {
+	if !lanObserveCountsEnabled() {
+		return
+	}
+	path := lanObserveLogPath()
 	raw, err := json.Marshal(row)
 	if err != nil {
 		return
@@ -123,4 +145,47 @@ func nativeLANObserveRecordPlanningPhase(originalID string, before, after map[st
 	}
 	defer f.Close()
 	_, _ = f.Write(append(raw, '\n'))
+}
+
+// nativeLANObserveRecordPlanningPhase appends one JSON line correlating a Peer
+// original_id to in-process Ready/snapshot/guard deltas for that planning phase.
+// planningPhase must be "apply" or "execute" for Peer grant/revoke harnesses
+// (duplicate phase labels cannot replace a missing phase). Lab-only; enabled
+// with BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1. Path override:
+// BOXWEAVE_PR304_LAN_OBSERVE_LOG (default under /root/pr304-ka-delivery/).
+func nativeLANObserveRecordPlanningPhase(originalID, planningPhase string, before, after map[string]uint64) {
+	if !lanObserveCountsEnabled() || originalID == "" {
+		return
+	}
+	if planningPhase != "apply" && planningPhase != "execute" && planningPhase != "other" {
+		planningPhase = "other"
+	}
+	delta := lanObserveDelta(before, after)
+	nativeLANObserveAppendRow(map[string]any{
+		"kind":           "peer_planning",
+		"service":        lanObserveServiceTag(),
+		"ts_unix_ns":     time.Now().UnixNano(),
+		"original_id":    originalID,
+		"planning_phase": planningPhase,
+		"delta":          delta,
+		"cumulative":     after,
+		"match_b":        NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+	})
+}
+
+// nativeLANObserveRecordReadyPhase records one Ready admission window for
+// Create/Start/Stop/Delete/Peer lifecycle matrix rows (lab-only).
+func nativeLANObserveRecordReadyPhase(before, after map[string]uint64) {
+	if !lanObserveCountsEnabled() {
+		return
+	}
+	delta := lanObserveDelta(before, after)
+	nativeLANObserveAppendRow(map[string]any{
+		"kind":       "ready",
+		"service":    lanObserveServiceTag(),
+		"ts_unix_ns": time.Now().UnixNano(),
+		"delta":      delta,
+		"cumulative": after,
+		"match_b":    NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+	})
 }

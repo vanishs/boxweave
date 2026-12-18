@@ -98,3 +98,33 @@ func TestRejectUnsafeInventory(t *testing.T) {
 		})
 	}
 }
+
+// R3-2 H1 counterexample (ACL compile only): Own-gateway Host inventory
+// drops reject of non-gateway host addresses the full dump currently
+// includes. This proves the ACL reject set narrows — it does NOT prove
+// system Host INPUT/Forward reachability or that H1 is safe to ship.
+// Keep the original full-Host protection until real traffic rows cover
+// those destinations independently.
+func TestGatewayOnlyHostNarrowsReject(t *testing.T) {
+	full, err := Compile(fixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !denied(full, "192.168.9.252") {
+		t.Fatal("full Host inventory must reject non-gateway host address")
+	}
+	pin := fixture()
+	pin.Host = addresses("10.146.117.1", "fd42:1db3:7347:7a9a::1")
+	narrow, err := Compile(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if denied(narrow, "192.168.9.252") {
+		t.Fatal("gateway-only Host unexpectedly still rejects uplink host address")
+	}
+	for _, addr := range []string{"10.146.117.1", "fd42:1db3:7347:7a9a::1", "10.5.100.42"} {
+		if !denied(narrow, addr) {
+			t.Fatalf("gateway-only Host lost required reject: %s", addr)
+		}
+	}
+}
