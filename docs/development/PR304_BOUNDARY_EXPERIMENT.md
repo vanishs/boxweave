@@ -4,8 +4,8 @@ Status — active investigation. Cursor owns implementation and lab evidence. Ke
 
 | Gate | Status |
 | --- | --- |
-| R3-0 pin/measure | IN_PROGRESS — A pinned `#331@03170ccc`; B=`cursor/pr304-r3-boundary-660a`; lifecycle matrix **OPEN** (Ka `7830260712` harness tighten) |
-| R3-1 owned-boundary Ready | IN_PROGRESS — peer-planning PASS retained; lifecycle-matrix **OPEN** until re-measure; packet-equiv OPEN |
+| R3-0 pin/measure | IN_PROGRESS — A pinned `#331@03170ccc`; B=`cursor/pr304-r3-boundary-660a`; lifecycle matrix B **PASS** after Ka `7830260712` re-measure |
+| R3-1 owned-boundary Ready | IN_PROGRESS — peer-planning PASS; lifecycle-matrix B PASS (`bbfa9e04…`); packet-equiv OPEN |
 | R3-2 policy reductions | OPEN |
 | R3-3 durable state/recovery | OPEN |
 | R3-4 packet/delivery | OPEN |
