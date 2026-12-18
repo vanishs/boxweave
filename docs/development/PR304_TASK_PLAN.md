@@ -418,15 +418,21 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
 
 - [ ] **R3-0.** Matched labs; trace Create/Start/Stop/Delete/Peer through
   both services; count global GetProjects / GetNetworksAllProjects /
-  GetInstancesAllProjects. Status: **IN_PROGRESS**.
+  GetInstancesAllProjects. Status: **PARTIAL** — Peer Ready observe
+  baseline on lab `d7db67d1…` recorded for A (`03170ccc`) and B
+  (`f2790536`); Create/Start/Stop/Delete global-call matrix still OPEN.
 
 ### R3-1 — remove routine global reads (packet rules unchanged)
 
-- [ ] **R3-1.** Replace scoped Ready Own workload snapshot with exact
-  owned Project/bridge observation. Status: **IN_PROGRESS** on B
+- [x] **R3-1.** Replace scoped Ready Own workload snapshot with exact
+  owned Project/bridge observation. Status: **PASS** on B
   (`nativeLANOwnedBoundaryObserve` wired into
   `nativeLANLifecycleReadyScopedAt`). Unit: owned bridge/NIC refuse
-  cases. Lab A vs B counters OPEN.
+  cases. Lab A vs B Ready observe PASS: B deltas
+  `1/1/0/0/1` + globals `0/0/0` with `match_b=true` (op
+  `d421af1f…`); A retains workload snapshot=`1`, `match_b=false`.
+  Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`.
+  Packet-rule unchanged check still OPEN.
 
 ### R3-2 … R3-5
 

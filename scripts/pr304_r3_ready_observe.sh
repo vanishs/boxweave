@@ -38,10 +38,49 @@ tokdir=$(mktemp -d /tmp/pr304-r3-obs-token.XXXXXX)
 chmod 700 "$tokdir"
 tokfile=$tokdir/token
 umask 077
-runuser -u boxweave -- boxweave token-create -project "$PROJECT" -ttl 45m \
-	| awk -F= '/^token=/{print substr($0,7)}' >"$tokfile"
-chmod 600 "$tokfile"
+
+# Wait until loopback MCP accepts initialize+host_status after restart.
+ready=0
+i=0
+while [ "$i" -lt 60 ]; do
+	i=$((i + 1))
+	if ! systemctl is-active --quiet boxweave.service; then
+		sleep 1
+		continue
+	fi
+	: >"$tokfile"
+	chmod 600 "$tokfile"
+	if ! runuser -u boxweave -- boxweave token-create -project "$PROJECT" -ttl 45m \
+		| awk -F= '/^token=/{print substr($0,7)}' >"$tokfile"; then
+		sleep 1
+		continue
+	fi
+	test -s "$tokfile" || {
+		sleep 1
+		continue
+	}
+	export PYTHONPATH=$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}
+	if PYTHONPATH=$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH} python3 - "$tokfile" <<'PY'
+import pathlib
+import sys
+
+from mcp_testkit import LoopbackMCP
+
+token = pathlib.Path(sys.argv[1]).read_text(encoding="ascii").strip()
+with LoopbackMCP(token=token, timeout=10, allow_mutations=True) as m:
+    status = m.host_status()
+    if status.get("ready") is not True:
+        raise SystemExit(2)
+PY
+	then
+		ready=1
+		break
+	fi
+	sleep 1
+done
+[ "$ready" -eq 1 ]
 test -s "$tokfile"
+chmod 600 "$tokfile"
 
 export PYTHONPATH=$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}
 export BOXWEAVE_PR304_LAN_OBSERVE_LOG=$OBS_LOG
