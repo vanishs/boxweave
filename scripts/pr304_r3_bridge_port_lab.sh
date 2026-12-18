@@ -73,6 +73,7 @@ from pr304_r3_bridge_port_lab_lib import (
     classify_start_with_foreign,
     kernel_guard_tables_present,
     owned_active_host_ports_from_instances,
+    summarize_owned_nft_rule_readback,
 )
 
 bridge, brif, foreign, peer, evidence_path, project, tokfile = sys.argv[1:8]
@@ -138,13 +139,21 @@ def stop_delete(m: LoopbackMCP, box_id: str) -> None:
     admit_wait(m, "box_delete", box_id=box_id)
 
 
-def kernel_guard_present() -> bool:
-    """Independent kernel protection witness (LAN nft table), not Ready rows."""
+def nft_tables_text() -> str:
     try:
-        out = subprocess.check_output(["nft", "list", "tables"], text=True)
+        return subprocess.check_output(["nft", "list", "tables"], text=True)
     except (subprocess.CalledProcessError, FileNotFoundError):
-        return False
-    return kernel_guard_tables_present(out)
+        return ""
+
+
+def nft_rule_readback() -> dict:
+    """Owned inet + bridge Peer Guard rule readback; never isolation PASS alone."""
+    try:
+        raw = subprocess.check_output(["nft", "-j", "list", "ruleset"], text=True)
+        data = json.loads(raw)
+    except (subprocess.CalledProcessError, FileNotFoundError, json.JSONDecodeError) as e:
+        return {"error": str(e), "isolation_pass": False, "empty_or_missing_owned_rules": True}
+    return summarize_owned_nft_rule_readback(data)
 
 
 rows = {
@@ -334,12 +343,28 @@ try:
                     "diagnostic": started.get("diagnostic"),
                 }
             )
-            guard = kernel_guard_present()
-            start_detail["kernel_guard_present"] = guard
+            tables_txt = nft_tables_text()
+            tables_present = kernel_guard_tables_present(tables_txt)
+            rules = nft_rule_readback()
+            start_detail["nft_tables_text"] = tables_txt.strip().splitlines()
+            start_detail["nft_tables_present"] = tables_present
+            start_detail["nft_rule_readback"] = rules
+            # Traffic isolation under foreign brif is a separate measured row;
+            # table/rule presence alone keeps Start isolation OPEN (Ka 7831443629).
+            start_detail["traffic_isolation"] = {
+                "pass": False,
+                "verdict": "OPEN",
+                "note": (
+                    "requires Peer deny + Host refuse + allow positive under "
+                    "foreign brif; not inferred from Start SUCCEEDED or nft names"
+                ),
+            }
             start_class = classify_start_with_foreign(
                 state=started.get("state"),
                 operation=started,
-                kernel_guard_present=guard,
+                nft_tables_present=tables_present,
+                nft_rule_readback=rules,
+                traffic_isolation=start_detail["traffic_isolation"],
             )
             # If Start succeeded under foreign, stop again for cleanup safety.
             if started.get("state") == "SUCCEEDED":
@@ -351,10 +376,17 @@ try:
                 "verdict": "FAIL",
                 "reason": "MCPToolError on Start is not Ready-refuse PASS",
             }
+        start_verdict = start_class.get("verdict")
+        # OPEN is not a lab FAIL (Ka 7831443629); only explicit False fails.
+        if start_verdict == "OPEN":
+            start_pass = None
+        else:
+            start_pass = bool(start_class.get("pass"))
         rows["rows"].append(
             {
                 "name": "start_with_foreign_port",
-                "pass": bool(start_class.get("pass")),
+                "pass": start_pass,
+                "verdict": start_verdict,
                 "classification": start_class,
                 "detail": start_detail,
             }
@@ -463,12 +495,21 @@ finally:
     )
     print("KA_R3_BRIDGE_PORT_JSON=" + evidence_path, flush=True)
 
-fails = [r for r in rows["rows"] if not r.get("pass")]
+# pass=False fails; pass=None (OPEN) does not; pass=True ok.
+fails = [r for r in rows["rows"] if r.get("pass") is False]
+opens = [r for r in rows["rows"] if r.get("pass") is None or r.get("verdict") == "OPEN"]
 if rows.get("product_faults"):
     print(
         "KA_R3_BRIDGE_PORT_PRODUCT_FAULT count=" + str(len(rows["product_faults"])),
         flush=True,
     )
+if opens:
+    print("KA_R3_BRIDGE_PORT_OPEN count=" + str(len(opens)), flush=True)
+    for o in opens:
+        print(
+            "KA_R3_BRIDGE_PORT_OPEN_ROW=" + json.dumps(o, sort_keys=True, default=str),
+            flush=True,
+        )
 if fails or rows.get("fatal"):
     print("KA_R3_BRIDGE_PORT_LAB_FAIL count=" + str(len(fails)), flush=True)
     for f in fails:
@@ -477,5 +518,8 @@ if fails or rows.get("fatal"):
             flush=True,
         )
     raise SystemExit(1)
+if opens:
+    print("KA_R3_BRIDGE_PORT_LAB_PARTIAL_OPEN", flush=True)
+    raise SystemExit(0)
 print("KA_R3_BRIDGE_PORT_LAB_PASS", flush=True)
 PY

@@ -7,10 +7,12 @@ import unittest
 from pr304_r3_bridge_port_lab_lib import (
     assert_brif_diff_exactly_foreign,
     assert_brif_matches_owned,
+    classify_create_root_unknown,
     classify_ready_refuse_create,
     classify_start_with_foreign,
     kernel_guard_tables_present,
     owned_active_host_ports_from_instances,
+    summarize_owned_nft_rule_readback,
 )
 
 
@@ -141,17 +143,53 @@ class StartWithForeignTests(unittest.TestCase):
         got = classify_start_with_foreign(state="UNKNOWN")
         self.assertFalse(got["pass"])
 
-    def test_start_succeeded_needs_kernel_evidence(self):
-        got = classify_start_with_foreign(state="SUCCEEDED", kernel_guard_present=False)
+    def test_start_succeeded_table_only_is_open_not_pass(self):
+        got = classify_start_with_foreign(
+            state="SUCCEEDED",
+            nft_tables_present=True,
+            nft_rule_readback={"inet_drop_rules": 5, "isolation_pass": False},
+        )
         self.assertFalse(got["pass"])
-        got2 = classify_start_with_foreign(state="SUCCEEDED", kernel_guard_present=True)
-        self.assertTrue(got2["pass"])
-        self.assertEqual(got2["verdict"], "PASS_KERNEL_INDEPENDENT")
+        self.assertEqual(got["verdict"], "OPEN")
+
+    def test_start_succeeded_traffic_pass_elevates(self):
+        got = classify_start_with_foreign(
+            state="SUCCEEDED",
+            nft_tables_present=True,
+            traffic_isolation={"pass": True},
+        )
+        self.assertTrue(got["pass"])
+        self.assertEqual(got["verdict"], "PASS")
 
     def test_kernel_guard_detects_bw_lan_table(self):
         text = "table bridge bw_pg_06fe\ntable inet bw_lan_06fe7546881abc2d\n"
         self.assertTrue(kernel_guard_tables_present(text))
         self.assertFalse(kernel_guard_tables_present("table inet incus\n"))
+
+    def test_empty_nft_rules_cannot_isolation_pass(self):
+        got = summarize_owned_nft_rule_readback({"nftables": []})
+        self.assertTrue(got["empty_or_missing_owned_rules"])
+        self.assertFalse(got["isolation_pass"])
+
+
+class CreateRootUnknownTests(unittest.TestCase):
+    def test_unexplained_inventory_not_foreign_refuse(self):
+        got = classify_create_root_unknown(
+            unknown_reason="VERIFY_CREATE_ROOT_CALL_UNVERIFIED",
+            inventory_read_failed_unexplained=True,
+        )
+        self.assertEqual(got["verdict"], "RETAIN_UNKNOWN")
+        self.assertFalse(got["may_converge_failed"])
+
+    def test_no_auto_map_to_failed_without_owner(self):
+        got = classify_create_root_unknown(
+            unknown_reason="VERIFY_CREATE_ROOT_CALL_UNVERIFIED",
+            root_journal_mentions_foreign_brif=True,
+            safe_terminal_proved=True,
+            pending_native_ops=False,
+        )
+        self.assertEqual(got["verdict"], "PENDING_SETTLEMENT_SEMANTICS")
+        self.assertTrue(got["may_converge_failed"])
 
 
 if __name__ == "__main__":

@@ -258,31 +258,114 @@ def assert_brif_diff_exactly_foreign(
 
 
 def kernel_guard_tables_present(nft_list_tables_text: str) -> bool:
-    """True when live nft tables include the owned LAN guard family."""
+    """Record-only: live nft tables include a bw_lan_* / bw_pg_* name.
+
+    Table presence alone never proves isolation (Ka 7831443629).
+    """
     low = (nft_list_tables_text or "").lower()
-    return (
-        "bw_lan_" in low
-        or "bw-lan" in low
-        or "boxweave-native-lan-route-guard" in low
+    return "bw_lan_" in low or "bw_pg_" in low
+
+
+def summarize_owned_nft_rule_readback(nftables_json: Any) -> dict[str, Any]:
+    """Summarize owned inet LAN + bridge Peer Guard rules from `nft -j list ruleset`.
+
+    Empty tables, other-scope-only tables, or missing drop rules cannot PASS
+    isolation. This is readback evidence only — traffic rows are separate.
+    """
+    out: dict[str, Any] = {
+        "inet_lan_tables": [],
+        "bridge_peer_tables": [],
+        "inet_drop_rules": 0,
+        "bridge_drop_rules": 0,
+        "input_drop_rules": 0,
+        "forward_drop_rules": 0,
+        "empty_or_missing_owned_rules": True,
+        "isolation_pass": False,
+        "note": "table/rule presence is not traffic isolation proof",
+    }
+    if not isinstance(nftables_json, dict):
+        out["error"] = "nft JSON root not an object"
+        return out
+    items = nftables_json.get("nftables")
+    if not isinstance(items, list):
+        out["error"] = "nftables array missing"
+        return out
+
+    def _is_drop(expr: Any) -> bool:
+        if not isinstance(expr, list):
+            return False
+        return any(isinstance(x, dict) and "drop" in x for x in expr)
+
+    for item in items:
+        if not isinstance(item, dict) or len(item) != 1:
+            continue
+        kind, body = next(iter(item.items()))
+        if not isinstance(body, dict):
+            continue
+        family = body.get("family")
+        table = body.get("table") or body.get("name")
+        if kind == "table":
+            name = body.get("name")
+            if family == "inet" and isinstance(name, str) and name.startswith("bw_lan_"):
+                out["inet_lan_tables"].append(name)
+            if family == "bridge" and isinstance(name, str) and name.startswith("bw_pg_"):
+                out["bridge_peer_tables"].append(name)
+            continue
+        if kind != "rule":
+            continue
+        if not isinstance(table, str):
+            continue
+        chain = body.get("chain") or ""
+        expr = body.get("expr")
+        if not _is_drop(expr):
+            continue
+        if family == "inet" and table.startswith("bw_lan_"):
+            out["inet_drop_rules"] += 1
+            if str(chain).lower() in ("input", "host_input", "lan_input"):
+                out["input_drop_rules"] += 1
+            if str(chain).lower() in (
+                "forward",
+                "route_forward",
+                "lan_forward",
+                "filter_forward",
+            ):
+                out["forward_drop_rules"] += 1
+        if family == "bridge" and table.startswith("bw_pg_"):
+            out["bridge_drop_rules"] += 1
+
+    out["empty_or_missing_owned_rules"] = not (
+        out["inet_lan_tables"]
+        and out["bridge_peer_tables"]
+        and out["inet_drop_rules"] > 0
+        and out["bridge_drop_rules"] > 0
     )
+    # Never set isolation_pass from readback alone (Ka 7831443629).
+    out["isolation_pass"] = False
+    return out
 
 
 def classify_start_with_foreign(
     *,
     state: str | None,
     operation: dict | None = None,
-    kernel_guard_present: bool | None = None,
+    nft_tables_present: bool | None = None,
+    nft_rule_readback: dict[str, Any] | None = None,
+    traffic_isolation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Start under foreign brif: Ready-refuse PASS only if FAILED+attributed.
+    """Start under foreign brif.
 
-    If Start SUCCEEDED, Ready-path N/A does not prove isolation — require
-    independent kernel guard evidence (Ka 7830983904 §3).
+    PASS only if Start FAILED with brif/Ready attribution.
+    SUCCEEDED → isolation row stays OPEN until traffic+rule evidence proves
+    isolation; nft table names alone never PASS (Ka 7831443629).
     """
     out: dict[str, Any] = {
         "pass": False,
         "verdict": "FAIL",
         "state": state,
         "ready_path": None,
+        "nft_tables_present": nft_tables_present,
+        "nft_rule_readback": nft_rule_readback,
+        "traffic_isolation": traffic_isolation,
     }
     if state == "FAILED" and brif_ready_refuse_attributed(_text_blob(operation)):
         out["pass"] = True
@@ -297,18 +380,68 @@ def classify_start_with_foreign(
         return out
     if state == "SUCCEEDED":
         out["ready_path"] = "no_ready_refuse_on_start"
-        if kernel_guard_present is True:
+        # Table presence is recorded only — never elevates to PASS.
+        if traffic_isolation and traffic_isolation.get("pass") is True:
+            # Explicit traffic matrix must itself refuse empty/foreign-scope.
             out["pass"] = True
-            out["verdict"] = "PASS_KERNEL_INDEPENDENT"
-            out["reason"] = (
-                "Start succeeded without Ready refuse; independent kernel "
-                "guard/evidence present (not proved by missing Ready rows)"
-            )
+            out["verdict"] = "PASS"
+            out["reason"] = "Start SUCCEEDED; traffic isolation matrix PASS under foreign brif"
             return out
+        out["verdict"] = "OPEN"
         out["reason"] = (
-            "Start SUCCEEDED with foreign brif; missing independent kernel "
-            "isolation evidence"
+            "Start SUCCEEDED under foreign brif; isolation OPEN until Peer "
+            "Guard + inet INPUT/FORWARD readback and traffic rows prove "
+            "isolation (nft table name ≠ proof)"
         )
         return out
     out["reason"] = f"Start state={state!r} not accepted"
+    return out
+
+
+def classify_create_root_unknown(
+    *,
+    unknown_reason: str | None,
+    root_journal_mentions_foreign_brif: bool | None = None,
+    inventory_read_failed_unexplained: bool | None = None,
+    safe_terminal_proved: bool | None = None,
+    pending_native_ops: bool | None = None,
+) -> dict[str, Any]:
+    """Classify VERIFY_CREATE_ROOT_CALL_UNVERIFIED without remapping to FAILED.
+
+    Ka 7831443629: do not map UNKNOWN→FAILED unless clear Ready/brif refuse,
+    safe terminal state, no pending native ops, residuals handled. Unexplained
+    inventory failures are not proved foreign-port refuse.
+    """
+    out: dict[str, Any] = {
+        "verdict": "RETAIN_UNKNOWN",
+        "may_converge_failed": False,
+        "unknown_reason": unknown_reason,
+    }
+    if inventory_read_failed_unexplained:
+        out["reason"] = (
+            "unexplained inventory read failure is not proved foreign-port refuse"
+        )
+        return out
+    if unknown_reason != "VERIFY_CREATE_ROOT_CALL_UNVERIFIED":
+        out["reason"] = "reason not the Root CREATE call class under review"
+        return out
+    if pending_native_ops:
+        out["reason"] = "pending native ops remain; retain UNKNOWN"
+        return out
+    if root_journal_mentions_foreign_brif is not True:
+        out["reason"] = (
+            "Root journal/logs do not yet prove brif refuse; retain UNKNOWN"
+        )
+        return out
+    if safe_terminal_proved is not True:
+        out["reason"] = "safe terminal state not proved; retain UNKNOWN"
+        return out
+    # Even with brif proof, remapping UNKNOWN→FAILED is a settlement-contract
+    # change — list as pending owner decision; do not auto-converge here.
+    out["verdict"] = "PENDING_SETTLEMENT_SEMANTICS"
+    out["may_converge_failed"] = True
+    out["reason"] = (
+        "brif refuse evidence present with safe terminal candidates; "
+        "UNKNOWN→FAILED remap changes safety semantics — pending, do not auto-apply"
+    )
     return out
