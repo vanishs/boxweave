@@ -461,9 +461,23 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 - [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **OPEN** on #329 / `cursor/pr304-r2-p3-660a` — P1.2/P2 lab
-  evidence landed 2026-12-17; acceptance rows R2P3-01..11; packet
-  matrix still **NOT_RUN**; no product adoption until P3 PASS.
+  Status: **IN_PROGRESS** on #329 / `cursor/pr304-r2-p3-660a`.
+  Fresh nested lab `d7db67d1…` (incident lab `c250e24a…` retained).
+  No product adoption until full P3 PASS.
+
+  | ID | Case | Status |
+  | --- | --- | --- |
+  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | NOT_RUN |
+  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | NOT_RUN |
+  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | NOT_RUN |
+  | R2P3-04 | Real foreign guest (not only GW) denied under SCOPED | NOT_RUN |
+  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | NOT_RUN |
+  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | NOT_RUN |
+  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** (lab 2026-12-18) outer `c68171b6…` |
+  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** (lab 2026-12-18) same outer |
+  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | NOT_RUN |
+  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL reused; SCOPED holds) | NOT_RUN |
+  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | NOT_RUN |
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
