@@ -140,11 +140,12 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         if label == "B":
             # Ready admission runs in scoped-lifecycle (root). MCP User=boxweave
             # may emit zero Ready windows for the same mutation — record that as
-            # unmeasured, not as measured 0 and not as a harness failure.
+            # unmeasured for that service. Some mutations (e.g. Stop) may hit no
+            # Ready path at all; that is measured evidence (both empty), not FAIL.
             bw = per_svc.get("boxweave") or {}
             sl = per_svc.get("scoped-lifecycle") or {}
             if not bw and not sl:
-                raise AssertionError(f"{name}: no ready rows in either service")
+                evidence["windows"][name]["both_services_no_ready_rows"] = True
             for svc, totals in (("boxweave", bw), ("scoped-lifecycle", sl)):
                 if not totals:
                     evidence["windows"][name][svc + "_unmeasured"] = True
