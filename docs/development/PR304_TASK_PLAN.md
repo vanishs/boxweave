@@ -520,8 +520,8 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P4-02a | Activate-plan refuses when installed policy already present | **PASS** lab `d76a949c…` (`R2P4_02A_REFUSE_PRESENT_POLICY_PASS`; prior `4e6efc97…`) |
   | R2P4-01 | Documented fresh install → topology via user commands | **PASS** lab `d76a949c…` (`R2P4_01_DOCUMENTED_ACTIVATE_PASS`; groups 31415/31416; plan `8acca5ad…`; no `BOXWEAVE_PR304_*`) |
   | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | **PASS** lab `663c3609…` (plan `ready=false` exclusive-group blockers; activate refuses; no policy write) |
-  | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | IN_PROGRESS lab `cf19c2db…` (v1.7.1 + populate PASS; upgrade next) |
-  | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | NOT_RUN |
+  | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | **PASS** lab `cf19c2db…` (`P4_2_UPGRADE_CANDIDATE_PASS`; 4 Boxes RUNNING post-upgrade; Forward retained) |
+  | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | **PASS** lab `cf19c2db…` (product `migrate-plan`/`migrate-apply`; `topology-lan-v1` ready_ok; Boxes restarted) |
   | R2P4-05 | After reboot: internet on/off + Peer isolation hold | NOT_RUN |
   | R2P4-06 | Reviewed reverse (policy) + binary downgrade/re-upgrade | NOT_RUN |
   | R2P4-07 | Unsupported conversion refuses; state unchanged | NOT_RUN |
