@@ -457,8 +457,9 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
   Ready (unit). **Availability PASS retained.** Damaged-state coverage
   uses durable `inventory_sealed` activate/migrate evidence (not bare
-  file presence). Unit rows D1–D5 **PASS**; lab boot/service agreement
-  D6 remains **OPEN**. Product adoption still subject to R2-P3.
+  file presence). Unit rows D1–D5 **PASS**; D6 lab dual-service Ready
+  agreement **PASS** on `d7db67d1…` op `0da29955…` candidate
+  `b08fca12…`. Product adoption still subject to R2-P3.
 
   | ID | Case | Status |
   | --- | --- | --- |
@@ -467,7 +468,7 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P2-D3 | Residual plans/seal without policy refuses | **PASS** unit |
   | R2P2-D4 | Interrupted/truncated seal refuses (no full fallback) | **PASS** unit |
   | R2P2-D5 | Same-name uplink: strict refuse vs boot AllowIndexDrift | **PASS** unit |
-  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **OPEN** lab |
+  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **PASS** lab |
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
@@ -477,7 +478,7 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   #329 / `d7db67d1…` candidate `61f1b556…`. Required witness
   `KA_R2P3_SCOPED_READY_WITNESS_PASS`; reuse `29900964…`; continuous
   `a389fa8e…`. Incident `c250e24a…` UNKNOWN preserved. Product
-  adoption still subject to R2-P4+ and P2 D6 lab agreement.
+  adoption still subject to R2-P4+ (P2 damaged-state D1–D6 closed).
 
   | ID | Case | Status |
   | --- | --- | --- |
