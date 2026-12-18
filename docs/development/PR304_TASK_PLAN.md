@@ -498,16 +498,17 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 - [ ] **R2-P4.** Fresh + v1.7.1→candidate install/upgrade with documented
   user commands; retain Boxes/Peer/Forward; reboot checks.
-  Status: **OPEN** on `cursor/pr304-r2-p4-660a` (stacked on #329) after
-  R2-P3 PASS. Delivery gap remains: ordinary install/upgrade leave
-  `legacy-blocked-ranges-v1` until a root-reviewed uplink activate/
-  migrate (today lab-only `BOXWEAVE_PR304_LAN_*=1` + install.test).
-  Product surface must not depend on test env flags.
+  Status: **IN_PROGRESS** on `cursor/pr304-r2-p4-660a` (stacked on #329).
+  Product CLI landed: `native-lan-topology-{status,activate-plan,activate,
+  migrate-plan,migrate-apply}` (no `BOXWEAVE_PR304_*` flags). Docs in
+  MANUAL_INSTALL + NETWORK. Lab rows R2P4-01..07 still open.
 
   | ID | Case | Status |
   | --- | --- | --- |
-  | R2P4-01 | Documented fresh install → topology via user commands | NOT_RUN |
-  | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | NOT_RUN |
+  | R2P4-CLI | Product activate/migrate CLI + docs (no test env flags) | **PASS** unit |
+  | R2P4-02u | Ambiguous/missing exclusive uplink refuses in activate-plan | **PASS** unit |
+  | R2P4-01 | Documented fresh install → topology via user commands | NOT_RUN lab |
+  | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | NOT_RUN lab |
   | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | NOT_RUN |
   | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | NOT_RUN |
   | R2P4-05 | After reboot: internet on/off + Peer isolation hold | NOT_RUN |

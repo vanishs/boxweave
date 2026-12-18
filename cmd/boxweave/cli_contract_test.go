@@ -13,7 +13,7 @@ func TestP3R1CommandContract(t *testing.T) {
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })
 	// Help must not dispatch any retained command or private worker.
-	if len(cliCommands) != 55 {
+	if len(cliCommands) != 60 {
 		t.Fatalf("active generic command inventory: %d", len(cliCommands))
 	}
 	for command := range cliCommands {
