@@ -222,10 +222,9 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         window("stop_a", stop_a)
 
         def start_a():
-            # box_create already started; use rebuild-less start via update? Prefer
-            # box_start if advertised — fall back to wait_ready after create path.
-            tools = {t["name"] for t in m.list_tools()}
-            if "box_start" not in tools:
+            # box_create already started; Prefer box_start if advertised.
+            # list_tools returns (tools, next_cursor); use all_tools catalog.
+            if "box_start" not in m.all_tools():
                 raise AssertionError("box_start unavailable; cannot measure Start")
             oid = admit("box_start", "start-a", box_id=boxes["a"])
             result = wait(oid, 180)
