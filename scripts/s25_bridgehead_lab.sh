@@ -165,6 +165,9 @@ printf 'source_commit=%s\ncandidate_binary_sha256=%s\nagent_binary_sha256=%s\nin
 printf 'simwan6_helper_sha256=%s\napt_helper_sha256=%s\n' "$simwan_sha" "$apt_helper_sha" >> "$proof/identity.txt"
 
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
+ # The disposable WAN veth must exist at approval. Do not open Host INPUT.
+ sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py start --stage-ipv4 --bridge "$net" --workdir "$work/private/simwan6"
+ trap 'sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py stop --workdir "$work/private/simwan6" || :' EXIT
  sudo env P1B_S25_SCOPED=1 BW_S25_SETUP_LAYER=outer GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted BW_S25_INSTALL_SHA="$install_sha" \
    sh scripts/pr191_s25_scoped_setup.sh install /usr/local/bin/boxweave-s25-candidate "$binary_sha" "$project" "$work/private"
  printf 'scoped_helper_sha256=%s\ninstaller_sha256=%s\n' "$setup_helper_sha" "$install_sha" >> "$proof/identity.txt"
@@ -442,12 +445,21 @@ gateway="$(sudo incus network get "$net" ipv4.address | cut -d/ -f1)"
 test -n "$gateway"
 port=18465
 proxy_port=18466
-python3 -m http.server "$port" --bind "$gateway" --directory "$work/staging" > "$work/private/stage-http.log" 2>&1 &
+if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
+ gateway=172.31.254.250
+ sudo ip netns exec s25simwan6 runuser -u "$(id -un)" -- python3 -m http.server "$port" --bind "$gateway" --directory "$work/staging" > "$work/private/stage-http.log" 2>&1 &
+else
+ python3 -m http.server "$port" --bind "$gateway" --directory "$work/staging" > "$work/private/stage-http.log" 2>&1 &
+fi
 stage_pid=$!
 # LAB-only bridge relay allows only explicitly listed public HTTPS hosts.
-python3 scripts/s25_package_proxy.py "$gateway" "$proxy_port" > "$work/private/proxy.log" 2>&1 &
+if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
+ sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_package_proxy.py "$gateway" "$proxy_port" > "$work/private/proxy.log" 2>&1 &
+else
+ python3 scripts/s25_package_proxy.py "$gateway" "$proxy_port" > "$work/private/proxy.log" 2>&1 &
+fi
 proxy_pid=$!
-trap 'if [ -f "$work/private/outer-checkpoint.json" ]; then cp "$work/private/outer-checkpoint.json" "$proof/outer-checkpoint.json" || :; fi; if [ -e "$work/private/simwan6/simwan6.json" ]; then sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py stop --workdir "$work/private/simwan6" || :; fi; kill "$stage_pid" "$proxy_pid" 2>/dev/null || :; wait "$stage_pid" "$proxy_pid" 2>/dev/null || :' EXIT
+trap 'if [ -f "$work/private/outer-checkpoint.json" ]; then cp "$work/private/outer-checkpoint.json" "$proof/outer-checkpoint.json" || :; fi; if [ -e "$work/private/simwan6/simwan6.json" ]; then sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py stop --workdir "$work/private/simwan6" || :; fi; kill "$stage_pid" "$proxy_pid" 2>/dev/null || sudo kill "$stage_pid" "$proxy_pid" 2>/dev/null || :; wait "$stage_pid" "$proxy_pid" 2>/dev/null || :' EXIT
 i=0
 while [ "$i" -lt 30 ]; do
  if curl -fsSI --connect-timeout 1 --max-time 2 "http://$gateway:$port/boxweave" >/dev/null 2>&1;then break;fi
@@ -466,7 +478,9 @@ if curl -fsS -I --proxy "http://$gateway:$proxy_port" --noproxy ''   --max-time 
 fi
 echo S25_LAB_SCOPED_PACKAGE_PROXY_HTTPS_AND_DENIAL=PASS
 
-sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py start --bridge "$net" --workdir "$work/private/simwan6"
+if [ "${P1B_S25_SCOPED:-0}" != 1 ]; then
+ sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py start --bridge "$net" --workdir "$work/private/simwan6"
+fi
 sudo cp "$work/private/simwan6/simwan6.crt" "$work/staging/s25_simwan6.crt"
 sudo chown "$(id -u):$(id -g)" "$work/staging/s25_simwan6.crt"
 chmod 0644 "$work/staging/s25_simwan6.crt"

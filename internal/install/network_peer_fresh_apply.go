@@ -165,5 +165,8 @@ func nativePeerFreshGuardCurrentAt(ctx context.Context, dir, project, bridge str
 	if err != nil {
 		return r, err
 	}
+	if _, err = nativeLANReady(ctx, project, bridge); err != nil {
+		return r, err
+	}
 	return r, NativePeerGuardKernelReadback(ctx, current)
 }

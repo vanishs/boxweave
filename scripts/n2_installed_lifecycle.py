@@ -135,7 +135,7 @@ def main():
                  (b"Configure a new OAuth approval password?", "N")])
     elif action == "tty-install-scoped":
         path, digest = args
-        tty_run(["sudo", "sh", "install.sh", "--interactive", "--scoped-peer-fresh",
+        tty_run(["sudo", "sh", "install.sh", "--interactive", "--scoped-peer-fresh", "--lan-uplink", "@default",
                  "--project", project, "--local-binary", path, "--sha256", digest],
                 [(b"to approve this exact plan:", "INSTALL SCOPED "+project),
                  (b"Configure a new OAuth approval password?", "N")])

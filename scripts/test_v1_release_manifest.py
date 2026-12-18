@@ -312,6 +312,7 @@ class ReleaseTests(unittest.TestCase):
             calls.append(action)
             if action == "install-stage":
                 self.assertIn(approval, argv)
+                self.assertEqual(argv[argv.index("-lan-uplink") + 1], "ens3")
                 if not native_ready:
                     raise subprocess.CalledProcessError(1, argv)
             if oauth_error and action == "oauth-set-origin":
@@ -346,7 +347,7 @@ class ReleaseTests(unittest.TestCase):
         with mock.patch.object(ns["os"], "geteuid", return_value=0), \
                 mock.patch.object(ns["os"].path, "lexists", return_value=False), \
                 mock.patch.object(ns["pwd"], "getpwnam", return_value=types.SimpleNamespace(pw_uid=1001)), \
-                mock.patch.object(ns["sys"], "argv", ["install.sh", "--version", "v1.0.0-rc.8"] + mode), \
+                mock.patch.object(ns["sys"], "argv", ["install.sh", "--version", "v1.0.0-rc.8", "--lan-uplink", "ens3"] + mode), \
                 mock.patch.object(ns["subprocess"], "check_output", side_effect=output), \
                 mock.patch.object(ns["subprocess"], "run", side_effect=run), \
                 mock.patch("builtins.open", side_effect=[io.StringIO(answer + "\n"), io.StringIO(),
@@ -447,7 +448,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('native plan changed after approval; review again', source)
         main = source.split("def main():", 1)[1]
         self.assertIn("legacy installation and upgrade unsupported", main)
-        self.assertIn("scoped_review(candidate, args.project) != scoped", main)
+        self.assertIn("scoped_review(candidate, args.project, lan_flags(args)) != scoped", main)
         self.assertNotIn('"native-prepare-apply"', main)
         self.assertLess(main.index('install_phase("STAGE"'), main.index('install_phase("ACTIVATE"'))
 

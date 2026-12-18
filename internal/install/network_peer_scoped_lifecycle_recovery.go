@@ -153,7 +153,7 @@ func nativeScopedCompletedCreateRead(ctx context.Context, c incus.InstanceServer
 	if has, err := hostshares.InstanceShape(inst); err != nil || has != rec.Shares {
 		return false, errors.New("SHARES_CREATE_RECOVERY_UNVERIFIED")
 	}
-	want, e := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: rec.Binding.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: rec.UUID, IPv4: rec.Binding.IPv4, IPv6: rec.Binding.IPv6})
+	want, e := nativeLANCurrentACL(ctx, NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: rec.Binding.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: rec.UUID, IPv4: rec.Binding.IPv4, IPv6: rec.Binding.IPv6})
 	if e != nil {
 		return false, e
 	}

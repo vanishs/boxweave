@@ -225,6 +225,19 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 	if err != nil || len(owned) != wantCount {
 		return errors.New("scoped native inventory differs from ledger")
 	}
+	lan, err := nativeLANReady(ctx, r.Project, r.Bridge)
+	if err != nil {
+		return err
+	}
+	if !lan.matchesBridge(nw) {
+		return errors.New("unreviewed lifecycle bridge")
+	}
+	if _, err = lan.ownedNames(owned); err != nil {
+		return err
+	}
+	if err = nativeLANPorts(ctx, r.Bridge, owned); err != nil {
+		return err
+	}
 	ownerNames := map[string]string{}
 	for _, b := range ledger.Boxes {
 		if b.UUID != absentUUID {
@@ -265,7 +278,7 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 		if err = native.ValidatePeerACLBox(inst, r.Project, r.Bridge, acl, native.PeerACLBox{Name: b.Name, UUID: b.UUID, MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6}, false); err != nil {
 			return err
 		}
-		want, err := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: acl}, nw, policy.Active, policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
+		want, err := nativeScopedBoundaryACL(lan, NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: acl}, nw, policy.Active, policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
 		if err != nil {
 			return err
 		}
@@ -345,7 +358,7 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 	if _, _, err = c.GetNetworkACL(b.ACL); !api.StatusErrorCheck(err, http.StatusNotFound) {
 		return zero, errors.New("scoped ACL collision or absence uncertain")
 	}
-	acl, err := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: uuid, IPv4: b.IPv4, IPv6: b.IPv6})
+	acl, err := nativeLANCurrentACL(ctx, NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, nil, nil, NativePeerACLSubject{UUID: uuid, IPv4: b.IPv4, IPv6: b.IPv6})
 	if err != nil {
 		return zero, err
 	}
@@ -443,6 +456,9 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 	}
 	w := inst.Writable()
 	w.Devices["eth0"]["security.acls"] = p.Binding.ACL
+	if _, err = nativeLANReady(ctx, r.Project, r.Bridge); err != nil {
+		return rec, err
+	}
 	op, err := own.UpdateInstance(rec.Name, w, tag)
 	if err != nil {
 		return rec, err
@@ -480,6 +496,9 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 	w.Config["boot.autostart"] = strconv.FormatBool(rec.BootAutostart)
 	if rec.Internet {
 		w.Devices["eth0"]["security.acls.default.egress.action"] = "allow"
+	}
+	if _, err = nativeLANReady(ctx, r.Project, r.Bridge); err != nil {
+		return rec, err
 	}
 	op, err = own.UpdateInstance(rec.Name, w, tag)
 	if err != nil {

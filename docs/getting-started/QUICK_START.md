@@ -26,6 +26,11 @@ Proceed only if the checksum check reports install.sh OK. Release checksums chec
 
 ## 2. Preview and install
 
+For a fresh build with the LAN boundary, include `--lan-uplink` in both
+commands and review any shared-exit protected ranges using the
+[fresh installation guide](MANUAL_INSTALL.md#3-reviewed-fresh-installation).
+Keep using the matching installer for published releases.
+
 With the verified installer and RELEASE set:
 
 ```sh

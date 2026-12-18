@@ -93,7 +93,10 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 	}
 	// All accepted prefixes have the immutable candidate binding and original
 	// guard intent; no later, corrupt, or unknown root artifacts are adopted.
-	expected := map[string]bool{freshStageIntentName: true}
+	if _, err := nativeLANLoad(project, r.Bridge); err != nil {
+		return refuse("STAGE_LAN_REVIEW_UNVERIFIED")
+	}
+	expected := map[string]bool{freshStageIntentName: true, lanRecordName: true}
 	hasIntent := !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, "intent.json"))
 	if hasIntent {
 		expected["intent.json"] = true

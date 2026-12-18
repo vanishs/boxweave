@@ -141,6 +141,8 @@ func run() error {
 	allowSchemaDowngrade := f.Bool("allow-schema-downgrade", false, "explicitly review a supported downgrade using the installed source coordinator")
 	protectionReview := f.String("protection-review-sha256", "", "exact reviewed controller protection restoration")
 	scopedFresh := f.Bool("scoped-peer-fresh", true, "assert fresh-only scoped Peer v2")
+	lanUplink := f.String("lan-uplink", "", "reviewed LAN exit interface")
+	lanProtected := f.String("lan-protected", "", "additional protected prefixes")
 	scopedReview := f.String("scoped-fresh-review-sha256", "", "exact local scoped fresh review digest")
 	approve := f.Bool("approve-stage", false, "explicitly authorize staging service files; no automatic start")
 	approveLocal := f.Bool("approve-local", false, "explicit host-local root authorization for the selected reviewed action")
@@ -310,7 +312,7 @@ func run() error {
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	if command == "native-scoped-fresh-plan" || command == "native-scoped-guard-boot" || command == "native-scoped-lifecycle-serve" {
-		if os.Geteuid() != 0 || len(os.Args) != 2 {
+		if os.Geteuid() != 0 || (command != "native-scoped-fresh-plan" && len(os.Args) != 2) || f.NArg() != 0 {
 			return errors.New("fixed scoped local root command")
 		}
 		if command == "native-scoped-lifecycle-serve" {
@@ -345,7 +347,7 @@ func run() error {
 		if command == "native-scoped-guard-boot" {
 			return install.NativeScopedGuardBoot(ctx)
 		}
-		r, err := install.NativeScopedFreshReview(ctx)
+		r, err := install.NativeLANFreshReview(ctx, *lanUplink, *lanProtected)
 		if err != nil {
 			return err
 		}
@@ -563,7 +565,7 @@ func run() error {
 		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V2StateDir,
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 			SourceBinary: *sourceBinary, Project: *project, Socket: *socket, Version: version,
-			ExpectedDigest: *digest, ScopedFreshReviewSHA: *scopedReview}
+			ExpectedDigest: *digest, ScopedFreshReviewSHA: *scopedReview, LANUplink: *lanUplink, LANProtected: *lanProtected}
 		var m install.Manifest
 		var err error
 		switch command {

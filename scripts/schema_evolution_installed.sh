@@ -95,11 +95,11 @@ cmp "$work/managed-project-before.yaml" "$work/managed-project-after.yaml"
 if test "$probe_rc" = 0; then
   echo "P7_NATIVE_PROJECT_PAIR_PROBE=PASS $SCHEMA_SOURCE $SCHEMA_HEAD"
 fi
-sudo sh "$work/source-install.sh" --plan --scoped-peer-fresh --project "$project" --local-binary "$work/source" --sha256 "$old_sha" > "$work/install-plan.txt"
+sudo sh "$work/source-install.sh" --plan --scoped-peer-fresh --lan-uplink @default --project "$project" --local-binary "$work/source" --sha256 "$old_sha" > "$work/install-plan.txt"
 host="$(sed -n 's/^host_machine_id_sha256=//p' "$work/install-plan.txt")"
 review="$(sed -n 's/^scoped_fresh_review_sha256=//p' "$work/install-plan.txt")"
 python3 -c 'import re,sys;assert all(re.fullmatch("[a-f0-9]{64}",x) for x in sys.argv[1:])' "$host" "$review"
-sudo sh "$work/source-install.sh" --apply --scoped-peer-fresh --project "$project" --local-binary "$work/source" --sha256 "$old_sha" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$review"
+sudo sh "$work/source-install.sh" --apply --scoped-peer-fresh --lan-uplink @default --project "$project" --local-binary "$work/source" --sha256 "$old_sha" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$review"
 test "$(sudo sha256sum /usr/local/bin/boxweave | cut -d' ' -f1)" = "$old_sha"
 sudo systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service
 sudo incus image copy images:ubuntu/24.04 local: --target-project "$project" --alias boxweave-ubuntu-24.04

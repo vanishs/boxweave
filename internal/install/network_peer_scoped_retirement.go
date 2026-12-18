@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -54,6 +55,7 @@ type ScopedRetirementReview struct {
 }
 
 type scopedRetirementNative struct {
+	LAN                                     nativeLANRecord
 	Review                                  ScopedRetirementReview
 	Preimage                                scopedRetirementPreimage
 	Guard                                   NativePeerGuardPlan
@@ -383,12 +385,28 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if err != nil {
 		return zero, err
 	}
+	lan, err := nativeLANLoad(r.Project, r.Bridge)
+	if err != nil {
+		return zero, err
+	}
 	if present {
+		if _, err = nativeLANReady(ctx, r.Project, r.Bridge); err != nil {
+			return zero, err
+		}
 		if err = NativePeerGuardKernelReadback(ctx, guard); err != nil {
 			return zero, err
 		}
 	} else if !absent || !profileBefore || !projectBefore || !resume {
 		return zero, errors.New("scoped guard missing before retirement")
+	}
+	if !present {
+		plan, e := lan.Boundary.bootFence()
+		if e != nil {
+			return zero, e
+		}
+		if h, e := nativeLANHandle(ctx, plan.Table); e != nil || h != 0 {
+			return zero, errors.New("LAN retirement outcome unverified")
+		}
 	}
 	if !resume {
 		if profileBefore && !reflect.DeepEqual(p.BeforeProfile, p.AfterProfile) ||
@@ -401,7 +419,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	}
 	// This digest binds original preimage, retained identities/receipts,
 	// immutable boot history and terminal guard, not mutable service PIDs.
-	digest := nativePrepareStateDigest("scoped-retirement-v1", r, p, ledger, receipts, last, guard.DigestSHA256)
+	digest := nativePrepareStateDigest("scoped-retirement-v1", r, p, ledger, receipts, last, guard.DigestSHA256, lan.Digest)
 	if offlineDigest != "" {
 		digest = offlineDigest
 	} else {
@@ -421,8 +439,8 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 		phase = "GUARD_ABSENT"
 	}
 	return scopedRetirementNative{
-		Review:   ScopedRetirementReview{Project: project, ReviewSHA256: digest, Phase: phase, GuardPresent: present, Retired: len(ledger.Retired), Table: guard.Table},
-		Preimage: p, Guard: guard, ProjectTag: pt, ProfileTag: ft,
+		Review: ScopedRetirementReview{Project: project, ReviewSHA256: digest, Phase: phase, GuardPresent: present, Retired: len(ledger.Retired), Table: guard.Table},
+		LAN:    lan, Preimage: p, Guard: guard, ProjectTag: pt, ProfileTag: ft,
 		ProjectBefore: projectBefore, ProfileBefore: profileBefore, ACLAbsent: absent,
 	}, nil
 }
@@ -505,19 +523,30 @@ func nativeScopedRetirementApplyMode(ctx context.Context, project, digest string
 				return zero, err
 			}
 			if !p.Review.GuardPresent {
-				return p.Review, nil
+				return p.Review, p.LAN.clearMarkers(ctx)
 			}
 			if !nativePeerGuardTablePattern.MatchString(p.Guard.Table) {
 				return zero, errors.New("invalid exact guard table")
 			}
-			if err = nativePeerGuardFixedNftBatch(ctx, "delete table bridge "+p.Guard.Table+"\n"); err != nil {
+			b, err := p.LAN.live(true)
+			if err != nil {
+				return zero, err
+			}
+			if err = nativeLANPorts(ctx, b.Owner.Name, nil); err != nil {
+				return zero, err
+			}
+			h, err := b.verifyActive(ctx, p.LAN)
+			if err != nil {
+				return zero, err
+			}
+			if err = nativePeerGuardFixedNftBatch(ctx, "delete table bridge "+p.Guard.Table+"\ndelete table inet handle "+strconv.FormatUint(h, 10)+"\n"); err != nil {
 				return zero, err
 			}
 			after, err := read()
 			if err != nil || after.Review.GuardPresent {
 				return zero, errors.New("scoped guard retirement outcome unverified")
 			}
-			return after.Review, nil
+			return after.Review, p.LAN.clearMarkers(ctx)
 		}
 		if p.ACLAbsent {
 			return p.Review, nil

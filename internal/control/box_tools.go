@@ -625,6 +625,11 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 				if e := s.verifyLifecyclePin(ctx, r.ID, box); e != nil {
 					return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
 				}
+				if in.Internet != nil && *in.Internet {
+					if e := install.NativeLANPreflight(ctx, r.ID); e != nil {
+						return "", state.PreDispatchError{Class: "LAN_EGRESS_PREFLIGHT_UNVERIFIED"}
+					}
+				}
 				id, e := s.Native.UpdateBox(ctx, box.Name, box.UUID, changes)
 				nativeID = id
 				return id, preflightNative(e)
@@ -807,6 +812,11 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		}
 		if power != "restart" && boxStatus.NativeState == want {
 			return "", state.ErrNoNativeChange
+		}
+		if power != "stop" {
+			if e = install.NativeLANPreflight(ctx, r.ID); e != nil {
+				return "", state.PreDispatchError{Class: "LAN_POWER_PREFLIGHT_UNVERIFIED"}
+			}
 		}
 		id, e := s.Native.SetPowerWithTimeout(ctx, box.Name, box.UUID, power, seconds)
 		nativeID = id
