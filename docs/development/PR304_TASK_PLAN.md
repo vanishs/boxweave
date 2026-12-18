@@ -477,25 +477,25 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 - [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **REOPENED** after Ka bus review (withdraw full PASS). Prior
-  witness/reuse evidence retained with binary notes; continuous probe
-  tightened (no empty-sample PASS; R2P3-10 OPEN until comparable A/
-  SCOPED on this candidate). Incident `c250e24a…` UNKNOWN preserved.
+  Status: **MOSTLY PASS** on lab `d7db67d1…` / #330 `d80701e1`
+  digest `455036bee5…` (`KA_R2P3_CONTINUOUS_PROBE_SCRIPT_PASS
+  scenario=all`). R2P3-10 still OPEN (needs comparable A vs SCOPED on
+  this candidate). Incident `c250e24a…` UNKNOWN preserved.
 
   | ID | Case | Status |
   | --- | --- | --- |
-  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** retained |
-  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **OPEN** re-run |
-  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **OPEN** re-run |
-  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **OPEN** re-run |
-  | R2P3-04 | Real foreign guest `198.19.77.195` denied (not only GW) | **OPEN** re-run |
-  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **OPEN** re-run |
-  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **OPEN** re-run |
+  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** `d80701e1` |
+  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **PASS** (9 samples) |
+  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **PASS** (7 samples) |
+  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **PASS** (7 samples) |
+  | R2P3-04 | Real foreign guest denied (not only GW) | **PASS** (`198.19.77.131`) |
+  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **PASS** |
+  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **PASS** |
   | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** retained (note binary) |
   | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** retained (note binary) |
-  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **OPEN** re-run |
+  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **PASS** |
   | R2P3-10 | Matched A vs SCOPED (comparable on this candidate) | **OPEN** |
-  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **OPEN** re-run |
+  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **PASS** |
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
