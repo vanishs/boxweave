@@ -440,9 +440,15 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
     `nativePeerGuardKernelPortsExactAt`; Ready now also calls
     `nativeLANOwnedBoundaryKernelPortsExactAt` (owned HostPorts vs
     `/sys/class/net/<bridge>/brif`) so Project NIC enum alone is not
-    sufficient. Dedicated foreign-port / same-name / veth lab rows OPEN.
+    sufficient. Live foreign attach/detach PASS; Ready-refuse live row
+    BLOCKED by Create UNKNOWN after first foreign create (op
+    `918bfad4…`, `VERIFY_CREATE_ROOT_CALL_UNVERIFIED`) — control creates
+    refuse with UNKNOWN_BLOCKER until recovered. Same-name bridge replace
+    OPEN.
   Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`,
-  `internal/pr304-r3-peer-planning-b-reverify.md` (Peer-planning only).
+  `internal/pr304-r3-peer-planning-b-reverify.md`,
+  `internal/pr304-r3-lifecycle-matrix-b-pass.md`,
+  `internal/pr304-r3-bridge-port-lab-partial.md`.
 
 ### R3-2 — independent policy reduction
 
