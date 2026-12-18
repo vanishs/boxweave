@@ -504,7 +504,9 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   Status: **IN_PROGRESS** on `cursor/pr304-r2-p4-660a` (stacked on #329).
   Product CLI landed: `native-lan-topology-{status,activate-plan,activate,
   migrate-plan,migrate-apply}` (no `BOXWEAVE_PR304_*` flags). Docs in
-  MANUAL_INSTALL + NETWORK. Lab rows R2P4-01..07 still open.
+  MANUAL_INSTALL + NETWORK. Lab: nested `d76a949c…` (pr304-r2p4-fresh-activate)
+  candidate `1.7.1-dev.pr304-r2p4` @ `965e3c5f…` SHA256
+  `bdc38f068a6404053e3004f6ee8270923331d7f5e00b6d65b78d38bf38cdcf43`.
 
   | ID | Case | Status |
   | --- | --- | --- |
@@ -514,9 +516,9 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P4-ACT | Activate binds live inventory; owned Boxes → migrate | **PASS** unit |
   | R2P4-PEER | Migrate loads Peer snapshot; BridgeGroup stored | **PASS** unit |
   | R2P4-RET | Downgrade retires satellite files (audit set) | **PASS** unit |
-  | R2P4-ST | `native-lan-topology-status` on activated lab | **PASS** lab `4e6efc97…` |
-  | R2P4-02a | Activate-plan refuses when installed policy already present | **PASS** lab `4e6efc97…` |
-  | R2P4-01 | Documented fresh install → topology via user commands | NOT_RUN lab |
+  | R2P4-ST | `native-lan-topology-status` on activated lab | **PASS** lab `d76a949c…` (`topology-lan-v1`, ready_ok) |
+  | R2P4-02a | Activate-plan refuses when installed policy already present | **PASS** lab `d76a949c…` (`R2P4_02A_REFUSE_PRESENT_POLICY_PASS`; prior `4e6efc97…`) |
+  | R2P4-01 | Documented fresh install → topology via user commands | **PASS** lab `d76a949c…` (`R2P4_01_DOCUMENTED_ACTIVATE_PASS`; groups 31415/31416; plan `8acca5ad…`; no `BOXWEAVE_PR304_*`) |
   | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | NOT_RUN lab (unit covers; needs unsealed host) |
   | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | NOT_RUN |
   | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | NOT_RUN |
