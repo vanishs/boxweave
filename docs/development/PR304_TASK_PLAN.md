@@ -445,11 +445,15 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
     `nativePeerGuardKernelPortsExactAt`; Ready now also calls
     `nativeLANOwnedBoundaryKernelPortsExactAt` (owned HostPorts vs
     `/sys/class/net/<bridge>/brif`) so Project NIC enum alone is not
-    sufficient. Live foreign attach/detach PASS; Ready-refuse live row
-    BLOCKED by Create UNKNOWN after first foreign create (op
-    `918bfad4…`, `VERIFY_CREATE_ROOT_CALL_UNVERIFIED`) — control creates
-    refuse with UNKNOWN_BLOCKER until recovered. Same-name bridge replace
-    OPEN.
+    sufficient.     Live foreign attach/detach + owned baseline PASS under Ka
+    `7830983904` harness (volatile host_name). Ready-refuse row correctly
+    **FAIL**s on repeatable Create UNKNOWN `1e21f6a1…`
+    (`VERIFY_CREATE_ROOT_CALL_UNVERIFIED` after native quarantine write,
+    Root CREATE call) — recorded as **product_fault**, discard withheld.
+    Start under foreign SUCCEEDED; kernel `bw_lan_*` is independent
+    witness (detector fixed). Same-name bridge replace OPEN. Evidence:
+    `internal/pr304-r3-bridge-port-lab-remeasure.md`,
+    `internal/pr304-r3-bridge-port-product-fault.md`.
   Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`,
   `internal/pr304-r3-peer-planning-b-reverify.md`,
   `internal/pr304-r3-lifecycle-matrix-remeasure.md` (PASS; supersedes voided

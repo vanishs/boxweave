@@ -9,6 +9,7 @@ from pr304_r3_bridge_port_lab_lib import (
     assert_brif_matches_owned,
     classify_ready_refuse_create,
     classify_start_with_foreign,
+    kernel_guard_tables_present,
     owned_active_host_ports_from_instances,
 )
 
@@ -146,6 +147,11 @@ class StartWithForeignTests(unittest.TestCase):
         got2 = classify_start_with_foreign(state="SUCCEEDED", kernel_guard_present=True)
         self.assertTrue(got2["pass"])
         self.assertEqual(got2["verdict"], "PASS_KERNEL_INDEPENDENT")
+
+    def test_kernel_guard_detects_bw_lan_table(self):
+        text = "table bridge bw_pg_06fe\ntable inet bw_lan_06fe7546881abc2d\n"
+        self.assertTrue(kernel_guard_tables_present(text))
+        self.assertFalse(kernel_guard_tables_present("table inet incus\n"))
 
 
 if __name__ == "__main__":

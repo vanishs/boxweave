@@ -71,6 +71,7 @@ from pr304_r3_bridge_port_lab_lib import (
     assert_brif_matches_owned,
     classify_ready_refuse_create,
     classify_start_with_foreign,
+    kernel_guard_tables_present,
     owned_active_host_ports_from_instances,
 )
 
@@ -138,12 +139,12 @@ def stop_delete(m: LoopbackMCP, box_id: str) -> None:
 
 
 def kernel_guard_present() -> bool:
-    """Independent kernel protection witness (route-guard table), not Ready rows."""
+    """Independent kernel protection witness (LAN nft table), not Ready rows."""
     try:
         out = subprocess.check_output(["nft", "list", "tables"], text=True)
     except (subprocess.CalledProcessError, FileNotFoundError):
         return False
-    return "boxweave-native-lan-route-guard" in out or "bw-lan" in out.lower()
+    return kernel_guard_tables_present(out)
 
 
 rows = {

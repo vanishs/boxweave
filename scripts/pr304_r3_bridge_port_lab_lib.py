@@ -257,6 +257,16 @@ def assert_brif_diff_exactly_foreign(
     return extra
 
 
+def kernel_guard_tables_present(nft_list_tables_text: str) -> bool:
+    """True when live nft tables include the owned LAN guard family."""
+    low = (nft_list_tables_text or "").lower()
+    return (
+        "bw_lan_" in low
+        or "bw-lan" in low
+        or "boxweave-native-lan-route-guard" in low
+    )
+
+
 def classify_start_with_foreign(
     *,
     state: str | None,
