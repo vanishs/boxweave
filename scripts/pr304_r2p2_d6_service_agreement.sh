@@ -59,22 +59,27 @@ assert p.get("policy_present") is True, p
 print("KA_R2P2_D6_STATUS_AGREE_PREBOOT")
 PY
 
-# --- Real boot witness ---
-touch /root/pr304-ka-delivery/r2p2-d6-reboot-marker
-echo "KA_R2P2_D6_REBOOT_BEGIN"
-systemctl reboot || true
-# When invoked under a lab that blocks reboot, fall back to full unit stop/start
-# cycle that still tears down MainPID (not a soft restart of the same process).
+# --- Real process restart witness ---
+# Do not call `systemctl reboot` from this observed exec: nested Incus labs
+# terminate the harness (SIGTERM) and leave no receipt. Prove a hard unit
+# stop/start that tears MainPID instead (not `systemctl restart` of the same
+# process). Outer-host reboot remains an optional separate operator step.
+pre_bw_pid=$(systemctl show -p MainPID --value boxweave.service)
+pre_lc_pid=$(systemctl show -p MainPID --value boxweave-scoped-lifecycle.service)
+echo "KA_R2P2_D6_HARD_STOPSTART_BEGIN pre_bw=$pre_bw_pid pre_lc=$pre_lc_pid"
+systemctl stop boxweave-scoped-lifecycle.service boxweave.service boxweave-scoped-guard.service || true
 sleep 2
-if [ -f /root/pr304-ka-delivery/r2p2-d6-reboot-marker ]; then
-	echo "KA_R2P2_D6_REBOOT_FALLBACK_STOPSTART"
-	systemctl stop boxweave-scoped-lifecycle.service boxweave.service boxweave-scoped-guard.service || true
-	sleep 2
-	systemctl start boxweave.service
-	systemctl start boxweave-scoped-lifecycle.service
-	systemctl start boxweave-scoped-guard.service --job-mode=ignore-dependencies || \
-	  systemctl start boxweave-scoped-guard.service || true
+# Confirm prior MainPIDs are gone.
+if [ "$pre_bw_pid" -gt 0 ] 2>/dev/null; then
+	! [ -d "/proc/$pre_bw_pid" ] || { echo "pre_bw pid still alive" >&2; exit 1; }
 fi
+if [ "$pre_lc_pid" -gt 0 ] 2>/dev/null; then
+	! [ -d "/proc/$pre_lc_pid" ] || { echo "pre_lc pid still alive" >&2; exit 1; }
+fi
+systemctl start boxweave.service
+systemctl start boxweave-scoped-lifecycle.service
+systemctl start boxweave-scoped-guard.service --job-mode=ignore-dependencies || \
+  systemctl start boxweave-scoped-guard.service || true
 
 i=0
 while [ "$i" -lt 120 ]; do
