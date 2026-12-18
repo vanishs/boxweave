@@ -621,12 +621,22 @@ func nativeLANTopologyMigrateApply(ctx context.Context, plan nativeLANTopologyMi
 	policy := nativeLANInstalledPolicy{
 		Schema: 1, Identity: nativeEgressPolicyTopologyLANV1,
 		Project: plan.Project, Bridge: plan.Bridge, HostSHA256: hostID,
-		InventoryDigest: plan.InventoryDigest, ReviewDigest: plan.ReviewDigest,
-		FenceSHA256: fence.DigestSHA256, GuardSHA256: guard.DigestSHA256,
+		InventoryDigest: plan.InventoryDigest, InventorySealed: true,
+		ReviewDigest: plan.ReviewDigest,
+		FenceSHA256:  fence.DigestSHA256, GuardSHA256: guard.DigestSHA256,
 		Table: guard.Table, Uplinks: uplinks,
 	}
 	if err := nativeLANInstalledPolicyStoreAt(nativeLANRouteGuardRootJournalDir, 0, policy); err != nil {
 		return zero, fmt.Errorf("LAN topology migrate ACLs rewritten but policy store refused: %w", err)
+	}
+	if err := nativeLANInstalledPlansStoreAt(nativeLANRouteGuardRootJournalDir, 0, policy, fence, guard); err != nil {
+		return zero, fmt.Errorf("LAN topology migrate ACLs rewritten but plan store refused: %w", err)
+	}
+	if err := nativeLANInstalledWorkloadStoreAt(nativeLANRouteGuardRootJournalDir, 0, work); err != nil {
+		return zero, fmt.Errorf("LAN topology migrate ACLs rewritten but workload store refused: %w", err)
+	}
+	if err := nativeLANInstalledInventoryStoreAt(nativeLANRouteGuardRootJournalDir, 0, inv, plan.InventoryDigest); err != nil {
+		return zero, fmt.Errorf("LAN topology migrate ACLs rewritten but inventory seal refused: %w", err)
 	}
 	if err := nativeLANRouteGuardKernelReadback(ctx, guard); err != nil {
 		return zero, fmt.Errorf("LAN topology migrate poststate guard unverified: %w", err)

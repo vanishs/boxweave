@@ -510,6 +510,7 @@ func nativeLANTopologyActivate(ctx context.Context, target NativePrepareTarget, 
 		BridgeGroup:     top.Owner.Group,
 		HostSHA256:      hostID,
 		InventoryDigest: inventoryDigest,
+		InventorySealed: true,
 		ReviewDigest:    reviewDigest,
 		FenceSHA256:     fence.DigestSHA256,
 		GuardSHA256:     guard.DigestSHA256,
@@ -524,6 +525,9 @@ func nativeLANTopologyActivate(ctx context.Context, target NativePrepareTarget, 
 	}
 	if err := nativeLANInstalledWorkloadStoreAt(nativeLANRouteGuardRootJournalDir, 0, work); err != nil {
 		return zero, fmt.Errorf("LAN topology guard installed but workload store refused: %w", err)
+	}
+	if err := nativeLANInstalledInventoryStoreAt(nativeLANRouteGuardRootJournalDir, 0, inv, inventoryDigest); err != nil {
+		return zero, fmt.Errorf("LAN topology guard installed but inventory seal refused: %w", err)
 	}
 	return policy, nil
 }

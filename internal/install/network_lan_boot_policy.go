@@ -13,12 +13,19 @@ import (
 	"reflect"
 	"syscall"
 
+	"github.com/vanishs/boxweave/internal/lanpolicy"
 	"golang.org/x/sys/unix"
 )
 
 // nativeLANInstalledPolicy is the durable boot/install identity for the
 // topology LAN route guard. Absent means legacy blocked-range installs.
 // Present records do not by themselves authorize ACL relaxation.
+//
+// InventorySealed is durable activate/migrate transaction evidence that a
+// matching installed-inventory-v1.json seal was required. Historically
+// unsealed policies omit the field (false); Ready may use the full path.
+// When true, a missing or unreadable seal is damaged activated state and
+// must refuse — never fall back to full Host inventory equality.
 type nativeLANInstalledPolicy struct {
 	Schema          int                        `json:"schema"`
 	Identity        nativeEgressPolicyIdentity `json:"identity"`
@@ -27,6 +34,7 @@ type nativeLANInstalledPolicy struct {
 	BridgeGroup     string                     `json:"bridge_group,omitempty"`
 	HostSHA256      string                     `json:"host_sha256"`
 	InventoryDigest string                     `json:"inventory_digest"`
+	InventorySealed bool                       `json:"inventory_sealed,omitempty"`
 	ReviewDigest    string                     `json:"review_digest"`
 	FenceSHA256     string                     `json:"fence_sha256"`
 	GuardSHA256     string                     `json:"guard_sha256"`
@@ -38,6 +46,7 @@ const nativeLANInstalledPolicyName = "installed-policy-v1.json"
 const nativeLANInstalledFencePlanName = "installed-fence-plan-v1.json"
 const nativeLANInstalledGuardPlanName = "installed-guard-plan-v1.json"
 const nativeLANInstalledWorkloadName = "installed-workload-v1.json"
+const nativeLANInstalledInventoryName = "installed-inventory-v1.json"
 
 func nativeLANInstalledPolicyPathAt(dir string) string {
 	return filepath.Join(dir, nativeLANInstalledPolicyName)
@@ -53,6 +62,10 @@ func nativeLANInstalledGuardPlanPathAt(dir string) string {
 
 func nativeLANInstalledWorkloadPathAt(dir string) string {
 	return filepath.Join(dir, nativeLANInstalledWorkloadName)
+}
+
+func nativeLANInstalledInventoryPathAt(dir string) string {
+	return filepath.Join(dir, nativeLANInstalledInventoryName)
 }
 
 func nativeLANInstalledPolicyValid(p nativeLANInstalledPolicy) error {
@@ -391,6 +404,87 @@ func nativeLANInstalledWorkloadLoadAt(dir string, uid uint32) (nativeLANWorkload
 		return zero, errors.New("LAN installed workload contains trailing data")
 	}
 	return work, nil
+}
+
+// nativeLANInstalledInventoryStoreAt persists the reviewed topology inventory
+// sealed at explicit activate/migrate. Routine Ready must not recapture this.
+func nativeLANInstalledInventoryStoreAt(dir string, uid uint32, inv lanpolicy.Inventory, wantDigest string) error {
+	if !nativePeerGuardSHA256Valid(wantDigest) {
+		return errors.New("untrusted LAN installed inventory digest")
+	}
+	if nativeLANInventoryDigest(inv) != wantDigest {
+		return errors.New("LAN installed inventory digest mismatch")
+	}
+	if err := nativeLANRouteGuardJournalPrepareAt(dir, uid); err != nil {
+		return err
+	}
+	data, err := json.Marshal(inv)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	path := nativeLANInstalledInventoryPathAt(dir)
+	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+	if err != nil {
+		return fmt.Errorf("LAN installed inventory already present or inaccessible: %w", err)
+	}
+	f := os.NewFile(uintptr(fd), path)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	got, err := nativeLANInstalledInventoryLoadAt(dir, uid, wantDigest)
+	if err != nil || !reflect.DeepEqual(got, inv) {
+		return errors.New("LAN installed inventory durable readback mismatch")
+	}
+	return nil
+}
+
+func nativeLANInstalledInventoryLoadAt(dir string, uid uint32, wantDigest string) (lanpolicy.Inventory, error) {
+	var zero lanpolicy.Inventory
+	if !nativePeerGuardSHA256Valid(wantDigest) {
+		return zero, errors.New("untrusted LAN installed inventory digest")
+	}
+	path := nativeLANInstalledInventoryPathAt(dir)
+	st, err := os.Lstat(path)
+	if err != nil {
+		return zero, err
+	}
+	stat, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 ||
+		st.Mode()&os.ModeSymlink != 0 || stat.Uid != uid || stat.Nlink != 1 {
+		return zero, errors.New("LAN installed inventory inode owner/mode/links unverified")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return zero, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return zero, errors.New("LAN installed inventory content untrusted or oversized")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var inv lanpolicy.Inventory
+	if err := decoder.Decode(&inv); err != nil {
+		return zero, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return zero, errors.New("LAN installed inventory contains trailing data")
+	}
+	if nativeLANInventoryDigest(inv) != wantDigest {
+		return zero, errors.New("LAN installed inventory digest drifted from installed policy")
+	}
+	return inv, nil
 }
 
 // nativeLANReapplyInstalledGroups restores exclusive interface groups from the
