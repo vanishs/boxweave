@@ -418,29 +418,31 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
 
 - [ ] **R3-0.** Matched labs; trace Create/Start/Stop/Delete/Peer through
   both services; count global GetProjects / GetNetworksAllProjects /
-  GetInstancesAllProjects. Status: **OPEN** for Create/Start/Stop/Delete
-  matrix. Peer-planning baseline only: lab `d7db67d1…` A (`03170ccc`) /
-  B (`f2790536`) — not a full lifecycle claim.
+  GetInstancesAllProjects. Status: **IN_PROGRESS** — Create/Start Ready
+  windows on scoped-lifecycle show `global_*=0` (lab `d7db67d1…`); Stop
+  has no Ready path (recorded). Peer-planning baseline: A (`03170ccc`) /
+  B (`e7bd2bcc…` @ `4a13ffce+`).
 
 ### R3-1 — remove routine global reads (packet rules unchanged)
 
 - [ ] **R3-1.** Replace scoped Ready Own workload snapshot with exact
   owned Project/bridge observation + local kernel brif membership.
   Status: **PARTIAL** —
-  - **R3-1.peer-planning** PASS on B (lab op `d421af1f…`; harness now
-    binds grant/revoke `original_id`, expects 2 phases each; empty /
-    missing-key / grant-only cannot PASS). A format marks
-    `owned_boundary`/`global_*` **unmeasurable**, not measured 0.
-  - **R3-1.lifecycle-matrix** OPEN (Create/Start/Stop/Delete + Peer
-    across both services).
+  - **R3-1.peer-planning** PASS on B (re-verify op `c6b0399c…` with
+    hardened harness; prior `d421af1f…` retained). Harness binds
+    grant/revoke `original_id`, expects 2 phases each; reads
+    **scoped-lifecycle** JSONL (apply/execute). Empty / missing-key /
+    grant-only cannot PASS. A format marks `owned_boundary`/`global_*`
+    **unmeasurable**, not measured 0.
+  - **R3-1.lifecycle-matrix** IN_PROGRESS (`pr304_r3_lifecycle_observe.sh`).
   - **R3-1.packet-equiv** OPEN.
   - Kernel port path: Peer already uses
     `nativePeerGuardKernelPortsExactAt`; Ready now also calls
     `nativeLANOwnedBoundaryKernelPortsExactAt` (owned HostPorts vs
     `/sys/class/net/<bridge>/brif`) so Project NIC enum alone is not
     sufficient. Dedicated foreign-port / same-name / veth lab rows OPEN.
-  Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`
-  (Peer-planning only).
+  Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`,
+  `internal/pr304-r3-peer-planning-b-reverify.md` (Peer-planning only).
 
 ### R3-2 — independent policy reduction
 
