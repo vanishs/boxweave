@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/lanpolicy"
@@ -122,12 +123,11 @@ func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nat
 	}
 	p, err := nativeLANInstalledPolicyLoadAt(dir, uid)
 	if errors.Is(err, os.ErrNotExist) {
-		// Orphan seal without installed policy is damaged activated state, not
-		// a historical unactivated install — refuse (do not admit legacy).
-		if _, sealStatErr := os.Lstat(nativeLANInstalledInventoryPathAt(dir)); sealStatErr == nil {
-			return "", nil, nil, errors.New("LAN topology Ready refused: inventory seal present without installed policy")
-		} else if !errors.Is(sealStatErr, os.ErrNotExist) {
-			return "", nil, nil, fmt.Errorf("LAN topology Ready refused: seal inspect without policy: %w", sealStatErr)
+		// Residual activation evidence without installed policy is damaged
+		// state (interrupted activate/migrate or partial delete) — refuse
+		// legacy admission. Do not rely on a single seal file alone.
+		if residualErr := nativeLANResidualActivationEvidenceAt(dir); residualErr != nil {
+			return "", nil, nil, residualErr
 		}
 		id, e := nativeLANLifecycleAdmit(nil, false)
 		return id, nil, nil, e
@@ -136,15 +136,40 @@ func nativeLANLifecycleReadyAt(ctx context.Context, dir string, uid uint32) (nat
 		return "", nil, nil, err
 	}
 	// R2-P2: when activate/migrate sealed inventory is present, use scoped Ready
-	// (no full Host Foreign equality). Tampered/mismatched seals refuse;
-	// missing seals keep the historical full Ready path until R2-P4 forces seal
-	// on all supported installs (never lazy-recapture here).
+	// (no full Host Foreign equality). Tampered/mismatched seals refuse.
+	// InventorySealed marks a required seal from activate/migrate transaction
+	// evidence; missing required seals refuse. Historically unsealed policies
+	// omit the marker and keep the full Ready path (never lazy-recapture).
 	if _, sealErr := nativeLANInstalledInventoryLoadAt(dir, uid, p.InventoryDigest); sealErr == nil {
 		return nativeLANLifecycleReadyScopedAt(ctx, dir, uid, p)
 	} else if !errors.Is(sealErr, os.ErrNotExist) {
 		return "", nil, nil, sealErr
 	}
+	if p.InventorySealed {
+		return "", nil, nil, errors.New("LAN topology Ready refused: required inventory seal missing after activation")
+	}
 	return nativeLANLifecycleReadyFullAt(ctx, dir, uid)
+}
+
+// nativeLANResidualActivationEvidenceAt reports durable residue that proves an
+// interrupted or damaged activation when installed-policy-v1.json is absent.
+func nativeLANResidualActivationEvidenceAt(dir string) error {
+	for _, path := range []string{
+		nativeLANInstalledInventoryPathAt(dir),
+		nativeLANInstalledFencePlanPathAt(dir),
+		nativeLANInstalledGuardPlanPathAt(dir),
+		nativeLANInstalledWorkloadPathAt(dir),
+	} {
+		st, err := os.Lstat(path)
+		if err == nil {
+			return fmt.Errorf("LAN topology Ready refused: residual activation evidence %q without installed policy", filepath.Base(path))
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("LAN topology Ready refused: residual evidence inspect %q: %w", filepath.Base(path), err)
+		}
+		_ = st
+	}
+	return nil
 }
 
 // nativeLANLifecycleReadyFullAt is the historical full Host inventory Ready
