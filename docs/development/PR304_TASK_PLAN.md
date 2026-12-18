@@ -522,7 +522,7 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | **PASS** lab `663c3609…` (plan `ready=false` exclusive-group blockers; activate refuses; no policy write) |
   | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | **PASS** lab `cf19c2db…` (`P4_2_UPGRADE_CANDIDATE_PASS`; 4 Boxes RUNNING post-upgrade; Forward retained) |
   | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | **PASS** lab `cf19c2db…` (product `migrate-plan`/`migrate-apply`; `topology-lan-v1` ready_ok; Boxes restarted) |
-  | R2P4-05 | After reboot: internet on/off + Peer isolation hold | NOT_RUN |
+  | R2P4-05 | After reboot: internet on/off + Peer isolation hold | **PASS** lab `cf19c2db…` (stop/start; Ready `topology-lan-v1`; `P4_2_POST_MIGRATE_PACKETS_PASS`) |
   | R2P4-06 | Reviewed reverse (policy) + binary downgrade/re-upgrade | NOT_RUN |
   | R2P4-07 | Unsupported conversion refuses; state unchanged | NOT_RUN |
 
