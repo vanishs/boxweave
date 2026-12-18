@@ -20,10 +20,18 @@ systemctl is-active --quiet boxweave.service
 
 OUT=/root/pr304-r3
 mkdir -p "$OUT"
-OBS_LOG=$OUT/observe-ready-boxweave.jsonl
-OBS_LOG_SL=$OUT/observe-ready-scoped.jsonl
-# Peer-planning harness reads the MCP/controller (boxweave) log.
-OBS_LOG_PEER=$OBS_LOG
+# Writable by User=boxweave (MCP) and by root scoped-lifecycle.
+OBS_DIR=/var/lib/boxweave/maintenance/pr304-r3-observe
+mkdir -p "$OBS_DIR"
+chown boxweave:boxweave "$OBS_DIR" 2>/dev/null || true
+chmod 0775 "$OBS_DIR"
+OBS_LOG=$OBS_DIR/observe-ready-boxweave.jsonl
+OBS_LOG_SL=$OBS_DIR/observe-ready-scoped.jsonl
+# Symlink under /root/pr304-r3 for evidence collection.
+ln -sfn "$OBS_LOG" "$OUT/observe-ready-boxweave.jsonl"
+ln -sfn "$OBS_LOG_SL" "$OUT/observe-ready-scoped.jsonl"
+# Peer apply/execute planning runs in scoped-lifecycle (root), not MCP User=boxweave.
+OBS_LOG_PEER=$OBS_LOG_SL
 ENV_DROPIN=/etc/systemd/system/boxweave.service.d/pr304-r3-observe.conf
 ENV_DROPIN_SL=/etc/systemd/system/boxweave-scoped-lifecycle.service.d/pr304-r3-observe.conf
 mkdir -p "$(dirname "$ENV_DROPIN")" "$(dirname "$ENV_DROPIN_SL")"
@@ -39,8 +47,14 @@ Environment=BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1
 Environment=BOXWEAVE_PR304_LAN_OBSERVE_LOG=$OBS_LOG_SL
 Environment=BOXWEAVE_PR304_LAN_OBSERVE_SERVICE=scoped-lifecycle
 EOF
-# Keep OBS_LOG pointing at the Peer-planning service for the python harness.
+# Peer-planning harness reads the scoped-lifecycle log (apply+execute).
 OBS_LOG=$OBS_LOG_PEER
+: >"$OBS_LOG"
+: >"$OBS_LOG_SL"
+chmod 0664 "$OBS_LOG" "$OBS_LOG_SL"
+chown boxweave:boxweave "$OBS_LOG" 2>/dev/null || true
+# scoped-lifecycle is root; keep its log root-writable.
+chown root:root "$OBS_LOG_SL" 2>/dev/null || true
 systemctl daemon-reload
 systemctl restart boxweave.service boxweave-scoped-lifecycle.service
 systemctl is-active boxweave.service boxweave-scoped-lifecycle.service

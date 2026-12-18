@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """R3 Peer-planning Ready observation on an activated lab.
 
-Requires root, BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1 on boxweave.service,
-topology-lan-v1 Ready, and mcp_testkit on PYTHONPATH.
+Requires root, BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1 on scoped-lifecycle
+(Peer apply/execute planning runs there), topology-lan-v1 Ready, and
+mcp_testkit on PYTHONPATH. The observe log must be the scoped-lifecycle
+JSONL (see pr304_r3_ready_observe.sh).
 
 Usage: pr304_r3_ready_observe.py <token-file> <label>
   label: A|B
@@ -58,7 +60,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 OBS_LOG = pathlib.Path(
     os.environ.get(
         "BOXWEAVE_PR304_LAN_OBSERVE_LOG",
-        str(OUT / "observe-ready-boxweave.jsonl"),
+        # Default matches shell: Peer planning is emitted by scoped-lifecycle.
+        str(OUT / "observe-ready-scoped.jsonl"),
     )
 )
 PREFIX = f"pr304-r3-{label.lower()}-"
