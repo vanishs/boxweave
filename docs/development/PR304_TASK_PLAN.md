@@ -434,10 +434,18 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
   Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`.
   Packet-rule unchanged check still OPEN.
 
-### R3-2 … R3-5
+### R3-2 — independent policy reduction
 
-See [PR304_BOUNDARY_EXPERIMENT.md](PR304_BOUNDARY_EXPERIMENT.md). All
-start OPEN until measured.
+- [ ] **R3-2.** Start with host-address enumeration (H1) then foreign-prefix
+  duplication (F1). Counterexample unit
+  `TestGatewayOnlyHostNarrowsReject` proves gateway-only Host drops
+  uplink-host rejects (`192.168.9.252`) — H1 blocked until independent
+  Host INPUT covers those addresses. Status: **IN_PROGRESS**.
+
+### R3-3 … R3-5
+
+See [PR304_BOUNDARY_EXPERIMENT.md](PR304_BOUNDARY_EXPERIMENT.md). Remain
+OPEN until measured.
 
 ## R2 — LAN revision 2 (owner plan 2026-12-17)
 

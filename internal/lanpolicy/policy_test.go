@@ -98,3 +98,31 @@ func TestRejectUnsafeInventory(t *testing.T) {
 		})
 	}
 }
+
+// R3-2 H1 counterexample: compiling with Own gateways only drops reject of
+// non-gateway host addresses that the full host dump currently protects.
+// Do not adopt gateway-pinned Host until an independent Host INPUT (or
+// equivalent) row covers those addresses.
+func TestGatewayOnlyHostNarrowsReject(t *testing.T) {
+	full, err := Compile(fixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !denied(full, "192.168.9.252") {
+		t.Fatal("full Host inventory must reject non-gateway host address")
+	}
+	pin := fixture()
+	pin.Host = addresses("10.146.117.1", "fd42:1db3:7347:7a9a::1")
+	narrow, err := Compile(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if denied(narrow, "192.168.9.252") {
+		t.Fatal("gateway-only Host unexpectedly still rejects uplink host address")
+	}
+	for _, addr := range []string{"10.146.117.1", "fd42:1db3:7347:7a9a::1", "10.5.100.42"} {
+		if !denied(narrow, addr) {
+			t.Fatalf("gateway-only Host lost required reject: %s", addr)
+		}
+	}
+}
