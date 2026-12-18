@@ -93,7 +93,7 @@ rows["rows"].append({
 owned = []
 try:
     listing = subprocess.check_output(
-        ["incus", "list", project + ":", "-c", "n,s", "--format", "csv"],
+        ["incus", "list", "--project", project, "-c", "n,s", "--format", "csv"],
         text=True,
     )
 except subprocess.CalledProcessError as e:
@@ -105,7 +105,7 @@ for line in listing.splitlines():
     name = line.split(",", 1)[0]
     try:
         info = subprocess.check_output(
-            ["incus", "config", "device", "list", project + ":" + name, "--format", "json"],
+            ["incus", "config", "device", "list", "--project", project, name, "--format", "json"],
             text=True,
         )
         devices = json.loads(info)
@@ -217,60 +217,68 @@ rows["rows"].append({
 # Control: create after detach should succeed (positive).
 control_ok = False
 control_detail = {}
-with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
-    key = "pr304-r3-brif-ctrl-" + uuid.uuid4().hex[:8]
-    admitted = m.call(
-        "box_create",
-        {
-            "name": "pr304-r3-brifok-" + uuid.uuid4().hex[:6],
-            "cpu": 1,
-            "memory_mib": 512,
-            "disk_gib": 4,
-            "internet": True,
-            "start": True,
-            "idempotency_key": key,
-            "work_ref": "pr304/r3-brif",
-            "agent_ref": "pr304-r3",
-        },
-    ).structured
-    oid = admitted["operation_id"]
-    final = m.poll_operation(oid, seconds=300)
-    control_detail = {"operation_id": oid, "state": final.get("state")}
-    control_ok = final.get("state") == "SUCCEEDED"
-    box_id = final.get("box_id") or final.get("box_uuid")
-    if not box_id:
-        for res in final.get("resources") or []:
-            if res.get("type") == "box":
-                box_id = res.get("id")
-                break
-    if box_id:
-        try:
-            m.poll_operation(
-                m.call(
-                    "box_stop",
-                    {
-                        "box_id": box_id,
-                        "idempotency_key": "pr304-r3-brif-cstop-" + uuid.uuid4().hex[:8],
-                        "work_ref": "pr304/r3-brif",
-                        "agent_ref": "pr304-r3",
-                    },
-                ).structured["operation_id"],
-                seconds=120,
-            )
-            m.poll_operation(
-                m.call(
-                    "box_delete",
-                    {
-                        "box_id": box_id,
-                        "idempotency_key": "pr304-r3-brif-cdel-" + uuid.uuid4().hex[:8],
-                        "work_ref": "pr304/r3-brif",
-                        "agent_ref": "pr304-r3",
-                    },
-                ).structured["operation_id"],
-                seconds=120,
-            )
-        except Exception as e:  # noqa: BLE001
-            control_detail["cleanup_error"] = str(e)
+try:
+    with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
+        key = "pr304-r3-brif-ctrl-" + uuid.uuid4().hex[:8]
+        admitted = m.call(
+            "box_create",
+            {
+                "name": "pr304-r3-brifok-" + uuid.uuid4().hex[:6],
+                "cpu": 1,
+                "memory_mib": 512,
+                "disk_gib": 4,
+                "internet": True,
+                "start": True,
+                "idempotency_key": key,
+                "work_ref": "pr304/r3-brif",
+                "agent_ref": "pr304-r3",
+            },
+        ).structured
+        oid = admitted["operation_id"]
+        final = m.poll_operation(oid, seconds=300)
+        control_detail = {
+            "operation_id": oid,
+            "state": final.get("state"),
+            "error_class": final.get("error_class"),
+        }
+        control_ok = final.get("state") == "SUCCEEDED"
+        box_id = final.get("box_id") or final.get("box_uuid")
+        if not box_id:
+            for res in final.get("resources") or []:
+                if res.get("type") == "box":
+                    box_id = res.get("id")
+                    break
+        if box_id:
+            try:
+                m.poll_operation(
+                    m.call(
+                        "box_stop",
+                        {
+                            "box_id": box_id,
+                            "idempotency_key": "pr304-r3-brif-cstop-" + uuid.uuid4().hex[:8],
+                            "work_ref": "pr304/r3-brif",
+                            "agent_ref": "pr304-r3",
+                        },
+                    ).structured["operation_id"],
+                    seconds=120,
+                )
+                m.poll_operation(
+                    m.call(
+                        "box_delete",
+                        {
+                            "box_id": box_id,
+                            "idempotency_key": "pr304-r3-brif-cdel-" + uuid.uuid4().hex[:8],
+                            "work_ref": "pr304/r3-brif",
+                            "agent_ref": "pr304-r3",
+                        },
+                    ).structured["operation_id"],
+                    seconds=120,
+                )
+            except Exception as e:  # noqa: BLE001
+                control_detail["cleanup_error"] = str(e)
+except Exception as e:  # noqa: BLE001
+    control_detail = {"error": str(e)}
+    control_ok = False
 
 rows["rows"].append({
     "name": "create_after_detach_control",
@@ -283,6 +291,8 @@ print("KA_R3_BRIDGE_PORT_JSON=" + evidence_path)
 fails = [r for r in rows["rows"] if not r.get("pass")]
 if fails:
     print("KA_R3_BRIDGE_PORT_LAB_FAIL count=" + str(len(fails)))
+    for f in fails:
+        print("KA_R3_BRIDGE_PORT_FAIL_ROW=" + json.dumps(f, sort_keys=True, default=str))
     raise SystemExit(1)
 print("KA_R3_BRIDGE_PORT_LAB_PASS")
 PY
