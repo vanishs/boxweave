@@ -457,9 +457,11 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
   Ready (unit). **Availability PASS retained.** Damaged-state coverage
   uses durable `inventory_sealed` activate/migrate evidence (not bare
-  file presence). Unit rows D1–D5 **PASS**; D6 lab dual-service Ready
-  agreement **PASS** on `d7db67d1…` op `0da29955…` candidate
-  `b08fca12…`. Product adoption still subject to R2-P3.
+  file presence). Unit rows D1–D5 **PASS**; **D6 REOPENED** after Ka
+  bus review (restart/ExecStart/TESTBIN/CLI are preflight only — need
+  real boot + per-service running binary identity + Ready through each
+  path + damaged-state negatives). Prior lab `0da29955…` retained as
+  preflight evidence only.
 
   | ID | Case | Status |
   | --- | --- | --- |
@@ -468,32 +470,31 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P2-D3 | Residual plans/seal without policy refuses | **PASS** unit |
   | R2P2-D4 | Interrupted/truncated seal refuses (no full fallback) | **PASS** unit |
   | R2P2-D5 | Same-name uplink: strict refuse vs boot AllowIndexDrift | **PASS** unit |
-  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **PASS** lab |
+  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **OPEN** (script rewritten; lab pending) |
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
-- [x] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
+- [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **PASS** (re-tied 2026-12-18 after owner witness review) on
-  #329 / `d7db67d1…` candidate `61f1b556…`. Required witness
-  `KA_R2P3_SCOPED_READY_WITNESS_PASS`; reuse `29900964…`; continuous
-  `a389fa8e…`. Incident `c250e24a…` UNKNOWN preserved. Product
-  adoption still subject to R2-P4+ (P2 damaged-state D1–D6 closed).
+  Status: **REOPENED** after Ka bus review (withdraw full PASS). Prior
+  witness/reuse evidence retained with binary notes; continuous probe
+  tightened (no empty-sample PASS; R2P3-10 OPEN until comparable A/
+  SCOPED on this candidate). Incident `c250e24a…` UNKNOWN preserved.
 
   | ID | Case | Status |
   | --- | --- | --- |
-  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** |
-  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **PASS** re-tied |
-  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **PASS** re-tied |
-  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **PASS** re-tied |
-  | R2P3-04 | Real foreign guest `198.19.77.195` denied (not only GW) | **PASS** re-tied |
-  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **PASS** re-tied |
-  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **PASS** re-tied |
-  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** re-tied |
-  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** re-tied |
-  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **PASS** re-tied |
-  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL from R2-P1; SCOPED held) | **PASS** re-tied |
-  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **PASS** re-tied |
+  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** retained |
+  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **OPEN** re-run |
+  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **OPEN** re-run |
+  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **OPEN** re-run |
+  | R2P3-04 | Real foreign guest `198.19.77.195` denied (not only GW) | **OPEN** re-run |
+  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **OPEN** re-run |
+  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **OPEN** re-run |
+  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** retained (note binary) |
+  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** retained (note binary) |
+  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **OPEN** re-run |
+  | R2P3-10 | Matched A vs SCOPED (comparable on this candidate) | **OPEN** |
+  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **OPEN** re-run |
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
@@ -508,6 +509,10 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | --- | --- | --- |
   | R2P4-CLI | Product activate/migrate CLI + docs (no test env flags) | **PASS** unit |
   | R2P4-02u | Ambiguous/missing exclusive uplink refuses in activate-plan | **PASS** unit |
+  | R2P4-BOOT | Typed FOREIGN refuse; owned-stale fence-first reclaim | **PASS** unit |
+  | R2P4-ACT | Activate binds live inventory; owned Boxes → migrate | **PASS** unit |
+  | R2P4-PEER | Migrate loads Peer snapshot; BridgeGroup stored | **PASS** unit |
+  | R2P4-RET | Downgrade retires satellite files (audit set) | **PASS** unit |
   | R2P4-ST | `native-lan-topology-status` on activated lab | **PASS** lab `4e6efc97…` |
   | R2P4-02a | Activate-plan refuses when installed policy already present | **PASS** lab `4e6efc97…` |
   | R2P4-01 | Documented fresh install → topology via user commands | NOT_RUN lab |
@@ -515,8 +520,14 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | NOT_RUN |
   | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | NOT_RUN |
   | R2P4-05 | After reboot: internet on/off + Peer isolation hold | NOT_RUN |
-  | R2P4-06 | Reviewed reverse (policy) + re-upgrade for supported pair | NOT_RUN |
+  | R2P4-06 | Reviewed reverse (policy) + binary downgrade/re-upgrade | NOT_RUN |
   | R2P4-07 | Unsupported conversion refuses; state unchanged | NOT_RUN |
+
+### Historical #305–#324 absorption (no wholesale restack)
+
+Integrate by file/diff against #304 head; do not re-merge historical
+branches. Inspect script side effects (#319) fixed read-only in this
+branch. Product stack remains #326→#327→#329→#330.
 
 ### R2-P5 — end-to-end, interruption and nesting
 

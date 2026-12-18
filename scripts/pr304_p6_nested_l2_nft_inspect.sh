@@ -1,47 +1,77 @@
 #!/usr/bin/env bash
-# Inspect L2 LAN nft / groups after a failed cold boot (run on L1).
+# Read-only L2 LAN nft / group / policy inspect (run on L1 against nested L2).
+# Never parks Incus drop-ins, never ignore-dependencies starts, never deletes
+# nft tables, never rewrites interface groups, never restarts services.
 set -euo pipefail
 [[ ${1:-} == --exact-l1-host ]]
 [[ $# -eq 1 || $# -eq 2 ]]
 NAME=${2:-pr304-p62-host}
 [[ $(id -u) == 0 ]]
 PROJECT="user-$(id -u boxweave)"
-incus exec "$NAME" --project "$PROJECT" -- bash -lc '
+
+# Guest inspect is strictly observational. Any non-zero from the guest still
+# surfaces; L1 does not mutate Host or guest configuration to "recover".
+incus exec "$NAME" --project "$PROJECT" -- bash -s <<'GUEST'
 set -euo pipefail
-DROP=/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf
-if [[ -f $DROP ]]; then
-  mv -f "$DROP" /root/50-boxweave-scoped-guard.conf.p62park
-fi
-systemctl daemon-reload
-systemctl start --job-mode=ignore-dependencies incus.service || true
-sleep 2
 echo ===NFT_TABLES===
 nft list tables || true
-echo ===BW_LAN===
-nft list table inet bw_lan_06fe7546881abc2d 2>&1 | head -60 || true
-echo ===GROUPS===
-ip -j -d link show | python3 -c "import json,sys; links=json.load(sys.stdin);\n
-[print(x.get(\"ifname\"), x.get(\"group\"), x.get(\"address\"), x.get(\"ifindex\")) for x in links if x.get(\"ifname\") in (\"eth0\",\"incusbr-1001\") or str(x.get(\"ifname\",\"\")).startswith(\"incusbr\")]"
-echo ===POLICY===
-python3 -c "import json; p=json.load(open(\"/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-policy-v1.json\")); print(\"table\",p[\"table\"]); print(\"fence\",p[\"fence_sha256\"]); print(\"guard\",p[\"guard_sha256\"]); print(\"uplinks\",p[\"uplinks\"])"
-echo ===DELETE_AND_BOOT===
-nft delete table inet bw_lan_06fe7546881abc2d 2>/dev/null || true
-# Re-apply groups matching sealed policy if possible.
-python3 - <<PY
-import json, subprocess
-p=json.load(open("/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-policy-v1.json"))
-bridge=p["bridge"]
-subprocess.check_call(["ip","link","set","dev",bridge,"group","31415"])
-subprocess.check_call(["ip","link","set","dev","eth0","group","31416"])
-print("groups reapplied", bridge, flush=True)
-PY
-/usr/local/bin/boxweave native-scoped-guard-boot
-echo guard_rc=$?
-test -f /root/50-boxweave-scoped-guard.conf.p62park && mv -f /root/50-boxweave-scoped-guard.conf.p62park "$DROP"
-systemctl daemon-reload
-systemctl start boxweave.service || true
-systemctl is-active --quiet boxweave-scoped-guard.service || systemctl start boxweave-scoped-guard.service
-systemctl is-active --quiet incus.service
-systemctl is-active --quiet boxweave.service
-echo P6_2_L2_NFT_CLEAR_BOOT_PASS
+echo ===BW_LAN_TABLES===
+nft -j list tables 2>/dev/null | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+if not raw.strip():
+    raise SystemExit(0)
+root = json.loads(raw)
+for entry in root.get("nftables", []):
+    if not isinstance(entry, dict) or len(entry) != 1:
+        continue
+    key, val = next(iter(entry.items()))
+    if key != "table" or not isinstance(val, dict):
+        continue
+    name = val.get("name", "")
+    if isinstance(name, str) and name.startswith("bw_lan_"):
+        print(val.get("family"), name, val.get("handle"))
 '
+echo ===GROUPS===
+ip -j -d link show | python3 -c '
+import json, sys
+links = json.load(sys.stdin)
+want = {"eth0", "incusbr-1001"}
+for x in links:
+    name = x.get("ifname") or ""
+    if name in want or str(name).startswith("incusbr"):
+        print(name, x.get("group"), x.get("address"), x.get("ifindex"))
+'
+POLICY=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-policy-v1.json
+echo ===POLICY===
+if [[ -f $POLICY ]]; then
+  python3 -c '
+import json
+p = json.load(open("/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-policy-v1.json"))
+print("table", p.get("table"))
+print("fence", p.get("fence_sha256"))
+print("guard", p.get("guard_sha256"))
+print("uplinks", p.get("uplinks"))
+print("inventory_sealed", p.get("inventory_sealed"))
+'
+else
+  echo POLICY_ABSENT
+fi
+echo ===DROPIN===
+DROP=/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf
+if [[ -f $DROP ]]; then
+  echo DROPIN_PRESENT path=$DROP
+else
+  echo DROPIN_ABSENT
+fi
+# Detect leftover park from historical mutating inspect; never restore here.
+if [[ -f /root/50-boxweave-scoped-guard.conf.p62park ]]; then
+  echo PARK_LEFTOVER_PRESENT /root/50-boxweave-scoped-guard.conf.p62park
+fi
+echo ===SERVICES===
+for u in boxweave-scoped-guard.service incus.service boxweave.service boxweave-scoped-lifecycle.service; do
+  printf "%s " "$u"
+  systemctl is-active "$u" 2>/dev/null || echo inactive
+done
+echo P6_2_L2_NFT_INSPECT_READONLY_PASS
+GUEST

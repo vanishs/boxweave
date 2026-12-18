@@ -368,55 +368,118 @@ func scopedLANGuardBootAfterPeerAt(ctx context.Context, dir string, uid uint32) 
 	if err == nil {
 		return nil
 	}
-	// Nested restart can leave a stale same-name table from a prior failed
-	// attempt whose ifindex no longer matches. Delete only the owned table
-	// name, then install the boot-compiled plans.
-	if !strings.Contains(err.Error(), "foreign or unexpected nft table") {
+	// Nested restart can leave a stale same-name table whose rules no longer
+	// match fence/guard digests (ifindex renumber). Only an exact owned
+	// policy table name is eligible for atomic fence-first replace. Unproven
+	// or foreign occupancy is left untouched and boot refuses.
+	if !errors.Is(err, errLANRouteGuardForeignTable) {
 		return err
 	}
-	if delErr := nativeLANRouteGuardFixedNftBatch(ctx, "delete table inet "+p.Table+"\n"); delErr != nil {
-		return fmt.Errorf("LAN boot stale table clear refused: %v (prior: %w)", delErr, err)
+	if !nativeLANRouteGuardTable.MatchString(p.Table) || fence.Table != p.Table || guard.Table != p.Table {
+		return fmt.Errorf("LAN boot refused: unproven nft table occupancy (left intact): %w", err)
 	}
-	return nativeLANRouteGuardBootRestore(ctx, dir, uid, fence, guard, observe, witness, write)
+	return nativeLANRouteGuardBootReplaceOwnedStale(ctx, p, fence, guard, observe, witness, write)
+}
+
+// nativeLANRouteGuardBootReplaceOwnedStale atomically replaces a same-name
+// table that failed fence/guard readback under the durable installed policy.
+// Protection continuity uses one nft batch (delete+fence install) then guard
+// replace; bare delete without a following install is never used.
+func nativeLANRouteGuardBootReplaceOwnedStale(ctx context.Context, p nativeLANInstalledPolicy,
+	fence, guard nativeLANRouteGuardPlan,
+	observe nativeLANRouteGuardObserve, witness nativeLANRouteGuardWitness,
+	write nativeLANRouteGuardBatch) error {
+	if observe == nil || witness == nil || write == nil {
+		return errors.New("LAN boot owned-stale replace missing observe/witness/write")
+	}
+	if err := nativeLANInstalledPolicyValid(p); err != nil {
+		return err
+	}
+	if p.Table != fence.Table || p.Table != guard.Table || fence.Table != guard.Table {
+		return errors.New("LAN boot owned-stale replace refused: unproven table occupancy (left intact)")
+	}
+	if fence.DigestSHA256 != p.FenceSHA256 || guard.DigestSHA256 != p.GuardSHA256 {
+		return errors.New("LAN boot owned-stale replace refused: plan digests disagree with policy")
+	}
+	presence, _, err := observe(ctx, p.Table)
+	if err != nil {
+		return err
+	}
+	if presence != nativeLANRouteGuardForeign {
+		return fmt.Errorf("LAN boot owned-stale replace refused: presence=%s", presence)
+	}
+	// Fence-first: one nft batch reclaims the name into the restrictive fence
+	// (never a multi-step delete-then-absent gap), then fence→guard replace.
+	reclaim, err := nativeLANRouteGuardReclaimBatch(fence)
+	if err != nil {
+		return err
+	}
+	if err := write(ctx, reclaim); err != nil {
+		return fmt.Errorf("LAN boot owned-stale fence reclaim UNKNOWN; table left as observed: %w", err)
+	}
+	if err := witness(ctx, fence); err != nil {
+		return fmt.Errorf("LAN boot owned-stale fence witness refused; leave restrictive fence: %w", err)
+	}
+	guardReplace, err := nativeLANRouteGuardReplaceBatch(fence, guard)
+	if err != nil {
+		return err
+	}
+	if err := write(ctx, guardReplace); err != nil {
+		return fmt.Errorf("LAN boot owned-stale guard replace UNKNOWN; leave fence: %w", err)
+	}
+	if err := witness(ctx, guard); err != nil {
+		return fmt.Errorf("LAN boot owned-stale guard witness refused; leave restrictive state: %w", err)
+	}
+	return nil
 }
 
 // nativeLANBootPlansForRestore returns fence/guard for pre-Incus boot. Prefers
-// durable plans when digests still match live topology; otherwise recompiles
-// from durable workload + live host with ifindex drift allowed, without
-// dialing Incus.
+// live recompile from durable workload + live host with ifindex drift allowed.
+// Live identity failure refuses closed and never falls back to cached plans.
+// Durable plans are used only when live host/workload evidence is unavailable.
 func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p nativeLANInstalledPolicy) (nativeLANRouteGuardPlan, nativeLANRouteGuardPlan, error) {
 	var zero nativeLANRouteGuardPlan
 	work, workErr := nativeLANInstalledWorkloadLoadAt(dir, uid)
 	host, hostErr := nativeLANHostSnapshot(ctx)
 	if workErr == nil && hostErr == nil {
 		resolved, err := nativeLANResolveReviewedUplinksAllowIndexDrift(host, p.Uplinks)
-		if err == nil {
-			target := NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}
-			top, err := nativeLANReconcile(target, work, host, resolved)
-			if err == nil {
-				inv := nativeLANInventoryForPolicy(work, top)
-				if nativeLANInventoryDigest(inv) == p.InventoryDigest {
-					fence, err1 := nativeLANRouteGuardFenceCompile(target, work, host)
-					guard, err2 := nativeLANRouteGuardCompile(target, work, host, resolved)
-					if err1 == nil && err2 == nil && fence.Table == p.Table && guard.Table == p.Table {
-						if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 {
-							return fence, guard, nil
-						}
-						// ifindex-only change: refresh durable digests/plans.
-						updated := p
-						updated.FenceSHA256 = fence.DigestSHA256
-						updated.GuardSHA256 = guard.DigestSHA256
-						if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
-							return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
-						}
-						if err := nativeLANInstalledPlansReplaceAt(dir, uid, updated, fence, guard); err != nil {
-							return zero, zero, fmt.Errorf("LAN boot plan refresh refused: %w", err)
-						}
-						return fence, guard, nil
-					}
-				}
-			}
+		if err != nil {
+			return zero, zero, fmt.Errorf("LAN boot live uplink identity refused (no cached-plan fallback): %w", err)
 		}
+		target := NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}
+		top, err := nativeLANReconcile(target, work, host, resolved)
+		if err != nil {
+			return zero, zero, fmt.Errorf("LAN boot live reconcile refused (no cached-plan fallback): %w", err)
+		}
+		inv := nativeLANInventoryForPolicy(work, top)
+		if nativeLANInventoryDigest(inv) != p.InventoryDigest {
+			return zero, zero, errors.New("LAN boot live inventory digest drifted (no cached-plan fallback)")
+		}
+		fence, err1 := nativeLANRouteGuardFenceCompile(target, work, host)
+		guard, err2 := nativeLANRouteGuardCompile(target, work, host, resolved)
+		if err1 != nil {
+			return zero, zero, err1
+		}
+		if err2 != nil {
+			return zero, zero, err2
+		}
+		if fence.Table != p.Table || guard.Table != p.Table {
+			return zero, zero, errors.New("LAN boot live plans drifted from installed table")
+		}
+		if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 {
+			return fence, guard, nil
+		}
+		// ifindex-only change: refresh durable digests/plans.
+		updated := p
+		updated.FenceSHA256 = fence.DigestSHA256
+		updated.GuardSHA256 = guard.DigestSHA256
+		if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
+			return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
+		}
+		if err := nativeLANInstalledPlansReplaceAt(dir, uid, updated, fence, guard); err != nil {
+			return zero, zero, fmt.Errorf("LAN boot plan refresh refused: %w", err)
+		}
+		return fence, guard, nil
 	}
 	fence, guard, err := nativeLANInstalledPlansLoadAt(dir, uid, p)
 	if err == nil {
@@ -463,6 +526,9 @@ func nativeLANTopologyActivate(ctx context.Context, target NativePrepareTarget, 
 	work, err := nativeLANWorkloadSnapshot(ctx, target)
 	if err != nil {
 		return zero, err
+	}
+	if owned := nativeLANMigrateOwnedNICs(target, work); len(owned) > 0 {
+		return zero, fmt.Errorf("LAN topology activate refused: %d owned Box(es) present; use migrate", len(owned))
 	}
 	host, err := nativeLANHostSnapshot(ctx)
 	if err != nil {

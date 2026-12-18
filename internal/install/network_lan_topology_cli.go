@@ -132,10 +132,15 @@ func NativeLANTopologyActivatePlanLive(ctx context.Context, project, bridge, upl
 	if err != nil {
 		return zero, err
 	}
-	return nativeLANTopologyActivatePlanFrom(host, hostID, project, bridge, uplink, originalID)
+	work, err := nativeLANWorkloadSnapshot(ctx, NativePrepareTarget{Project: project, Network: bridge})
+	if err != nil {
+		return zero, err
+	}
+	return nativeLANTopologyActivatePlanFrom(host, work, hostID, project, bridge, uplink, originalID)
 }
 
-func nativeLANTopologyActivatePlanFrom(host nativeLANHostInventory, hostID, project, bridge, uplink, originalID string) (NativeLANTopologyActivatePlan, error) {
+func nativeLANTopologyActivatePlanFrom(host nativeLANHostInventory, work nativeLANWorkloadInventory,
+	hostID, project, bridge, uplink, originalID string) (NativeLANTopologyActivatePlan, error) {
 	var zero NativeLANTopologyActivatePlan
 	p := NativeLANTopologyActivatePlan{
 		Schema: 1, Project: project, Bridge: bridge, Uplink: uplink, OriginalID: originalID, HostSHA256: hostID,
@@ -169,6 +174,11 @@ func nativeLANTopologyActivatePlanFrom(host nativeLANHostInventory, hostID, proj
 			blockers = append(blockers, fmt.Sprintf("bridge %q missing exclusive group marker", bridge))
 		}
 	}
+	target := NativePrepareTarget{Project: project, Network: bridge}
+	if owned := nativeLANMigrateOwnedNICs(target, work); len(owned) > 0 {
+		blockers = append(blockers,
+			fmt.Sprintf("%d owned Box(es) present; use native-lan-topology-migrate-plan (activate is empty-install only)", len(owned)))
+	}
 	if len(blockers) > 0 {
 		p.Ready = false
 		p.Blockers = blockers
@@ -176,8 +186,8 @@ func nativeLANTopologyActivatePlanFrom(host nativeLANHostInventory, hostID, proj
 		return p, nil
 	}
 	// Exclusive group uniqueness across the Host (same check activate uses).
-	top := nativeLANReconciled{Owner: owner, Uplinks: reviewed}
-	if _, err := nativeLANGuardGroups(top, host); err != nil {
+	topGroups := nativeLANReconciled{Owner: owner, Uplinks: reviewed}
+	if _, err := nativeLANGuardGroups(topGroups, host); err != nil {
 		p.Ready = false
 		p.Blockers = []string{err.Error()}
 		nativeLANTopologyActivateFinalize(&p)
@@ -187,11 +197,22 @@ func nativeLANTopologyActivatePlanFrom(host nativeLANHostInventory, hostID, proj
 	if err != nil {
 		return zero, err
 	}
+	resolved, err := nativeLANResolveReviewedUplinks(host, uplinks)
+	if err != nil {
+		return zero, err
+	}
+	top, err := nativeLANReconcile(target, work, host, resolved)
+	if err != nil {
+		p.Ready = false
+		p.Blockers = []string{err.Error()}
+		nativeLANTopologyActivateFinalize(&p)
+		return p, nil
+	}
+	inv := nativeLANInventoryForPolicy(work, top)
 	p.ReviewDigest = nativeLANUplinkReviewDigest(uplinks)
-	// InventoryDigest is bound at apply from live workload; plan records host +
-	// uplink review only. Empty inventory_digest here keeps plan digest stable
-	// across unrelated foreign Box churn before apply.
-	p.InventoryDigest = strings.Repeat("0", 64)
+	p.InventoryDigest = nativeLANInventoryDigest(inv)
+	// Plan binds live inventory + uplink review digests. Apply rechecks both
+	// at the write boundary; fence/guard compile happens only under activate.
 	p.Ready = true
 	nativeLANTopologyActivateFinalize(&p)
 	return p, nil
@@ -241,9 +262,27 @@ func NativeLANTopologyActivateApply(ctx context.Context, project, bridge, uplink
 	if plan.PlanSHA256 != wantPlanSHA {
 		return zero, errors.New("LAN topology activate plan digest drifted from reviewed sha256")
 	}
+	hostID, err := migrationHostDigest()
+	if err != nil {
+		return zero, err
+	}
+	if hostID != plan.HostSHA256 {
+		return zero, errors.New("LAN topology activate refused: host identity drifted before write")
+	}
 	host, err := nativeLANHostSnapshot(ctx)
 	if err != nil {
 		return zero, err
+	}
+	work, err := nativeLANWorkloadSnapshot(ctx, NativePrepareTarget{Project: project, Network: bridge})
+	if err != nil {
+		return zero, err
+	}
+	fresh, err := nativeLANTopologyActivatePlanFrom(host, work, hostID, project, bridge, uplink, originalID)
+	if err != nil {
+		return zero, err
+	}
+	if !fresh.Ready || fresh.PlanSHA256 != wantPlanSHA || fresh.InventoryDigest != plan.InventoryDigest {
+		return zero, errors.New("LAN topology activate refused: live inventory/plan drifted before write (nft/ACL/files unchanged)")
 	}
 	var reviewed []nativeLANLink
 	for _, link := range host.Links {
@@ -254,9 +293,15 @@ func NativeLANTopologyActivateApply(ctx context.Context, project, bridge, uplink
 	if len(reviewed) != 1 {
 		return zero, fmt.Errorf("LAN topology activate uplink %q missing or ambiguous at apply", uplink)
 	}
+	if owned := nativeLANMigrateOwnedNICs(NativePrepareTarget{Project: project, Network: bridge}, work); len(owned) > 0 {
+		return zero, errors.New("LAN topology activate refused: owned Boxes present; use migrate")
+	}
 	policy, err := nativeLANTopologyActivate(ctx, NativePrepareTarget{Project: project, Network: bridge}, reviewed, originalID)
 	if err != nil {
 		return zero, err
+	}
+	if policy.InventoryDigest != plan.InventoryDigest {
+		return zero, errors.New("LAN topology activate poststate inventory digest drifted from reviewed plan")
 	}
 	return nativeLANTopologyApplyResult(policy), nil
 }
@@ -321,7 +366,14 @@ func nativeLANTopologyMigratePlanLiveCLI(ctx context.Context, project, bridge, u
 	if g, err := nativeLANGroup(reviewed[0].Group); err != nil || g == 0 {
 		return zero, fmt.Errorf("LAN topology migrate uplink %q missing exclusive group marker", uplink)
 	}
-	return nativeLANTopologyMigratePlanLive(ctx, NativePrepareTarget{Project: project, Network: bridge}, reviewed, nil, nil)
+	if residualErr := nativeLANResidualActivationEvidenceAt(nativeLANRouteGuardRootJournalDir); residualErr != nil {
+		return zero, residualErr
+	}
+	active, revoked, err := nativeLANMigratePeerPolicy(ctx, project, bridge)
+	if err != nil {
+		return zero, fmt.Errorf("LAN topology migrate Peer policy read failed: %w", err)
+	}
+	return nativeLANTopologyMigratePlanLive(ctx, NativePrepareTarget{Project: project, Network: bridge}, reviewed, active, revoked)
 }
 
 // NativeLANTopologyMigrateApplyLive applies a reviewed forward migrate plan.
@@ -364,7 +416,14 @@ func NativeLANTopologyMigrateApplyLive(ctx context.Context, project, bridge, upl
 	if len(reviewed) != 1 {
 		return zero, fmt.Errorf("LAN topology migrate uplink %q missing or ambiguous at apply", uplink)
 	}
-	policy, err := nativeLANTopologyMigrateApply(ctx, plan, reviewed, originalID, nil, nil)
+	if residualErr := nativeLANResidualActivationEvidenceAt(nativeLANRouteGuardRootJournalDir); residualErr != nil {
+		return zero, residualErr
+	}
+	active, revoked, err := nativeLANMigratePeerPolicy(ctx, project, bridge)
+	if err != nil {
+		return zero, fmt.Errorf("LAN topology migrate Peer policy read failed: %w", err)
+	}
+	policy, err := nativeLANTopologyMigrateApply(ctx, plan, reviewed, originalID, active, revoked)
 	if err != nil {
 		return zero, err
 	}

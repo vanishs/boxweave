@@ -206,3 +206,75 @@ func TestPR304P41UnsupportedTransitionRefused(t *testing.T) {
 		t.Fatalf("unsupported transition must refuse: %+v", plan)
 	}
 }
+
+func TestPR304R2P4MigratePolicyStoresBridgeGroup(t *testing.T) {
+	fence, guard := pr304LANWriterPlans(t)
+	p := pr304LANInstalledPolicy(t, fence, guard)
+	_, _, top := nativeLANRouteFixture(t)
+	p.BridgeGroup = top.Owner.Group
+	if p.BridgeGroup == "" {
+		t.Fatal("fixture bridge group empty")
+	}
+	if err := nativeLANInstalledPolicyValid(p); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "lan-bridge-group")
+	uid := uint32(os.Geteuid())
+	if err := nativeLANInstalledPolicyStoreAt(dir, uid, p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := nativeLANInstalledPolicyLoadAt(dir, uid)
+	if err != nil || got.BridgeGroup != p.BridgeGroup {
+		t.Fatalf("BridgeGroup not retained: %+v %v", got, err)
+	}
+}
+
+func TestPR304R2P4SatelliteRetireClearsResidual(t *testing.T) {
+	fence, guard := pr304LANWriterPlans(t)
+	dir := filepath.Join(t.TempDir(), "lan-retire")
+	uid := uint32(os.Geteuid())
+	p := pr304LANInstalledPolicy(t, fence, guard)
+	if err := nativeLANInstalledPolicyStoreAt(dir, uid, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := nativeLANInstalledPlansStoreAt(dir, uid, p, fence, guard); err != nil {
+		t.Fatal(err)
+	}
+	work, _, top := nativeLANRouteFixture(t)
+	inv := nativeLANInventoryForPolicy(work, top)
+	if err := nativeLANInstalledWorkloadStoreAt(dir, uid, work); err != nil {
+		t.Fatal(err)
+	}
+	if err := nativeLANInstalledInventoryStoreAt(dir, uid, inv, p.InventoryDigest); err != nil {
+		t.Fatal(err)
+	}
+	if err := nativeLANInstalledPolicyRemoveAt(dir, uid, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := nativeLANResidualActivationEvidenceAt(dir); err == nil {
+		t.Fatal("satellites must still be residual before retire")
+	}
+	if err := nativeLANInstalledTopologyRetireSatellitesAt(dir, uid, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := nativeLANResidualActivationEvidenceAt(dir); err != nil {
+		t.Fatalf("retire must clear residual: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundAudit := false
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), "retired-") {
+			foundAudit = true
+			receipt := filepath.Join(dir, e.Name(), "retire-receipt-v1.json")
+			if _, err := os.Stat(receipt); err != nil {
+				t.Fatal("missing retire receipt", err)
+			}
+		}
+	}
+	if !foundAudit {
+		t.Fatal("expected recoverable retired audit directory")
+	}
+}

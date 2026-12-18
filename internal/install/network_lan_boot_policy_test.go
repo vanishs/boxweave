@@ -255,3 +255,95 @@ func TestPR304P23LANTablePresentInventory(t *testing.T) {
 		t.Fatal("peer table name accepted by LAN inventory")
 	}
 }
+
+func TestPR304R2P4BootForeignTableLeftIntact(t *testing.T) {
+	fence, guard := pr304LANWriterPlans(t)
+	p := pr304LANInstalledPolicy(t, fence, guard)
+	writes := 0
+	observe := func(context.Context, string) (nativeLANRouteGuardPresence, string, error) {
+		return nativeLANRouteGuardForeign, "", nil
+	}
+	witness := func(context.Context, nativeLANRouteGuardPlan) error { return nil }
+	write := func(context.Context, string) error {
+		writes++
+		return errors.New("write must not run for unproven occupancy")
+	}
+	// InstallOnce refuses FOREIGN with typed sentinel and never writes.
+	if _, err := nativeLANRouteGuardInstallOnce(context.Background(), fence, guard, observe, witness, write); !errors.Is(err, errLANRouteGuardForeignTable) || writes != 0 {
+		t.Fatalf("FOREIGN must be typed refuse with zero writes: writes=%d err=%v", writes, err)
+	}
+	// Unproven table name (policy table ≠ plan table) must leave occupancy.
+	bad := p
+	bad.Table = "bw_lan_" + strings.Repeat("f", 16)
+	err := nativeLANRouteGuardBootReplaceOwnedStale(context.Background(), bad, fence, guard, observe, witness, write)
+	if err == nil || writes != 0 {
+		t.Fatalf("unproven table replace must refuse without write: writes=%d err=%v", writes, err)
+	}
+}
+
+func TestPR304R2P4BootOwnedStaleReplaceFenceFirst(t *testing.T) {
+	fence, guard := pr304LANWriterPlans(t)
+	p := pr304LANInstalledPolicy(t, fence, guard)
+	presence := nativeLANRouteGuardForeign
+	current := "stale"
+	var wrote []string
+	observe := func(context.Context, string) (nativeLANRouteGuardPresence, string, error) {
+		return presence, current, nil
+	}
+	witness := func(_ context.Context, plan nativeLANRouteGuardPlan) error {
+		if current != plan.DigestSHA256 {
+			return errors.New("witness mismatch")
+		}
+		return nil
+	}
+	write := func(_ context.Context, script string) error {
+		wrote = append(wrote, script)
+		if strings.HasPrefix(script, "delete table inet ") && strings.Contains(script, "table inet "+fence.Table+" {") {
+			if len(wrote) == 1 {
+				current = fence.DigestSHA256
+				presence = nativeLANRouteGuardPresent
+				return nil
+			}
+			current = guard.DigestSHA256
+			presence = nativeLANRouteGuardPresent
+			return nil
+		}
+		return errors.New("unexpected batch")
+	}
+	if err := nativeLANRouteGuardBootReplaceOwnedStale(context.Background(), p, fence, guard, observe, witness, write); err != nil {
+		t.Fatal(err)
+	}
+	if len(wrote) != 2 || !strings.HasPrefix(wrote[0], "delete table inet "+fence.Table+"\n") ||
+		!strings.HasPrefix(wrote[1], "delete table inet "+guard.Table+"\n") {
+		t.Fatalf("want reclaim then replace: %#v", wrote)
+	}
+	if presence != nativeLANRouteGuardPresent || current != guard.DigestSHA256 {
+		t.Fatal("owned-stale replace did not leave verified guard")
+	}
+}
+
+func TestPR304R2P4BootOwnedStaleReplaceFailureLeavesPrior(t *testing.T) {
+	fence, guard := pr304LANWriterPlans(t)
+	p := pr304LANInstalledPolicy(t, fence, guard)
+	presence := nativeLANRouteGuardForeign
+	current := "prior-foreign"
+	wrote := 0
+	observe := func(context.Context, string) (nativeLANRouteGuardPresence, string, error) {
+		return presence, current, nil
+	}
+	witness := func(context.Context, nativeLANRouteGuardPlan) error { return nil }
+	write := func(context.Context, string) error {
+		wrote++
+		return errors.New("injected reclaim failure")
+	}
+	err := nativeLANRouteGuardBootReplaceOwnedStale(context.Background(), p, fence, guard, observe, witness, write)
+	if err == nil || wrote != 1 {
+		t.Fatalf("reclaim failure must surface: wrote=%d err=%v", wrote, err)
+	}
+	if presence != nativeLANRouteGuardForeign || current != "prior-foreign" {
+		t.Fatal("failed reclaim must leave prior occupancy untouched")
+	}
+	if !strings.Contains(err.Error(), "left as observed") {
+		t.Fatalf("want leave-as-observed wording: %v", err)
+	}
+}
