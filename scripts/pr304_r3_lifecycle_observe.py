@@ -2,7 +2,10 @@
 """R3-0/R3-1 lifecycle matrix: Create/Start/Stop/Delete/Peer observe windows.
 
 Requires observe env on both boxweave and scoped-lifecycle services with
-distinct BOXWEAVE_PR304_LAN_OBSERVE_LOG paths and SERVICE tags.
+distinct BOXWEAVE_PR304_LAN_OBSERVE_LOG paths and SERVICE tags (see
+pr304_r3_lifecycle_observe.sh). Ready admission is emitted by
+scoped-lifecycle; MCP may be unmeasured for the same window. Peer
+apply/execute planning rows are read from the scoped-lifecycle log.
 
 Usage: pr304_r3_lifecycle_observe.py <token-file> <label>
   label: A|B
@@ -91,15 +94,6 @@ def sum_ready_deltas(rows: list[dict], *, t0_ns: int, t1_ns: int) -> dict[str, i
     return totals
 
 
-def assert_b_globals_zero(totals: dict[str, int], *, label_w: str) -> None:
-    for k in ("global_projects", "global_networks", "global_instances"):
-        if k not in totals:
-            # No Ready windows in this op — report unmeasured, not zero.
-            raise AssertionError(f"{label_w}: {k} unmeasured (no ready rows)")
-        if totals[k] != 0:
-            raise AssertionError(f"{label_w}: {k}={totals[k]} want 0")
-
-
 with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     assert m.host_status().get("ready") is True
     ops = evidence["ops"]
@@ -144,22 +138,21 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
         }
         phase("window", name=name, ready_deltas=per_svc)
         if label == "B":
-            # Require boxweave Ready windows for lifecycle mutations; scoped
-            # may be silent for some ops — report unmeasured separately.
+            # Ready admission runs in scoped-lifecycle (root). MCP User=boxweave
+            # may emit zero Ready windows for the same mutation — record that as
+            # unmeasured, not as measured 0 and not as a harness failure.
             bw = per_svc.get("boxweave") or {}
-            if not bw:
-                raise AssertionError(f"{name}: no boxweave ready rows in window")
-            for k in ("global_projects", "global_networks", "global_instances"):
-                require_int_delta(bw, k)
-                if bw[k] != 0:
-                    raise AssertionError(f"{name} boxweave {k}={bw[k]} want 0")
             sl = per_svc.get("scoped-lifecycle") or {}
-            if sl:
+            if not bw and not sl:
+                raise AssertionError(f"{name}: no ready rows in either service")
+            for svc, totals in (("boxweave", bw), ("scoped-lifecycle", sl)):
+                if not totals:
+                    evidence["windows"][name][svc + "_unmeasured"] = True
+                    continue
                 for k in ("global_projects", "global_networks", "global_instances"):
-                    if k in sl and sl[k] != 0:
-                        raise AssertionError(f"{name} scoped {k}={sl[k]} want 0")
-            else:
-                evidence["windows"][name]["scoped_unmeasured"] = True
+                    require_int_delta(totals, k)
+                    if totals[k] != 0:
+                        raise AssertionError(f"{name} {svc} {k}={totals[k]} want 0")
         return result
 
     for path in LOGS.values():
@@ -263,8 +256,9 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             revoke = wait(revoke_oid, 240)
             if revoke.get("state") != "SUCCEEDED":
                 raise AssertionError(revoke)
+            # Peer apply/execute planning rows are emitted by scoped-lifecycle.
             bound = wait_rows_for_originals(
-                lambda: read_log(LOGS["boxweave"]),
+                lambda: read_log(LOGS["scoped-lifecycle"]),
                 {"grant": grant_oid, "revoke": revoke_oid},
                 expected_per=EXPECTED_PHASES_PER_PEER,
                 timeout_s=45.0,
