@@ -67,8 +67,21 @@ func nativeLANGuardGroups(top nativeLANReconciled, host nativeLANHostInventory) 
 
 func nativeLANRouteGuardCompile(target NativePrepareTarget, w nativeLANWorkloadInventory,
 	host nativeLANHostInventory, reviewedUplinks []nativeLANLink) (nativeLANRouteGuardPlan, error) {
+	return nativeLANRouteGuardCompileWith(target, w, host, reviewedUplinks, nativeLANReconcileMode{})
+}
+
+// nativeLANRouteGuardCompileAllowPortDrift recompiles fence/guard for boot
+// restore when ephemeral bridge ports drift from the sealed NIC inventory.
+// Uplink and owner identity remain strict; only port inventory is relaxed.
+func nativeLANRouteGuardCompileAllowPortDrift(target NativePrepareTarget, w nativeLANWorkloadInventory,
+	host nativeLANHostInventory, reviewedUplinks []nativeLANLink) (nativeLANRouteGuardPlan, error) {
+	return nativeLANRouteGuardCompileWith(target, w, host, reviewedUplinks, nativeLANReconcileMode{allowUnverifiedBridgePorts: true})
+}
+
+func nativeLANRouteGuardCompileWith(target NativePrepareTarget, w nativeLANWorkloadInventory,
+	host nativeLANHostInventory, reviewedUplinks []nativeLANLink, mode nativeLANReconcileMode) (nativeLANRouteGuardPlan, error) {
 	var zero nativeLANRouteGuardPlan
-	top, err := nativeLANReconcile(target, w, host, reviewedUplinks)
+	top, err := nativeLANReconcileWith(target, w, host, reviewedUplinks, mode)
 	if err != nil {
 		return zero, err
 	}

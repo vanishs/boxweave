@@ -450,18 +450,25 @@ func nativeLANBootPlansForRestore(ctx context.Context, dir string, uid uint32, p
 			return zero, zero, fmt.Errorf("LAN boot live uplink identity refused (no cached-plan fallback): %w", err)
 		}
 		target := NativePrepareTarget{Project: p.Project, Network: p.Bridge, ACL: "bw-lan-boot"}
-		// Prefer exact inventory match, but when reconcile/inventory drifts
-		// (ephemeral bridge ports) still recompile from durable workload +
-		// live uplink identity so ifindex renumber refreshes sealed plans.
-		fence, err1 := nativeLANRouteGuardFenceCompile(target, work, host)
-		guard, err2 := nativeLANRouteGuardCompile(target, work, host, resolved)
+		// Boot nft restore encodes owner+uplink only. Ephemeral bridge ports
+		// (and empty sealed NIC inventories with live veths) must not block
+		// ifindex renumber recompile; activation/migrate stay strict.
+		fence, err1 := nativeLANRouteGuardFenceCompileAllowPortDrift(target, work, host)
+		guard, err2 := nativeLANRouteGuardCompileAllowPortDrift(target, work, host, resolved)
 		if err1 == nil && err2 == nil && fence.Table == p.Table && guard.Table == p.Table {
-			if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 {
+			liveUplinks, uerr := nativeLANInstalledUplinksFromLinks(resolved)
+			if uerr != nil {
+				return zero, zero, fmt.Errorf("LAN boot live uplink seal refused: %w", uerr)
+			}
+			liveReview := nativeLANUplinkReviewDigest(liveUplinks)
+			if fence.DigestSHA256 == p.FenceSHA256 && guard.DigestSHA256 == p.GuardSHA256 && liveReview == p.ReviewDigest {
 				return fence, guard, nil
 			}
 			updated := p
 			updated.FenceSHA256 = fence.DigestSHA256
 			updated.GuardSHA256 = guard.DigestSHA256
+			updated.Uplinks = liveUplinks
+			updated.ReviewDigest = liveReview
 			if err := nativeLANInstalledPolicyReplaceAt(dir, uid, updated); err != nil {
 				return zero, zero, fmt.Errorf("LAN boot policy digest refresh refused: %w", err)
 			}

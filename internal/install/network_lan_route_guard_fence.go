@@ -16,6 +16,11 @@ func nativeLANRouteGuardFenceCompile(target NativePrepareTarget, w nativeLANWork
 	return nativeLANRouteGuardCompile(target, w, host, nil)
 }
 
+func nativeLANRouteGuardFenceCompileAllowPortDrift(target NativePrepareTarget, w nativeLANWorkloadInventory,
+	host nativeLANHostInventory) (nativeLANRouteGuardPlan, error) {
+	return nativeLANRouteGuardCompileAllowPortDrift(target, w, host, nil)
+}
+
 func nativeLANRouteGuardInstallBatch(plan nativeLANRouteGuardPlan) (string, error) {
 	if err := nativeLANRouteGuardPlanValid(plan); err != nil {
 		return "", err

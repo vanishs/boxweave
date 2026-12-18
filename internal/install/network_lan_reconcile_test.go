@@ -3,6 +3,7 @@ package install
 import (
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +93,71 @@ func TestNativeLANReconcileRefusesDrift(t *testing.T) {
 				t.Fatalf("drift accepted: %+v %v", got, err)
 			}
 		})
+	}
+}
+
+func TestPR304R2P4ReconcileAllowUnverifiedBridgePorts(t *testing.T) {
+	target, w, h, u := nativeLANReconcileFixture(t)
+	h.Links = append(h.Links, nativeLANLink{Index: 7, Name: "other", Master: "foreign"})
+	if _, err := nativeLANReconcile(target, w, h, u); err == nil {
+		t.Fatal("strict reconcile must refuse unverified live bridge port")
+	}
+	if _, err := nativeLANReconcileWith(target, w, h, u, nativeLANReconcileMode{allowUnverifiedBridgePorts: true}); err != nil {
+		t.Fatalf("boot allow-unverified-ports must accept ephemeral bridge port: %v", err)
+	}
+	w.NICs = nil
+	if _, err := nativeLANReconcile(target, w, h, u); err == nil || !strings.Contains(err.Error(), "unverified live port") {
+		t.Fatalf("empty NIC inventory must still refuse live ports under strict reconcile: %v", err)
+	}
+	got, err := nativeLANReconcileWith(target, w, h, u, nativeLANReconcileMode{allowUnverifiedBridgePorts: true})
+	if err != nil || got.Owner.Index == 0 || len(got.Uplinks) != 1 || len(got.WorkloadPorts) != 0 {
+		t.Fatalf("boot reconcile with empty NICs: %+v %v", got, err)
+	}
+}
+
+func TestPR304R2P4BootCompileAllowPortDriftRenumber(t *testing.T) {
+	target, _, _, _ := nativeLANReconcileFixture(t)
+	w, h, top := nativeLANRouteFixture(t)
+	w.NICs = nil
+	u := top.Uplinks
+	if _, err := nativeLANRouteGuardCompile(target, w, h, u); err == nil {
+		t.Fatal("strict compile must refuse empty NIC inventory with live bridge ports")
+	}
+	oldGuard, err := nativeLANRouteGuardCompileAllowPortDrift(target, w, h, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(oldGuard.Ruleset, `meta oif 2 meta oifname "eth0"`) {
+		t.Fatalf("expected eth0 ifindex 2 in ruleset")
+	}
+	for i := range h.Links {
+		if h.Links[i].Name == "eth0" {
+			h.Links[i].Index = 335
+		}
+	}
+	for i := range h.Addresses {
+		if h.Addresses[i].Interface == 2 {
+			h.Addresses[i].Interface = 335
+		}
+	}
+	u = nil
+	for _, link := range h.Links {
+		if link.Name == "eth0" {
+			u = []nativeLANLink{link}
+		}
+	}
+	newGuard, err := nativeLANRouteGuardCompileAllowPortDrift(target, w, h, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newGuard.DigestSHA256 == oldGuard.DigestSHA256 {
+		t.Fatal("ifindex renumber must change guard digest")
+	}
+	if !strings.Contains(newGuard.Ruleset, `meta oif 335 meta oifname "eth0"`) {
+		t.Fatalf("expected eth0 ifindex 335 in ruleset")
+	}
+	fence, err := nativeLANRouteGuardFenceCompileAllowPortDrift(target, w, h)
+	if err != nil || fence.Table != newGuard.Table || fence.DigestSHA256 == newGuard.DigestSHA256 {
+		t.Fatalf("fence allow-port-drift: digest=%s table=%s err=%v", fence.DigestSHA256, fence.Table, err)
 	}
 }

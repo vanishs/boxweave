@@ -19,12 +19,24 @@ type nativeLANReconciled struct {
 	HostAddresses   []netip.Addr
 }
 
+// nativeLANReconcileMode controls boot-only port strictness. Activation and
+// migrate keep exact NIC/port inventory; boot nft restore may allow ephemeral
+// bridge-port drift because fence/guard rules encode owner+uplink only.
+type nativeLANReconcileMode struct {
+	allowUnverifiedBridgePorts bool
+}
+
 // The review input must be an independently approved root deployment
 // boundary, NOT an MCP input, an automatic complement of the workload
 // bridges, or an inferred default-route device. There is intentionally
 // no persisted review format or activation caller yet.
 func nativeLANReconcile(target NativePrepareTarget, workload nativeLANWorkloadInventory,
 	host nativeLANHostInventory, reviewedUplinks []nativeLANLink) (nativeLANReconciled, error) {
+	return nativeLANReconcileWith(target, workload, host, reviewedUplinks, nativeLANReconcileMode{})
+}
+
+func nativeLANReconcileWith(target NativePrepareTarget, workload nativeLANWorkloadInventory,
+	host nativeLANHostInventory, reviewedUplinks []nativeLANLink, mode nativeLANReconcileMode) (nativeLANReconciled, error) {
 	var out, zero nativeLANReconciled
 	if len(workload.Own) != 2 || len(workload.Networks) == 0 || len(host.Links) == 0 ||
 		len(workload.Networks) > 512 || len(workload.NICs) > 16384 || len(host.Links) > 16384 || len(reviewedUplinks) > 128 {
@@ -97,29 +109,31 @@ func nativeLANReconcile(target NativePrepareTarget, workload nativeLANWorkloadIn
 		return zero, errors.New("foreign workload prefix inventory differs")
 	}
 	expectedPorts := map[string]string{}
-	for _, nic := range workload.NICs {
-		b, ok := byNetwork[[2]string{nic.NetworkProject, nic.Network}]
-		if !ok || (nic.Project == target.Project) != (b.Name == out.Owner.Name) {
-			return zero, errors.New("uncertain native NIC bridge ownership")
-		}
-		if !nic.Active {
-			if nic.HostPort != "" {
-				return zero, errors.New("inactive NIC claims live port")
+	if !mode.allowUnverifiedBridgePorts {
+		for _, nic := range workload.NICs {
+			b, ok := byNetwork[[2]string{nic.NetworkProject, nic.Network}]
+			if !ok || (nic.Project == target.Project) != (b.Name == out.Owner.Name) {
+				return zero, errors.New("uncertain native NIC bridge ownership")
 			}
-			continue
+			if !nic.Active {
+				if nic.HostPort != "" {
+					return zero, errors.New("inactive NIC claims live port")
+				}
+				continue
+			}
+			link := byName[nic.HostPort]
+			if !nativePeerGuardHostVethName.MatchString(nic.HostPort) || expectedPorts[nic.HostPort] != "" ||
+				link.Index == 0 || link.Master != b.Name || link.LinkInfo.Kind != "veth" || link.LinkNetNSID == nil ||
+				link.LinkIndex <= 0 {
+				return zero, errors.New("native active NIC and kernel veth boundary differ")
+			}
+			expectedPorts[nic.HostPort] = b.Name
+			out.WorkloadPorts = append(out.WorkloadPorts, link)
 		}
-		link := byName[nic.HostPort]
-		if !nativePeerGuardHostVethName.MatchString(nic.HostPort) || expectedPorts[nic.HostPort] != "" ||
-			link.Index == 0 || link.Master != b.Name || link.LinkInfo.Kind != "veth" || link.LinkNetNSID == nil ||
-			link.LinkIndex <= 0 {
-			return zero, errors.New("native active NIC and kernel veth boundary differ")
-		}
-		expectedPorts[nic.HostPort] = b.Name
-		out.WorkloadPorts = append(out.WorkloadPorts, link)
-	}
-	for _, link := range host.Links {
-		if bridgeByName[link.Master].Name != "" && expectedPorts[link.Name] != link.Master {
-			return zero, fmt.Errorf("unverified live port on managed bridge %q", link.Master)
+		for _, link := range host.Links {
+			if bridgeByName[link.Master].Name != "" && expectedPorts[link.Name] != link.Master {
+				return zero, fmt.Errorf("unverified live port on managed bridge %q", link.Master)
+			}
 		}
 	}
 	seenUplink := map[int]bool{}
