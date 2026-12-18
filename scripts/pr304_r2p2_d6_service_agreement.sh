@@ -31,8 +31,8 @@ done
 export BOXWEAVE_PR304_LAN_READY_PROBE=1
 "$TESTBIN" -test.run '^TestPR304KaLifecycleReadyProbe$' -test.v -test.count=1 | tee "$OUT/r2p2-d6-ready-probe.log"
 grep -E -- '--- PASS: TestPR304KaLifecycleReadyProbe' "$OUT/r2p2-d6-ready-probe.log"
-grep -E 'KA_R2P3_SCOPED_READY_PROBE_PASS|SCOPED' "$OUT/r2p2-d6-ready-probe.log" || \
-	grep -E 'MODE=SCOPED|identity=topology-lan-v1' "$OUT/r2p2-d6-ready-probe.log"
+grep -F 'KA_READY_PROBE_MODE=SCOPED' "$OUT/r2p2-d6-ready-probe.log"
+grep -E 'KA_READY_PROBE_PASS identity=topology-lan-v1' "$OUT/r2p2-d6-ready-probe.log"
 
 # Product status CLI (same Ready observe) must agree on topology identity.
 /usr/local/bin/boxweave native-lan-topology-status | tee "$OUT/r2p2-d6-status.json"
