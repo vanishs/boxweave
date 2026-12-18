@@ -490,7 +490,21 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
 
 - [ ] **R2-P4.** Fresh + v1.7.1→candidate install/upgrade with documented
   user commands; retain Boxes/Peer/Forward; reboot checks.
-  Status: **NOT_RUN**.
+  Status: **OPEN** on `cursor/pr304-r2-p4-660a` (stacked on #329) after
+  R2-P3 PASS. Delivery gap remains: ordinary install/upgrade leave
+  `legacy-blocked-ranges-v1` until a root-reviewed uplink activate/
+  migrate (today lab-only `BOXWEAVE_PR304_LAN_*=1` + install.test).
+  Product surface must not depend on test env flags.
+
+  | ID | Case | Status |
+  | --- | --- | --- |
+  | R2P4-01 | Documented fresh install → topology via user commands | NOT_RUN |
+  | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | NOT_RUN |
+  | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | NOT_RUN |
+  | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | NOT_RUN |
+  | R2P4-05 | After reboot: internet on/off + Peer isolation hold | NOT_RUN |
+  | R2P4-06 | Reviewed reverse (policy) + re-upgrade for supported pair | NOT_RUN |
+  | R2P4-07 | Unsupported conversion refuses; state unchanged | NOT_RUN |
 
 ### R2-P5 — end-to-end, interruption and nesting
 
