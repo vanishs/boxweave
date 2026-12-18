@@ -290,7 +290,7 @@ func nativeLANRouteGuardVerifyKernel(plan nativeLANRouteGuardPlan, data []byte) 
 		return errors.New("invalid bounded LAN guard readback or plan")
 	}
 	var expected nativeLANKernelExpected
-	if json.Unmarshal([]byte(plan.ExpectedKernelJSON), &expected) != nil || len(expected.Chains) != 5 || len(expected.Interfaces) == 0 || len(expected.Interfaces) > 129 {
+	if json.Unmarshal([]byte(plan.ExpectedKernelJSON), &expected) != nil || !((len(expected.Chains) == 5 && len(expected.Interfaces) > 0 && len(expected.Interfaces) <= 129) || (len(expected.Chains) == 2 && len(expected.Interfaces) == 0 && expected.Chains[0].Name == "boot_forward" && expected.Chains[1].Name == "boot_input")) {
 		return errors.New("invalid LAN guard expectation")
 	}
 	indexes := map[string]int{}
@@ -370,7 +370,7 @@ func nativeLANRouteGuardVerifyKernel(plan nativeLANRouteGuardPlan, data []byte) 
 	return nativeLANVerifyIndexDiagnostic(plan.Table, data[:start], rules)
 }
 
-// Root-only, bounded, read-only command; no activation caller yet.
+// Root-only, bounded, read-only command.
 func nativeLANRouteGuardKernelReadback(ctx context.Context, plan nativeLANRouteGuardPlan) error {
 	if os.Geteuid() != 0 || !nativeLANRouteGuardTable.MatchString(plan.Table) || plan.DigestSHA256 != nativeLANRouteGuardDigest(plan) {
 		return errors.New("untrusted LAN guard readback")

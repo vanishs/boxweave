@@ -90,6 +90,10 @@ func observeScopedDiagnosticRootPolicy(ctx context.Context, project string, out 
 	out.RemainingGrantEventsUpperBound = &remaining
 	out.GrantHistoryLevel = networklimits.CapacityLevel(networklimits.ScopedPeerHistoryLimit/2, remaining)
 	out.Kernel = "UNVERIFIED"
+	if _, err := nativeLANReady(ctx, r.Project, r.Bridge); err != nil {
+		out.State = "LAN_BOUNDARY_UNVERIFIED"
+		return out
+	}
 	if NativePeerGuardKernelReadback(ctx, current) == nil {
 		again, latest, e := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
 		if e == nil && again == current && latest.Sequence == seq && latest.FinalSHA256 == last.FinalSHA256 && ctx.Err() == nil {

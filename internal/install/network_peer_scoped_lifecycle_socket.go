@@ -68,6 +68,13 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 	if err = nativePeerFreshQuarantineReceipt(r); err != nil {
 		return err
 	}
+	lan, err := nativeLANLoad(r.Project, r.Bridge)
+	if err != nil {
+		return err
+	}
+	if err = lan.activate(ctx, false); err != nil {
+		return err
+	}
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
 		return err
 	}

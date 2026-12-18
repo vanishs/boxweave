@@ -22,19 +22,20 @@ import (
 )
 
 type Plan struct {
-	AllowSchemaDowngrade bool
-	User                 string
-	StateDir             string
-	BinaryPath           string
-	UnitPath             string
-	SourceBinary         string
-	Project              string
-	Socket               string
-	Version              string
-	ExpectedDigest       string
-	RetirementTarget     *NativePrepareTarget
-	RetirementReviewSHA  string
-	ScopedFreshReviewSHA string
+	AllowSchemaDowngrade    bool
+	User                    string
+	StateDir                string
+	BinaryPath              string
+	UnitPath                string
+	SourceBinary            string
+	Project                 string
+	Socket                  string
+	Version                 string
+	ExpectedDigest          string
+	RetirementTarget        *NativePrepareTarget
+	RetirementReviewSHA     string
+	ScopedFreshReviewSHA    string
+	LANUplink, LANProtected string
 }
 type Manifest struct {
 	ScopedPeerMode            string `json:"scoped_peer_mode,omitempty"`

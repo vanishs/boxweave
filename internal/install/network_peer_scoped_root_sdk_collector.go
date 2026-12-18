@@ -17,6 +17,7 @@ import (
 // Root-only, READ-ONLY SDK interface. No methods for ACL PUT, nft,
 // instance state changes, conntrack, service restart or shell execution.
 type nativePeerScopedRootReader interface {
+	lanBoundary(context.Context, string, string) (*nativeLANBoundary, error)
 	network(string) (*api.Network, string, error)
 	names(string) ([]string, error)
 	instance(string, string) (*api.Instance, string, error)
@@ -24,6 +25,10 @@ type nativePeerScopedRootReader interface {
 }
 
 type nativePeerScopedIncusReader struct{ root incus.InstanceServer }
+
+func (r nativePeerScopedIncusReader) lanBoundary(ctx context.Context, project, bridge string) (*nativeLANBoundary, error) {
+	return nativeLANReady(ctx, project, bridge)
+}
 
 func (r nativePeerScopedIncusReader) network(name string) (*api.Network, string, error) {
 	return r.root.UseProject("default").GetNetwork(name)
@@ -115,6 +120,10 @@ func nativePeerScopedRootReadSnapshot(ctx context.Context, r nativePeerScopedRoo
 			Observed:          map[string]NativePeerGuardObservedOwner{},
 		},
 	}
+	out.Evidence.lan, e = r.lanBoundary(ctx, i.Project, i.Bridge)
+	if e != nil {
+		return zero, e
+	}
 	for _, name := range actualNames {
 		if e = ctx.Err(); e != nil {
 			return zero, e
@@ -190,6 +199,10 @@ func nativePeerScopedRootCollectReadOnly(ctx context.Context, store *state.Store
 	if ctx == nil || store == nil || root == nil {
 		return zero, errors.New("missing protected root SQLite/Incus read-only capability")
 	}
+	return nativePeerScopedRootCollectWithReader(ctx, store, nativePeerScopedIncusReader{root: root}, original, project, bridge)
+}
+func nativePeerScopedRootCollectWithReader(ctx context.Context, store *state.Store, reader nativePeerScopedRootReader, original, project, bridge string) (nativePeerScopedRootReadResult, error) {
+	var zero nativePeerScopedRootReadResult
 	if e := ctx.Err(); e != nil {
 		return zero, e
 	}
@@ -197,7 +210,7 @@ func nativePeerScopedRootCollectReadOnly(ctx context.Context, store *state.Store
 	if e != nil {
 		return zero, e
 	}
-	out, e := nativePeerScopedRootReadOnlyWithDriver(ctx, nativePeerScopedIncusReader{root: root}, proof)
+	out, e := nativePeerScopedRootReadOnlyWithDriver(ctx, reader, proof)
 	if e != nil {
 		return zero, e
 	}

@@ -16,6 +16,14 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
+type auditFixtureReader struct {
+	nativePeerScopedIncusReader
+	driver *pr178RootNativeReadDriver
+}
+
+func (r auditFixtureReader) lanBoundary(ctx context.Context, p, b string) (*nativeLANBoundary, error) {
+	return r.driver.lanBoundary(ctx, p, b)
+}
 func s4b2AuditRaceStore(t *testing.T) (*state.Store, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
@@ -163,7 +171,7 @@ func TestS4B2RootAuditRefusesSQLiteAndNativeInterleaving(t *testing.T) {
 				d.bridge.Project = fixture.Intent.Project
 			}
 
-			rep, err := nativePeerScopedRootCollectReadOnly(ctx, root, client, id, fixture.Intent.Project, fixture.Intent.Bridge)
+			rep, err := nativePeerScopedRootCollectWithReader(ctx, root, auditFixtureReader{nativePeerScopedIncusReader{root: client}, d}, id, fixture.Intent.Project, fixture.Intent.Bridge)
 			if d.networkReads != tc.expected || (err != nil) != tc.fail {
 				t.Fatalf("unsafe audit acceptance calls=%d report=%+v err=%v", d.networkReads, rep, err)
 			}

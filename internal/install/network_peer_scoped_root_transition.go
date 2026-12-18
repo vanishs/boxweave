@@ -18,6 +18,7 @@ import (
 // Root must independently acquire it from the exact Incus Project/bridge
 // and recheck immutable SQLite original + kernel port/nft witnesses.
 type NativePeerScopedRootEvidence struct {
+	lan               *nativeLANBoundary
 	AllProjectNames   []string
 	Observed          map[string]NativePeerGuardObservedOwner
 	RootNetworkUsedBy []string
@@ -141,9 +142,9 @@ func NativePeerScopedRootTransitionFromEvidence(proof state.ScopedPeerOriginalPr
 		out.OriginalBootAutostart[box.UUID] = boot
 		subject := NativePeerACLSubject{UUID: box.UUID, IPv4: box.IPv4, IPv6: box.IPv6}
 		config := NativePrepareTarget{Project: i.Project, Network: i.Bridge, ACL: box.ACL}
-		beforeACL, err1 := NativePeerScopedACLFromPolicySnapshot(config, network,
+		beforeACL, err1 := nativeScopedBoundaryACL(obs.lan, config, network,
 			proof.Before, proof.RevokedBefore, subject)
-		afterACL, err2 := NativePeerScopedACLFromPolicySnapshot(config, network,
+		afterACL, err2 := nativeScopedBoundaryACL(obs.lan, config, network,
 			proof.After, proof.RevokedAfter, subject)
 		if err1 != nil || err2 != nil {
 			return zero, errors.New("native per-Box ACL compiler refused global protected snapshot")

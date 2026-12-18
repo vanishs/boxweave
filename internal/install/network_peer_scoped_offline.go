@@ -109,6 +109,13 @@ func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r n
 	if e != nil || len(owned) > len(l.Current) {
 		return fail(errors.New("scoped offline native instance inventory differs"))
 	}
+	lan, e := nativeLANReady(ctx, r.Project, r.Bridge)
+	if e != nil {
+		return fail(e)
+	}
+	if e = nativeLANPorts(ctx, r.Bridge, owned); e != nil {
+		return fail(e)
+	}
 	for _, i := range all {
 		if i.Project == r.Project {
 			continue
@@ -146,7 +153,7 @@ func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r n
 			if i.Config["volatile.uuid"] != b.UUID || i.Config["user.boxweave.create_operation"] != b.OriginalID {
 				return fail(errors.New("scoped offline original instance mismatch"))
 			}
-			proof, e := scopedOfflineTarget(ctx, c, r, nw, l, b, &i, shared[b.UUID])
+			proof, e := scopedOfflineTarget(lan, ctx, c, r, nw, l, b, &i, shared[b.UUID])
 			if e != nil {
 				return fail(e)
 			}
@@ -189,7 +196,7 @@ func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r n
 	return out, prefix, nil
 }
 
-func scopedOfflineTarget(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, b state.NativeNetworkBox, i *api.Instance, shares bool) (ScopedOfflineTarget, error) {
+func scopedOfflineTarget(lan *nativeLANBoundary, ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, b state.NativeNetworkBox, i *api.Instance, shares bool) (ScopedOfflineTarget, error) {
 	var zero ScopedOfflineTarget
 	if e := ctx.Err(); e != nil {
 		return zero, e
@@ -214,7 +221,7 @@ func scopedOfflineTarget(ctx context.Context, c incus.InstanceServer, r nativePe
 	if e := nativeScopedCreateLeaseCheck(c.UseProject(r.Project), r.Bridge, b.Name, binding, true); e != nil {
 		return zero, e
 	}
-	want, e := NativePeerScopedACLFromPolicySnapshot(NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, l.Policy.Active, l.Policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
+	want, e := nativeScopedBoundaryACL(lan, NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: b.ACL}, nw, l.Policy.Active, l.Policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
 	if e != nil {
 		return zero, e
 	}
