@@ -147,11 +147,16 @@ SHA256 to its reviewed digest.
 
 For a published release, follow the [preview and installation commands](QUICK_START.md#2-preview-and-install).
 
-For a local candidate:
+For this fresh-only LAN candidate, review one non-bridge interface and its
+routes. Set UPLINK to that interface. Set PROTECTED to a comma-separated list
+of canonical IPv4 and IPv6 prefixes for **all** protected destinations behind
+that exit. Use an empty value only on a verified ordinary LAN with no such
+destinations. If you cannot distinguish protected traffic, stop before approval.
+Do not install over a historical network baseline.
 
 ```sh
-sudo sh install.sh --plan --local-binary "$CANDIDATE" --sha256 "$SHA256"
-sudo sh install.sh --interactive --local-binary "$CANDIDATE" --sha256 "$SHA256"
+sudo sh install.sh --plan --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"
+sudo sh install.sh --interactive --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"
 ```
 
 For an authorized automation session without a usable interactive terminal, use the documented explicit apply route instead. Run the same --plan with the same exact release or local candidate, inspect its output, and retain the actual Project and both digests. For example, for a reviewed local candidate:
@@ -160,7 +165,7 @@ For an authorized automation session without a usable interactive terminal, use 
 PROJECT="user-$(id -u boxweave)"
 HOST_REVIEW=REPLACE_WITH_REVIEWED_HOST_MACHINE_ID_SHA256
 NATIVE_REVIEW=REPLACE_WITH_REVIEWED_SCOPED_FRESH_REVIEW_SHA256
-sudo sh install.sh --apply --project "$PROJECT" \
+sudo sh install.sh --apply --project "$PROJECT" --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" \
   --local-binary "$CANDIDATE" --sha256 "$SHA256" \
   --confirm-host-sha256 "$HOST_REVIEW" \
   --scoped-fresh-review-sha256 "$NATIVE_REVIEW"

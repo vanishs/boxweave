@@ -2,6 +2,23 @@
 
 BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer access is denied by default; internet access is independently controlled. No arbitrary IP/CIDR/port ACL or host firewall editor. See [security](SECURITY.md), [MCP contracts](MCP_TOOL_CONTRACTS.md) and [installation modes](../getting-started/MANUAL_INSTALL.md).
 
+## Fresh LAN boundary candidate
+
+Internet-enabled Boxes may initiate unicast traffic to ordinary private LAN
+services as well as the WAN over the reviewed exit. Disabling internet disables
+both. Peer grants remain directional. Bootstrap and authorized Forward use
+separate controls. Host input and routed traffic use a separate inet table.
+The pre-Incus fence denies traffic until the lifecycle service verifies the
+live bridge, exit and kernel policy. Doctor reports LAN_BOUNDARY_UNVERIFIED on
+missing evidence. Preserve the journal and inspect the interface names, markers,
+addresses, and nft rules before recovery. Never flush the Host ruleset.
+
+This candidate reserves interface groups 31415 and 31416 for the owner and
+one uplink respectively. It requires bridge netfilter passthrough off and
+both markers initially unassigned. A changed hardware address or a competing
+marker blocks activation. For unresolved cases and the installed acceptance
+matrix see the [implementation plan](../development/LAN_BOUNDARY_IMPLEMENTATION.md).
+
 ## Scoped Peer v2 (sole current v1 architecture)
 
 Scoped Peer v2 uses a dedicated UUID-derived ACL per Box incarnation. There is no supported shared-ACL mode or fallback. The initial quarantine policy is a temporary fail-closed preparation boundary, not shared-ACL Peer execution. Legacy or mixed installations are refused; retained security requirements are verified against Scoped behavior.

@@ -1,6 +1,16 @@
 # LAN access on the v1 network boundary
 
-P0 design review complete. Implementation and installed acceptance are open.
+Draft implementation. All installed acceptance remains open. Use a disposable
+outer lab. Run scripts/lan_boundary_namespace.py first, then the matching
+candidate installer and the gates below. Record the exact draft head. Report
+a blocked row when prerequisites differ. Do not edit host firewall defaults
+or assign interface groups by hand to obtain a pass.
+
+Current review limits include explicit single-exit selection, static protected
+routes, and a local link inventory on verification. Record inherited global
+identity and collision reads separately. Check interrupted stage recovery,
+the boot receipt under /run, group cleanup after retirement and unchanged
+Forward paths before considering release. No installed result is implied.
 One topic PR against v1, four implementation steps. Cursor continues [#304](https://github.com/vanishs/boxweave/pull/304) independently. This change does not import the experimental stack.
 
 ## Decision and scope
