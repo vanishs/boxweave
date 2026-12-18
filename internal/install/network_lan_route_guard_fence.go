@@ -16,6 +16,11 @@ func nativeLANRouteGuardFenceCompile(target NativePrepareTarget, w nativeLANWork
 	return nativeLANRouteGuardCompile(target, w, host, nil)
 }
 
+func nativeLANRouteGuardFenceCompileAllowPortDrift(target NativePrepareTarget, w nativeLANWorkloadInventory,
+	host nativeLANHostInventory) (nativeLANRouteGuardPlan, error) {
+	return nativeLANRouteGuardCompileAllowPortDrift(target, w, host, nil)
+}
+
 func nativeLANRouteGuardInstallBatch(plan nativeLANRouteGuardPlan) (string, error) {
 	if err := nativeLANRouteGuardPlanValid(plan); err != nil {
 		return "", err
@@ -47,6 +52,17 @@ func nativeLANRouteGuardReplaceBatch(before, after nativeLANRouteGuardPlan) (str
 	// One bounded nft batch: delete the owned table then recreate it. Do not
 	// flush foreign tables or accept shell/metacharacter expansion.
 	return fmt.Sprintf("delete table inet %s\n%s", after.Table, install), nil
+}
+
+// nativeLANRouteGuardReclaimBatch atomically deletes a same-name table and
+// installs the restrictive fence in one nft batch. Used only after durable
+// installed policy proves the owned table name; bare delete is never used.
+func nativeLANRouteGuardReclaimBatch(fence nativeLANRouteGuardPlan) (string, error) {
+	install, err := nativeLANRouteGuardInstallBatch(fence)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("delete table inet %s\n%s", fence.Table, install), nil
 }
 
 func nativeLANRouteGuardPlanValid(plan nativeLANRouteGuardPlan) error {

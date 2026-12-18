@@ -11,7 +11,9 @@ POLICY=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installe
 FENCE=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-fence-plan-v1.json
 GUARD=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-guard-plan-v1.json
 WORK=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-workload-v1.json
-# Workload plan is sealed by newer boot paths; older activated labs may omit it.
+INV=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1/installed-inventory-v1.json
+# Workload/inventory seals are required for InventorySealed activate/migrate;
+# older historically unsealed labs may omit them (preflight notes absence).
 for f in "$POLICY" "$FENCE" "$GUARD"; do
   [[ -f $f ]]
 done
@@ -20,6 +22,13 @@ if [[ -f $WORK ]]; then
 else
   echo P7_PREFLIGHT_WORKLOAD_ABSENT
 fi
+if [[ -f $INV ]]; then
+  echo P7_PREFLIGHT_INVENTORY_SEAL_PRESENT
+else
+  echo P7_PREFLIGHT_INVENTORY_SEAL_ABSENT
+fi
+SEALED=$(python3 -c "import json; print(bool(json.load(open('$POLICY')).get('inventory_sealed')))")
+echo "P7_PREFLIGHT_INVENTORY_SEALED=$SEALED"
 TABLE=$(python3 -c "import json; print(json.load(open('$POLICY'))['table'])")
 nft list table inet "$TABLE" >/dev/null
 echo "P7_PREFLIGHT_TABLE=$TABLE"
@@ -34,8 +43,13 @@ echo P7_2_BOOT_POLICY_UNIT_PASS
 
 # --- P7.2 live: controller + Incus restart; independent boot restore ---
 # Prefer sha256sum argv over bash arrays so `sh -n` (quality-gate) accepts this file.
-if [[ -f $WORK ]]; then
+# Prefer sha256sum argv over bash arrays so `sh -n` (quality-gate) accepts this file.
+if [[ -f $WORK && -f $INV ]]; then
+  BEFORE=$(sha256sum "$POLICY" "$FENCE" "$GUARD" "$WORK" "$INV")
+elif [[ -f $WORK ]]; then
   BEFORE=$(sha256sum "$POLICY" "$FENCE" "$GUARD" "$WORK")
+elif [[ -f $INV ]]; then
+  BEFORE=$(sha256sum "$POLICY" "$FENCE" "$GUARD" "$INV")
 else
   BEFORE=$(sha256sum "$POLICY" "$FENCE" "$GUARD")
 fi
@@ -58,8 +72,12 @@ systemctl is-active --quiet boxweave.service
 systemctl is-active --quiet boxweave-scoped-guard.service
 systemctl is-active --quiet boxweave-scoped-lifecycle.service
 systemctl is-active --quiet incus.service
-if [[ -f $WORK ]]; then
+if [[ -f $WORK && -f $INV ]]; then
+  AFTER=$(sha256sum "$POLICY" "$FENCE" "$GUARD" "$WORK" "$INV")
+elif [[ -f $WORK ]]; then
   AFTER=$(sha256sum "$POLICY" "$FENCE" "$GUARD" "$WORK")
+elif [[ -f $INV ]]; then
+  AFTER=$(sha256sum "$POLICY" "$FENCE" "$GUARD" "$INV")
 else
   AFTER=$(sha256sum "$POLICY" "$FENCE" "$GUARD")
 fi

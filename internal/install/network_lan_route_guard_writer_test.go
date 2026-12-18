@@ -138,8 +138,8 @@ func TestPR304P22RefuseForeignDriftAndStaleIdentity(t *testing.T) {
 	}
 	noopWitness := func(context.Context, nativeLANRouteGuardPlan) error { return nil }
 	noopWrite := func(context.Context, string) error { return nil }
-	if _, err := nativeLANRouteGuardInstallOnce(context.Background(), fence, guard, observeForeign, noopWitness, noopWrite); err == nil {
-		t.Fatal("foreign table occupancy accepted")
+	if _, err := nativeLANRouteGuardInstallOnce(context.Background(), fence, guard, observeForeign, noopWitness, noopWrite); !errors.Is(err, errLANRouteGuardForeignTable) {
+		t.Fatalf("foreign table occupancy must be typed refuse: %v", err)
 	}
 	observeDrift := func(context.Context, string) (nativeLANRouteGuardPresence, string, error) {
 		return nativeLANRouteGuardPresent, strings.Repeat("9", 64), nil

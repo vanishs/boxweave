@@ -16,6 +16,11 @@ const (
 	nativeLANRouteGuardUncertain nativeLANRouteGuardPresence = "UNCERTAIN"
 )
 
+// errLANRouteGuardForeignTable is returned when an nft table occupies the
+// owned LAN guard name but does not match the approved fence or guard
+// digests. Callers must not delete on string match; unproven tables stay.
+var errLANRouteGuardForeignTable = errors.New("foreign or unexpected nft table occupies LAN route guard name")
+
 type nativeLANRouteGuardWitness func(context.Context, nativeLANRouteGuardPlan) error
 type nativeLANRouteGuardObserve func(context.Context, string) (nativeLANRouteGuardPresence, string, error)
 type nativeLANRouteGuardBatch func(context.Context, string) error
@@ -79,7 +84,7 @@ func nativeLANRouteGuardInstallOnce(ctx context.Context,
 			return out, nil
 		}
 	case nativeLANRouteGuardForeign:
-		return out, errors.New("foreign or unexpected nft table occupies LAN route guard name")
+		return out, errLANRouteGuardForeignTable
 	default:
 		return out, errors.New("LAN route guard preimage uncertain; refuse write")
 	}

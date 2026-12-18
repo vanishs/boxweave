@@ -488,7 +488,8 @@ func nativeLANInstalledInventoryLoadAt(dir string, uid uint32, wantDigest string
 }
 
 // nativeLANReapplyInstalledGroups restores exclusive interface groups from the
-// durable policy before nft restore. Nested stop/start clears groups.
+// durable policy before nft restore. Nested stop/start clears groups. Live
+// name/MAC(/index) identity is verified before any group write.
 func nativeLANReapplyInstalledGroups(ctx context.Context, p nativeLANInstalledPolicy) error {
 	if err := nativeLANInstalledPolicyValid(p); err != nil {
 		return err
@@ -507,20 +508,45 @@ func nativeLANReapplyInstalledGroups(ctx context.Context, p nativeLANInstalledPo
 		}
 		return fmt.Errorf("LAN group reapply requires ip: %w", err)
 	}
-	set := func(name, group string) error {
+	host, err := nativeLANHostSnapshot(ctx)
+	if err != nil {
+		// Non-root unit hosts may lack live dumps; skip without writing.
+		if os.Geteuid() != 0 {
+			return nil
+		}
+		return fmt.Errorf("LAN group reapply host snapshot refused: %w", err)
+	}
+	byName := map[string]nativeLANLink{}
+	for _, link := range host.Links {
+		if byName[link.Name].Index != 0 {
+			return errors.New("LAN group reapply refused: ambiguous live link name")
+		}
+		byName[link.Name] = link
+	}
+	set := func(name, group, wantAddress string, wantIndex int, allowIndexDrift bool) error {
 		if !nativeLANNFTIfName.MatchString(name) {
 			return errors.New("unsafe LAN group reapply name")
 		}
 		if _, err := nativeLANGroup(group); err != nil {
 			return err
 		}
-		if _, err := os.Lstat("/sys/class/net/" + name); err != nil {
+		link, ok := byName[name]
+		if !ok || link.Index == 0 {
 			// Incus-managed bridges are absent until the daemon starts; skip
 			// and let post-Incus lifecycle restore re-apply.
-			if errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Lstat("/sys/class/net/" + name); errors.Is(err, os.ErrNotExist) {
 				return nil
 			}
-			return err
+			return fmt.Errorf("LAN group reapply %s: live link missing", name)
+		}
+		if wantAddress != "" && link.Address != wantAddress {
+			return fmt.Errorf("LAN group reapply %s: live MAC drifted (refuse write)", name)
+		}
+		if !allowIndexDrift && wantIndex != 0 && link.Index != wantIndex {
+			return fmt.Errorf("LAN group reapply %s: live ifindex drifted (refuse write)", name)
+		}
+		if link.Group == group {
+			return nil
 		}
 		cmd := exec.CommandContext(ctx, ipBin, "link", "set", "dev", name, "group", group)
 		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/bin"}
@@ -530,12 +556,13 @@ func nativeLANReapplyInstalledGroups(ctx context.Context, p nativeLANInstalledPo
 		return nil
 	}
 	if p.BridgeGroup != "" {
-		if err := set(p.Bridge, p.BridgeGroup); err != nil {
+		if err := set(p.Bridge, p.BridgeGroup, "", 0, true); err != nil {
 			return err
 		}
 	}
 	for _, u := range p.Uplinks {
-		if err := set(u.Name, u.Group); err != nil {
+		// Boot renumbering is expected; MAC/group identity must still match.
+		if err := set(u.Name, u.Group, u.Address, u.Index, true); err != nil {
 			return err
 		}
 	}

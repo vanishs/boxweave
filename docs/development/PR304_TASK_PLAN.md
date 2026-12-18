@@ -457,8 +457,12 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   `KA_R2P2_HOST_CHURN_MATRIX_PASS`. Orphan seal without policy refuses
   Ready (unit). **Availability PASS retained.** Damaged-state coverage
   uses durable `inventory_sealed` activate/migrate evidence (not bare
-  file presence). Unit rows D1–D5 **PASS**; lab boot/service agreement
-  D6 remains **OPEN**. Product adoption still subject to R2-P3.
+  file presence). Unit rows D1–D5 **PASS**; **D6 PASS** on lab
+  `d7db67d1…` with #330 `d80701e1` digest `455036bee5…` (hard
+  stop/start + SCOPED Ready + damaged-state refuse). Boot recompile
+  now tolerates ephemeral bridge ports and reseals live uplink
+  indexes; owned-stale reclaim uses the refreshed policy digests.
+  Prior lab `0da29955…` retained as preflight evidence only.
 
   | ID | Case | Status |
   | --- | --- | --- |
@@ -467,38 +471,68 @@ first; scoped C2 only subject to R2-P2/P3. No merge/publication/outer Host.
   | R2P2-D3 | Residual plans/seal without policy refuses | **PASS** unit |
   | R2P2-D4 | Interrupted/truncated seal refuses (no full fallback) | **PASS** unit |
   | R2P2-D5 | Same-name uplink: strict refuse vs boot AllowIndexDrift | **PASS** unit |
-  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **OPEN** lab |
+  | R2P2-D6 | Boot + `boxweave` + `boxweave-scoped-lifecycle` agree | **PASS** lab `d7db67d1…` / `d80701e1` |
 
 ### R2-P3 — packet safety gate before adopting scoped policy
 
-- [x] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
+- [ ] **R2-P3.** Matched A vs B+scoped fixtures; continuous probes;
   protected HTTPS/uplink/foreign guest; Peer revoke; IPv4/IPv6.
-  Status: **PASS** (re-tied 2026-12-18 after owner witness review) on
-  #329 / `d7db67d1…` candidate `61f1b556…`. Required witness
-  `KA_R2P3_SCOPED_READY_WITNESS_PASS`; reuse `29900964…`; continuous
-  `a389fa8e…`. Incident `c250e24a…` UNKNOWN preserved. Product
-  adoption still subject to R2-P4+ and P2 D6 lab agreement.
+  Status: **MOSTLY PASS** on lab `d7db67d1…` / #330 `d80701e1`
+  digest `455036bee5…` (`KA_R2P3_CONTINUOUS_PROBE_SCRIPT_PASS
+  scenario=all`). R2P3-10 still OPEN (needs comparable A vs SCOPED on
+  this candidate). Incident `c250e24a…` UNKNOWN preserved.
 
   | ID | Case | Status |
   | --- | --- | --- |
-  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** |
-  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **PASS** re-tied |
-  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **PASS** re-tied |
-  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **PASS** re-tied |
-  | R2P3-04 | Real foreign guest `198.19.77.195` denied (not only GW) | **PASS** re-tied |
-  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **PASS** re-tied |
-  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **PASS** re-tied |
-  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** re-tied |
-  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** re-tied |
-  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **PASS** re-tied |
-  | R2P3-10 | Matched A vs SCOPED (A foreign FAIL from R2-P1; SCOPED held) | **PASS** re-tied |
-  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **PASS** re-tied |
+  | R2P3-W | Affirmative SCOPED Ready + service digest witness | **PASS** `d80701e1` |
+  | R2P3-01 | Continuous probe during foreign bridge+running NIC (SCOPED) | **PASS** (9 samples) |
+  | R2P3-02 | Continuous probe during Host addr-only churn (SCOPED) | **PASS** (7 samples) |
+  | R2P3-03 | Continuous probe during Host route-only churn (SCOPED) | **PASS** (7 samples) |
+  | R2P3-04 | Real foreign guest denied (not only GW) | **PASS** (`198.19.77.131`) |
+  | R2P3-05 | Host uplink/bridge/doc + private HTTPS Host deny during churn | **PASS** |
+  | R2P3-06 | Peer revoke blocks / regrant allows during Host churn | **PASS** |
+  | R2P3-07 | P3.1 basic connectivity under SCOPED Ready (reuse) | **PASS** retained (note binary) |
+  | R2P3-08 | P3.2 peer isolation under SCOPED Ready (reuse) | **PASS** retained (note binary) |
+  | R2P3-09 | IPv4+IPv6 peer allow parity during foreign churn | **PASS** |
+  | R2P3-10 | Matched A vs SCOPED (comparable on this candidate) | **OPEN** |
+  | R2P3-11 | After scoped-lifecycle restart: Ready SCOPED + denies hold | **PASS** |
 
 ### R2-P4 — ordinary installation, upgrade and compatibility
 
-- [ ] **R2-P4.** Fresh + v1.7.1→candidate install/upgrade with documented
+- [x] **R2-P4.** Fresh + v1.7.1→candidate install/upgrade with documented
   user commands; retain Boxes/Peer/Forward; reboot checks.
-  Status: **NOT_RUN**.
+  Status: **PASS** lab evidence on `cursor/pr304-r2-p4-660a` (stacked on #329).
+  Product CLI: `native-lan-topology-{status,activate-plan,activate,
+  migrate-plan,migrate-apply}` (no `BOXWEAVE_PR304_*` for activate/migrate).
+  Labs: fresh `d76a949c…`, missing-uplink `663c3609…`, upgrade `cf19c2db…`
+  (candidate `1.7.2-dev.pr304p42` @ `965e3c5f…` SHA256 `f8587ff8…`).
+  Note: policy reverse still via install.test env gate; product reverse CLI
+  not yet exposed. Ordinary downgrade plan refused
+  (`UPGRADE_DOWNGRADE_EXPLICIT_REQUIRED`).
+
+  | ID | Case | Status |
+  | --- | --- | --- |
+  | R2P4-CLI | Product activate/migrate CLI + docs (no test env flags) | **PASS** unit |
+  | R2P4-02u | Ambiguous/missing exclusive uplink refuses in activate-plan | **PASS** unit |
+  | R2P4-BOOT | Typed FOREIGN refuse; owned-stale fence-first reclaim | **PASS** unit + lab D6 (`d80701e1`) |
+  | R2P4-ACT | Activate binds live inventory; owned Boxes → migrate | **PASS** unit |
+  | R2P4-PEER | Migrate loads Peer snapshot; BridgeGroup stored | **PASS** unit |
+  | R2P4-RET | Downgrade retires satellite files (audit set) | **PASS** unit |
+  | R2P4-ST | `native-lan-topology-status` on activated lab | **PASS** lab `d76a949c…` (`topology-lan-v1`, ready_ok) |
+  | R2P4-02a | Activate-plan refuses when installed policy already present | **PASS** lab `d76a949c…` (`R2P4_02A_REFUSE_PRESENT_POLICY_PASS`; prior `4e6efc97…`) |
+  | R2P4-01 | Documented fresh install → topology via user commands | **PASS** lab `d76a949c…` (`R2P4_01_DOCUMENTED_ACTIVATE_PASS`; groups 31415/31416; plan `8acca5ad…`; no `BOXWEAVE_PR304_*`) |
+  | R2P4-02 | Ambiguous/missing uplink review refuses before unsafe write | **PASS** lab `663c3609…` (plan `ready=false` exclusive-group blockers; activate refuses; no policy write) |
+  | R2P4-03 | v1.7.1→candidate upgrade retains Boxes/Peer/Forward/flags | **PASS** lab `cf19c2db…` (`P4_2_UPGRADE_CANDIDATE_PASS`; 4 Boxes RUNNING post-upgrade; Forward retained) |
+  | R2P4-04 | Post-upgrade migrate: retained + new Boxes LAN/WAN/Peer | **PASS** lab `cf19c2db…` (product `migrate-plan`/`migrate-apply`; `topology-lan-v1` ready_ok; Boxes restarted) |
+  | R2P4-05 | After reboot: internet on/off + Peer isolation hold | **PASS** lab `cf19c2db…` (stop/start; Ready `topology-lan-v1`; `P4_2_POST_MIGRATE_PACKETS_PASS`) |
+  | R2P4-06 | Reviewed reverse (policy) + binary downgrade/re-upgrade | **PASS** lab `cf19c2db…` (policy reverse → legacy; ordinary downgrade plan `UPGRADE_DOWNGRADE_EXPLICIT_REQUIRED`, candidate retained) |
+  | R2P4-07 | Unsupported conversion refuses; state unchanged | **PASS** lab `cf19c2db…` (bad bridge / migrate-without-policy refuse; ledger unchanged) |
+
+### Historical #305–#324 absorption (no wholesale restack)
+
+Integrate by file/diff against #304 head; do not re-merge historical
+branches. Inspect script side effects (#319) fixed read-only in this
+branch. Product stack remains #326→#327→#329→#330.
 
 ### R2-P5 — end-to-end, interruption and nesting
 

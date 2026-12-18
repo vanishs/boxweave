@@ -259,6 +259,52 @@ If installation or maintenance fails, retain the original manifest, journal and 
 
 The [historical detailed RC3–RC13 guide](https://github.com/vanishs/boxweave/blob/3165f8eedfad514ee4e5c733e7807d19ddbec2ee/docs/getting-started/MANUAL_INSTALL.md) is retained as historical reference, not a current recipe. [Developer documentation](../INDEX.md).
 
+### Topology LAN egress activation
+
+Ordinary fresh install and forward upgrade leave
+`legacy-blocked-ranges-v1` until a Host-local root operator activates
+topology LAN. This is not an MCP tool and never auto-selects a Host
+uplink. Ambiguous or unmarked uplinks refuse before any durable write.
+
+1. Choose the owned Incus Project (`user-*`), owned bridge, and exact Host
+   uplink ifname. Mark exclusive Linux interface groups on the bridge and
+   uplink (nonzero numeric groups; one interface per group), for example:
+
+```sh
+sudo ip link set dev incusbr0 group 31415
+sudo ip link set dev eth0 group 31416
+```
+
+2. Review a plan (prints JSON including `plan_sha256` and any `blockers`):
+
+```sh
+sudo boxweave native-lan-topology-activate-plan \
+  -project user-1001 -lan-bridge incusbr0 -lan-uplink eth0 \
+  -lan-original-id "$(openssl rand -hex 16)"
+```
+
+3. Apply only the exact reviewed digest:
+
+```sh
+sudo boxweave native-lan-topology-activate \
+  -project user-1001 -lan-bridge incusbr0 -lan-uplink eth0 \
+  -lan-original-id <same-32-hex> \
+  -lan-topology-plan-sha256 <plan_sha256> -approve-local
+```
+
+4. Confirm Ready identity:
+
+```sh
+sudo boxweave native-lan-topology-status
+```
+
+For an existing legacy install that already has Boxes, use
+`native-lan-topology-migrate-plan` / `native-lan-topology-migrate-apply`
+with the same project/bridge/uplink review instead of activate. Do not
+re-run activate when `installed-policy-v1.json` is already present.
+Lab-only `BOXWEAVE_PR304_LAN_*=1` + `install.test` gates are not the
+product surface.
+
 ### Scoped retirement (requires #182)
 
 Use the matching verified release/candidate wrapper and installed binary. Stop/delete all owned Boxes and revoke Peer/Forward claims through normal MCP operations first; settle outstanding originals using the supported recovery workflow. Current matching builds can review a complete exact owned drain (normal Peer/Forward, stop and Delete originals) before retirement; it refuses UNKNOWN, incomplete or foreign native inventory and missing original Project/Profile preimage. Review all destructive effects and preserve required backups first.

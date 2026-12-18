@@ -150,6 +150,10 @@ func run() error {
 	prereqSHA := f.String("native-prereq-sha256", "", "operator-reviewed exact host and native prerequisite snapshot")
 
 	prepareSHA := f.String("native-prepare-sha256", "", "operator-reviewed exact native prepare plan/journal digest")
+	lanBridge := f.String("lan-bridge", "", "owned Incus bridge name for topology LAN activate/migrate")
+	lanUplink := f.String("lan-uplink", "", "root-reviewed Host uplink ifname with exclusive group marker")
+	lanOriginalID := f.String("lan-original-id", "", "32 lowercase hex correlation id for topology activate/migrate")
+	lanPlanSHA := f.String("lan-topology-plan-sha256", "", "operator-reviewed topology LAN plan digest")
 	retirementCold := f.Bool("retirement-cold", false, "require exclusive cold ledger proof for settled offline retirement")
 
 	oldIncusPackage := f.String("old-incus-package", "", "exact current signed Ubuntu Incus package version")
@@ -215,6 +219,68 @@ func run() error {
 			return errors.New("maintenance accepts only exact project, no approval or override")
 		}
 		return runMaintenanceDoctor(doctorArgs{DB: *db, Socket: *socket, Project: *project, ServiceUser: *serviceUser}, *summary)
+	}
+	// Topology LAN activate/migrate is root-local operator maintenance. It does
+	// not expand MCP network authority; uplink review remains Host-local.
+	if strings.HasPrefix(command, "native-lan-topology-") {
+		if os.Geteuid() != 0 {
+			return errors.New("LAN topology commands require local root")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		switch command {
+		case "native-lan-topology-status":
+			if f.NFlag() != 0 {
+				return errors.New("native-lan-topology-status takes no flags")
+			}
+			report, err := install.NativeLANTopologyStatus(ctx)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(report)
+		case "native-lan-topology-activate-plan":
+			plan, err := install.NativeLANTopologyActivatePlanLive(ctx, *project, *lanBridge, *lanUplink, *lanOriginalID)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(plan)
+		case "native-lan-topology-activate":
+			release, e := acquireMaintenanceLock()
+			if e != nil {
+				return e
+			}
+			defer release()
+			if e = install.CheckScopedRetirementFence(); e != nil {
+				return e
+			}
+			result, err := install.NativeLANTopologyActivateApply(ctx, *project, *lanBridge, *lanUplink, *lanOriginalID, *lanPlanSHA, *approveLocal)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(result)
+		case "native-lan-topology-migrate-plan":
+			plan, err := install.NativeLANTopologyMigratePlanLive(ctx, *project, *lanBridge, *lanUplink)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(plan)
+		case "native-lan-topology-migrate-apply":
+			release, e := acquireMaintenanceLock()
+			if e != nil {
+				return e
+			}
+			defer release()
+			if e = install.CheckScopedRetirementFence(); e != nil {
+				return e
+			}
+			result, err := install.NativeLANTopologyMigrateApplyLive(ctx, *project, *lanBridge, *lanUplink, *lanOriginalID, *lanPlanSHA, *approveLocal)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(result)
+		default:
+			return errors.New("unsupported LAN topology command")
+		}
 	}
 	// Exceptional offline retirement is root-local and uses only the exact
 	// installed Project and archived review. No caller-supplied target path.

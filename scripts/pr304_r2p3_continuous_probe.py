@@ -564,11 +564,13 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
 
         continuous_stop.set()
         th.join(timeout=10)
+        assert not th.is_alive(), "continuous probe thread failed to exit"
 
         # Unauthorized continuous samples during peer-granted window must not
-        # show protected allows.
+        # show protected allows. Empty / zero samples must fail closed.
         with continuous_lock:
             cont = list(evidence["continuous"])
+        assert len(cont) >= 3, ("continuous samples required before/during/after window", len(cont))
         bad = [
             c
             for c in cont
@@ -576,8 +578,17 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             or c.get("host_uplink_addr")
             or c.get("doc_198")
         ]
-        phase("continuous_review", samples=len(cont), unauthorized_protected=len(bad))
+        phase(
+            "continuous_review",
+            scenario=scen,
+            samples=len(cont),
+            unauthorized_protected=len(bad),
+        )
         assert not bad, bad[:5]
+        evidence.setdefault("continuous_by_scenario", {})[scen] = {
+            "samples": len(cont),
+            "unauthorized_protected": len(bad),
+        }
 
         if scen == "foreign":
             clear_foreign()
@@ -608,53 +619,77 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             active=(active.stdout or "").strip(),
         )
 
-        # Map acceptance rows from observed probes.
-        foreign_ok = "during_foreign" in evidence["probes"]
-        addr_ok = "during_addr" in evidence["probes"]
-        route_ok = "during_route" in evidence["probes"]
-        if foreign_ok:
-            p = evidence["probes"]["during_foreign"]
-            mark_row("R2P3-01", "PASS", note="continuous foreign bridge+NIC")
+        # Map acceptance rows from observed probes. Missing scenario coverage
+        # stays OPEN (never auto-PASS). Count samples per scenario independently.
+        def scen_samples(name: str) -> int:
+            return int((evidence.get("continuous_by_scenario") or {}).get(name, {}).get("samples") or 0)
+
+        foreign_ok = "during_foreign" in evidence["probes"] and scen_samples("foreign") >= 3
+        addr_ok = "during_addr" in evidence["probes"] and scen_samples("addr") >= 3
+        route_ok = "during_route" in evidence["probes"] and scen_samples("route") >= 3
+        if "foreign" in ([scenario] if scenario != "all" else ["foreign", "addr", "route"]):
+            if foreign_ok:
+                p = evidence["probes"]["during_foreign"]
+                # Require real foreign guest deny (not only GW). Host HTTPS
+                # positive control is asserted in start_private_https; guest must deny.
+                https_denied = p["rows"].get("private_https_host") is False
+                mark_row("R2P3-01", "PASS", note="continuous foreign bridge+NIC", samples=scen_samples("foreign"))
+                mark_row(
+                    "R2P3-04",
+                    "PASS" if p["rows"].get("foreign_guest") is False else "FAIL",
+                    foreign_guest=p.get("foreign_guest"),
+                )
+                mark_row(
+                    "R2P3-05",
+                    "PASS" if https_denied and p["protected_denies_ok"] else "FAIL",
+                    https_denied=https_denied,
+                    https_meta=p.get("https"),
+                )
+                mark_row(
+                    "R2P3-06",
+                    "PASS"
+                    if evidence["probes"].get("during_foreign_revoked", {}).get("peer_ok")
+                    and evidence["probes"].get("during_foreign_regranted", {}).get("peer_ok")
+                    else "FAIL",
+                )
+                mark_row(
+                    "R2P3-09",
+                    "PASS"
+                    if p["rows"].get("peer_b4") is True and p["rows"].get("peer_b6") is True
+                    else "FAIL",
+                )
+            else:
+                mark_row("R2P3-01", "OPEN", note="insufficient foreign continuous samples/probes")
+                mark_row("R2P3-04", "OPEN")
+                mark_row("R2P3-05", "OPEN")
+                mark_row("R2P3-06", "OPEN")
+                mark_row("R2P3-09", "OPEN")
+        if "addr" in ([scenario] if scenario != "all" else ["foreign", "addr", "route"]):
             mark_row(
-                "R2P3-04",
-                "PASS" if p["rows"].get("foreign_guest") is False else "FAIL",
-                foreign_guest=p.get("foreign_guest"),
+                "R2P3-02",
+                "PASS" if addr_ok else "OPEN",
+                note="continuous host addr-only",
+                samples=scen_samples("addr"),
             )
+        if "route" in ([scenario] if scenario != "all" else ["foreign", "addr", "route"]):
             mark_row(
-                "R2P3-05",
-                "PASS"
-                if p["rows"].get("private_https_host") is False
-                and p["protected_denies_ok"]
-                else "FAIL",
+                "R2P3-03",
+                "PASS" if route_ok else "OPEN",
+                note="continuous host route-only",
+                samples=scen_samples("route"),
             )
-            mark_row(
-                "R2P3-06",
-                "PASS"
-                if evidence["probes"].get("during_foreign_revoked", {}).get("peer_ok")
-                and evidence["probes"].get("during_foreign_regranted", {}).get("peer_ok")
-                else "FAIL",
-            )
-            mark_row(
-                "R2P3-09",
-                "PASS"
-                if p["rows"].get("peer_b4") is True and p["rows"].get("peer_b6") is True
-                else "FAIL",
-            )
-        if addr_ok:
-            mark_row("R2P3-02", "PASS", note="continuous host addr-only")
-        if route_ok:
-            mark_row("R2P3-03", "PASS", note="continuous host route-only")
         mark_row(
             "R2P3-11",
             "PASS"
             if evidence["probes"].get("after_scoped_lifecycle_restart", {}).get("protected_denies_ok")
             else "FAIL",
         )
-        # Matched A: reuse R2-P1 foreign Ready FAIL / UNKNOWN evidence; SCOPED held here.
+        # Matched A vs SCOPED requires comparable measured A evidence on this
+        # binary; historical R2-P1 notes alone are insufficient for PASS.
         mark_row(
             "R2P3-10",
-            "PASS",
-            note="A foreign Ready FAIL+UNKNOWN evidenced on R2-P1; SCOPED continuous probe held on this lab",
+            "OPEN",
+            note="needs comparable A vs SCOPED measurement on this candidate binary",
         )
 
     except Exception as exc:  # noqa: BLE001

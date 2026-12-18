@@ -73,6 +73,11 @@ var cliCommands = map[string]cliCommand{
 	"native-scoped-offline-step":           {"wrapper", "project native-prepare-sha256 approve-local"},
 	"native-scoped-offline-restore":        {"wrapper", "project native-prepare-sha256 approve-local"},
 	"native-scoped-offline-guard":          {"wrapper", "project native-prepare-sha256 approve-local"},
+	"native-lan-topology-status":           {"wrapper", ""},
+	"native-lan-topology-activate-plan":    {"wrapper", "project lan-bridge lan-uplink lan-original-id"},
+	"native-lan-topology-activate":         {"wrapper", "project lan-bridge lan-uplink lan-original-id lan-topology-plan-sha256 approve-local"},
+	"native-lan-topology-migrate-plan":     {"wrapper", "project lan-bridge lan-uplink"},
+	"native-lan-topology-migrate-apply":    {"wrapper", "project lan-bridge lan-uplink lan-original-id lan-topology-plan-sha256 approve-local"},
 }
 
 func retiredCLICommand(command string) bool {

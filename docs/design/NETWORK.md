@@ -2,6 +2,14 @@
 
 BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer access is denied by default; internet access is independently controlled. No arbitrary IP/CIDR/port ACL or host firewall editor. See [security](SECURITY.md), [MCP contracts](MCP_TOOL_CONTRACTS.md) and [installation modes](../getting-started/MANUAL_INSTALL.md).
 
+## Topology LAN egress (optional root-reviewed activation)
+
+Ordinary fresh install and upgrade leave the historical
+`legacy-blocked-ranges-v1` internet deny path until a Host-local root
+operator activates topology LAN. Activation is not an MCP tool and does
+not auto-select Host uplinks. See
+[manual install — topology LAN](../getting-started/MANUAL_INSTALL.md#topology-lan-egress-activation).
+
 ## Scoped Peer v2 (sole current v1 architecture)
 
 Scoped Peer v2 uses a dedicated UUID-derived ACL per Box incarnation. There is no supported shared-ACL mode or fallback. The initial quarantine policy is a temporary fail-closed preparation boundary, not shared-ACL Peer execution. Legacy or mixed installations are refused; retained security requirements are verified against Scoped behavior.

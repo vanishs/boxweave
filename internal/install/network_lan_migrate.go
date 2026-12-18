@@ -2,14 +2,17 @@ package install
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
@@ -367,6 +370,11 @@ func nativeLANTopologyMigratePlanLive(ctx context.Context, target NativePrepareT
 		}
 		return zero, err
 	}
+	// Residual satellite files without policy must refuse before any ACL/nft
+	// mutation; do not discover conflicts after rewriting owned ACLs.
+	if residualErr := nativeLANResidualActivationEvidenceAt(nativeLANRouteGuardRootJournalDir); residualErr != nil {
+		return zero, residualErr
+	}
 	// Interrupted prior migrate can leave a guard table without durable
 	// installed policy. Refuse until retirement/cleanup restores a clean
 	// absent pair; do not treat inventory failure as absence.
@@ -620,7 +628,8 @@ func nativeLANTopologyMigrateApply(ctx context.Context, plan nativeLANTopologyMi
 	}
 	policy := nativeLANInstalledPolicy{
 		Schema: 1, Identity: nativeEgressPolicyTopologyLANV1,
-		Project: plan.Project, Bridge: plan.Bridge, HostSHA256: hostID,
+		Project: plan.Project, Bridge: plan.Bridge, BridgeGroup: top.Owner.Group,
+		HostSHA256: hostID,
 		InventoryDigest: plan.InventoryDigest, InventorySealed: true,
 		ReviewDigest: plan.ReviewDigest,
 		FenceSHA256:  fence.DigestSHA256, GuardSHA256: guard.DigestSHA256,
@@ -853,6 +862,89 @@ func nativeLANTopologyMigrateDowngradeApply(ctx context.Context, plan nativeLANT
 	}
 	if err := nativeLANInstalledPolicyRemoveAt(nativeLANRouteGuardRootJournalDir, 0, policy); err != nil {
 		return fmt.Errorf("LAN downgrade policy remove refused after guard delete: %w", err)
+	}
+	// Retire satellite fence/guard/workload/inventory as one recoverable audit
+	// set so residual Ready refuse and recreate do not collide.
+	if err := nativeLANInstalledTopologyRetireSatellitesAt(nativeLANRouteGuardRootJournalDir, 0, policy); err != nil {
+		return fmt.Errorf("LAN downgrade policy removed but satellite retire refused: %w", err)
+	}
+	return nil
+}
+
+// nativeLANInstalledTopologyRetireSatellitesAt archives fence/guard/workload/
+// inventory files that belong to the just-removed installed policy into a
+// recoverable audit directory, then unlinks the live paths. Missing files are
+// allowed (interrupted prior write); foreign digests refuse.
+func nativeLANInstalledTopologyRetireSatellitesAt(dir string, uid uint32, expected nativeLANInstalledPolicy) error {
+	if err := nativeLANInstalledPolicyValid(expected); err != nil {
+		return err
+	}
+	stamp := time.Now().UTC().Format("20060102T150405Z")
+	auditDir := filepath.Join(dir, "retired-"+stamp+"-"+expected.Table)
+	if err := os.Mkdir(auditDir, 0700); err != nil {
+		return err
+	}
+	type item struct {
+		name string
+		path string
+		ok   func() error
+	}
+	items := []item{
+		{nativeLANInstalledFencePlanName, nativeLANInstalledFencePlanPathAt(dir), func() error {
+			_, err := nativeLANInstalledPlanLoadAt(nativeLANInstalledFencePlanPathAt(dir), uid, expected.FenceSHA256, expected.Table)
+			return err
+		}},
+		{nativeLANInstalledGuardPlanName, nativeLANInstalledGuardPlanPathAt(dir), func() error {
+			_, err := nativeLANInstalledPlanLoadAt(nativeLANInstalledGuardPlanPathAt(dir), uid, expected.GuardSHA256, expected.Table)
+			return err
+		}},
+		{nativeLANInstalledWorkloadName, nativeLANInstalledWorkloadPathAt(dir), func() error {
+			_, err := nativeLANInstalledWorkloadLoadAt(dir, uid)
+			return err
+		}},
+		{nativeLANInstalledInventoryName, nativeLANInstalledInventoryPathAt(dir), func() error {
+			_, err := nativeLANInstalledInventoryLoadAt(dir, uid, expected.InventoryDigest)
+			return err
+		}},
+	}
+	receipt := map[string]any{
+		"schema": 1, "table": expected.Table, "guard_sha256": expected.GuardSHA256,
+		"fence_sha256": expected.FenceSHA256, "inventory_digest": expected.InventoryDigest,
+		"retired_at": stamp, "files": []string{},
+	}
+	var retired []string
+	for _, it := range items {
+		st, err := os.Lstat(it.path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !st.Mode().IsRegular() {
+			return fmt.Errorf("LAN topology retire refused: %s not a regular file", it.name)
+		}
+		if err := it.ok(); err != nil {
+			return fmt.Errorf("LAN topology retire refused: %s not owned by removed policy: %w", it.name, err)
+		}
+		dest := filepath.Join(auditDir, it.name)
+		if err := os.Rename(it.path, dest); err != nil {
+			return err
+		}
+		retired = append(retired, it.name)
+	}
+	receipt["files"] = retired
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	receiptPath := filepath.Join(auditDir, "retire-receipt-v1.json")
+	if err := os.WriteFile(receiptPath, raw, 0600); err != nil {
+		return err
+	}
+	if err := nativeLANResidualActivationEvidenceAt(dir); err != nil {
+		return fmt.Errorf("LAN topology retire incomplete: %w", err)
 	}
 	return nil
 }
