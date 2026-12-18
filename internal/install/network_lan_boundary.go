@@ -40,7 +40,7 @@ func (b nativeLANBoundary) inventory() (lanpolicy.Inventory, error) {
 	indices := map[int]bool{}
 	groups := map[uint32]bool{}
 	for _, link := range append([]nativeLANLink{b.Owner}, b.Uplinks...) {
-		if !nativeLANNFTIfName.MatchString(link.Name) || link.Name == "lo" || link.Name == "." || link.Name == ".." || link.Index <= 0 || link.Index > 2147483647 || link.Group == 0 || names[link.Name] || indices[link.Index] || groups[link.Group] {
+		if !nativeLANNFTIfName.MatchString(link.Name) || link.Name == "lo" || link.Name == "." || link.Name == ".." || link.Index <= 1 || link.Index > 2147483647 || link.Group == 0 || names[link.Name] || indices[link.Index] || groups[link.Group] {
 			return zero, errors.New("invalid or ambiguous LAN interface binding")
 		}
 		names[link.Name], indices[link.Index], groups[link.Group] = true, true, true
@@ -210,6 +210,10 @@ func (top nativeLANBoundary) compileGuard(fence bool) (nativeLANRouteGuardPlan, 
 	line("  meta iif %d jump from_owner_local", top.Owner.Index)
 	line("  meta iifname %q jump from_owner_local", top.Owner.Name)
 	line("  meta iifgroup %d jump from_owner_local", ownerGroup)
+	// A local request to the Host's own bridge IP arrives over Linux
+	// loopback with a gateway source. Only skip the prefix fallback after
+	// checking all owner selectors, and bind both the reserved index and name.
+	line("  meta iif 1 meta iifname %q accept", "lo")
 	line("  ip saddr %s jump from_owner_local", own4)
 	line("  ip6 saddr %s jump from_owner_local", own6)
 	line(" }")

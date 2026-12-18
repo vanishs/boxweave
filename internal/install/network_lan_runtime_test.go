@@ -106,3 +106,34 @@ func TestLANBootFenceReadback(t *testing.T) {
 		t.Fatal("missing input rule accepted")
 	}
 }
+
+func TestLANHostLoopbackOnlyAfterOwnerChecks(t *testing.T) {
+	b := lanTestBoundary()
+	p, err := b.compileGuard(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, input, ok := strings.Cut(p.Ruleset, "chain host_input {")
+	if !ok {
+		t.Fatal("no host input chain")
+	}
+	owner := strings.Index(input, "meta iifgroup 31415 jump from_owner_local")
+	local := strings.Index(input, `meta iif 1 meta iifname "lo" accept`)
+	fallback := strings.Index(input, "ip saddr 10.83.0.0/24 jump from_owner_local")
+	if owner < 0 || local <= owner || fallback <= local {
+		t.Fatal("host exception bypasses bridge identity or is unreachable")
+	}
+	objects, debug := nativeLANKernelTestFixture(t, p)
+	raw, err := json.Marshal(map[string]any{"nftables": objects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Replace(debug, "[ cmp eq reg 1 0x00000001 ]", "[ cmp eq reg 1 0x00000002 ]", 1)
+	if bad == debug || nativeLANRouteGuardVerifyKernel(p, append([]byte(bad), raw...)) == nil {
+		t.Fatal("accepted non-loopback interface")
+	}
+	b.Uplinks[0].Index = 1
+	if _, err = b.compileGuard(false); err == nil {
+		t.Fatal("loopback was accepted as an exit")
+	}
+}

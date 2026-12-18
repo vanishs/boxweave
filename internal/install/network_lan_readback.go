@@ -120,7 +120,7 @@ func nativeLANExpectedKernel(top nativeLANBoundary, policy lanpolicy.Policy, gro
 	owner := top.Owner.Name
 	ownerGroup := groups[owner]
 	e := nativeLANKernelExpected{
-		Interfaces: []nativeLANKernelIndex{{owner, top.Owner.Index}},
+		Interfaces: []nativeLANKernelIndex{{owner, top.Owner.Index}, {"lo", 1}},
 		Chains: []nativeLANKernelChain{
 			{Name: "route_forward", Hook: "forward", Rules: [][]any{
 				nativeLANKernelJump(nativeLANKernelMeta("iif", owner, "=="), "from_owner"),
@@ -159,6 +159,7 @@ func nativeLANExpectedKernel(top nativeLANBoundary, policy lanpolicy.Policy, gro
 				nativeLANKernelJump(nativeLANKernelMeta("iif", owner, "=="), "from_owner_local"),
 				nativeLANKernelJump(nativeLANKernelMeta("iifname", owner, "=="), "from_owner_local"),
 				nativeLANKernelJump(nativeLANKernelMeta("iifgroup", ownerGroup, "=="), "from_owner_local"),
+				nativeLANKernelAccept(nativeLANKernelMeta("iif", "lo", "=="), nativeLANKernelMeta("iifname", "lo", "==")),
 				nativeLANKernelJump(nativeLANKernelPayload("ip", "saddr", nativeLANKernelPrefix(p4), "=="), "from_owner_local"),
 				nativeLANKernelJump(nativeLANKernelPayload("ip6", "saddr", nativeLANKernelPrefix(p6), "=="), "from_owner_local"),
 			}},
@@ -296,7 +297,7 @@ func nativeLANVerifyHandle(plan nativeLANRouteGuardPlan, data []byte, handle *ui
 		return errors.New("invalid bounded LAN guard readback or plan")
 	}
 	var expected nativeLANKernelExpected
-	if json.Unmarshal([]byte(plan.ExpectedKernelJSON), &expected) != nil || !((len(expected.Chains) == 5 && len(expected.Interfaces) > 0 && len(expected.Interfaces) <= 129) || (len(expected.Chains) == 2 && len(expected.Interfaces) == 0 && expected.Chains[0].Name == "boot_forward" && expected.Chains[1].Name == "boot_input")) {
+	if json.Unmarshal([]byte(plan.ExpectedKernelJSON), &expected) != nil || !((len(expected.Chains) == 5 && len(expected.Interfaces) >= 2 && len(expected.Interfaces) <= 130) || (len(expected.Chains) == 2 && len(expected.Interfaces) == 0 && expected.Chains[0].Name == "boot_forward" && expected.Chains[1].Name == "boot_input")) {
 		return errors.New("invalid LAN guard expectation")
 	}
 	indexes := map[string]int{}

@@ -146,6 +146,9 @@ def main():
             (owner,"192.168.9.230",True),(owner,"fd99::230",True),
             (owner,"192.168.9.232",False),(owner,"fd99::231",False),
             (owner,"11.22.33.7",False),(owner,"2001:4860:1::7",False),
+            # Host-local wildcard Forward must still work through the bridge
+            # addresses. The same endpoints must stay closed from a Box.
+            (router,"10.83.0.1",True),(router,"fd83::1",True),
             (owner,"10.83.0.1",False),(owner,"fd83::1",False),
             (owner,"192.168.9.2",False),(owner,"192.168.9.231",False),
             (lan,"10.83.0.2",False),(lan,"fd83::2",False),
