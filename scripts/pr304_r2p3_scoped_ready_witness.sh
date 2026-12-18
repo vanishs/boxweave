@@ -72,12 +72,12 @@ env -u BOXWEAVE_PR304_LAN_READY_PROBE -u BOXWEAVE_PR304_LAN_C2 \
 	>"$NEG_OUT" 2>&1
 neg_rc=$?
 set -e
-if ! grep -E '--- SKIP: TestPR304KaLifecycleReadyProbe' "$NEG_OUT" >/dev/null; then
+if ! grep -E -- '--- SKIP: TestPR304KaLifecycleReadyProbe' "$NEG_OUT" >/dev/null; then
 	echo "negative control: expected SKIP for TestPR304KaLifecycleReadyProbe without opt-in" >&2
 	cat "$NEG_OUT" >&2 || true
 	exit 3
 fi
-if grep -E 'KA_READY_PROBE_PASS|--- PASS: TestPR304KaLifecycleReadyProbe' "$NEG_OUT" >/dev/null; then
+if grep -E -- 'KA_READY_PROBE_PASS|--- PASS: TestPR304KaLifecycleReadyProbe' "$NEG_OUT" >/dev/null; then
 	echo "negative control: PASS without READY_PROBE opt-in" >&2
 	exit 3
 fi
@@ -97,14 +97,14 @@ if [ "$probe_rc" -ne 0 ]; then
 	tail -n 80 "$WITNESS_OUT" >&2 || true
 	exit 4
 fi
-grep -E '=== RUN   TestPR304KaLifecycleReadyProbe' "$WITNESS_OUT" >/dev/null
-grep -E '--- PASS: TestPR304KaLifecycleReadyProbe' "$WITNESS_OUT" >/dev/null
+grep -E -- '=== RUN   TestPR304KaLifecycleReadyProbe' "$WITNESS_OUT" >/dev/null
+grep -E -- '--- PASS: TestPR304KaLifecycleReadyProbe' "$WITNESS_OUT" >/dev/null
 # Reject no-tests / skip on the affirmative path.
-if grep -E '\[no tests to run\]|--- SKIP: TestPR304KaLifecycleReadyProbe' "$WITNESS_OUT" >/dev/null; then
+if grep -E -- '\[no tests to run\]|--- SKIP: TestPR304KaLifecycleReadyProbe' "$WITNESS_OUT" >/dev/null; then
 	echo "affirmative probe skipped or no tests" >&2
 	exit 5
 fi
-grep -E 'KA_READY_PROBE_MODE=SCOPED' "$WITNESS_OUT" >/dev/null
-grep -E 'KA_READY_PROBE_PASS identity=topology-lan-v1' "$WITNESS_OUT" >/dev/null
+grep -E -- 'KA_READY_PROBE_MODE=SCOPED' "$WITNESS_OUT" >/dev/null
+grep -E -- 'KA_READY_PROBE_PASS identity=topology-lan-v1' "$WITNESS_OUT" >/dev/null
 
 echo "KA_R2P3_SCOPED_READY_WITNESS_PASS service_sha256=$BW_SHA" | tee -a "$WITNESS_OUT"
