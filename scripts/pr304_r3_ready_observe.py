@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
-"""R3-0/R3-1: measure Ready observation counters on an activated lab.
+"""R3 Peer-planning Ready observation on an activated lab.
 
 Requires root, BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1 on boxweave.service,
-topology-lan-v1 Ready with sealed inventory, and mcp_testkit on PYTHONPATH.
+topology-lan-v1 Ready, and mcp_testkit on PYTHONPATH.
 
 Usage: pr304_r3_ready_observe.py <token-file> <label>
-  label: A|B (recorded in evidence only)
+  label: A|B
 
-Creates two Boxes, runs one Peer grant+revoke, prints observe deltas and
-asserts sealed Ready R3-1 profile when label=B (zero global enumerations).
+Creates two Boxes, runs one Peer grant+revoke, waits for observe rows bound
+to each original_id (apply+execute phases), and asserts:
+
+  B — every B planning key present as int; matches sealed prediction;
+      match_b true. Empty/partial/missing-field evidence cannot PASS.
+  A — legacy keys measured; owned_boundary/global_* absent → unmeasurable
+      (not treated as measured 0).
+
+This is Peer-planning evidence only — not Create/Start/Stop/Delete matrix.
+Cleanup residuals are reported separately and do not rewrite a PASS.
 """
 from __future__ import annotations
 
@@ -18,10 +26,14 @@ import pathlib
 import pwd
 import re
 import sys
-import time
 import uuid
 
 from mcp_testkit import LoopbackMCP, MCPToolError
+from pr304_r3_ready_observe_lib import (
+    EXPECTED_PHASES_PER_PEER,
+    assert_peer_planning_bundle,
+    wait_rows_for_originals,
+)
 
 assert os.geteuid() == 0
 assert len(sys.argv) == 3
@@ -46,24 +58,27 @@ OUT.mkdir(parents=True, exist_ok=True)
 OBS_LOG = pathlib.Path(
     os.environ.get(
         "BOXWEAVE_PR304_LAN_OBSERVE_LOG",
-        str(OUT / "observe-ready.jsonl"),
+        str(OUT / "observe-ready-boxweave.jsonl"),
     )
 )
 PREFIX = f"pr304-r3-{label.lower()}-"
 KEY = f"pr304-r3-{label.lower()}-"
 evidence: dict = {
     "label": label,
+    "scope": "peer_planning_ready_observe",
     "policy": installed.get("identity"),
     "inventory_sealed": bool(installed.get("inventory_sealed")),
     "observe_log": str(OBS_LOG),
+    "expected_phases_per_peer": EXPECTED_PHASES_PER_PEER,
     "ops": {},
     "boxes": {},
     "phases": [],
+    "cleanup_residuals": [],
 }
 
 
 def phase(name: str, **fields):
-    row = {"name": name, "ts": time.time(), **fields}
+    row = {"name": name, "ts": __import__("time").time(), **fields}
     evidence["phases"].append(row)
     print("KA_R3_OBS_PHASE=" + json.dumps(row, sort_keys=True, default=str), flush=True)
 
@@ -151,30 +166,33 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
     try:
         create_box("a", PREFIX + "a")
         create_box("b", PREFIX + "b")
-        before = len(read_log_rows())
         grant = peer("grant", boxes["a"], boxes["b"], allow=True)
-        time.sleep(0.5)
         revoke = peer("revoke", boxes["a"], boxes["b"], allow=False)
-        time.sleep(0.5)
-        rows = read_log_rows()[before:]
-        evidence["observe_rows"] = rows
-        phase("peer_done", grant=grant, revoke=revoke, rows=len(rows))
-        # Summarize deltas from planning JSONL when present.
-        deltas = [r.get("delta") or {} for r in rows]
-        evidence["deltas"] = deltas
-        if label == "B":
-            for i, d in enumerate(deltas):
-                for k in (
-                    "global_projects",
-                    "global_networks",
-                    "global_instances",
-                    "workload_snapshots",
-                ):
-                    if int(d.get(k, 0)) != 0:
-                        raise AssertionError(f"B row[{i}] {k}={d.get(k)} want 0")
-                if int(d.get("owned_boundary", 0)) < 1:
-                    raise AssertionError(f"B row[{i}] owned_boundary missing: {d}")
-        phase("assert_ok", label=label)
+        phase(
+            "peer_ops_done",
+            grant=grant,
+            revoke=revoke,
+            expected_phases_per_peer=EXPECTED_PHASES_PER_PEER,
+        )
+        bound = wait_rows_for_originals(
+            read_log_rows,
+            {"grant": grant["operation_id"], "revoke": revoke["operation_id"]},
+            expected_per=EXPECTED_PHASES_PER_PEER,
+            timeout_s=45.0,
+            poll_s=0.25,
+        )
+        evidence["observe_rows"] = {
+            "grant": bound["grant"],
+            "revoke": bound["revoke"],
+        }
+        summary = assert_peer_planning_bundle(
+            label=label,
+            grant_rows=bound["grant"],
+            revoke_rows=bound["revoke"],
+        )
+        evidence["planning_summary"] = summary
+        evidence["deltas"] = summary.get("deltas")
+        phase("assert_ok", label=label, summary=summary)
     except Exception as exc:  # noqa: BLE001
         evidence["fatal_error"] = str(exc)
         phase("fatal", error=str(exc))
@@ -183,19 +201,30 @@ with LoopbackMCP(token=token, timeout=90, allow_mutations=True) as m:
             try:
                 peer("cleanup-revoke", boxes["a"], boxes["b"], allow=False)
             except Exception as exc:  # noqa: BLE001
-                phase("cleanup_revoke_error", error=str(exc))
+                residual = {"kind": "cleanup_revoke", "error": str(exc)}
+                evidence["cleanup_residuals"].append(residual)
+                phase("cleanup_residual", **residual)
         for lb, bid in list(boxes.items()):
             try:
                 wait(admit("box_stop", "stop-" + lb, box_id=bid), 180)
                 wait(admit("box_delete", "del-" + lb, box_id=bid), 180)
             except Exception as exc:  # noqa: BLE001
-                phase("cleanup_error", label=lb, error=str(exc))
+                residual = {"kind": "cleanup_box", "label": lb, "error": str(exc)}
+                evidence["cleanup_residuals"].append(residual)
+                phase("cleanup_residual", **residual)
 
 path = OUT / f"r3-ready-observe-{label}.json"
 path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 print("KA_R3_OBS_JSON=" + str(path), flush=True)
+if evidence.get("cleanup_residuals"):
+    print(
+        "KA_R3_READY_OBSERVE_CLEANUP_RESIDUAL count="
+        + str(len(evidence["cleanup_residuals"])),
+        flush=True,
+    )
 if evidence.get("fatal_error"):
     print("KA_R3_READY_OBSERVE_FAIL label=" + label, flush=True)
     sys.exit(1)
+print("KA_R3_READY_OBSERVE_PEER_PLANNING_PASS label=" + label, flush=True)
 print("KA_R3_READY_OBSERVE_PASS label=" + label, flush=True)
 sys.exit(0)

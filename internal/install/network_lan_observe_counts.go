@@ -113,26 +113,27 @@ func NativeLANObserveAssertPlanningBDelta(delta map[string]uint64, n int) error 
 	return nil
 }
 
-// nativeLANObserveRecordPlanningPhase appends one JSON line correlating a Peer
-// original_id to in-process Ready/snapshot/guard deltas for that planning phase.
-// Lab-only; enabled with BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1. Path override:
-// BOXWEAVE_PR304_LAN_OBSERVE_LOG (default under /root/pr304-ka-delivery/).
-func nativeLANObserveRecordPlanningPhase(originalID string, before, after map[string]uint64) {
-	if !lanObserveCountsEnabled() || originalID == "" {
-		return
-	}
+func lanObserveLogPath() string {
 	path := os.Getenv("BOXWEAVE_PR304_LAN_OBSERVE_LOG")
 	if path == "" {
 		path = "/root/pr304-ka-delivery/observe-planning-realpath.jsonl"
 	}
-	delta := lanObserveDelta(before, after)
-	row := map[string]any{
-		"ts_unix_ns":  time.Now().UnixNano(),
-		"original_id": originalID,
-		"delta":       delta,
-		"cumulative":  after,
-		"match_b":     NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+	return path
+}
+
+func lanObserveServiceTag() string {
+	s := os.Getenv("BOXWEAVE_PR304_LAN_OBSERVE_SERVICE")
+	if s == "" {
+		return "unknown"
 	}
+	return s
+}
+
+func nativeLANObserveAppendRow(row map[string]any) {
+	if !lanObserveCountsEnabled() {
+		return
+	}
+	path := lanObserveLogPath()
 	raw, err := json.Marshal(row)
 	if err != nil {
 		return
@@ -144,4 +145,41 @@ func nativeLANObserveRecordPlanningPhase(originalID string, before, after map[st
 	}
 	defer f.Close()
 	_, _ = f.Write(append(raw, '\n'))
+}
+
+// nativeLANObserveRecordPlanningPhase appends one JSON line correlating a Peer
+// original_id to in-process Ready/snapshot/guard deltas for that planning phase.
+// Lab-only; enabled with BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1. Path override:
+// BOXWEAVE_PR304_LAN_OBSERVE_LOG (default under /root/pr304-ka-delivery/).
+func nativeLANObserveRecordPlanningPhase(originalID string, before, after map[string]uint64) {
+	if !lanObserveCountsEnabled() || originalID == "" {
+		return
+	}
+	delta := lanObserveDelta(before, after)
+	nativeLANObserveAppendRow(map[string]any{
+		"kind":        "peer_planning",
+		"service":     lanObserveServiceTag(),
+		"ts_unix_ns":  time.Now().UnixNano(),
+		"original_id": originalID,
+		"delta":       delta,
+		"cumulative":  after,
+		"match_b":     NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+	})
+}
+
+// nativeLANObserveRecordReadyPhase records one Ready admission window for
+// Create/Start/Stop/Delete/Peer lifecycle matrix rows (lab-only).
+func nativeLANObserveRecordReadyPhase(before, after map[string]uint64) {
+	if !lanObserveCountsEnabled() {
+		return
+	}
+	delta := lanObserveDelta(before, after)
+	nativeLANObserveAppendRow(map[string]any{
+		"kind":       "ready",
+		"service":    lanObserveServiceTag(),
+		"ts_unix_ns": time.Now().UnixNano(),
+		"delta":      delta,
+		"cumulative": after,
+		"match_b":    NativeLANObserveAssertPlanningBDelta(delta, 0) == nil,
+	})
 }

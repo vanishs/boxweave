@@ -1,7 +1,10 @@
 package install
 
 import (
+	"context"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -108,4 +111,67 @@ func TestNativeLANOwnedNICsRefuseForeignAttachment(t *testing.T) {
 	if _, err := nativeLANOwnedNICsFromInstances(target, bridge, instances); err == nil {
 		t.Fatal("expected foreign attachment refuse")
 	}
+}
+
+func TestNativeLANOwnedBoundaryKernelPortsExact(t *testing.T) {
+	root := t.TempDir()
+	bridge := "incusbr-1001"
+	brif := filepath.Join(root, bridge, "brif")
+	if err := os.MkdirAll(brif, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustSymlink := func(name string) {
+		t.Helper()
+		if err := os.Symlink("../"+name, filepath.Join(brif, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSymlink("vethOWNED01")
+	nics := []nativeLANNIC{{
+		Project: "user-1001", Instance: "b", Device: "eth0",
+		NetworkProject: "default", Network: bridge,
+		Active: true, HostPort: "vethOWNED01",
+	}}
+	if err := nativeLANOwnedBoundaryKernelPortsExactAt(context.Background(), root, bridge, nics); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("foreign port", func(t *testing.T) {
+		mustSymlink("vethFOREIGN")
+		if err := nativeLANOwnedBoundaryKernelPortsExactAt(context.Background(), root, bridge, nics); err == nil {
+			t.Fatal("expected foreign live port refuse")
+		}
+		_ = os.Remove(filepath.Join(brif, "vethFOREIGN"))
+	})
+
+	t.Run("missing owned port", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(brif, "vethOWNED01"))
+		if err := nativeLANOwnedBoundaryKernelPortsExactAt(context.Background(), root, bridge, nics); err == nil {
+			t.Fatal("expected missing owned port refuse")
+		}
+		mustSymlink("vethOWNED01")
+	})
+
+	t.Run("same-name replacement host port", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(brif, "vethOWNED01"))
+		mustSymlink("vethREPLACED")
+		if err := nativeLANOwnedBoundaryKernelPortsExactAt(context.Background(), root, bridge, nics); err == nil {
+			t.Fatal("expected host-port rename refuse")
+		}
+	})
+
+	t.Run("normal stopped without live port", func(t *testing.T) {
+		_ = os.RemoveAll(brif)
+		if err := os.MkdirAll(brif, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		stopped := []nativeLANNIC{{
+			Project: "user-1001", Instance: "a", Device: "eth0",
+			NetworkProject: "default", Network: bridge,
+			Active: false, HostPort: "vethOLDSTOP",
+		}}
+		if err := nativeLANOwnedBoundaryKernelPortsExactAt(context.Background(), root, bridge, stopped); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

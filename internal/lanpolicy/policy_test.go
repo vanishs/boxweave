@@ -99,10 +99,12 @@ func TestRejectUnsafeInventory(t *testing.T) {
 	}
 }
 
-// R3-2 H1 counterexample: compiling with Own gateways only drops reject of
-// non-gateway host addresses that the full host dump currently protects.
-// Do not adopt gateway-pinned Host until an independent Host INPUT (or
-// equivalent) row covers those addresses.
+// R3-2 H1 counterexample (ACL compile only): Own-gateway Host inventory
+// drops reject of non-gateway host addresses the full dump currently
+// includes. This proves the ACL reject set narrows — it does NOT prove
+// system Host INPUT/Forward reachability or that H1 is safe to ship.
+// Keep the original full-Host protection until real traffic rows cover
+// those destinations independently.
 func TestGatewayOnlyHostNarrowsReject(t *testing.T) {
 	full, err := Compile(fixture())
 	if err != nil {

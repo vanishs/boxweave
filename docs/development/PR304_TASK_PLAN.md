@@ -418,29 +418,38 @@ baseline only; no historical upgrade/downgrade. Drafts; no merge.
 
 - [ ] **R3-0.** Matched labs; trace Create/Start/Stop/Delete/Peer through
   both services; count global GetProjects / GetNetworksAllProjects /
-  GetInstancesAllProjects. Status: **PARTIAL** — Peer Ready observe
-  baseline on lab `d7db67d1…` recorded for A (`03170ccc`) and B
-  (`f2790536`); Create/Start/Stop/Delete global-call matrix still OPEN.
+  GetInstancesAllProjects. Status: **OPEN** for Create/Start/Stop/Delete
+  matrix. Peer-planning baseline only: lab `d7db67d1…` A (`03170ccc`) /
+  B (`f2790536`) — not a full lifecycle claim.
 
 ### R3-1 — remove routine global reads (packet rules unchanged)
 
-- [x] **R3-1.** Replace scoped Ready Own workload snapshot with exact
-  owned Project/bridge observation. Status: **PASS** on B
-  (`nativeLANOwnedBoundaryObserve` wired into
-  `nativeLANLifecycleReadyScopedAt`). Unit: owned bridge/NIC refuse
-  cases. Lab A vs B Ready observe PASS: B deltas
-  `1/1/0/0/1` + globals `0/0/0` with `match_b=true` (op
-  `d421af1f…`); A retains workload snapshot=`1`, `match_b=false`.
-  Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`.
-  Packet-rule unchanged check still OPEN.
+- [ ] **R3-1.** Replace scoped Ready Own workload snapshot with exact
+  owned Project/bridge observation + local kernel brif membership.
+  Status: **PARTIAL** —
+  - **R3-1.peer-planning** PASS on B (lab op `d421af1f…`; harness now
+    binds grant/revoke `original_id`, expects 2 phases each; empty /
+    missing-key / grant-only cannot PASS). A format marks
+    `owned_boundary`/`global_*` **unmeasurable**, not measured 0.
+  - **R3-1.lifecycle-matrix** OPEN (Create/Start/Stop/Delete + Peer
+    across both services).
+  - **R3-1.packet-equiv** OPEN.
+  - Kernel port path: Peer already uses
+    `nativePeerGuardKernelPortsExactAt`; Ready now also calls
+    `nativeLANOwnedBoundaryKernelPortsExactAt` (owned HostPorts vs
+    `/sys/class/net/<bridge>/brif`) so Project NIC enum alone is not
+    sufficient. Dedicated foreign-port / same-name / veth lab rows OPEN.
+  Evidence: agent-store `internal/pr304-r3-1-ready-observe-pass.md`
+  (Peer-planning only).
 
 ### R3-2 — independent policy reduction
 
 - [ ] **R3-2.** Start with host-address enumeration (H1) then foreign-prefix
-  duplication (F1). Counterexample unit
-  `TestGatewayOnlyHostNarrowsReject` proves gateway-only Host drops
-  uplink-host rejects (`192.168.9.252`) — H1 blocked until independent
-  Host INPUT covers those addresses. Status: **IN_PROGRESS**.
+  duplication (F1). ACL-only unit
+  `TestGatewayOnlyHostNarrowsReject` shows gateway-only Host drops
+  uplink-host rejects — **not** system INPUT/Forward reachability.
+  Keep full-Host protection; H1 blocked until real traffic rows cover
+  those destinations. Status: **IN_PROGRESS**.
 
 ### R3-3 … R3-5
 

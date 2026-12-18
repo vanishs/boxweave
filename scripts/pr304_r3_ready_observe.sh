@@ -10,6 +10,7 @@ LABEL=$2
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 test -f "$SCRIPT_DIR/pr304_r3_ready_observe.py"
+test -f "$SCRIPT_DIR/pr304_r3_ready_observe_lib.py"
 test -f "$SCRIPT_DIR/mcp_testkit.py"
 
 JOURNAL=/var/lib/boxweave/maintenance/boxweave-native-lan-route-guard-v1
@@ -19,7 +20,10 @@ systemctl is-active --quiet boxweave.service
 
 OUT=/root/pr304-r3
 mkdir -p "$OUT"
-OBS_LOG=$OUT/observe-ready.jsonl
+OBS_LOG=$OUT/observe-ready-boxweave.jsonl
+OBS_LOG_SL=$OUT/observe-ready-scoped.jsonl
+# Peer-planning harness reads the MCP/controller (boxweave) log.
+OBS_LOG_PEER=$OBS_LOG
 ENV_DROPIN=/etc/systemd/system/boxweave.service.d/pr304-r3-observe.conf
 ENV_DROPIN_SL=/etc/systemd/system/boxweave-scoped-lifecycle.service.d/pr304-r3-observe.conf
 mkdir -p "$(dirname "$ENV_DROPIN")" "$(dirname "$ENV_DROPIN_SL")"
@@ -27,8 +31,16 @@ cat >"$ENV_DROPIN" <<EOF
 [Service]
 Environment=BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1
 Environment=BOXWEAVE_PR304_LAN_OBSERVE_LOG=$OBS_LOG
+Environment=BOXWEAVE_PR304_LAN_OBSERVE_SERVICE=boxweave
 EOF
-cp "$ENV_DROPIN" "$ENV_DROPIN_SL"
+cat >"$ENV_DROPIN_SL" <<EOF
+[Service]
+Environment=BOXWEAVE_PR304_LAN_OBSERVE_COUNTS=1
+Environment=BOXWEAVE_PR304_LAN_OBSERVE_LOG=$OBS_LOG_SL
+Environment=BOXWEAVE_PR304_LAN_OBSERVE_SERVICE=scoped-lifecycle
+EOF
+# Keep OBS_LOG pointing at the Peer-planning service for the python harness.
+OBS_LOG=$OBS_LOG_PEER
 systemctl daemon-reload
 systemctl restart boxweave.service boxweave-scoped-lifecycle.service
 systemctl is-active boxweave.service boxweave-scoped-lifecycle.service

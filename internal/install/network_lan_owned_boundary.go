@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -90,7 +91,83 @@ func nativeLANOwnedBoundaryRead(ctx context.Context, root incus.InstanceServer, 
 	if err != nil {
 		return zero, err
 	}
-	return nativeLANOwnedBoundary{Own: slices.Clone(bridge.Prefixes), NICs: nics}, nil
+	bound := nativeLANOwnedBoundary{Own: slices.Clone(bridge.Prefixes), NICs: nics}
+	// Project NIC enumeration alone does not prove the kernel bridge port
+	// set. Reuse the local brif inventory check (same pattern as Peer
+	// nativePeerGuardKernelPortsExactAt) without LAN-wide scans.
+	if err := nativeLANOwnedBoundaryKernelPortsExactAt(ctx, "/sys/class/net", target.Network, bound.NICs); err != nil {
+		return zero, err
+	}
+	return bound, nil
+}
+
+// nativeLANOwnedBoundaryKernelPortsExactAt verifies live kernel bridge ports
+// match active owned HostPorts from the owned-Project NIC observation.
+// Stopped Boxes must not hold a live brif entry. Foreign/raw ports refuse.
+// This is independent of Peer ACL claims; Ready uses it so Own-prefix match
+// cannot hide an incomplete kernel membership set.
+func nativeLANOwnedBoundaryKernelPortsExactAt(ctx context.Context, sysClassNet, bridge string, nics []nativeLANNIC) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !safePrereqName.MatchString(bridge) ||
+		bridge == "." || bridge == ".." || strings.ContainsAny(bridge, "/\\") {
+		return errors.New("untrusted owned bridge name for kernel port audit")
+	}
+	expected := make(map[string]string, len(nics))
+	for _, nic := range nics {
+		if nic.Network != bridge || nic.NetworkProject != "default" {
+			return errors.New("owned NIC network identity drifted before kernel port audit")
+		}
+		switch {
+		case nic.Active:
+			if !nativePeerGuardHostVethName.MatchString(nic.HostPort) || expected[nic.HostPort] != "" {
+				return errors.New("untrusted or duplicate active owned NIC host port")
+			}
+			expected[nic.HostPort] = nic.Instance + "/" + nic.Device
+		case nic.HostPort != "":
+			if !nativePeerGuardHostVethName.MatchString(nic.HostPort) {
+				return errors.New("stopped owned NIC retains untrusted host port name")
+			}
+		}
+	}
+	dir := filepath.Join(sysClassNet, bridge, "brif")
+	first, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("owned bridge kernel port inventory unavailable: %w", err)
+	}
+	if len(first) != len(expected) {
+		return fmt.Errorf("owned bridge has %d live ports, expected %d exact owned NICs", len(first), len(expected))
+	}
+	names := make([]string, 0, len(first))
+	for _, port := range first {
+		name := port.Name()
+		if expected[name] == "" || !nativePeerGuardHostVethName.MatchString(name) ||
+			(port.Type()&os.ModeSymlink) == 0 {
+			return fmt.Errorf("foreign or uncertain live owned bridge port %q", name)
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	second, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("owned bridge port inventory changed during review: %w", err)
+	}
+	names2 := make([]string, 0, len(second))
+	for _, port := range second {
+		if (port.Type() & os.ModeSymlink) == 0 {
+			return errors.New("owned bridge port is no longer a native veth symlink")
+		}
+		names2 = append(names2, port.Name())
+	}
+	slices.Sort(names2)
+	if !slices.Equal(names, names2) {
+		return errors.New("owned bridge port inventory changed between kernel reads")
+	}
+	return nil
 }
 
 func nativeLANOwnedBridgeFromNetwork(target NativePrepareTarget, nw api.Network) (nativeLANBridge, error) {
