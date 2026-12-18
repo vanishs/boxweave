@@ -536,8 +536,27 @@ branch. Product stack remains #326→#327→#329→#330.
 
 ### R2-P5 — end-to-end, interruption and nesting
 
+Use actual authenticated MCP operations against activated fixtures with
+2 and 8 real Boxes. Run ≥5 measured grant/revoke cycles per size after
+warmup; record absolute whole-op latency. Interrupt before/after fence,
+guard, ACL and durable commit; missing/tampered policy; service restart;
+failed migration; supported recovery/retirement. Repeat critical
+LAN/Peer/Host/foreign isolation across L1/L2. Reconfirm P1 scan scaling
+and P2 availability on the integrated build.
+
 - [ ] **R2-P5.** MCP N=2/8 timing; interrupt/recovery; L1/L2 isolation.
-  Status: **NOT_RUN**.
+  Status: **IN_PROGRESS** on `cursor/pr304-r2-p5-660a` (stacked on #330).
+  Harness: `scripts/pr304_r2p5_mcp_timing.{sh,py}`,
+  `scripts/pr304_r2p5_interrupt_recovery.sh`. Lab: `d7db67d1…`
+  (topology-lan-v1 Ready; binary digest `455036bee5…`).
+
+  | ID | Case | Status |
+  | --- | --- | --- |
+  | R2P5-01 | MCP N=2/8 timing (≥5 cycles after warmup) | **PASS** lab `d7db67d1…` (N=2 grant/revoke median ~3227/3229 ms; N=8 ~5723/5725 ms; 5 cycles each; op `6a269697…`) |
+  | R2P5-02 | Interrupt/boot + tamper refuse (live product path) | **PASS** lab `d7db67d1…` (restart hold; corrupt-policy refuse; missing-table restore; Ready retained; op `397179c3…`) |
+  | R2P5-03 | Recovery/retire + re-forward (P7.3) | PARTIAL migrate-while-present refuse PASS; full retire needs PRE |
+  | R2P5-04 | L1/L2 nested isolation reconfirm | IN_PROGRESS nested host create on `d7db67d1…` |
+  | R2P5-05 | Reconfirm P2 Ready availability on integrated build | **PASS** lab `d7db67d1…` (topology Ready pre/post interrupt) |
 
 ### R2-P6 — simplify and verify the actual deliverable
 
