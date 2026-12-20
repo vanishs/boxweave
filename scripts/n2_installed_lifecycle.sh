@@ -64,7 +64,7 @@ if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   CGO_ENABLED=1 go build -tags boxweave_lab -trimpath -buildvcs=false \
     -ldflags "-X main.version=1.0.0-dev.unknown-lab -X main.commit=$commit -buildid=" \
     -o "$work/candidate-a" ./cmd/boxweave
-  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
+  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
   echo PR287_P6_TAGGED_BUILD_ONLY=PASS
 elif test -n "$release_version"; then

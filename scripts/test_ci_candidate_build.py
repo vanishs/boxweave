@@ -156,6 +156,8 @@ class SourceContractTests(unittest.TestCase):
             write("internal/state/store.go", "const SchemaVersion = nextSchemaVersion\n")
             write("internal/state/schema_next.go", "const nextSchemaVersion = 10\n")
             write("internal/install/forward_upgrade_plan.go", 'const ForwardBaseline = "new-baseline"\n')
+            write("cmd/boxweave/main.go", "BuildIdentity{LANProtocol: install.LANProtocol, FilesystemLayout: hostlayout.LayoutV2, Version: version}")
+            write("internal/install/build.go", 'const LANProtocol = "scoped-lan-v1"\n')
             git("add", ".")
             git("commit", "-qm", "new")
             new = git("rev-parse", "HEAD")
@@ -163,7 +165,8 @@ class SourceContractTests(unittest.TestCase):
             self.assertEqual(gate.source_contract(root, old), {
                 "filesystem_layout": 2, "forward_baseline": "old-baseline", "state_schema": 9})
             self.assertEqual(gate.source_contract(root, new), {
-                "filesystem_layout": 2, "forward_baseline": "new-baseline", "state_schema": 10})
+                "filesystem_layout": 2, "forward_baseline": "new-baseline", "state_schema": 10,
+                "lan_protocol": "scoped-lan-v1"})
             write("internal/state/schema_next.go", "const nextSchemaVersion = 10 + 1\n")
             write("internal/state/store.go", "const SchemaVersion = nextSchemaVersion\n")
             git("add", ".")

@@ -56,8 +56,14 @@ def source_contract(root, source):
                               "^const " + schema + r"\s*=\s*[1-9][0-9]*\s*$",
                               source, "--", "internal/state/*.go").decode("utf-8")
             schema = one(r"^const " + schema + r"\s*=\s*([1-9][0-9]*)\s*$", decl)
-        return {"filesystem_layout": int(layout), "forward_baseline": baseline,
-                "state_schema": int(schema)}
+        contract = {"filesystem_layout": int(layout), "forward_baseline": baseline,
+                    "state_schema": int(schema)}
+        if "LANProtocol" in main:
+            one(r"\bLANProtocol:\s*install\.LANProtocol,", main)
+            contract["lan_protocol"] = one(
+                r'^const LANProtocol\s*=\s*"([A-Za-z0-9][A-Za-z0-9._-]{0,127})"\s*$',
+                read("internal/install/build.go"))
+        return contract
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise ValueError("unsupported candidate build contract") from exc
 

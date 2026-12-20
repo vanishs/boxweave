@@ -195,11 +195,11 @@ class UpgradeInstallerTests(unittest.TestCase):
 
     def identities(self):
         manifest = dict(binary_sha256=OLD, version="1.0.0", build_commit="1"*40, state_schema=10, forward_baseline=NS["CURRENT_FORWARD_BASELINE"])
-        target = dict(sha256=SHA, build=dict(version="1.1.0", commit="2"*40,
+        target = dict(sha256=SHA, build=dict(version="1.1.0", commit="2"*40, lan_protocol="scoped-lan-v1",
                       forward_baseline=NS["CURRENT_FORWARD_BASELINE"], state_schema=10, filesystem_layout=2))
-        review = dict(schema=1, baseline=NS["CURRENT_FORWARD_BASELINE"], project="user-1001",
+        review = dict(schema=1, lan_sha256=SHA, baseline=NS["CURRENT_FORWARD_BASELINE"], project="user-1001",
                       ready=True, blockers=[], transition="FORWARD", review_sha256=PREV, host_sha256=PREV,
-                      source=dict(sha256=OLD, build=dict(version=manifest["version"],
+                      source=dict(sha256=OLD, build=dict(version=manifest["version"], lan_protocol="scoped-lan-v1",
                                                         commit=manifest["build_commit"], forward_baseline=NS["CURRENT_FORWARD_BASELINE"], state_schema=10)), target=target)
         return manifest, review
 
