@@ -1,6 +1,8 @@
 # LAN access on the v1 network boundary
 
-Draft implementation. All installed acceptance remains open. Use a disposable
+[Cursor handoff, installed matrix and sign-off](LAN_BOUNDARY_ACCEPTANCE.md)
+tracks the remaining independent acceptance. Earlier checkboxes describe
+the original implementation plan. Use the handoff matrix for current status. Use a disposable
 outer lab. Run scripts/lan_boundary_namespace.py first, then the matching
 candidate installer and the gates below. Record the exact draft head. Report
 a blocked row when prerequisites differ. Do not edit host firewall defaults
@@ -10,8 +12,9 @@ Current review limits include explicit single-exit selection, static protected
 routes, and a local link inventory on verification. Record inherited global
 identity and collision reads separately. Check interrupted stage recovery,
 the boot receipt under /run, group cleanup after retirement and unchanged
-Forward paths before considering release. No installed result is implied.
-One topic PR against v1, four implementation steps. Cursor continues [#304](https://github.com/vanishs/boxweave/pull/304) independently. This change does not import the experimental stack.
+Forward paths before considering release. Keep delivery on [#333](https://github.com/vanishs/boxweave/pull/333).
+The [#304](https://github.com/vanishs/boxweave/pull/304) stack is historical
+evidence only.
 
 ## Recovery and teardown regression matrix
 
@@ -81,7 +84,7 @@ The local link group scan and inherited collision checks still cost work. Do not
 
 ## Decision and scope
 
-Start at `7d149da4fa0febce4f6715edd3d436a337b119f1`. The [comparison with v1.7.1](https://github.com/vanishs/boxweave/compare/v1.7.1...7d149da4fa0febce4f6715edd3d436a337b119f1) changes only CURRENT_STABLE_RELEASE.md and V1_PUBLISHED_RELEASE. Follow the [owner's fresh-install decision](https://github.com/vanishs/boxweave/pull/304#issuecomment-7828941630). This is the first supported network baseline. No historical conversion, downgrade, alternate LAN mode, manual interface editing or post-install activation. Leave old installations intact on refusal. Keep same-baseline maintenance and a versioned boundary for future releases. Do not edit published release metadata.
+Start at `7d149da4fa0febce4f6715edd3d436a337b119f1`. The [comparison with v1.7.1](https://github.com/vanishs/boxweave/compare/v1.7.1...7d149da4fa0febce4f6715edd3d436a337b119f1) changes only CURRENT_STABLE_RELEASE.md and V1_PUBLISHED_RELEASE. Follow the [owner's fresh-install decision](https://github.com/vanishs/boxweave/pull/304#issuecomment-7828941630). This is the first supported network baseline. No conversion to or from v1.7.1 or earlier, alternate LAN mode, manual interface editing or separate post-install activation. Same-contract upgrade and explicit downgrade require both binaries to declare `scoped-lan-v1` and preserve the LAN review digest. Leave old installations intact on refusal. Keep same-baseline maintenance and a versioned boundary for future releases. Do not edit published release metadata.
 
 Use one reviewed owner bridge and explicit approved egress interfaces. Preserve the current internet flag. With it enabled, allow ordinary routed unicast LAN and WAN, including private HTTPS. With it disabled, deny both. In both cases keep authorized Peer, network bootstrap and explicit Forward contracts. Never grant arbitrary network authority to MCP. No discovery or multicast expansion.
 

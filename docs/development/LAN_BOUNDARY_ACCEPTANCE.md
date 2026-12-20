@@ -1,0 +1,122 @@
+# PR #333 · Cursor handoff and installed acceptance
+
+Take ownership of [#333](https://github.com/vanishs/boxweave/pull/333) on
+`codex/lan-boundary-v1` against `v1`. Work through the matrix, fix defects
+on this branch, and repeat the affected checks until the merge decision is
+supported. Keep the PR in draft while any required result is open. Report
+the decision to the owner. Merge and publication are separate actions.
+
+## Starting evidence
+
+[ec6fbf8d](https://github.com/vanishs/boxweave/commit/ec6fbf8d37d7e4079fde61c740065fd56e97028e)
+passed [quality](https://github.com/vanishs/boxweave/actions/runs/50597334489),
+[Forward](https://github.com/vanishs/boxweave/actions/runs/50597334516),
+[installed version round trips](https://github.com/vanishs/boxweave/actions/runs/50597334496)
+and [disposable native acceptance](https://github.com/vanishs/boxweave/actions/runs/50597334533).
+That revision predates the fresh installer protocol check and final exit
+selection fix. Read current CI logs before running labs. A green workflow
+only covers the cases that actually ran. The private schema pair and
+simulated WAN do not certify published versions or physical networking.
+
+Use the [implementation and failure cases](LAN_BOUNDARY_IMPLEMENTATION.md)
+and [operator instructions](../getting-started/MANUAL_INSTALL.md).
+The #304 stack is reference evidence. Use #329 for traffic controls, #330
+for activation order, #331 for timings and #332 for the unexpected bridge
+port case. Do not continue those branches, merge experiments, or alter
+their retained UNKNOWN operations.
+
+## 1. Pin the candidate and prove the harness
+
+1. Read AGENTS.md. Record PR head, base, clean worktree, build flags, binary
+   and installer SHA-256, build-info, kernel, Incus daemon and SDK versions,
+   firewall backend, project, bridge and lab UUID. Confirm the tested
+   controller and privileged service both run the intended binary.
+2. Use owned disposable Linux labs. Separate nested tests from real LAN
+   tests. Keep an out-of-band recovery path. Use controlled responders,
+   including an ordinary LAN server and a protected workload routed through
+   the **same** exit. Record which prefixes the operator supplied. Unlisted
+   routed networks behind that exit cannot be classified automatically.
+3. From the repository root, run the source checks below. Build the test
+   executable in the lab from the pinned checkout. Verify its hash and
+   location before the privileged invocation. Keep the test binary separate
+   from the production candidate.
+
+```sh
+set -eu
+git rev-parse HEAD
+git status --short
+python3 scripts/generate_install_wrapper.py --check
+(cd scripts && python3 -m unittest test_guided_upgrade test_uninstall_core)
+go test -count=1 ./internal/lanpolicy ./internal/install ./internal/control ./cmd/boxweave
+labdir=$(mktemp -d)
+go test -c -o "$labdir/install.test" ./internal/install
+sha256sum "$labdir/install.test"
+sudo python3 scripts/lan_boundary_namespace.py --dedicated-lab --test-binary "$labdir/install.test"
+```
+
+Require both `NATIVE_GUARD_PACKET_MATRIX=PASS` and
+`NATIVE_GUARD_PREFIX_DRIFT_MATRIX=PASS`. A missing capability or skipped
+fixture leaves the row BLOCKED. Run privileged work only inside the selected
+lab. The hosted S2 scripts have their own runner checks. Use their workflows
+without faking runner variables. For local gaps, commit a reusable fixture
+and its negative control before taking measurements.
+
+## 2. Installed matrix
+
+Start each ID OPEN. Split grouped cases into individual observations.
+For each traffic denial, prove the responder works from an authorized
+source, send a uniquely tagged request, check the receiver and the relevant
+rule or counter, then repeat the positive control. A timeout, absent route,
+broken TLS or failed DNS alone proves nothing. Observe both IPv4 and IPv6
+where applicable. Record established flows separately from fresh connections.
+
+| ID | Exercise | Required result |
+| --- | --- | --- |
+| A1 | Fresh guided and unattended installs on separate clean labs. Try an old candidate, conflicting IPv4/IPv6 defaults, changed exit after review, stale digest and invalid protected ranges. | Valid installs agree with the approved network. Invalid attempts refuse before persistent writes. Save before/after inventory. |
+| A2 | Create two Boxes with no Peer grant. Test each direction, reboot, stop/start, delete and reuse the name with a new UUID. | No implicit peer traffic or inherited grants. Confirm source identity checks, effective NIC ACLs and actual bridge ports. |
+| A3 | Toggle internet on/off/on during active transfers. Probe verified real LAN HTTPS, WAN, gateway diagnostics, DHCP, DNS, RA/ND and protected private/public workloads. | Ordinary LAN and WAN follow the switch. Protected destinations stay denied. Required bootstrap remains functional. Test PMTU and reply traffic. |
+| A4 | Probe Host TCP/UDP listeners, added Host addresses, metadata, alternate exits and translated hairpin traffic. Test authorized Forward via loopback, bridge and a permitted external client. | Host services stay isolated. Explicit Forward works without opening the listener to unauthorized Boxes. Preserve unrelated Host traffic. |
+| A5 | Grant one directional Peer, exercise reverse initiation, revoke during live TCP/UDP, toggle internet and repeat under concurrent start/update/delete. | Only approved direction and replies pass. No unauthorized delivery after confirmed revocation. Correlate native operations, ledger, receipts and packets. |
+| A6 | Add an unexpected port before Create and during handoff. Change the expanded NIC, VLAN, IP, routes or instance incarnation between reads. Separately churn an unrelated project. | Refuse before dispatch with zero effects when possible. Preserve uncertainty after possible dispatch. Stop and disable-egress remain available. No blanket failure due solely to unrelated churn. |
+| A7 | Cold boot with autostart, service-only restart, replaced exit with same name, lost receipt, changed table handle, interrupted activation. | Observe packets continuously from before startup. Fence precedes Incus. No permissive window, stale adoption, repeated batch or collateral rule changes. |
+| A8 | Interrupt install after each durable stage. Exercise offline empty, settled and exceptional teardown, decline, interruption, resume and reinstall. | Apply only the approved next step. Fence before quarantine. Compare durable SQLite and file identities. Archive exact bytes after both services stop. Restore only owned resources. |
+| A9 | Use the newer wrapper for upgrade, explicit downgrade, interrupted reverse resume and re-upgrade. Change one LAN input after approval. Try a candidate missing the protocol. | Same LAN digest and active policy across supported transitions. Preserve Box UUID, data, grants, Shares, Forward and original IDs. Reject drift and unsupported pairs before further effects. No v1.7.1 conversion. |
+| A10 | Run S2.5 nested L0/L1/L2 lifecycle and foreign traffic checks, then repeat after NIC churn. | Both layers enforce their own scope. Require positive transfers and denials. Verify temporary Docker staging rules are removed on success and failure. No permanent Host exceptions. |
+| A11 | Run Doctor and read-only status in healthy and drifted states. Compare CLI/MCP descriptions and operator instructions to observed behavior. | Accurate refusal or health state, no repair side effects, no credential disclosure, no undocumented manual setup. |
+| A12 | Measure Create, Start, grant and revoke with 2 and 8 Boxes. Compare identical workloads against v1 and the #332 control where supported. | Report cold sample, warm sample count, median, range, failures, SDK call counts by scope and lock waits. Explain material regressions. No new global inventory scan on routine LAN checks. |
+
+For A12 use at least five warm cycles per configuration. Keep hardware,
+images and concurrency constant. Separate inherited first-lease and global
+identity checks from new LAN work. A missing trace is unknown. Do not infer
+zero calls or compare incompatible timing runs.
+
+## 3. Fix, retest and close
+
+- On failure preserve the original operation, minimal sanitized logs and
+  failing input. Identify which layer diverged first. A security failure
+  blocks promotion immediately. Contain the affected lab, continue safe
+  independent rows and add a regression that fails before the fix.
+- Make the smallest correction in production, installer or fixture as
+  appropriate. Retest the failing case and its opposite control, then
+  repeat affected rows. A guard change reopens A2–A7 and A9–A10. A change
+  to install or maintenance reopens A1, A7–A10. Explain other dependencies.
+  Never weaken a refusal, drop an assertion, replay UNKNOWN or edit the
+  installed firewall to get a pass.
+- Record one row per case in the PR. Link sanitized artifacts and exact
+  job URLs. Keep credentials, raw databases and machine identifiers private.
+  Keep a ledger of owned test resources and cleanup, including deliberately
+  retained failures. End each update with the next unresolved ID.
+- Recheck HEAD after the last push. Run all four workflows and the affected
+  installed tests on the final candidate. Reuse earlier evidence only with
+  explicit source and binary equivalence for that case. Report missing
+  hardware, skipped tests, unobserved transitions or inconclusive controls
+  as BLOCKED or OPEN. Continue everything else.
+
+| ID / case | SHA / binary / lab | Expected and observed | Control / operation / evidence | Fix and rerun | Cleanup | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| A1 / guided | pending | pending | pending | pending | pending | OPEN |
+
+**Ready for owner review** requires all rows PASS, no unresolved containment
+or recovery issue, green final workflows and documented cleanup. Otherwise
+report **HOLD**, the exact failing or blocked IDs, impact, evidence and
+remaining action. Separate a merge recommendation from release qualification.

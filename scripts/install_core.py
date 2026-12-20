@@ -369,6 +369,26 @@ def lan_flags(args):
     return flags
 
 
+LAN_PROTOCOL = "scoped-lan-v1"
+
+
+def require_fresh_lan_candidate(candidate):
+    build = command_json([str(candidate), "build-info"])
+    if not isinstance(build, dict) or build.get("filesystem_layout") != 2:
+        raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
+    if build.get("lan_protocol") != LAN_PROTOCOL:
+        raise InstallError("INSTALL_CANDIDATE_LAN_PROTOCOL_UNSUPPORTED")
+
+
+def recheck_lan_plan(candidate, args, host_digest, approved):
+    # Resolve @default again after the prompt. Dispatch the exact flags we
+    # just verified, never a third selection made after the comparison.
+    flags = lan_flags(args)
+    if current_host_digest() != host_digest or scoped_review(candidate, args.project, flags) != approved:
+        raise InstallError("Host or scoped native plan changed after approval; review again")
+    return flags
+
+
 def scoped_review(candidate, project, flags=()):
     review = command_json([str(candidate), "native-scoped-fresh-plan", *flags])
     machine = Path("/etc/machine-id").read_text(encoding="ascii").strip()
@@ -1030,10 +1050,14 @@ def run_historical_preparation(args, candidate, common, review, sha, version, so
 def require_lan_maintenance(review):
     # A historical coordinator can understand the same schema and layout
     # without preserving the current network isolation contract.
-    if (not SHA_RE.fullmatch(str(review.get("lan_sha256", "")))
-            or any(review.get(side, {}).get("build", {}).get("lan_protocol") != "scoped-lan-v1"
-                   for side in ("source", "target"))):
+    if (not isinstance(review, dict) or not isinstance(review.get("lan_sha256"), str)
+            or not SHA_RE.fullmatch(review["lan_sha256"])):
         raise InstallError("UPGRADE_LAN_PROTOCOL_UNSUPPORTED")
+    for side in ("source", "target"):
+        endpoint = review.get(side)
+        build = endpoint.get("build") if isinstance(endpoint, dict) else None
+        if not isinstance(build, dict) or build.get("lan_protocol") != LAN_PROTOCOL:
+            raise InstallError("UPGRADE_LAN_PROTOCOL_UNSUPPORTED")
 
 
 def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided):
@@ -1418,8 +1442,7 @@ def main():
             candidate = Path(folder) / "boxweave"
             candidate.write_bytes(binary)
             candidate.chmod(0o700)
-            if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
-                raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
+            require_fresh_lan_candidate(candidate)
             review = scoped_review(candidate, args.project, lan_flags(args))
             if current_host_digest() != host_digest:
                 raise InstallError("Host changed during scoped review")
@@ -1444,8 +1467,7 @@ def main():
         candidate = Path(folder) / "boxweave"
         candidate.write_bytes(binary)
         candidate.chmod(0o755)
-        if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
-            raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
+        require_fresh_lan_candidate(candidate)
         scoped = scoped_review(candidate, args.project, lan_flags(args))
         scoped_sha = scoped["ReviewSHA256"]
         print_scoped_review(scoped)
@@ -1457,8 +1479,7 @@ def main():
                     raise InstallError("OPERATOR_APPROVAL_REQUIRED: scoped installation not approved; no installation changes")
         elif scoped_sha != args.scoped_fresh_review_sha256:
             raise InstallError("scoped fresh review digest changed")
-        if current_host_digest() != host_digest or scoped_review(candidate, args.project, lan_flags(args)) != scoped:
-            raise InstallError("Host or scoped native plan changed after approval; review again")
+        approved_flags = recheck_lan_plan(candidate, args, host_digest, scoped)
         command = [
             str(candidate), "install-stage",
             "-project", args.project,
@@ -1466,7 +1487,7 @@ def main():
             "-incus-socket", str(sock),
             "-source-binary", str(candidate),
             "-expect-sha256", sha,
-            "-approve-stage", "-scoped-fresh-review-sha256", scoped_sha, *lan_flags(args),
+            "-approve-stage", "-scoped-fresh-review-sha256", scoped_sha, *approved_flags,
         ]
         install_phase("STAGE", command)
         install_phase("ACTIVATE", [str(candidate), "install-activate", "-project", args.project,
