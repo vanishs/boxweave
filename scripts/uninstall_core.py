@@ -2039,6 +2039,15 @@ def scoped_offline_entry_check():
     scoped_incus_active()
 
 
+def scoped_offline_advisory_files(files):
+    # A query-only Root reader may update WAL-index read marks while the
+    # controller is inactive. Bind SHM presence, inode, size and mode here.
+    # scoped_archive recaptures every byte after BOTH services are stopped.
+    for item in files:
+        if item["name"] == "ledger.sqlite-shm":
+            item["info"].pop("sha256")
+
+
 def scoped_plan(project, offline=False, exceptional=False):
     if exceptional and not offline:
         raise UninstallError("exceptional retirement requires explicit offline entry")
@@ -2072,6 +2081,8 @@ def scoped_plan(project, offline=False, exceptional=False):
         if plan["service_state"] != "inactive":
             raise UninstallError("SCOPED_OFFLINE_CONTROLLER_NOT_INACTIVE")
         plan["offline_entry"] = True
+        if not exceptional and not plan["sqlite"]["boxes"] and not plan["incus_instances"]:
+            scoped_offline_advisory_files(plan["state_files"])
     if not exceptional and (plan["sqlite"]["boxes"] or plan["incus_instances"]):
         plan["blockers"].append("SCOPED_LIVE_BOXES: use the exact scoped normal drain coordinator")
     if not os.path.lexists(SCOPED_JOURNAL / "retirement-preimage.json"):

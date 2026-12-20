@@ -41,8 +41,19 @@ def plan(project, action="--offline-plan"):
     return p, result
 
 
-def unchanged(before, *, volatile_shm=False):
-    assert u.cold_sqlite_files(u.STATE / "ledger.sqlite", volatile_shm=volatile_shm) == before
+def unchanged(before, *, volatile_shm=False, empty_preview=False):
+    after = u.cold_sqlite_files(u.STATE / "ledger.sqlite", volatile_shm=volatile_shm)
+    if empty_preview and before.get("-shm") and after.get("-shm"):
+        # Independently verify every field except volatile WAL-index bytes.
+        # No exemption for file creation, replacement, resize or mode changes.
+        if before["-shm"]["sha256"] != after["-shm"]["sha256"]:
+            print("N2_EMPTY_PREVIEW_SHM_READ_MARK_CHANGE=OBSERVED", flush=True)
+        def comparable(files):
+            return {**files, "-shm": {k: v for k, v in files["-shm"].items() if k != "sha256"}}
+
+        assert comparable(before) == comparable(after), "durable SQLite data or SHM identity changed"
+    else:
+        assert after == before, [k or "database" for k in before if before[k] != after.get(k)]
     assert not any(os.path.lexists(p) for p in (u.AUDIT, u.SCOPED_DRAIN, u.SCOPED_FENCE, u.RETIRED))
 
 
@@ -587,12 +598,12 @@ def main(project, receipt, digest, mode):
     p, reviewed = plan(project)
     assert p.returncode == 0 and reviewed["ready"] and reviewed["offline_entry"] is True, (p.stderr, reviewed)
     assert reviewed["mode"] == (u.SCOPED_MODE if mode == "empty" else u.DRAIN_MODE)
-    unchanged(before, volatile_shm=volatile_shm)
+    unchanged(before, volatile_shm=volatile_shm, empty_preview=mode == "empty")
     approval = "REMOVE SCOPED OFFLINE " + project
     if mode == "empty":
         tty_run([sys.executable, __file__, "--decline", project, receipt, digest],
                 [(("Type " + approval).encode(), "DECLINE")])
-        unchanged(before)
+        unchanged(before, empty_preview=True)
         print("P2_R3_SCOPED_OFFLINE_DECLINED_NO_EFFECT=PASS", flush=True)
     else:
         assert [x["action"] for x in reviewed["steps"]] == ["box_stop", "box_delete"]
