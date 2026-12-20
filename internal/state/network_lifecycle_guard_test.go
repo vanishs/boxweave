@@ -80,3 +80,36 @@ func TestS4B2NativeNetworkDependenciesBlockAllRecyclingLifecycle(t *testing.T) {
 		t.Fatalf("fully cleared dependencies permanently blocked delete: %v", err)
 	}
 }
+
+func TestConfirmedPeerGrantAllowsBoxUpdateAndStillBlocksDelete(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, tok, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const project = "user-1001"
+	if _, err := s.db.ExecContext(ctx,
+		"INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status) VALUES (?,?,?,?,?,1,'CONFIRMED')",
+		project, "uuid-a", "uuid-a", "uuid-b", "uuid-b"); err != nil {
+		t.Fatal(err)
+	}
+	update := Admission{
+		Layer: project, ActorID: tok.ID, TokenID: tok.ID,
+		Key: "confirmed-grant-allows-update-a", RequestID: "update-a",
+		Action: "box_update", SafeIntent: []byte(`{"box_id":"uuid-a","changes":{"Internet":false}}`),
+		ResourceKey: "box:uuid-a", BoxUUID: "uuid-a", Incarnation: "uuid-a",
+	}
+	if _, err := s.Admit(ctx, update); err != nil {
+		t.Fatalf("confirmed grant blocked independent internet update: %v", err)
+	}
+	del := Admission{
+		Layer: project, ActorID: tok.ID, TokenID: tok.ID,
+		Key: "confirmed-grant-blocks-delete-a", RequestID: "delete-a",
+		Action: "box_delete", SafeIntent: []byte("{}"),
+		ResourceKey: "box:uuid-a", BoxUUID: "uuid-a", Incarnation: "uuid-a",
+	}
+	if _, err := s.Admit(ctx, del); !errors.Is(err, ErrResourceLocked) {
+		t.Fatalf("confirmed grant failed to fence delete: %v", err)
+	}
+}

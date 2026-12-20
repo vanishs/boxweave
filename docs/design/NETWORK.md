@@ -1,6 +1,6 @@
 # Native networking and directional Peer
 
-BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer access is denied by default; internet access is independently controlled. No arbitrary IP/CIDR/port ACL or host firewall editor. See [security](SECURITY.md), [MCP contracts](MCP_TOOL_CONTRACTS.md) and [installation modes](../getting-started/MANUAL_INSTALL.md).
+BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer access is denied by default; internet access is independently controlled, including while a confirmed directional Peer grant is active. No arbitrary IP/CIDR/port ACL or host firewall editor. See [security](SECURITY.md), [MCP contracts](MCP_TOOL_CONTRACTS.md) and [installation modes](../getting-started/MANUAL_INSTALL.md).
 
 ## Fresh LAN boundary candidate
 

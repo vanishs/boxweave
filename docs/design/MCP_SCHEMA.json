@@ -9980,7 +9980,7 @@
             "type": "string"
           },
           "internet": {
-            "description": "Omit to preserve. Explicit false disables WAN and ordinary LAN access.",
+            "description": "Omit to preserve. Explicit false disables WAN and ordinary LAN access. A confirmed directional Peer grant does not block this update.",
             "type": [
               "null",
               "boolean"

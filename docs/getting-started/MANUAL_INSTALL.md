@@ -436,8 +436,7 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**LAN maintenance in the source candidate.** Installed acceptance is pending.
-Use the newer wrapper in both directions. Layout v2 and `scoped-evolution-v1`
+**LAN maintenance in the source candidate.** Use the newer wrapper in both directions. Layout v2 and `scoped-evolution-v1`
 are required. Both builds normally declare `scoped-lan-v1`. The sole exception
 is v1.7.1 from commit `05448a92d4e7e9566dc49215b4142c944ef205e5` with schema 10
 paired with a newer schema 10 LAN build. Verify the release binary separately.

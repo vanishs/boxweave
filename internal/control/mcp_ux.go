@@ -61,7 +61,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 			s.Properties["internet"].Description = "Allows WAN and ordinary LAN access via the reviewed exit. Defaults to true for image creation, false for archive import."
 		}
 		if name == "box_update" {
-			s.Properties["internet"].Description = "Omit to preserve. Explicit false disables WAN and ordinary LAN access."
+			s.Properties["internet"].Description = "Omit to preserve. Explicit false disables WAN and ordinary LAN access. A confirmed directional Peer grant does not block this update."
 		}
 	case "box_exec":
 		one, n, max := 1, native.MaxExecArgs, native.MaxExecArgBytes
