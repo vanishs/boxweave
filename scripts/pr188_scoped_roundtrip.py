@@ -89,7 +89,7 @@ def second_install(project, first_receipt, candidate, digest, old_ids, incus_pid
     assert not Path("/var/lib/boxweave/retired").exists()
     assert not Path("/usr/local/bin/boxweave").exists()
     assert pid("incus.service")==incus_pid
-    tty_run(["sh","install.sh","--interactive","--scoped-peer-fresh","--project",project,
+    tty_run(["sh","install.sh","--interactive","--scoped-peer-fresh","--lan-uplink","@default","--project",project,
              "--local-binary",candidate,"--sha256",digest],
             [(b"to approve this exact plan:","INSTALL SCOPED "+project),
              (b"Configure a new OAuth approval password?","N")])

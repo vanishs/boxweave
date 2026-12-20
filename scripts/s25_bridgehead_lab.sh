@@ -616,7 +616,21 @@ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_
 chmod 0600 "$work/private/peer.rotated"
 export BW_S25_PEER_FILE="$work/private/peer.rotated"
 "$work/staging/s25-lab-agent" rotated-peer
-"$work/staging/s25-lab-agent" bootstrap
+"$work/staging/s25-lab-agent" bootstrap || {
+ rc=$?
+ if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
+  # Keep the original Exec failure. Never retry the bootstrap or dump headers.
+  echo "S25_BOOTSTRAP_ROUTE_DIAGNOSTICS"
+  sudo incus exec bw-s25-mcp-l1 --project "$project" -- ip -4 route get "$gateway" || :
+  sudo sysctl net.ipv4.ip_forward || :
+  sudo ip -4 route get "$gateway" || :
+  sudo ip -n s25simwan6 -4 route show || :
+  sudo ip -s link show s25s6host || :
+  sudo nft list ruleset 2>/dev/null | grep -E 'chain (from_owner|to_owner)|counter packets [1-9][0-9]* bytes [0-9]+ drop' | head -40 || :
+  echo "S25_STAGE_SETUP_REQUESTS=$(grep -c 'GET /s25_inner_setup.sh HTTP/' "$work/private/stage-http.log" || :)"
+ fi
+ exit "$rc"
+}
 python3 scripts/s25_independent_verifier.py wan6inner
 # Evidence is captured *before* any original SDK cleanup. These outputs are
 # public test CA/packet metadata, exact native NIC and original IDs only.
