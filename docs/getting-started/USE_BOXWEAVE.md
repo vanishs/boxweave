@@ -149,7 +149,7 @@ Exclusive create, mkdir and ordered batch_create are supported; partial effects 
 
 > Create an app Box and a database Box. Allow the app Box to reach the database Box privately, without granting the reverse direction. Test the actual application connection.
 
-Peer grants are directional and apply only to owned Boxes. Private communication is denied by default; outbound internet for ordinary image creation is enabled unless explicitly disabled.
+Peer grants are directional and apply only to owned Boxes. Private communication is denied by default. On a LAN-boundary build, enabling internet also allows ordinary unicast LAN destinations over the reviewed exit; disabling internet denies both LAN and WAN. Image creation still uses the guest internet flag as a separate network policy.
 
 For access from outside the Box, `endpoint_forward_create` publishes a guest TCP, UDP or Unix stream service to a Host endpoint. TCP/UDP network addresses default to `127.0.0.1`; Unix listeners receive a controller-allocated private Host pathname. UDP listen requires UDP connect. LAN or public binds require explicit acknowledgement and operator-approved policy. Verify the service from the intended client: a native forward is not proof that the application is listening or reachable.
 

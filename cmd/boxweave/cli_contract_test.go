@@ -37,6 +37,8 @@ func TestP3R1CommandContract(t *testing.T) {
 		{[]string{"upgrade", "--help"}, "legacy installation mutation unsupported"},
 		{[]string{"upgrade-plan", "-approve-local"}, "flag provided but not defined"},
 		{[]string{"upgrade-status", "-lan-uplink", "eth0"}, "flag provided but not defined"},
+		{[]string{"upgrade-resume", "-lan-uplink", "eth0"}, "flag provided but not defined"},
+		{[]string{"upgrade-resume", "-lan-protected", "10.1.0.0/16"}, "flag provided but not defined"},
 		{[]string{"shares-status", "-approve-local"}, "flag provided but not defined"},
 		{[]string{"shares-status", "-db", db}, "flag provided but not defined"},
 		{[]string{"shares-status", "-project", "default"}, "SHARES_LOCAL_ROOT_AND_EXACT_PROJECT_REQUIRED"},
@@ -139,7 +141,7 @@ func TestLANMaintenanceFlagScope(t *testing.T) {
 		}
 		f := commandFlagSet(all, spec)
 		allowed := command == "install-stage" || command == "native-scoped-fresh-plan" ||
-			command == "upgrade-plan" || command == "upgrade-apply" || command == "upgrade-resume"
+			command == "upgrade-plan" || command == "upgrade-apply"
 		if (f.Lookup("lan-uplink") != nil) != allowed || (f.Lookup("lan-protected") != nil) != allowed {
 			t.Fatalf("%s: wrong LAN flag scope", command)
 		}

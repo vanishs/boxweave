@@ -543,7 +543,7 @@ sudo sh install.sh --upgrade-resume --project "$PROJECT" \
   --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
 ```
 
-Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation. A host reboot
+Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary or LAN exit flags on resume; the original recorded review remains authoritative. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation. A host reboot
 during a committed but not yet activated schema change is not qualified for
 every phase: the strict Guard may refuse native startup. Preserve the
 original and seek local diagnosis; do not bypass the Guard, edit SQLite,
@@ -582,9 +582,10 @@ For an eligible existing controller, download the exact matching architecture bi
 
 ```sh
 sudo "$CANDIDATE" upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
-# For the v1.7.1 LAN transition, also pass the reviewed -lan-uplink and optional -lan-protected.
+# For the v1.7.1 LAN transition, also pass the reviewed -lan-uplink and optional -lan-protected on plan and apply.
 # Inspect the plan and all blockers; set REVIEW only from this exact reviewed plan.
 sudo "$CANDIDATE" upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
+# Resume uses the original recorded review. Do not pass -lan-uplink or -lan-protected.
 sudo "$CANDIDATE" upgrade-status -project "$PROJECT"
 /usr/local/bin/boxweave build-info
 sha256sum /usr/local/bin/boxweave
