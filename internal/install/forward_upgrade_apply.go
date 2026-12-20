@@ -329,8 +329,8 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	if err := forwardFixed(p); err != nil {
 		return zero, err
 	}
-	if command == "upgrade-resume" && (p.LANUplink != "" || p.LANProtected != "") {
-		return zero, errors.New("UPGRADE_RESUME_LAN_OVERRIDE_REFUSED")
+	if err := forwardResumeLANOverride(command, p); err != nil {
+		return zero, err
 	}
 	r, handoff, err := readForwardCoordinatorReceipt()
 	if command == "upgrade-apply" {
@@ -700,4 +700,11 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		return err
 	}
 	return waitInstalledHealthy(p, target)
+}
+
+func forwardResumeLANOverride(command string, p Plan) error {
+	if command == "upgrade-resume" && (p.LANUplink != "" || p.LANProtected != "") {
+		return errors.New("UPGRADE_RESUME_LAN_OVERRIDE_REFUSED")
+	}
+	return nil
 }

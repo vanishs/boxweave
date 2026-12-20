@@ -921,6 +921,23 @@ class UpgradeInstallerTests(unittest.TestCase):
             NS["original_upgrade"].assert_called_once()
             NS["select_release"].assert_not_called()
 
+    def test_resume_rejects_lan_flags_before_original_upgrade(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
+                "current_host_digest": Mock(return_value=OLD), "select_release": Mock(),
+                "original_upgrade": Mock(), "compatible_manifest": Mock(), "require_layout_v2": Mock()}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
+            NS["STATE_DIR"].mkdir()
+            (NS["STATE_DIR"] / "install-manifest.json").write_text("{}")
+            for argv in (
+                ["--upgrade-resume", "--project", "user-1001", "--confirm-host-sha256", OLD,
+                 "--upgrade-review-sha256", PREV, "--lan-uplink", "eth0"],
+                ["--upgrade-status", "--lan-protected", "10.1.0.0/16"],
+            ):
+                with self.subTest(argv=argv), patch.object(sys, "argv", ["install.sh", *argv]), self.assertRaisesRegex(
+                        ERR, "does not select a new candidate or fresh options"):
+                    NS["main"]()
+            NS["original_upgrade"].assert_not_called()
+            NS["select_release"].assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
