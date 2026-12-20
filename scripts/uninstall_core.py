@@ -2835,8 +2835,17 @@ def scoped_main(args, offline=False):
             record = scoped_audit(project)
         else:
             with scoped_lock(MAINTENANCE_LOCK):
-                if scoped_plan(project, offline=offline, **({"exceptional": True} if exceptional else {})) != snapshot:
-                    raise UninstallError("scoped retirement evidence changed after approval")
+                current = scoped_plan(project, offline=offline, **({"exceptional": True} if exceptional else {}))
+                if current != snapshot:
+                    # Report only fixed category names. Never expose paths, identities,
+                    # snapshot values or digests, and never approve the changed plan.
+                    categories = ("state_files", "sqlite", "service_state", "scoped_native",
+                                  "scoped_journal", "scoped_units", "offline_archive",
+                                  "incus_instances", "blockers", "effective_unit")
+                    changed = [key for key in categories if (key in current) != (key in snapshot)
+                               or current.get(key) != snapshot.get(key)]
+                    raise UninstallError("scoped retirement evidence changed after approval (" +
+                                         ", ".join(changed or ["other"]) + ")")
                 audited_write({"status": "STARTED", "mode": SCOPED_MODE, "scope": "full",
                                "host_sha256": snapshot["host_machine_id_sha256"], "review_sha256": snapshot["review_sha256"],
                                "phase": "APPROVED", "scoped_plan": snapshot, "archive": ""})
