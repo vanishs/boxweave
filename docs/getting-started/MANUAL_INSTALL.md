@@ -436,10 +436,14 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**Schema 10 / Layout v2, `scoped-evolution-v1` (PR #301, not a publication claim):**
-the first release in this compatibility lineage requires a fresh
-installation. v1.7.0 and earlier are outside it even when their
-schema/layout numbers match. Schema 8/9 and pre-baseline filesystem
+**LAN maintenance baseline.** Both binaries must declare `lan_protocol`
+`scoped-lan-v1` in `build-info`, in addition to the existing Layout v2
+and `scoped-evolution-v1` requirements. The first LAN installation must be
+fresh. v1.7.1 and earlier do not qualify even if their schema matches.
+The plan prints `lan_review_sha256` for the original network configuration.
+Use the separate `upgrade_review_sha256` for approval. Changing the exit,
+protected prefixes or network contract is outside this operation. Preserve
+the original receipt if verification fails on resume. Schema 8/9 and pre-baseline filesystem
 upgrades and downgrades are not supported across this boundary. Preserve existing state and native resources; do not
 manually convert SQLite or delete an installation to force compatibility.
 Host Shares remains available by default for new Boxes in the new layout.
@@ -535,8 +539,22 @@ or activate a different candidate to make progress.
 
 #### Explicit reviewed downgrade
 
-The new compatibility baseline excludes v1.7.0 and earlier regardless of
-schema number. The newer executable coordinates both directions. A
+Use the newer wrapper for a candidate pair that shares the LAN baseline.
+For example, with a verified older candidate and its published digest,
+
+```sh
+sudo sh install.sh --downgrade --plan --project "$PROJECT" \
+  --local-binary "$OLDER_BINARY" --sha256 "$OLDER_SHA256"
+sudo sh install.sh --downgrade --interactive --project "$PROJECT" \
+  --local-binary "$OLDER_BINARY" --sha256 "$OLDER_SHA256"
+```
+
+For automation, replace `--interactive` with `--apply` and supply
+`--confirm-host-sha256` and `--upgrade-review-sha256` from that plan.
+If interrupted, inspect `--upgrade-status` before using `--upgrade-resume`
+with the original approvals. Do not select another target during resume.
+
+The newer executable coordinates both directions. A
 downgrade is an explicit reviewed conversion, not an automatic rollback.
 For a supported release pair use the matching newer wrapper with
 `--downgrade --plan` and `--downgrade --apply`, selecting the exact older

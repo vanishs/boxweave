@@ -895,6 +895,7 @@ def verify_upgrade_review(review, args, manifest, sha, version, source, preparat
 def upgrade_postflight(args, receipt, review):
     if (receipt.get("phase") not in ("COMPLETE", "EXACT_NOOP")
             or receipt.get("review", {}).get("review_sha256") != review["review_sha256"]
+            or receipt.get("review", {}).get("lan_sha256") != review.get("lan_sha256")
             or receipt.get("review", {}).get("target") != review["target"]
             or receipt.get("review", {}).get("schema_route", []) != review.get("schema_route", [])
             or receipt.get("review", {}).get("project_evolution") != review.get("project_evolution")
@@ -1026,6 +1027,15 @@ def run_historical_preparation(args, candidate, common, review, sha, version, so
     print("HISTORICAL_PREPARATION_MATCH: collect a fresh forward upgrade review", flush=True)
 
 
+def require_lan_maintenance(review):
+    # A historical coordinator can understand the same schema and layout
+    # without preserving the current network isolation contract.
+    if (not SHA_RE.fullmatch(str(review.get("lan_sha256", "")))
+            or any(review.get(side, {}).get("build", {}).get("lan_protocol") != "scoped-lan-v1"
+                   for side in ("source", "target"))):
+        raise InstallError("UPGRADE_LAN_PROTOCOL_UNSUPPORTED")
+
+
 def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided):
     down = getattr(args,"downgrade",False)
     print("operation=" + ("reviewed downgrade" if down else "forward upgrade"))
@@ -1045,7 +1055,9 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
             if root_binary_sha(coordinator) != manifest["binary_sha256"]:
                 raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
         review = upgrade_command(coordinator, args, "upgrade-plan", *common)
+        require_lan_maintenance(review)
         verify_upgrade_review(review, args, manifest, sha, version, source)
+        print("lan_review_sha256=" + review["lan_sha256"], flush=True)
         reviewed = review["review_sha256"]
         print("upgrade_review_sha256=" + reviewed, flush=True)
         if not guided and not args.apply:
@@ -1205,6 +1217,7 @@ def original_upgrade(args, host_digest):
     if (h is None or review.get("review_sha256") != args.upgrade_review_sha256
             or args.confirm_host_sha256 != host_digest or current_host_digest() != host_digest):
         raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+    require_lan_maintenance(review)
     if path_present(FORWARD_STAGED):
         # The observer's own digest was checked above. Independently bind
         # the staged target for reverse transitions as well.
@@ -1259,7 +1272,8 @@ def main():
     if args.scoped_fresh_review_sha256 and args.upgrade_review_sha256:
         raise InstallError("fresh and upgrade review digests are mutually exclusive")
     if (args.upgrade_status or args.upgrade_resume) and any((args.version, args.local_binary, args.sha256,
-                args.fresh, args.upgrade, args.downgrade, args.scoped_peer_fresh, args.scoped_fresh_review_sha256, args.public_origin)):
+                args.fresh, args.upgrade, args.downgrade, args.scoped_peer_fresh, args.scoped_fresh_review_sha256,
+                args.public_origin, args.lan_uplink, args.lan_protected)):
         raise InstallError("original upgrade status/resume does not select a new candidate or fresh options")
     if args.downgrade and not (args.version or args.local_binary):
         raise InstallError("DOWNGRADE_EXACT_TARGET_REQUIRED")

@@ -73,6 +73,14 @@ func forwardStageStatus(phase string, present bool, err error) (string, string) 
 	}
 }
 
+func verifyForwardLAN(ctx context.Context, r ForwardUpgradeReview) error {
+	digest, err := forwardLANIdentity(ctx, r.Project)
+	if err != nil {
+		return err
+	}
+	return forwardLANMatches(r, digest)
+}
+
 func forwardOriginal(p Plan, r ForwardUpgradeReceipt, reviewed string) error {
 	host, err := migrationHostDigest()
 	if err != nil || host != r.Review.HostSHA256 || r.Review.Project != p.Project ||
@@ -370,6 +378,9 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	if err = forwardOriginal(p, r, reviewed); err != nil {
 		return r, err
 	}
+	if err = verifyForwardLAN(ctx, r.Review); err != nil {
+		return r, err
+	}
 	if handoff {
 		if command != "upgrade-resume" || p.SourceBinary != "" || p.ExpectedDigest != "" {
 			return r, errors.New("DOWNGRADE_EXACT_HANDOFF_RESUME_REQUIRED")
@@ -635,6 +646,9 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	}
 	if attempt == nil || *attempt != n || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
 		return errors.New("UPGRADE_POSTFLIGHT_NATIVE_CHANGED")
+	}
+	if err = verifyForwardLAN(ctx, r.Review); err != nil {
+		return err
 	}
 	r.Phase, r.NativeAfter = "COMPLETE", &n
 	if err = writeForwardReceipt(*r); err != nil {

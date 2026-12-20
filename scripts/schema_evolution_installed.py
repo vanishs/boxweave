@@ -102,6 +102,8 @@ def review(candidate, sha, project, downgrade=False, expected_blockers=None):
         raise RuntimeError("upgrade plan unavailable: " + p.stderr[:1000])
     value = json.loads(p.stdout)
     assert value["target"]["sha256"] == sha and value["project"] == project
+    assert re.fullmatch("[a-f0-9]{64}", value["lan_sha256"])
+    assert value["source"]["build"]["lan_protocol"] == value["target"]["build"]["lan_protocol"] == "scoped-lan-v1"
     assert re.fullmatch("[a-f0-9]{64}", value["review_sha256"])
     if expected_blockers is not None:
         assert p.returncode != 0 and value["ready"] is False and value["blockers"] == expected_blockers, value
@@ -122,6 +124,7 @@ def wrapped_upgrade(candidate, sha, project, planned, wrapper="install.sh", down
     preview = command(["sh", wrapper, direction, "--plan", "--project", project,
                        "--local-binary", candidate, "--sha256", sha])
     assert "upgrade_review_sha256=" + planned["review_sha256"] in preview.splitlines()
+    assert "lan_review_sha256=" + planned["lan_sha256"] in preview.splitlines()
     host = wrapper_host_digest(preview)
     print(command(["sh", wrapper, direction, "--apply", "--project", project,
                    "--local-binary", candidate, "--sha256", sha,
@@ -750,6 +753,7 @@ def main(project, source_dir, source_sha, first, second, private_dir=""):
             revoke, b_history = peer_transition(client, project, box_id, peer_id, False, "peer-revoke", a_history)
         assert not FENCE.exists() and not STAGED.exists()
         reverse = review(a, first, project, downgrade=True)
+        assert reverse["lan_sha256"] == planned["lan_sha256"]
         assert reverse["transition"] == "DOWNGRADE" and not reverse.get("schema_route")
         interrupt_same_schema_downgrade(a, first, project, reverse, folder, wrapper)
         assert digest(INSTALLED) == first and LEDGER.stat().st_ino == old_inode
@@ -783,6 +787,7 @@ def main(project, source_dir, source_sha, first, second, private_dir=""):
         assert onward["ready"] and onward["source"]["sha256"] == first
         assert admission["target_manifest_sha256"] == onward["manifest_sha256"]
         assert DOWNGRADE_HANDOFF.read_bytes() == handoff_wire
+        assert onward["lan_sha256"] == reverse["lan_sha256"]
         wrapped_upgrade(b, second, project, onward, wrapper)
         assert not any(p.exists() for p in (FENCE, STAGED, DOWNGRADE_COORDINATOR, DOWNGRADE_HANDOFF))
         assert digest(INSTALLED) == second and LEDGER.stat().st_ino == old_inode

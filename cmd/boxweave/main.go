@@ -496,6 +496,7 @@ func run() error {
 	}
 	if command == "build-info" {
 		return json.NewEncoder(os.Stdout).Encode(install.BuildIdentity{
+			LANProtocol:      install.LANProtocol,
 			FilesystemLayout: hostlayout.LayoutV2, Version: version, Commit: commit, ForwardBaseline: install.ForwardBaseline, StateSchema: state.SchemaVersion, ArtifactHostDelivery: true, UnknownLabEnabled: unknownLabEnabled,
 		})
 	}
