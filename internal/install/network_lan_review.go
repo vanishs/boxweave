@@ -22,6 +22,14 @@ func NativeLANFreshReview(ctx context.Context, uplink, protected string) (Native
 	if err != nil {
 		return zero, err
 	}
+	return reviewLANBoundary(ctx, n, uplink, protected)
+}
+
+func reviewLANBoundary(ctx context.Context, n NativePeerFreshGuardReview, uplink, protected string) (NativeLANReview, error) {
+	var zero NativeLANReview
+	if !nativeLANNFTIfName.MatchString(uplink) {
+		return zero, errors.New("specify one reviewed LAN exit with --lan-uplink")
+	}
 	br, err := net.InterfaceByName(n.Bridge)
 	if err != nil {
 		return zero, err

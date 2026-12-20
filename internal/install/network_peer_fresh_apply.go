@@ -161,6 +161,10 @@ func nativePeerFreshGuardCurrentAt(ctx context.Context, dir, project, bridge str
 // Return the same observed LAN boundary used in the combined guard check.
 // Callers must not carry it across an effect or a new dispatch.
 func nativePeerFreshCurrentWithLAN(ctx context.Context, dir, project, bridge string) (nativePeerFreshJournalRecord, *nativeLANBoundary, error) {
+	return readScopedGuard(ctx, dir, project, bridge, true)
+}
+
+func readScopedGuard(ctx context.Context, dir, project, bridge string, requireLAN bool) (nativePeerFreshJournalRecord, *nativeLANBoundary, error) {
 	r, p, err := nativePeerFreshVerifiedPlanAt(dir)
 	if err != nil {
 		return r, nil, err
@@ -172,7 +176,10 @@ func nativePeerFreshCurrentWithLAN(ctx context.Context, dir, project, bridge str
 	if err != nil {
 		return r, nil, err
 	}
-	lan, err := nativeLANReady(ctx, project, bridge)
+	var lan *nativeLANBoundary
+	if requireLAN {
+		lan, err = nativeLANReady(ctx, project, bridge)
+	}
 	if err != nil {
 		return r, nil, err
 	}

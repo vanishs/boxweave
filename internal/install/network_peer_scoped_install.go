@@ -323,7 +323,7 @@ func activateScopedGuard() error {
 	}
 	return nil
 }
-func observeScopedInstalled(m Manifest) error {
+func observeScopedInstalledForBuild(m Manifest, legacy bool) error {
 	if m.ScopedPeerMode == "" {
 		return nil
 	}
@@ -341,6 +341,6 @@ func observeScopedInstalled(m Manifest) error {
 	if err != nil {
 		return err
 	}
-	_, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge)
+	_, _, err = readScopedGuard(ctx, nativePeerFreshJournalDir, r.Project, r.Bridge, !legacy || m.Version != "1.7.1" || m.BuildCommit != release171)
 	return err
 }

@@ -504,7 +504,7 @@ func run() error {
 		p := install.Plan{User: *serviceUser, StateDir: hostlayout.V2StateDir,
 			BinaryPath: "/usr/local/bin/boxweave", UnitPath: "/etc/systemd/system/boxweave.service",
 			SourceBinary: *sourceBinary, Project: *project, Socket: *socket, Version: version,
-			ExpectedDigest: *digest, AllowSchemaDowngrade: *allowSchemaDowngrade}
+			ExpectedDigest: *digest, AllowSchemaDowngrade: *allowSchemaDowngrade, LANUplink: *lanUplink, LANProtected: *lanProtected}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if command == "upgrade-status" {

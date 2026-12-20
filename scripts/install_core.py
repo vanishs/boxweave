@@ -1056,6 +1056,13 @@ def require_lan_maintenance(review):
     for side in ("source", "target"):
         endpoint = review.get(side)
         build = endpoint.get("build") if isinstance(endpoint, dict) else None
+        if (isinstance(build, dict) and build.get("version") == "1.7.1"
+                and build.get("commit") == "05448a92d4e7e9566dc49215b4142c944ef205e5"
+                and not build.get("lan_protocol") and build.get("state_schema") == 10
+                and isinstance(review.get("lan_migration"), dict)
+                and review["lan_migration"].get("Digest") == review["lan_sha256"]
+                and side == ("target" if review.get("transition") == "DOWNGRADE" else "source")):
+            continue
         if not isinstance(build, dict) or build.get("lan_protocol") != LAN_PROTOCOL:
             raise InstallError("UPGRADE_LAN_PROTOCOL_UNSUPPORTED")
 
@@ -1073,6 +1080,8 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
         # Execute the verified target coordinator, including support for
         # target-only recovery-aware reviews. Go independently probes bytes.
         common = ("-source-binary", str(candidate), "-expect-sha256", sha)
+        if getattr(args, "lan_uplink", None) or getattr(args, "lan_protected", None):
+            common += tuple(lan_flags(args))
         coordinator = INSTALLED_BINARY if down else candidate
         if down:
             common += ("-allow-schema-downgrade",)
@@ -1081,6 +1090,10 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
         review = upgrade_command(coordinator, args, "upgrade-plan", *common)
         require_lan_maintenance(review)
         verify_upgrade_review(review, args, manifest, sha, version, source)
+        if review.get("lan_migration"):
+            print("lan_migration=" + json.dumps(review["lan_migration"]["Boundary"], sort_keys=True))
+            print("Restoring v1.7.1 network policy" if down else
+                  "Internet-enabled Boxes gain access to the reviewed LAN")
         print("lan_review_sha256=" + review["lan_sha256"], flush=True)
         reviewed = review["review_sha256"]
         print("upgrade_review_sha256=" + reviewed, flush=True)
@@ -1370,8 +1383,6 @@ def main():
             if status.get("phase") != "IDLE":
                 raise InstallError("UPGRADE_LAYOUT_LEGACY_ORIGINAL_UNVERIFIED")
             return
-        if args.upgrade_resume and not (Path(LAYOUT_V2_SCOPED_DIR) / "lan-boundary.json").is_file():
-            raise InstallError("LAN_BASELINE_REQUIRED: historical resume unsupported")
         if args.upgrade_resume and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
                                     or args.confirm_host_sha256 != host_digest):
             raise InstallError("upgrade resume requires exact host and original review digests")
@@ -1383,8 +1394,8 @@ def main():
             out.flush()
             args.lan_uplink = inp.readline().strip()
     if operation == "upgrade":
-        if args.lan_uplink or args.lan_protected or not (Path(LAYOUT_V2_SCOPED_DIR) / "lan-boundary.json").is_file():
-            raise InstallError("LAN_BASELINE_REQUIRED: historical upgrades and exit changes unsupported")
+        if args.downgrade and (args.lan_uplink or args.lan_protected):
+            raise InstallError("LAN_EXIT_CHANGE_UNSUPPORTED")
         if args.public_origin or args.scoped_peer_fresh or args.scoped_fresh_review_sha256:
             raise InstallError("fresh/OAuth options are not supported during upgrade")
         if args.apply and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")

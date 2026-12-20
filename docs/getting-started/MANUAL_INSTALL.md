@@ -147,7 +147,7 @@ SHA256 to its reviewed digest.
 
 For a published release, follow the [preview and installation commands](QUICK_START.md#2-preview-and-install).
 
-For this fresh-only LAN candidate, review one non-bridge interface and its
+For a fresh installation of this LAN candidate, review one non-bridge interface and its
 routes. Set UPLINK to that interface. Set PROTECTED to a comma-separated list
 of canonical IPv4 and IPv6 prefixes for **all** protected destinations behind
 that exit. Use an empty value only on a verified ordinary LAN with no such
@@ -436,10 +436,23 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**LAN maintenance baseline.** Both binaries must declare `lan_protocol`
-`scoped-lan-v1` in `build-info`, in addition to the existing Layout v2
-and `scoped-evolution-v1` requirements. The first LAN installation must be
-fresh. v1.7.1 and earlier do not qualify even if their schema matches.
+**LAN maintenance in the source candidate.** Installed acceptance is pending.
+Use the newer wrapper in both directions. Layout v2 and `scoped-evolution-v1`
+are required. Both builds normally declare `scoped-lan-v1`. The sole exception
+is v1.7.1 from commit `05448a92d4e7e9566dc49215b4142c944ef205e5` with schema 10
+paired with a newer schema 10 LAN build. Verify the release binary separately.
+
+For this exception, settle pending operations, disable autostart and stop
+every Box before planning. Keep them stopped throughout maintenance. Record
+which settings to restore after verification. Review existing internet-enabled
+Boxes for new access to the selected LAN. Include `--lan-uplink "$UPLINK"`
+and any `--lan-protected "$PROTECTED"` in both `--upgrade --plan` and
+the matching approval. Use `--downgrade --version v1.7.1` without LAN flags
+for the reverse operation. Downgrade restores the historical ACLs and removes
+the LAN guard and its configuration. A later upgrade requires fresh exit approval.
+Never use the older wrapper to coordinate the transition. For interruptions use
+the original status and resume procedure. Do not remove receipts or rules by hand.
+
 The plan prints `lan_review_sha256` for the original network configuration.
 Use the separate `upgrade_review_sha256` for approval. Changing the exit,
 protected prefixes or network contract is outside this operation. Preserve

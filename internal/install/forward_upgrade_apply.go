@@ -378,9 +378,10 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 	if err = forwardOriginal(p, r, reviewed); err != nil {
 		return r, err
 	}
-	if err = verifyForwardLAN(ctx, r.Review); err != nil {
+	if ctx, err = migrationContext(ctx, r.Review, r.Phase); err != nil {
 		return r, err
 	}
+	p.legacyLANProbe = is171(r.Review.Target.Build)
 	if handoff {
 		if command != "upgrade-resume" || p.SourceBinary != "" || p.ExpectedDigest != "" {
 			return r, errors.New("DOWNGRADE_EXACT_HANDOFF_RESUME_REQUIRED")
@@ -560,9 +561,39 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 		if err = activateDeliveryUnit(ctx, p, *r); err != nil {
 			return err
 		}
+		migration := lanConversion(ctx)
+		if migration != nil {
+			migration.phase = "ACTIVATING"
+			if migration.down {
+				err = migration.convert(ctx)
+			} else {
+				err = migration.install(ctx)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		if b == r.Review.Source.SHA256 {
 			if err = forwardAtomicWrite(p.BinaryPath, candidate, 0755, 0, 0); err != nil {
 				return err
+			}
+		}
+		if migration != nil {
+			if migration.down {
+				err = migration.remove(ctx)
+			} else {
+				err = migration.convert(ctx)
+			}
+			if err != nil {
+				return err
+			}
+			migration.phase = "STARTING"
+			if err = migration.endpoint(ctx, true); err != nil {
+				return err
+			}
+			after, e := forwardNativeObservedProject(ctx, p, l, false, observedSchema, nil, "target")
+			if e != nil || after != *attempt {
+				return errors.New("LAN_MIGRATION_TARGET_CHANGED")
 			}
 		}
 		target := forwardTargetManifest(*r)
@@ -647,7 +678,7 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 	if attempt == nil || *attempt != n || r.NativeBefore == nil || !forwardNativeMatches(*r.NativeBefore, n) {
 		return errors.New("UPGRADE_POSTFLIGHT_NATIVE_CHANGED")
 	}
-	if err = verifyForwardLAN(ctx, r.Review); err != nil {
+	if _, err = migrationContext(ctx, r.Review, "COMPLETE"); err != nil {
 		return err
 	}
 	r.Phase, r.NativeAfter = "COMPLETE", &n

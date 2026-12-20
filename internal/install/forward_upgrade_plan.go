@@ -29,6 +29,7 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
+	LANMigration       *nativeLANRecord                 `json:"lan_migration,omitempty"`
 	LANSHA256          string                           `json:"lan_sha256,omitempty"`
 	LayoutUpgrade      *ForwardLayoutReview             `json:"layout_upgrade,omitempty"`
 	ProjectEvolution   *ForwardProjectEvolution         `json:"project_evolution,omitempty"`
@@ -165,6 +166,11 @@ func writeForwardCandidate(path string, raw []byte) error {
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
+	if r.LANMigration != nil {
+		record := r.LANMigration
+		r.LANMigration = nil
+		return nativePrepareStateDigest("forward-lan-171-v1", forwardReviewDigest(r), record)
+	}
 	if r.LANSHA256 != "" {
 		lan := r.LANSHA256
 		r.LANSHA256 = ""
@@ -286,7 +292,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	if err != nil {
 		return r, err
 	}
-	if source.LANProtocol != LANProtocol || target.Build.LANProtocol != LANProtocol {
+	if !lanPairAllowed(source, target.Build) {
 		return r, errors.New("UPGRADE_LAN_PROTOCOL_UNSUPPORTED")
 	}
 	if source.FilesystemLayout != hostlayout.LayoutV2 || target.Build.FilesystemLayout != hostlayout.LayoutV2 {
@@ -332,7 +338,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	r = ForwardUpgradeReview{Schema: forwardReviewSchemaFor(route), SchemaRoute: route, Baseline: source.ForwardBaseline, HostSHA256: host,
 		Project: p.Project, Source: from, Target: target, UnitSHA256: m.UnitSHA256,
 		ManifestSHA: diagnosticHash(manifest), Transition: transition, Blockers: []string{}}
-	r.LANSHA256, err = forwardLANIdentity(ctx, p.Project)
+	ctx, err = reviewLANTransition(ctx, p, &r)
 	if err != nil {
 		return r, err
 	}
@@ -341,6 +347,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 	} else {
 		_ = gate.Close()
 	}
+	p.legacyLANProbe = is171(source)
 	if !m.ServiceActive || observeInstalled(p, m) != nil || forwardHelperIdentity(ctx, m.BinarySHA256) != nil {
 		r.Blockers = append(r.Blockers, "UPGRADE_INSTALLED_RUNTIME_UNVERIFIED")
 	}
@@ -377,7 +384,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 			if r.Transition != "EXACT_NOOP" && (len(ledger.LegacyPending) != 0 || len(ledger.LegacyCompactions) != 0) {
 				r.Blockers = append(r.Blockers, "UPGRADE_LEGACY_PERSISTENT_WORK_UNSETTLED")
 			}
-			if r.Pending != 0 {
+			if r.Pending != 0 && r.LANMigration != nil {
+				r.Blockers = append(r.Blockers, "LAN_MIGRATION_REQUIRES_SETTLED_ORIGINALS")
+			} else if r.Pending != 0 {
 				// Only the exact new target coordinator understands this
 				// receipt. Never let an older binary execute this exception.
 				self, e := sha("/proc/self/exe")
@@ -457,7 +466,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {
 				r.ProjectEvolution, e = reviewForwardProjectEvolution(ctx, p)
-				if e == nil && r.Transition == "DOWNGRADE" && r.ProjectEvolution != nil {
+				if e == nil && (r.Transition == "DOWNGRADE" || r.LANMigration != nil) && r.ProjectEvolution != nil {
 					e = errors.New("DOWNGRADE_NATIVE_POLICY_COMPATIBILITY_UNVERIFIED")
 				}
 				if r.ProjectEvolution != nil {

@@ -77,7 +77,7 @@ func observeInstalledExpected(p Plan, m Manifest, expected int) error {
 	if resp.StatusCode != expected {
 		return fmt.Errorf("actual bound MCP probe expected %d, got %d", expected, resp.StatusCode)
 	}
-	if err := observeScopedInstalled(m); err != nil {
+	if err := observeScopedInstalledForBuild(m, p.legacyLANProbe); err != nil {
 		return err
 	}
 	return observeInstalledRetirement(p, m)

@@ -73,7 +73,7 @@ func nativeLANLoad(project, bridge string) (nativeLANRecord, error) {
 	defer d.Close()
 	fd, err := unix.Openat(int(d.Fd()), lanRecordName, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return r, fmt.Errorf("LAN baseline required (historical installs unsupported): %w", err)
+		return r, fmt.Errorf("LAN baseline required (use reviewed migration for v1.7.1): %w", err)
 	}
 	f := os.NewFile(uintptr(fd), lanRecordName)
 	defer f.Close()

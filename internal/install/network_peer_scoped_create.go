@@ -225,7 +225,13 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 	if err != nil || len(owned) != wantCount {
 		return errors.New("scoped native inventory differs from ledger")
 	}
-	lan, err := nativeLANReady(ctx, r.Project, r.Bridge)
+	migration := lanConversion(ctx)
+	var lan *nativeLANBoundary
+	if migration == nil {
+		lan, err = nativeLANReady(ctx, r.Project, r.Bridge)
+	} else {
+		lan = &migration.record.Boundary
+	}
 	if err != nil {
 		return err
 	}
@@ -283,6 +289,18 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 			return err
 		}
 		actual, tag, err := c.GetNetworkACL(acl)
+		if migration != nil {
+			if err != nil || actual == nil || inst.Status != "Stopped" || inst.Config["boot.autostart"] != "false" || inst.ExpandedConfig["boot.autostart"] != "false" {
+				return errors.New("LAN_MIGRATION_STOP_BOXES_AND_DISABLE_AUTOSTART")
+			}
+			old, e := nativeScopedBoundaryACL(nil, NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: acl}, nw, policy.Active, policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
+			change := lanACLChange{old.NetworkACLPut, want.NetworkACLPut, *actual, tag, b.Name}
+			if e != nil || !migration.accepts(change) {
+				return errors.New("LAN_MIGRATION_ACL_DRIFT")
+			}
+			migration.acls[acl] = change
+			want.NetworkACLPut = actual.Writable()
+		}
 		if err != nil || actual == nil || tag == "" || actual.Project != "default" || !reflect.DeepEqual(actual.Writable(), want.NetworkACLPut) || len(actual.UsedBy) != 1 || !nativePeerGuardOwnedURL(actual.UsedBy[0], "instances", b.Name, r.Project) {
 			return errors.New("owned scoped ACL drift")
 		}

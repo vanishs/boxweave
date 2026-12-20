@@ -205,6 +205,19 @@ class FreshInstallerTests(unittest.TestCase):
                 NS["private_json"](p, p.stat().st_uid)
 
 class UpgradeInstallerTests(unittest.TestCase):
+    def test_exact_171_lan_route(self):
+        old = dict(build=dict(version="1.7.1", state_schema=10,
+                              commit="05448a92d4e7e9566dc49215b4142c944ef205e5"))
+        new = dict(build=dict(lan_protocol="scoped-lan-v1"))
+        for direction, source, target in (("FORWARD", old, new), ("DOWNGRADE", new, old)):
+            review = dict(source=source, target=target, transition=direction,
+                          lan_sha256=SHA, lan_migration=dict(Digest=SHA))
+            NS["require_lan_maintenance"](review)
+            for invalid in (dict(review, lan_migration=None), dict(review, lan_sha256=OLD),
+                            dict(review, source=target, target=source), dict(review, source=old, target=old)):
+                with self.assertRaises(ERR):
+                    NS["require_lan_maintenance"](invalid)
+
     def args(self, **overrides):
         return SimpleNamespace(**dict(dict(fresh=False, upgrade=False, scoped_peer_fresh=False,
                                           scoped_fresh_review_sha256=None, upgrade_review_sha256=None,

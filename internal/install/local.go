@@ -22,6 +22,7 @@ import (
 )
 
 type Plan struct {
+	legacyLANProbe          bool
 	AllowSchemaDowngrade    bool
 	User                    string
 	StateDir                string

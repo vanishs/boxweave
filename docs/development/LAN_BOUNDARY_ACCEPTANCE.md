@@ -80,7 +80,7 @@ where applicable. Record established flows separately from fresh connections.
 | A6 | Add an unexpected port before Create and during handoff. Change the expanded NIC, VLAN, IP, routes or instance incarnation between reads. Separately churn an unrelated project. | Refuse before dispatch with zero effects when possible. Preserve uncertainty after possible dispatch. Stop and disable-egress remain available. No blanket failure due solely to unrelated churn. |
 | A7 | Cold boot with autostart, service-only restart, replaced exit with same name, lost receipt, changed table handle, interrupted activation. | Observe packets continuously from before startup. Fence precedes Incus. No permissive window, stale adoption, repeated batch or collateral rule changes. |
 | A8 | Interrupt install after each durable stage. Exercise offline empty, settled and exceptional teardown, decline, interruption, resume and reinstall. | Apply only the approved next step. Fence before quarantine. Compare durable SQLite and file identities. Archive exact bytes after both services stop. Restore only owned resources. |
-| A9 | Use the newer wrapper for upgrade, explicit downgrade, interrupted reverse resume and re-upgrade. Change one LAN input after approval. Try a candidate missing the protocol. | Same LAN digest and active policy across supported transitions. Preserve Box UUID, data, grants, Shares, Forward and original IDs. Reject drift and unsupported pairs before further effects. No v1.7.1 conversion. |
+| A9 | Use the newer wrapper for upgrade, explicit downgrade, interrupted reverse resume and re-upgrade. Change one LAN input after approval. Try a candidate missing the protocol. | Same LAN digest and active policy across supported transitions. Preserve Box UUID, data, grants, Shares, Forward and original IDs. Reject drift and unsupported pairs before further effects. Also run the mandatory v1.7.1 cases below. |
 | A10 | Run S2.5 nested L0/L1/L2 lifecycle and foreign traffic checks, then repeat after NIC churn. | Both layers enforce their own scope. Require positive transfers and denials. Verify temporary Docker staging rules are removed on success and failure. No permanent Host exceptions. |
 | A11 | Run Doctor and read-only status in healthy and drifted states. Compare CLI/MCP descriptions and operator instructions to observed behavior. | Accurate refusal or health state, no repair side effects, no credential disclosure, no undocumented manual setup. |
 | A12 | Measure Create, Start, grant and revoke with 2 and 8 Boxes. Compare identical workloads against v1 and the #332 control where supported. | Report cold sample, warm sample count, median, range, failures, SDK call counts by scope and lock waits. Explain material regressions. No new global inventory scan on routine LAN checks. |
@@ -89,6 +89,30 @@ For A12 use at least five warm cycles per configuration. Keep hardware,
 images and concurrency constant. Separate inherited first-lease and global
 identity checks from new LAN work. A missing trace is unknown. Do not infer
 zero calls or compare incompatible timing runs.
+
+### A9 mandatory release round trip
+
+Use isolated labs and the newer wrapper. Record the verified release asset
+hash and source commit `05448a92d4e7e9566dc49215b4142c944ef205e5`.
+Build the candidate with an ordered version above 1.7.1. Test both empty
+and populated installations. Keep release metadata unchanged.
+
+1. Install real v1.7.1 with its matching installer. Seed internet on/off
+   Boxes, grants and revoked pairs, data, Forward and Shares. Capture UUIDs,
+   ACLs, marker groups, guard handles, credentials by digest and resource IDs.
+2. Confirm refusal before writes with running or autostart Boxes, unsettled
+   operations, missing uplink, unrecognized source commit and stale approval.
+   Stop Boxes and disable autostart. Plan and approve with identical exit and
+   protected prefixes. Verify the new rules, start Boxes and rerun packet tests.
+3. Stop again. Explicitly downgrade to the original v1.7.1 asset. Verify old
+   ACLs, bridge guard and absence of LAN table, markers and record. Boot,
+   start Boxes, check historical behavior and compare all retained resources.
+   Upgrade again. Repeat downgrade from a fresh candidate install.
+4. Interrupt both directions at record publication, guard changes, partial
+   ACL conversion, binary switch and handoff. Resume only the original.
+   Inject changed ACLs, consumers, ETags and foreign tables. Require refusal
+   on unclassified state and no unrelated cleanup. Report unrecoverable
+   interruptions as blockers. Same-protocol CI cannot close this row.
 
 ## 3. Fix, retest and close
 
