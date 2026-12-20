@@ -120,6 +120,9 @@ func stageNativePrefixReview(ctx context.Context, local Plan) (stageNativePrefix
 		expected[scopedRetirementPreimageName] = true
 	}
 	entries, err := os.ReadDir(nativePeerFreshJournalDir)
+	if !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, lanRecordTmpName)) {
+		expected[lanRecordTmpName] = true
+	}
 	if err != nil || len(entries) != len(expected) {
 		return refuse("STAGE_ROOT_HISTORY_UNVERIFIED")
 	}

@@ -133,6 +133,9 @@ func stageRecoveryNativeWithGuard(ctx context.Context, project string, pendingQu
 	if !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, freshStageIntentName)) {
 		expected[freshStageIntentName] = true
 	}
+	if !stageRecoveryAbsent(filepath.Join(nativePeerFreshJournalDir, lanRecordTmpName)) {
+		expected[lanRecordTmpName] = true
+	}
 	if err != nil || len(names) != len(expected) {
 		return "", errors.New("STAGE_ROOT_HISTORY_UNVERIFIED")
 	}

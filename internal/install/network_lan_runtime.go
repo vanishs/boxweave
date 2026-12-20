@@ -43,21 +43,84 @@ func (r nativeLANRecord) validate(host, project, bridge string) error {
 	return err
 }
 
+const lanRecordTmpName = ".lan-boundary.json.tmp"
+
 func (r nativeLANRecord) save(d *os.File) error {
 	data, err := json.Marshal(r)
 	if err != nil || len(data) >= 65536 {
 		return errors.New("invalid LAN review size")
 	}
-	fd, err := unix.Openat(int(d.Fd()), lanRecordName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	return nativeLANPublish(d, append(data, '\n'), nil)
+}
+
+// nativeLANPublish writes a complete synced inode, then publishes the final
+// name without replacement. Crash leftovers may remain as the unpublished
+// temp file; the final name is either absent or the complete approved record.
+func nativeLANPublish(d *os.File, data []byte, fault func(string) error) error {
+	fd := int(d.Fd())
+	if _, err := unix.Openat(fd, lanRecordName, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0); err == nil {
+		return os.ErrExist
+	} else if !errors.Is(err, unix.ENOENT) {
+		return err
+	}
+	if err := nativeLANDropUnpublished(fd); err != nil {
+		return err
+	}
+	n, err := unix.Openat(fd, lanRecordTmpName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return err
 	}
-	f := os.NewFile(uintptr(fd), lanRecordName)
-	_, err = f.Write(append(data, '\n'))
+	f := os.NewFile(uintptr(n), lanRecordTmpName)
+	if err = nativeLANFault(fault, "after_create"); err != nil {
+		return errors.Join(err, f.Close())
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = nativeLANFault(fault, "during_write")
+	}
 	if err == nil {
 		err = f.Sync()
 	}
-	return errors.Join(err, f.Close(), d.Sync())
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = unix.Renameat2(fd, lanRecordTmpName, fd, lanRecordName, unix.RENAME_NOREPLACE); err != nil {
+		return err
+	}
+	if err = nativeLANFault(fault, "after_publish"); err != nil {
+		return err
+	}
+	return d.Sync()
+}
+
+func nativeLANDropUnpublished(fd int) error {
+	var st unix.Stat_t
+	err := unix.Fstatat(fd, lanRecordTmpName, &st, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var dir unix.Stat_t
+	if err = unix.Fstat(fd, &dir); err != nil {
+		return err
+	}
+	if st.Uid != dir.Uid || st.Nlink != 1 || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&0777 != 0600 || st.Size > 65536 {
+		return errors.New("untrusted unpublished LAN review")
+	}
+	return unix.Unlinkat(fd, lanRecordTmpName, 0)
+}
+
+func nativeLANFault(fault func(string) error, step string) error {
+	if fault == nil {
+		return nil
+	}
+	return fault(step)
 }
 
 func nativeLANLoad(project, bridge string) (nativeLANRecord, error) {

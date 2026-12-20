@@ -442,15 +442,26 @@ is v1.7.1 from commit `05448a92d4e7e9566dc49215b4142c944ef205e5` with schema 10
 paired with a newer schema 10 LAN build. Verify the release binary separately.
 
 For this exception, settle pending operations, disable autostart and stop
-every Box before planning. Keep them stopped throughout maintenance. Record
-which settings to restore after verification. Review existing internet-enabled
+every Box before planning. Keep them stopped throughout maintenance. On
+published v1.7.1, ordinary `box_stop` and autostart-off `box_update` refuse
+with `DEPENDENCY_REVIEW_REQUIRED` while a confirmed Peer grant or a live
+Forward exists. Settle those dependencies with the installed v1.7.1 tools
+before the ordinary stop. Do not substitute an out-of-band Incus stop for
+that refusal. After the LAN candidate is installed, a confirmed Peer grant
+no longer blocks stop or autostart-off; a live Forward still requires
+dependency review before those lifecycle changes. Record which settings to
+restore after verification. Review existing internet-enabled
 Boxes for new access to the selected LAN. Include `--lan-uplink "$UPLINK"`
 and any `--lan-protected "$PROTECTED"` in both `--upgrade --plan` and
 the matching approval. Use `--downgrade --version v1.7.1` without LAN flags
 for the reverse operation. Downgrade restores the historical ACLs and removes
 the LAN guard and its configuration. A later upgrade requires fresh exit approval.
 Never use the older wrapper to coordinate the transition. For interruptions use
-the original status and resume procedure. Do not remove receipts or rules by hand.
+the original status and resume procedure. Resume uses the original recorded
+review; do not pass LAN flags on `--upgrade-resume`. An interrupted LAN
+record publication leaves either no final `lan-boundary.json` or the
+complete approved record; resume republishes only from that original.
+Do not remove receipts or rules by hand.
 
 The plan prints `lan_review_sha256` for the original network configuration.
 Use the separate `upgrade_review_sha256` for approval. Changing the exit,
