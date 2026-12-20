@@ -583,6 +583,7 @@ For an eligible existing controller, download the exact matching architecture bi
 
 ```sh
 sudo "$CANDIDATE" upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
+# For the v1.7.1 LAN transition, also pass the reviewed -lan-uplink and optional -lan-protected.
 # Inspect the plan and all blockers; set REVIEW only from this exact reviewed plan.
 sudo "$CANDIDATE" upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
 sudo "$CANDIDATE" upgrade-status -project "$PROJECT"
