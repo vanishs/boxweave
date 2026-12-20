@@ -103,6 +103,21 @@ func TestConfirmedPeerGrantAllowsBoxUpdateAndStillBlocksDelete(t *testing.T) {
 	if _, err := s.Admit(ctx, update); err != nil {
 		t.Fatalf("confirmed grant blocked independent internet update: %v", err)
 	}
+	for _, action := range []string{"box_start", "box_restart", "box_stop"} {
+		a := Admission{
+			Layer: project, ActorID: tok.ID, TokenID: tok.ID,
+			Key: "confirmed-grant-allows-" + action + "-b", RequestID: action + "-b",
+			Action: action, SafeIntent: []byte("{}"),
+			ResourceKey: "box:uuid-b", BoxUUID: "uuid-b", Incarnation: "uuid-b",
+		}
+		rec, err := s.Admit(ctx, a)
+		if err != nil {
+			t.Fatalf("confirmed grant blocked %s: %v", action, err)
+		}
+		if _, err := s.db.ExecContext(ctx, "UPDATE operations SET state='SUCCEEDED' WHERE id=?", rec.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	del := Admission{
 		Layer: project, ActorID: tok.ID, TokenID: tok.ID,
 		Key: "confirmed-grant-blocks-delete-a", RequestID: "delete-a",
