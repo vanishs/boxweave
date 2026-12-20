@@ -118,6 +118,8 @@ func TestConfirmedPeerGrantAllowsBoxUpdateAndStillBlocksDelete(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Production MCP Delete sets CleanupDependencies and uses the existing
+	// cascade. A non-cascade Delete admission still refuses a live grant.
 	del := Admission{
 		Layer: project, ActorID: tok.ID, TokenID: tok.ID,
 		Key: "confirmed-grant-blocks-delete-a", RequestID: "delete-a",
@@ -125,6 +127,6 @@ func TestConfirmedPeerGrantAllowsBoxUpdateAndStillBlocksDelete(t *testing.T) {
 		ResourceKey: "box:uuid-a", BoxUUID: "uuid-a", Incarnation: "uuid-a",
 	}
 	if _, err := s.Admit(ctx, del); !errors.Is(err, ErrResourceLocked) {
-		t.Fatalf("confirmed grant failed to fence delete: %v", err)
+		t.Fatalf("confirmed grant failed to fence non-cascade delete: %v", err)
 	}
 }
