@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
 )
 
@@ -35,9 +34,6 @@ func NativeLANFreshReview(ctx context.Context, uplink, protected string) (Native
 		if g, e := nativeLANGroup(l.Name); e != nil || g != 0 {
 			return zero, errors.New("fresh LAN requires unassigned interface groups")
 		}
-	}
-	if _, e := os.Lstat("/sys/class/net/" + uplink + "/bridge"); !os.IsNotExist(e) {
-		return zero, errors.New("a bridge cannot be a LAN exit")
 	}
 	b := nativeLANBoundary{Project: n.Project, Owner: nativeLANLink{br.Name, br.Index, 31415}, Uplinks: []nativeLANLink{{up.Name, up.Index, 31416}}}
 	b.Gateway4, err = netip.ParsePrefix(n.IPv4CIDR)

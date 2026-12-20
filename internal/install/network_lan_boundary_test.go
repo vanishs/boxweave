@@ -110,6 +110,11 @@ func TestLANBoundaryTransition(t *testing.T) {
 	}
 }
 func TestLANBoundaryInvalidBinding(t *testing.T) {
+	b := lanTestBoundary()
+	b.Gateway4 = netip.MustParsePrefix("10.83.0.255/24")
+	if _, err := b.inventory(); err == nil {
+		t.Fatal("accepted directed broadcast gateway")
+	}
 	for _, bad := range []nativeLANLink{{"incusbr-1001", 2, 3}, {"eth0", 5, 3}, {"eth0", 2, 31415}, {"eth0", 2, 0}, {"x\ny", 2, 3}} {
 		b := lanTestBoundary()
 		b.Uplinks[0] = bad

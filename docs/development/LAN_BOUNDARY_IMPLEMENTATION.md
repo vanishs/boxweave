@@ -13,6 +13,32 @@ the boot receipt under /run, group cleanup after retirement and unchanged
 Forward paths before considering release. No installed result is implied.
 One topic PR against v1, four implementation steps. Cursor continues [#304](https://github.com/vanishs/boxweave/pull/304) independently. This change does not import the experimental stack.
 
+## Third source pass and installed regression checks
+
+At activation, active service restart and pre-dispatch, the owned observation
+now compares two scoped Incus instance lists around the bridge and Project
+checks. Compare UUID, status, effective eth0, volatile port and MAC, and
+verify live bridge membership twice. Network ETags and UsedBy alone cannot
+identify a same-name replacement. This is a bounded observation, not a lock
+against changes after the last read. Do not add global Project enumeration.
+
+- In a disposable lab, change a stopped instance's effective NIC between
+  reads, then repeat with a same-name replacement. Require refusal before
+  dispatch, no new native operation and no implicit cleanup of UNKNOWN.
+  Reordering an unchanged list must pass. Measure the extra scoped reads
+  at 2 and 8 Boxes against the same baseline.
+- Restart with an intact active table and an unexpected bridge port.
+  Require refusal. On cold activation a changed fence handle must abort
+  before replacement. Verify the original fence independently.
+- Check a /23 with a usable address ending in .255 and reject the actual
+  directed broadcast for gateway, NIC and Peer. Keep IPv6's final address
+  usable. Reject tagged or untagged VLAN overrides on the scoped NIC.
+- For the S2.5 staging failure, retain the original Exec ID. Compare
+  S25_STAGE_CONNECT, FIRST_BYTE, HTTP and BYTES with the namespace server
+  request count. A successful Host HEAD or IPv6 witness does not prove
+  IPv4 guest connectivity. Require the original nested bootstrap and
+  lifecycle assertions on the candidate before signing off.
+
 ## Second source pass and independent checks
 
 The implementation follows the scoped observations in [#332](https://github.com/vanishs/boxweave/pull/332) and the packet controls in [#329](https://github.com/vanishs/boxweave/pull/329). Use [#330](https://github.com/vanishs/boxweave/pull/330) for guard ordering and [#331](https://github.com/vanishs/boxweave/pull/331) for timing comparisons. None of their results certify this branch.

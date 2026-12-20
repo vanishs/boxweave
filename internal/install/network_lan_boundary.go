@@ -46,7 +46,8 @@ func (b nativeLANBoundary) inventory() (lanpolicy.Inventory, error) {
 		names[link.Name], indices[link.Index], groups[link.Group] = true, true, true
 	}
 	v4, v6 := b.Gateway4, b.Gateway6
-	if !v4.IsValid() || !v6.IsValid() || !v4.Addr().Is4() || !v6.Addr().Is6() || v6.Addr().Is4In6() || !v4.Addr().IsGlobalUnicast() || !v6.Addr().IsGlobalUnicast() || v4.Bits() > 30 || v6.Bits() > 126 || v4.Addr() == v4.Masked().Addr() || v6.Addr() == v6.Masked().Addr() {
+	if !v4.Addr().Is4() || !v6.Addr().Is6() || v4.Bits() > 30 || v6.Bits() > 126 ||
+		!lanpolicy.UsableHost(v4, v4.Addr()) || !lanpolicy.UsableHost(v6, v6.Addr()) {
 		return zero, errors.New("invalid LAN gateway pair")
 	}
 	host := slices.Clone(b.Host)

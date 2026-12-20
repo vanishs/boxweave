@@ -2,9 +2,11 @@ package install
 
 import (
 	"errors"
+	"maps"
 	"net/netip"
 
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/lanpolicy"
 	"github.com/vanishs/boxweave/internal/networklimits"
 )
 
@@ -43,7 +45,7 @@ func (b nativeLANBoundary) ownedNames(owned []api.Instance) (map[string]string, 
 			}
 		}
 		d := inst.ExpandedDevices["eth0"]
-		if d["type"] != "nic" || d["network"] != b.Owner.Name || d["parent"] != "" && d["parent"] != b.Owner.Name || d["nictype"] != "" && d["nictype"] != "bridged" || lanHasExtraRoutes(d) {
+		if d["type"] != "nic" || d["network"] != b.Owner.Name || d["parent"] != "" && d["parent"] != b.Owner.Name || d["nictype"] != "" && d["nictype"] != "bridged" || lanHasExtraRoutes(d) || d["vlan"] != "" || d["vlan.tagged"] != "" {
 			return nil, errors.New("unreviewed LAN NIC or route")
 		}
 		for _, family := range []struct {
@@ -51,11 +53,39 @@ func (b nativeLANBoundary) ownedNames(owned []api.Instance) (map[string]string, 
 			prefix netip.Prefix
 		}{{"ipv4.address", b.Gateway4}, {"ipv6.address", b.Gateway6}} {
 			a, err := netip.ParseAddr(d[family.key])
-			if err != nil || a.Is4In6() || !a.IsGlobalUnicast() || !family.prefix.Contains(a) || a == family.prefix.Masked().Addr() || addresses[a] {
+			if err != nil || !lanpolicy.UsableHost(family.prefix, a) || addresses[a] {
 				return nil, errors.New("missing, duplicate or out-of-scope LAN address")
 			}
 			addresses[a] = true
 		}
 	}
 	return names, nil
+}
+
+// Network UsedBy contains names, not incarnations or effective NIC policy.
+// Compare two validated inventories without depending on Incus list ordering.
+func (b nativeLANBoundary) stableConsumers(first, last []api.Instance) error {
+	if len(first) != len(last) {
+		return errors.New("LAN instance count changed during observation")
+	}
+	if _, err := b.ownedNames(last); err != nil {
+		return err
+	}
+	before := make(map[string]*api.Instance, len(first))
+	for i := range first {
+		before[first[i].Name] = &first[i]
+	}
+	for _, inst := range last {
+		prev := before[inst.Name]
+		if prev == nil || prev.StatusCode != inst.StatusCode || prev.Status != inst.Status ||
+			!maps.Equal(prev.ExpandedDevices["eth0"], inst.ExpandedDevices["eth0"]) {
+			return errors.New("LAN instance or effective NIC changed during observation")
+		}
+		for _, key := range []string{"volatile.uuid", "volatile.eth0.host_name", "volatile.eth0.hwaddr"} {
+			if prev.Config[key] != inst.Config[key] {
+				return errors.New("LAN instance or port identity changed during observation")
+			}
+		}
+	}
+	return nil
 }

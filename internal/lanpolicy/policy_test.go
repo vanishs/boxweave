@@ -79,12 +79,32 @@ func TestExactPeerCarveOut(t *testing.T) {
 		t.Fatal("policy not deterministic", err)
 	}
 }
+func TestUsableHost(t *testing.T) {
+	for _, tc := range []struct {
+		prefix, address string
+		want            bool
+	}{
+		{"10.0.0.1/23", "10.0.0.255", true},
+		{"10.0.0.1/23", "10.0.1.255", false},
+		{"10.0.0.1/23", "10.0.0.0", false},
+		{"10.0.0.1/23", "10.0.2.1", false},
+		{"fd83::1/64", "fd83::ffff:ffff:ffff:ffff", true},
+		{"fd83::1/64", "fd83::", false},
+	} {
+		if UsableHost(netip.MustParsePrefix(tc.prefix), netip.MustParseAddr(tc.address)) != tc.want {
+			t.Errorf("unexpected usability for %s on %s", tc.address, tc.prefix)
+		}
+	}
+}
+
 func TestRejectUnsafeInventory(t *testing.T) {
 	for name, mutate := range map[string]func(*Inventory){
 		"missing gateway":      func(i *Inventory) { i.Host = nil },
 		"missing IPv6 gateway": func(i *Inventory) { i.Host = addresses("10.146.117.1") },
 		"overlap":              func(i *Inventory) { i.Foreign = prefixes("10.146.0.0/16") },
 		"default route":        func(i *Inventory) { i.Foreign = prefixes("0.0.0.0/0") },
+		"broadcast peer":       func(i *Inventory) { i.PeerEndpoints = addresses("10.146.117.255") },
+		"broadcast gateway":    func(i *Inventory) { i.Host[0] = netip.MustParseAddr("10.146.117.255") },
 		"host peer":            func(i *Inventory) { i.PeerEndpoints = addresses("10.146.117.1") },
 		"foreign peer":         func(i *Inventory) { i.PeerEndpoints = addresses("10.5.100.42") },
 		"duplicate peer":       func(i *Inventory) { i.PeerEndpoints = addresses("10.146.117.152", "10.146.117.152") },

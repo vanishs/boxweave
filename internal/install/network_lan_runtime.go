@@ -155,6 +155,11 @@ func (r nativeLANRecord) live(rebind bool) (nativeLANBoundary, error) {
 		}
 		link.Index = nic.Index
 	}
+	// Rebinding permits a new ifindex after reboot, never a new bridge
+	// impersonating the reviewed uplink with the same name and MAC.
+	if _, err := os.Lstat(filepath.Join("/sys/class/net", b.Uplinks[0].Name, "bridge")); !os.IsNotExist(err) {
+		return b, errors.New("a bridge cannot be a LAN exit")
+	}
 	br := filepath.Join("/sys/class/net", b.Owner.Name, "bridge")
 	if s, err := os.Stat(br); err != nil || !s.IsDir() {
 		return b, errors.New("missing managed LAN bridge")

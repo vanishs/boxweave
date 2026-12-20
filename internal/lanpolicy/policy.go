@@ -68,7 +68,7 @@ func Compile(in Inventory) (Policy, error) {
 			return out, errors.New("ambiguous owned address family")
 		}
 	}
-	if !v4.IsValid() || !v6.IsValid() {
+	if !v4.IsValid() || !v6.IsValid() || v4.Bits() > 30 || v6.Bits() > 126 {
 		return out, errors.New("dual-stack bridge inventory required")
 	}
 	protected := make([]netip.Prefix, 0, len(in.Foreign)+len(in.Host)+len(specialDestinations))
@@ -80,7 +80,7 @@ func Compile(in Inventory) (Policy, error) {
 	}
 	host4, host6 := false, false
 	for _, a := range in.Host {
-		if !validAddress(a) {
+		if !validAddress(a) || (v4.Contains(a) && !UsableHost(v4, a)) || (v6.Contains(a) && !UsableHost(v6, a)) {
 			return out, errors.New("invalid host address")
 		}
 		host4 = host4 || v4.Contains(a)
@@ -98,8 +98,7 @@ func Compile(in Inventory) (Policy, error) {
 	endpoints := slices.Clone(in.PeerEndpoints)
 	slices.SortFunc(endpoints, func(a, b netip.Addr) int { return a.Compare(b) })
 	for _, a := range endpoints {
-		if !validAddress(a) || seen[a] || (!v4.Contains(a) && !v6.Contains(a)) ||
-			a == v4.Addr() || a == v6.Addr() {
+		if seen[a] || (!UsableHost(v4, a) && !UsableHost(v6, a)) {
 			return out, errors.New("invalid or duplicate scoped peer endpoint")
 		}
 		for _, p := range protected {
@@ -124,6 +123,15 @@ func Compile(in Inventory) (Policy, error) {
 	out.RejectIPv4 = canonical(out.RejectIPv4)
 	out.RejectIPv6 = canonical(out.RejectIPv6)
 	return out, nil
+}
+
+// UsableHost excludes the subnet identifier and IPv4 directed broadcast.
+// IsGlobalUnicast alone does not exclude a subnet's last IPv4 address.
+func UsableHost(p netip.Prefix, a netip.Addr) bool {
+	if !validAddress(a) || !p.Contains(a) || a == p.Masked().Addr() {
+		return false
+	}
+	return !a.Is4() || p.Contains(a.Next())
 }
 
 func validAddress(a netip.Addr) bool {

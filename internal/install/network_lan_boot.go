@@ -104,15 +104,17 @@ func (r nativeLANRecord) witness(ctx context.Context, p nativeLANRouteGuardPlan,
 	value := fmt.Sprintf("%d %s\n", h, p.DigestSHA256)
 	path := r.receipt()
 	if create {
-		f, err := os.OpenFile(path+".new", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		// An interrupted writer must not reserve the next boot receipt.
+		f, err := os.CreateTemp("/run", "boxweave-lan-"+r.Digest+".new-*")
 		if err != nil {
 			return 0, err
 		}
+		defer os.Remove(f.Name())
 		_, err = f.WriteString(value)
 		if e := errors.Join(err, f.Close()); e != nil {
 			return 0, e
 		}
-		if err = os.Rename(path+".new", path); err != nil {
+		if err = os.Rename(f.Name(), path); err != nil {
 			return 0, err
 		}
 	}
@@ -231,10 +233,21 @@ func (b nativeLANBoundary) observeOwned(ctx context.Context) error {
 		return errors.New("LAN bridge changed during observation")
 	}
 	projectAgain, ptAgain, err := c.UseProject(b.Project).GetProject(b.Project)
-	if err != nil || projectAgain == nil || projectAgain.Name != b.Project || ptAgain != pt || !scopedProjectScopeMatches(projectAgain.Config, b.Owner.Name) {
+	if err != nil || projectAgain == nil || projectAgain.Name != b.Project || ptAgain != pt || projectAgain.Config["features.networks"] != "false" || !scopedProjectScopeMatches(projectAgain.Config, b.Owner.Name) {
 		return errors.New("LAN project changed during observation")
 	}
-	return ctx.Err()
+	defAgain, dtAgain, err := root.GetProject("default")
+	if err != nil || dtAgain != dt || defAgain == nil || defAgain.Name != "default" || defAgain.Config["features.networks"] != "true" {
+		return errors.New("default LAN project changed during observation")
+	}
+	last, err := c.UseProject(b.Project).GetInstances(api.InstanceTypeAny)
+	if err != nil {
+		return err
+	}
+	if err = b.stableConsumers(owned, last); err != nil {
+		return err
+	}
+	return nativeLANPorts(ctx, b.Owner.Name, last)
 }
 
 func sameLANConsumers(a, b []string) bool {
@@ -251,8 +264,13 @@ func (r nativeLANRecord) activate(ctx context.Context, fresh bool) error {
 		if fresh {
 			return err
 		}
-		_, err = nativeLANReady(ctx, r.Boundary.Project, r.Boundary.Owner.Name)
-		return err
+		// A service restart may find an active table. Its receipt says
+		// nothing about consumers attached while the service was down.
+		active, readyErr := nativeLANReady(ctx, r.Boundary.Project, r.Boundary.Owner.Name)
+		if readyErr != nil {
+			return readyErr
+		}
+		return active.observeOwned(ctx)
 	}
 	b, err := r.live(true)
 	if err != nil {
@@ -276,8 +294,12 @@ func (r nativeLANRecord) activate(ctx context.Context, fresh bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err = r.witness(ctx, fence, false); err != nil {
+	currentHandle, err := r.witness(ctx, fence, false)
+	if err != nil {
 		return err
+	}
+	if currentHandle != h {
+		return errors.New("LAN boot fence replaced during activation")
 	}
 	batch := fmt.Sprintf("delete table inet handle %d\ncreate table inet %s\n%s", h, guard.Table, guard.Ruleset)
 	if err = nativePeerGuardFixedNftBatch(ctx, batch); err != nil {

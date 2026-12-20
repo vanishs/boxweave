@@ -381,7 +381,11 @@ func bootstrap(ctx context.Context) {
 		extra = " '" + environmental("BW_S25_SCOPED_HELPER_SHA") + "' '" + environmental("BW_S25_INSTALL_SHA") + "'" +
 			" '" + environmental("BW_S25_IMAGE_FINGERPRINT") + "' '" + environmental("BW_S25_IMAGE_META_SHA") + "' '" + environmental("BW_S25_IMAGE_ROOT_SHA") + "' '" + environmental("BW_S25_APT_HELPER_SHA") + "'"
 	}
-	cmd := "set -eu; curl -fsSL --max-time 45 " + stage + "/s25_inner_setup.sh -o /tmp/s25_inner_setup.sh; " +
+	// The staging address is a literal on the disposable link. Do not
+	// inherit a guest curlrc or proxy, follow redirects, or log headers.
+	cmd := "set -eu; curl -q -4 --noproxy '*' -fsS --max-time 45 " +
+		"--write-out 'S25_STAGE_CONNECT=%{time_connect} FIRST_BYTE=%{time_starttransfer} HTTP=%{http_code} BYTES=%{size_download}\\n' " +
+		stage + "/s25_inner_setup.sh -o /tmp/s25_inner_setup.sh; " +
 		"printf '%s  %s\\n' '" + sha + "' /tmp/s25_inner_setup.sh | sha256sum -c -; " +
 		mode + "sh /tmp/s25_inner_setup.sh '" + stage + "' '" + environmental("BW_S25_BINARY_SHA256") +
 		"' '" + environmental("BW_S25_AGENT_SHA256") + "' '" +

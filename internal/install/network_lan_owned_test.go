@@ -41,7 +41,31 @@ func TestLANOwnedNICs(t *testing.T) {
 	if names, e := b.ownedNames([]api.Instance{a, other()}); e != nil || len(names) != 2 {
 		t.Fatalf("valid pair refused: %v", e)
 	}
+	first := []api.Instance{a, other()}
+	if err := b.stableConsumers(first, []api.Instance{other(), a}); err != nil {
+		t.Fatal("list reordering changed identity", err)
+	}
 	for _, change := range []func(*api.Instance){
+		func(i *api.Instance) { i.Config["volatile.uuid"] = "replacement" },
+		func(i *api.Instance) { i.Config["volatile.eth0.host_name"] = "veth9" },
+		func(i *api.Instance) { i.Config["volatile.eth0.hwaddr"] = "00:16:3e:00:00:02" },
+		func(i *api.Instance) { i.Status = "Running" },
+		func(i *api.Instance) { i.ExpandedDevices["eth0"]["security.acls"] = "other" },
+		func(i *api.Instance) { i.ExpandedDevices["eth0"]["ipv4.address"] = "10.83.0.4" },
+	} {
+		i := other()
+		change(&i)
+		if err := b.stableConsumers(first, []api.Instance{a, i}); err == nil {
+			t.Fatal("accepted changed instance or port", i)
+		}
+	}
+	if err := b.stableConsumers(first, []api.Instance{a}); err == nil {
+		t.Fatal("accepted missing instance")
+	}
+	for _, change := range []func(*api.Instance){
+		func(i *api.Instance) { i.ExpandedDevices["eth0"]["vlan"] = "3" },
+		func(i *api.Instance) { i.ExpandedDevices["eth0"]["vlan.tagged"] = "3,5" },
+		func(i *api.Instance) { i.ExpandedDevices["eth0"]["ipv4.address"] = "10.83.0.255" },
 		func(i *api.Instance) { i.Project = "unrelated" },
 		func(i *api.Instance) { i.Config["volatile.uuid"] = a.Config["volatile.uuid"] },
 		func(i *api.Instance) { i.ExpandedDevices["eth1"] = api.ConfigMap{"type": "nic"} },
