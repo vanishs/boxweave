@@ -68,7 +68,7 @@ sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMEN
 . scripts/pr191_ci_apt_stage.sh
 CI_APT_PREFIX=S25
 ci_apt_stage ubuntu-index 360 update
-ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base
+ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base tcpdump
 sudo install -d -m 0755 /etc/apt/keyrings
 phase_started="$(date +%s)"
 curl -fsSL --retry 2 --retry-max-time 75 --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/staging/zabbly.asc"
@@ -616,6 +616,17 @@ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_
 chmod 0600 "$work/private/peer.rotated"
 export BW_S25_PEER_FILE="$work/private/peer.rotated"
 "$work/staging/s25-lab-agent" rotated-peer
+# The host HEAD above exercises OUTPUT, while the Box must traverse FORWARD.
+# Observe just the disposable staging listener's handshake, never payloads.
+# Keep the production rules and the runner's independent chains untouched.
+stage_forward_snapshot() {
+ sudo iptables -w 2 -nvxL FORWARD 2>/dev/null | head -20 || :
+ sudo nft list ruleset 2>/dev/null | grep -E 'hook forward|chain (from_owner|to_owner)|counter packets [1-9][0-9]* bytes [0-9]+ drop' | head -40 || :
+}
+stage_forward_snapshot > "$work/private/stage-forward-before"
+sudo timeout 55 tcpdump -p -nn -l -i any -c 48 \
+ "host $gateway and tcp port $port and tcp[tcpflags] & (tcp-syn|tcp-rst) != 0" \
+ > "$work/private/stage-handshake" 2> "$work/private/stage-monitor" &
 "$work/staging/s25-lab-agent" bootstrap || {
  rc=$?
  if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
@@ -626,7 +637,15 @@ export BW_S25_PEER_FILE="$work/private/peer.rotated"
   sudo ip -4 route get "$gateway" || :
   sudo ip -n s25simwan6 -4 route show || :
   sudo ip -s link show s25s6host || :
-  sudo nft list ruleset 2>/dev/null | grep -E 'chain (from_owner|to_owner)|counter packets [1-9][0-9]* bytes [0-9]+ drop' | head -40 || :
+  echo S25_FORWARD_BEFORE
+  cat "$work/private/stage-forward-before"
+  echo S25_FORWARD_AFTER
+  stage_forward_snapshot
+  echo S25_STAGE_HANDSHAKE
+  head -3 "$work/private/stage-monitor"
+  # Strip TCP sequence numbers and options.
+  cut -d, -f1 "$work/private/stage-handshake" | head -48
+  sudo conntrack -L -f ipv4 -p tcp --orig-dst "$gateway" --dport "$port" 2>/dev/null | head -4 || :
   echo "S25_STAGE_SETUP_REQUESTS=$(grep -c 'GET /s25_inner_setup.sh HTTP/' "$work/private/stage-http.log" || :)"
  fi
  exit "$rc"

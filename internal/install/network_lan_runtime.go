@@ -205,6 +205,10 @@ func nativeLANReady(ctx context.Context, project, bridge string) (*nativeLANBoun
 	if err != nil {
 		return nil, err
 	}
+	return r.ready(ctx)
+}
+
+func (r nativeLANRecord) ready(ctx context.Context) (*nativeLANBoundary, error) {
 	b, err := r.live(true)
 	if err != nil {
 		return nil, err

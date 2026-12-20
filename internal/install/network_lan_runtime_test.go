@@ -11,6 +11,20 @@ func (*pr178RootNativeReadDriver) lanBoundary(context.Context, string, string) (
 	return nil, nil
 }
 
+func TestLANReceipt(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	valid := "42 " + digest + "\n"
+	if h, err := parseLANReceipt(valid, digest); err != nil || h != 42 {
+		t.Fatal(h, err)
+	}
+	for _, data := range []string{"", valid + valid, "0" + valid, "0 " + digest + "\n", "junk " + valid,
+		"18446744073709551616 " + digest + "\n", strings.TrimSpace(valid), strings.ReplaceAll(valid, "a", "b")} {
+		if _, err := parseLANReceipt(data, digest); err == nil {
+			t.Fatal("accepted ambiguous receipt", data)
+		}
+	}
+}
+
 func TestLANPreflightOriginalPhases(t *testing.T) {
 	for _, a := range []string{"box_create", "box_start", "box_restart", "box_update"} {
 		if !lanPreflightOriginal(a, "DISPATCHING", "") || lanPreflightOriginal(a, "UNKNOWN", "") || lanPreflightOriginal(a, "DISPATCHING", "id") || lanPreflightOriginal(a, "VERIFYING", "id") != (a == "box_create") {

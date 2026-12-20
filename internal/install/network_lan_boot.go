@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -118,13 +119,41 @@ func (r nativeLANRecord) witness(ctx context.Context, p nativeLANRouteGuardPlan,
 			return 0, err
 		}
 	}
-	st, err := os.Lstat(path)
-	if err != nil || st.Mode() != 0600 || st.Size() != int64(len(value)) || st.Sys().(*syscall.Stat_t).Uid != 0 || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+	got, err := readLANReceipt(path, p.DigestSHA256)
+	if err != nil {
+		return 0, err
+	}
+	if got != h {
+		return 0, errors.New("LAN guard incarnation changed")
+	}
+	return h, nil
+}
+
+// Active verification and retirement require the same root-owned, canonical
+// receipt. Check metadata and contents through one descriptor. Only a missing
+// file may select the already-cleared path.
+func readLANReceipt(path, digest string) (uint64, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Mode() != 0600 || st.Size() > 86 || st.Sys().(*syscall.Stat_t).Uid != 0 || st.Sys().(*syscall.Stat_t).Nlink != 1 {
 		return 0, errors.New("untrusted LAN boot receipt")
 	}
-	data, err := os.ReadFile(path) // exact root-only boot receipt
-	if err != nil || string(data) != value {
-		return 0, errors.New("LAN guard incarnation changed")
+	data, err := io.ReadAll(io.LimitReader(f, 87))
+	if err != nil {
+		return 0, err
+	}
+	return parseLANReceipt(string(data), digest)
+}
+
+func parseLANReceipt(data, digest string) (uint64, error) {
+	raw, rest, ok := strings.Cut(data, " ")
+	h, err := strconv.ParseUint(raw, 10, 64)
+	if !ok || err != nil || h == 0 || strconv.FormatUint(h, 10) != raw || !nativePeerGuardSHA256Valid(digest) || rest != digest+"\n" {
+		return 0, errors.New("invalid LAN receipt or changed link identity")
 	}
 	return h, nil
 }
@@ -152,7 +181,7 @@ func (r nativeLANRecord) bootstrap(ctx context.Context) error {
 		if _, e := r.witness(ctx, p, false); e == nil {
 			return nil
 		}
-		_, err = nativeLANReady(ctx, r.Boundary.Project, r.Boundary.Owner.Name)
+		_, err = r.ready(ctx)
 		return err
 	} else if !os.IsNotExist(err) {
 		return err
@@ -266,7 +295,7 @@ func (r nativeLANRecord) activate(ctx context.Context, fresh bool) error {
 		}
 		// A service restart may find an active table. Its receipt says
 		// nothing about consumers attached while the service was down.
-		active, readyErr := nativeLANReady(ctx, r.Boundary.Project, r.Boundary.Owner.Name)
+		active, readyErr := r.ready(ctx)
 		if readyErr != nil {
 			return readyErr
 		}
@@ -294,19 +323,7 @@ func (r nativeLANRecord) activate(ctx context.Context, fresh bool) error {
 	if err != nil {
 		return err
 	}
-	currentHandle, err := r.witness(ctx, fence, false)
-	if err != nil {
-		return err
-	}
-	if currentHandle != h {
-		return errors.New("LAN boot fence replaced during activation")
-	}
-	batch := fmt.Sprintf("delete table inet handle %d\ncreate table inet %s\n%s", h, guard.Table, guard.Ruleset)
-	if err = nativePeerGuardFixedNftBatch(ctx, batch); err != nil {
-		return err
-	}
-	_, err = r.witness(ctx, guard, true)
-	return err
+	return replaceLANFence(ctx, fence, guard, h, r.witness, nativePeerGuardFixedNftBatch)
 }
 
 func (r nativeLANRecord) clearMarkers(ctx context.Context) error {
@@ -318,7 +335,7 @@ func (r nativeLANRecord) clearMarkers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(r.receipt())
+	_, err = readLANReceipt(r.receipt(), p.DigestSHA256)
 	if os.IsNotExist(err) {
 		for _, l := range []nativeLANLink{b.Owner, b.Uplinks[0]} {
 			if g, e := nativeLANGroup(l.Name); e != nil || g != 0 {
@@ -327,8 +344,8 @@ func (r nativeLANRecord) clearMarkers(ctx context.Context) error {
 		}
 		return nil
 	}
-	if err != nil || !strings.HasSuffix(string(data), " "+p.DigestSHA256+"\n") {
-		return errors.New("LAN link identity changed during retirement")
+	if err != nil {
+		return err
 	}
 	if h, e := nativeLANHandle(ctx, p.Table); e != nil || h != 0 {
 		return errors.New("LAN guard still present")

@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -64,36 +63,49 @@ func TestLANBoundaryACL(t *testing.T) {
 
 func TestLANBoundaryTransition(t *testing.T) {
 	b := lanTestBoundary()
-	for _, mode := range []string{"fresh", "foreign", "wrong-fence", "write-error", "already-installed", "uncertain"} {
+	fence, err := b.bootFence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard, err := b.compileGuard(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"fresh", "foreign", "wrong-fence", "write-error", "canceled", "uncertain", "missing", "wrong-table", "same-plan"} {
 		t.Run(mode, func(t *testing.T) {
-			writes := 0
-			probe := func(context.Context, string) (uint64, bool, error) {
-				if mode == "uncertain" {
-					return 0, false, errors.New("unknown")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			writes, reads := 0, 0
+			witness := func(_ context.Context, p nativeLANRouteGuardPlan, create bool) (uint64, error) {
+				reads++
+				if create {
+					if writes != 1 || p.DigestSHA256 != guard.DigestSHA256 {
+						t.Fatal("incorrect poststate")
+					}
+					if mode == "uncertain" {
+						return 0, errors.New("readback failed")
+					}
+					if mode == "missing" {
+						return 0, nil
+					}
+					return 43, nil
 				}
-				if mode == "foreign" {
-					return 99, false, nil
+				if writes != 0 || p.DigestSHA256 != fence.DigestSHA256 {
+					t.Fatal("incorrect preimage")
 				}
-				if mode == "already-installed" || writes > 0 {
-					return 42, true, nil
+				switch mode {
+				case "foreign":
+					return 99, nil
+				case "wrong-fence":
+					return 0, errors.New("unexpected table")
+				case "canceled":
+					cancel()
 				}
-				return 0, false, nil
-			}
-			witness := func(_ context.Context, p nativeLANRouteGuardPlan) error {
-				if mode == "wrong-fence" {
-					return errors.New("unexpected table")
-				}
-				if strings.Contains(p.Ruleset, "ct direction original") != (writes == 2 || mode == "already-installed") {
-					t.Fatal("incorrect phase")
-				}
-				return nil
+				return 42, nil
 			}
 			write := func(_ context.Context, batch string) error {
 				writes++
-				if writes == 1 && (!strings.HasPrefix(batch, "create table inet ") || strings.Contains(batch, "ct direction original")) {
-					t.Fatal("bad initial fence")
-				}
-				if writes == 2 && !strings.HasPrefix(batch, "delete table inet handle 42\ncreate table inet ") {
+				if batch != "delete table inet handle 42\ncreate table inet "+guard.Table+"\n"+guard.Ruleset {
 					t.Fatal("non-atomic replacement")
 				}
 				if mode == "write-error" {
@@ -101,14 +113,25 @@ func TestLANBoundaryTransition(t *testing.T) {
 				}
 				return nil
 			}
-			err := b.install(context.Background(), probe, witness, write)
-			expected := map[string]int{"fresh": 2, "wrong-fence": 1, "write-error": 1}
-			if writes != expected[mode] || (err == nil) != (mode == "fresh" || mode == "already-installed") {
-				t.Fatalf("writes=%d err=%v", writes, err)
+			next := guard
+			if mode == "wrong-table" {
+				next.Table = "other"
+			} else if mode == "same-plan" {
+				next = fence
+			}
+			err := replaceLANFence(ctx, fence, next, 42, witness, write)
+			expected := map[string]int{"fresh": 1, "uncertain": 1, "missing": 1, "write-error": 1}
+			wantReads := 1 + expected[mode]
+			if mode == "write-error" || mode == "wrong-table" || mode == "same-plan" {
+				wantReads--
+			}
+			if writes != expected[mode] || reads != wantReads || (err == nil) != (mode == "fresh") {
+				t.Fatalf("reads=%d writes=%d err=%v", reads, writes, err)
 			}
 		})
 	}
 }
+
 func TestLANBoundaryInvalidBinding(t *testing.T) {
 	b := lanTestBoundary()
 	b.Gateway4 = netip.MustParsePrefix("10.83.0.255/24")

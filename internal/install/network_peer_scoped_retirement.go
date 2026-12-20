@@ -390,7 +390,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 		return zero, err
 	}
 	if present {
-		if _, err = nativeLANReady(ctx, r.Project, r.Bridge); err != nil {
+		if _, err = lan.ready(ctx); err != nil {
 			return zero, err
 		}
 		if err = NativePeerGuardKernelReadback(ctx, guard); err != nil {

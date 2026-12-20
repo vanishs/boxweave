@@ -6,65 +6,38 @@ import (
 	"fmt"
 )
 
-// Probe must authenticate the current installation's ownership separately
-// from the live rule comparison. Zero handle means proven absence. Uncertain
-// observations must return an error. The caller holds the writer lock and
-// journals intent before invoking install. There is no automatic retry.
-type nativeLANProbe func(context.Context, string) (handle uint64, owned bool, err error)
-type nativeLANWitness func(context.Context, nativeLANRouteGuardPlan) error
-type nativeLANWrite func(context.Context, string) error
-
-func (b nativeLANBoundary) install(ctx context.Context, probe nativeLANProbe, verify nativeLANWitness, write nativeLANWrite) error {
-	if probe == nil || verify == nil || write == nil {
-		return errors.New("missing LAN transition adapter")
+// Activation is the only transition from the boot fence to routed traffic.
+// The caller owns the writer lock and has checked the Incus and link identities.
+// Never replay a batch after a write error or uncertain readback.
+func replaceLANFence(ctx context.Context, fence, guard nativeLANRouteGuardPlan, handle uint64,
+	witness func(context.Context, nativeLANRouteGuardPlan, bool) (uint64, error),
+	write func(context.Context, string) error) error {
+	if handle == 0 || fence.Table == "" || guard.Table != fence.Table || guard.DigestSHA256 == fence.DigestSHA256 {
+		return errors.New("invalid LAN fence transition")
 	}
-	fence, err := b.compileGuard(true)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	current, err := witness(ctx, fence, false)
 	if err != nil {
 		return err
 	}
-	guard, err := b.compileGuard(false)
-	if err != nil {
-		return err
+	if current != handle {
+		return errors.New("LAN boot fence replaced during activation")
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	handle, owned, err := probe(ctx, fence.Table)
-	if err != nil {
-		return err
-	}
-	if handle == 0 {
-		if owned {
-			return errors.New("inconsistent absent LAN table")
-		}
-		// Exclusive creation prevents attaching our rules to a racing table.
-		if err = write(ctx, "create table inet "+fence.Table+"\n"+fence.Ruleset); err != nil {
-			return fmt.Errorf("LAN fence outcome uncertain: %w", err)
-		}
-		handle, owned, err = probe(ctx, fence.Table)
-		if err != nil {
-			return err
-		}
-	} else if owned && verify(ctx, guard) == nil {
-		return nil
-	}
-	if !owned || handle == 0 {
-		return errors.New("LAN table ownership unverified")
-	}
-	if err = verify(ctx, fence); err != nil {
-		return fmt.Errorf("LAN fence mismatch: %w", err)
-	}
-	if err = ctx.Err(); err != nil {
-		return err
-	}
-	// Bind deletion to the witnessed kernel object. Both operations commit
-	// in one batch. Concurrent name reuse must fail rather than overwrite.
 	batch := fmt.Sprintf("delete table inet handle %d\ncreate table inet %s\n%s", handle, guard.Table, guard.Ruleset)
 	if err = write(ctx, batch); err != nil {
 		return fmt.Errorf("LAN guard outcome uncertain: %w", err)
 	}
-	if err = verify(ctx, guard); err != nil {
+	after, err := witness(ctx, guard, true)
+	if err != nil {
 		return fmt.Errorf("LAN guard poststate unverified: %w", err)
+	}
+	if after == 0 {
+		return errors.New("missing active LAN handle")
 	}
 	return nil
 }

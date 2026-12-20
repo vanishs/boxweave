@@ -167,14 +167,11 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 			if err != nil || !lanPreflightOriginal(orig.Action, orig.State, orig.NativeOperationID) {
 				return NativePeerRootResponse{}, errors.New("invalid LAN preflight original")
 			}
-			if _, err = nativePeerFreshGuardCurrent(callCtx, r.Project, r.Bridge); err != nil {
-				return NativePeerRootResponse{}, err
-			}
-			record, err := nativeLANLoad(r.Project, r.Bridge)
+			_, boundary, err := nativePeerFreshCurrentWithLAN(callCtx, nativePeerFreshJournalDir, r.Project, r.Bridge)
 			if err != nil {
 				return NativePeerRootResponse{}, err
 			}
-			if err = record.Boundary.observeOwned(callCtx); err != nil {
+			if err = boundary.observeOwned(callCtx); err != nil {
 				return NativePeerRootResponse{}, err
 			}
 			return NativePeerRootResponse{Status: "LAN_READY"}, nil

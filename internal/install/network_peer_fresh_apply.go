@@ -154,19 +154,30 @@ func nativePeerFreshGuardCurrent(ctx context.Context, project, bridge string) (n
 }
 
 func nativePeerFreshGuardCurrentAt(ctx context.Context, dir, project, bridge string) (nativePeerFreshJournalRecord, error) {
+	r, _, err := nativePeerFreshCurrentWithLAN(ctx, dir, project, bridge)
+	return r, err
+}
+
+// Return the same observed LAN boundary used in the combined guard check.
+// Callers must not carry it across an effect or a new dispatch.
+func nativePeerFreshCurrentWithLAN(ctx context.Context, dir, project, bridge string) (nativePeerFreshJournalRecord, *nativeLANBoundary, error) {
 	r, p, err := nativePeerFreshVerifiedPlanAt(dir)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
 	if r.Project != project || r.Bridge != bridge {
-		return r, errors.New("fresh guard scope changed")
+		return r, nil, errors.New("fresh guard scope changed")
 	}
 	current, _, err := scopedPeerBootCurrentContext(ctx, dir, 0, r, p, "")
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
-	if _, err = nativeLANReady(ctx, project, bridge); err != nil {
-		return r, err
+	lan, err := nativeLANReady(ctx, project, bridge)
+	if err != nil {
+		return r, nil, err
 	}
-	return r, NativePeerGuardKernelReadback(ctx, current)
+	if err = NativePeerGuardKernelReadback(ctx, current); err != nil {
+		return r, nil, err
+	}
+	return r, lan, nil
 }
