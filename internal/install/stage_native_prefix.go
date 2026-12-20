@@ -363,7 +363,11 @@ func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) 
 	advanced := stageNativePrefixAdvanced(s.Step, after.MissingArtifacts)
 	if s.Step == "native_guard_restore" {
 		if s.Resume != "" {
-			advanced = len(after.MissingArtifacts) > 0 && after.MissingArtifacts[0] == s.Resume && reflect.DeepEqual(after.MissingArtifacts[1:], r.MissingArtifacts[1:])
+			next := after.MissingArtifacts
+			if stageNeedsLANFence(s.Resume) && len(next) > 0 && next[0] == "lan_fence" {
+				next = next[1:]
+			}
+			advanced = len(next) > 0 && next[0] == s.Resume && reflect.DeepEqual(next[1:], r.MissingArtifacts[1:])
 		} else {
 			advanced = reflect.DeepEqual(after.MissingArtifacts, r.MissingArtifacts[1:]) || (len(after.MissingArtifacts) == 0 && len(r.MissingArtifacts) == 1)
 		}
@@ -372,6 +376,15 @@ func stageApplyNativePrefix(ctx context.Context, p Plan, r StageRecoveryReview) 
 		return after, errors.New("STAGE_NATIVE_PREFIX_POSTCONDITION_UNVERIFIED")
 	}
 	return after, nil
+}
+
+// These steps may only run behind the reviewed LAN boot fence.
+func stageNeedsLANFence(step string) bool {
+	switch step {
+	case "native_quarantine_intent", "native_quarantine_preimage", "native_quarantine_acl", "native_project", "native_profile":
+		return true
+	}
+	return false
 }
 
 // A successful apply must observe precisely the next ordered effect. Project
@@ -386,7 +399,7 @@ func stageNativePrefixAdvanced(before string, missing []string) bool {
 	case "native_guard":
 		return missing[0] == "guard_receipt"
 	case "guard_receipt":
-		return missing[0] == "native_quarantine_intent"
+		return missing[0] == "native_quarantine_intent" || len(missing) > 1 && missing[0] == "lan_fence" && missing[1] == "native_quarantine_intent"
 	case "native_quarantine_intent":
 		return missing[0] == "native_quarantine_preimage"
 	case "native_quarantine_preimage":

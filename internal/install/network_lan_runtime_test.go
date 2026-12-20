@@ -5,10 +5,42 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/vanishs/boxweave/internal/state"
 )
 
 func (*pr178RootNativeReadDriver) lanBoundary(context.Context, string, string) (*nativeLANBoundary, error) {
 	return nil, nil
+}
+
+func TestLANOfflineApprovalBinding(t *testing.T) {
+	review := ScopedOfflineReview{Project: "user-1001"}
+	digest := func(lan string) string {
+		return scopedOfflineDigest(nativePeerFreshJournalRecord{}, scopedRetirementPreimage{},
+			state.ScopedOfflineArchiveLedger{}, nil, scopedPeerBootPolicy{}, "guard", lan, review)
+	}
+	review.ReviewSHA256 = digest("original")
+	if digest("original") != review.ReviewSHA256 || digest("changed") == review.ReviewSHA256 {
+		t.Fatal("offline archive and final retirement must bind the same LAN review")
+	}
+}
+
+func TestLANStageRecoveryOrder(t *testing.T) {
+	for _, step := range []string{"native_quarantine_intent", "native_quarantine_preimage", "native_quarantine_acl", "native_project", "native_profile"} {
+		if !stageNeedsLANFence(step) {
+			t.Fatal("quarantine effect before LAN fence", step)
+		}
+	}
+	for _, step := range []string{"native_guard_intent", "native_guard", "guard_receipt", "lan_activation", ""} {
+		if stageNeedsLANFence(step) {
+			t.Fatal("incorrect recovery order", step)
+		}
+	}
+	if !stageNativePrefixAdvanced("guard_receipt", []string{"lan_fence", "native_quarantine_intent"}) ||
+		stageNativePrefixAdvanced("guard_receipt", []string{"lan_fence", "native_project"}) ||
+		stageNativePrefixAdvanced("guard_receipt", []string{"lan_fence"}) {
+		t.Fatal("incorrect guard receipt successor")
+	}
 }
 
 func TestLANReceipt(t *testing.T) {

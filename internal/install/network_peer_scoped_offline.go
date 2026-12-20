@@ -103,15 +103,11 @@ func scopedOfflinePrefix(states []int) (int, error) {
 	return prefix, nil
 }
 
-func scopedOfflineNativeTargets(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, shared map[string]bool, approved []ScopedOfflineTarget) ([]ScopedOfflineTarget, int, error) {
+func scopedOfflineNativeTargets(ctx context.Context, lan *nativeLANBoundary, c incus.InstanceServer, r nativePeerFreshJournalRecord, nw *api.Network, l state.ScopedOfflineArchiveLedger, shared map[string]bool, approved []ScopedOfflineTarget) ([]ScopedOfflineTarget, int, error) {
 	fail := func(e error) ([]ScopedOfflineTarget, int, error) { return nil, 0, e }
 	owned, all, e := nativeScopedInstances(c, r.Project, nw)
 	if e != nil || len(owned) > len(l.Current) {
 		return fail(errors.New("scoped offline native instance inventory differs"))
-	}
-	lan, e := nativeLANReady(ctx, r.Project, r.Bridge)
-	if e != nil {
-		return fail(e)
 	}
 	if !lan.matchesBridge(nw) {
 		return fail(errors.New("unreviewed offline bridge"))
@@ -343,7 +339,15 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 	if approved != nil {
 		expected = approved.Targets
 	}
-	targets, prefix, e := scopedOfflineNativeTargets(ctx, c, r, nw, l, shared, expected)
+	record, e := nativeLANLoad(r.Project, r.Bridge)
+	if e != nil {
+		return zero, e
+	}
+	lan, e := record.ready(ctx)
+	if e != nil {
+		return zero, e
+	}
+	targets, prefix, e := scopedOfflineNativeTargets(ctx, lan, c, r, nw, l, shared, expected)
 	if e != nil {
 		return zero, e
 	}
@@ -358,11 +362,20 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 		return zero, e
 	}
 	review := ScopedOfflineReview{Project: project, LedgerSHA256: l.LedgerSHA256, Originals: l.Originals, Targets: targets, Table: guard.Table, Retired: len(l.Inventory.Retired)}
-	review.ReviewSHA256 = nativePrepareStateDigest("scoped-offline-archive-review-v1", r, pre, l, receipts, last, guard.DigestSHA256, review)
+	review.ReviewSHA256 = scopedOfflineDigest(r, pre, l, receipts, last, guard.DigestSHA256, record.Digest, review)
 	if approved != nil && !reflect.DeepEqual(review, *approved) {
 		return zero, errors.New("scoped offline original review drift")
 	}
 	return scopedOfflineObservation{review, prefix}, nil
+}
+
+// Planning, resumed archive and final retirement must use the same preimage.
+// Bind the durable LAN review, not a transient ifindex after a reboot.
+func scopedOfflineDigest(r nativePeerFreshJournalRecord, pre scopedRetirementPreimage,
+	ledger state.ScopedOfflineArchiveLedger, receipts []scopedLifecycleRecord, last scopedPeerBootPolicy,
+	guard, lan string, review ScopedOfflineReview) string {
+	review.ReviewSHA256 = ""
+	return nativePrepareStateDigest("scoped-offline-archive-review-v2", r, pre, ledger, receipts, last, guard, lan, review)
 }
 
 func NativeScopedOfflineArchiveReview(ctx context.Context, project string) (ScopedOfflineReview, error) {

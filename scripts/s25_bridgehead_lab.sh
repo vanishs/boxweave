@@ -68,7 +68,7 @@ sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMEN
 . scripts/pr191_ci_apt_stage.sh
 CI_APT_PREFIX=S25
 ci_apt_stage ubuntu-index 360 update
-ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base tcpdump
+ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg python3 iproute2 nftables conntrack dnsmasq-base
 sudo install -d -m 0755 /etc/apt/keyrings
 phase_started="$(date +%s)"
 curl -fsSL --retry 2 --retry-max-time 75 --connect-timeout 15 --max-time 35 https://pkgs.zabbly.com/key.asc -o "$work/staging/zabbly.asc"
@@ -616,40 +616,56 @@ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_
 chmod 0600 "$work/private/peer.rotated"
 export BW_S25_PEER_FILE="$work/private/peer.rotated"
 "$work/staging/s25-lab-agent" rotated-peer
-# The host HEAD above exercises OUTPUT, while the Box must traverse FORWARD.
-# Observe just the disposable staging listener's handshake, never payloads.
-# Keep the production rules and the runner's independent chains untouched.
-stage_forward_snapshot() {
- sudo iptables -w 2 -nvxL FORWARD 2>/dev/null | head -20 || :
- sudo nft list ruleset 2>/dev/null | grep -E 'hook forward|chain (from_owner|to_owner)|counter packets [1-9][0-9]* bytes [0-9]+ drop' | head -40 || :
-}
-stage_forward_snapshot > "$work/private/stage-forward-before"
-sudo timeout 55 tcpdump -p -nn -l -i any -c 48 \
- "host $gateway and tcp port $port and tcp[tcpflags] & (tcp-syn|tcp-rst) != 0" \
- > "$work/private/stage-handshake" 2> "$work/private/stage-monitor" &
-"$work/staging/s25-lab-agent" bootstrap || {
- rc=$?
- if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
-  # Keep the original Exec failure. Never retry the bootstrap or dump headers.
-  echo "S25_BOOTSTRAP_ROUTE_DIAGNOSTICS"
-  sudo incus exec bw-s25-mcp-l1 --project "$project" -- ip -4 route get "$gateway" || :
-  sudo sysctl net.ipv4.ip_forward || :
-  sudo ip -4 route get "$gateway" || :
-  sudo ip -n s25simwan6 -4 route show || :
-  sudo ip -s link show s25s6host || :
-  echo S25_FORWARD_BEFORE
-  cat "$work/private/stage-forward-before"
-  echo S25_FORWARD_AFTER
-  stage_forward_snapshot
-  echo S25_STAGE_HANDSHAKE
-  head -3 "$work/private/stage-monitor"
-  # Strip TCP sequence numbers and options.
-  cut -d, -f1 "$work/private/stage-handshake" | head -48
-  sudo conntrack -L -f ipv4 -p tcp --orig-dst "$gateway" --dport "$port" 2>/dev/null | head -4 || :
-  echo "S25_STAGE_SETUP_REQUESTS=$(grep -c 'GET /s25_inner_setup.sh HTTP/' "$work/private/stage-http.log" || :)"
+# On GitHub-hosted runners Docker can leave IPv4 FORWARD at DROP.
+# The host HEAD probe uses OUTPUT, so it cannot establish guest reachability.
+# Append after existing filters only for this L1 and these two lab listeners.
+# Keep the runner policy, Host INPUT and all BoxWeave rules unchanged.
+(
+ set -eu
+ test "$gateway" = 172.31.254.250
+ test "$port:$proxy_port" = 18465:18466
+ test "$net" = "incusbr-$(id -u boxweave)"
+ if sudo iptables -w 5 -S FORWARD | grep -Fxq -- '-P FORWARD DROP'; then
+  sudo iptables -w 5 -S DOCKER-USER >/dev/null
+  bridge_cidr="$(sudo incus network get "$net" ipv4.address)"
+  guest="$(sudo incus exec bw-s25-mcp-l1 --project "$project" -- ip -j -4 route get "$gateway" |
+    python3 -c 'import ipaddress,json,sys
+route, = json.load(sys.stdin)
+bridge = ipaddress.IPv4Interface(sys.argv[1])
+src = ipaddress.IPv4Address(route["prefsrc"])
+if (route["dev"] != "eth0" or route["gateway"] != str(bridge.ip) or
+    src not in bridge.network or src in (bridge.ip, bridge.network.network_address, bridge.network.broadcast_address)):
+    raise SystemExit("unverified L1 staging source")
+print(src)' "$bridge_cidr")"
+  test -n "$guest"
+  label="bw-s25-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+  stage_forward() {
+   sudo iptables -w 5 "$1" FORWARD -i "$net" -o s25s6host -s "$guest/32" -d "$gateway/32" \
+    -p tcp -m multiport --dports "$port,$proxy_port" -m conntrack --ctdir ORIGINAL --ctstate NEW,ESTABLISHED \
+    -m comment --comment "$label" -j ACCEPT
+  }
+  stage_reply() {
+   sudo iptables -w 5 "$1" FORWARD -i s25s6host -o "$net" -s "$gateway/32" -d "$guest/32" \
+    -p tcp -m multiport --sports "$port,$proxy_port" -m conntrack --ctdir REPLY --ctstate ESTABLISHED \
+    -m comment --comment "$label" -j ACCEPT
+  }
+  added_reply=0
+  added_forward=0
+  cleanup_stage_path() {
+   failed=0
+   if [ "$added_forward" = 1 ]; then stage_forward -D || failed=1; fi
+   if [ "$added_reply" = 1 ]; then stage_reply -D || failed=1; fi
+   if [ "$failed" != 0 ]; then echo S25_STAGE_PATH_CLEANUP_FAILED >&2; exit 1; fi
+  }
+  trap cleanup_stage_path EXIT
+  stage_reply -A
+  added_reply=1
+  stage_forward -A
+  added_forward=1
+  echo S25_DISPOSABLE_DOCKER_FORWARD_STAGE_ONLY=1
  fi
- exit "$rc"
-}
+ "$work/staging/s25-lab-agent" bootstrap
+)
 python3 scripts/s25_independent_verifier.py wan6inner
 # Evidence is captured *before* any original SDK cleanup. These outputs are
 # public test CA/packet metadata, exact native NIC and original IDs only.

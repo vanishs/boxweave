@@ -13,6 +13,31 @@ the boot receipt under /run, group cleanup after retirement and unchanged
 Forward paths before considering release. No installed result is implied.
 One topic PR against v1, four implementation steps. Cursor continues [#304](https://github.com/vanishs/boxweave/pull/304) independently. This change does not import the experimental stack.
 
+## Recovery and teardown regression matrix
+
+Run each interruption on a disposable fresh install. Keep the original
+review digest, stage intent, native IDs and kernel handles for comparison.
+
+- Interrupt immediately after the initial bridge guard receipt. The next
+  approved effect must establish the LAN boot fence before quarantine
+  setup. A missing table with a surviving receipt, a foreign table or
+  inconsistent handle must block recovery. Never delete a table by name
+  to force the fixture forward.
+- Interrupt after a quarantine ACL or Project write. Verify the next
+  effect against the same fence. Replacing the fence between review and
+  apply must invalidate the approval. Only activate routed traffic after
+  the verified quarantine receipt.
+- Cancel before the activation batch, fail the write, and lose the
+  post-write observation separately. Check zero writes on cancellation
+  and exactly one on either uncertain outcome. Preserve the original.
+- Change the reviewed exit or protected prefixes between offline archive
+  review and apply. Require refusal before any further teardown. A
+  malformed, symlinked or hard-linked boot receipt must never authorize
+  clearing interface groups.
+- For nested staging, compare FORWARD counters and the SYN/SYN-ACK path
+  with the original guest curl timings. Do not open Host INPUT, flush
+  firewall chains or treat the runner's own HTTP probe as guest evidence.
+
 ## Third source pass and installed regression checks
 
 At activation, active service restart and pre-dispatch, the owned observation

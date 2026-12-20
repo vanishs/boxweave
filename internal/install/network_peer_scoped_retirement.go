@@ -263,6 +263,10 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if err != nil || len(last.Active) != 0 {
 		return zero, errors.New("scoped retirement requires terminal empty Peer policy")
 	}
+	lan, err := nativeLANLoad(r.Project, r.Bridge)
+	if err != nil {
+		return zero, err
+	}
 	var ledger state.ScopedNetworkAuditLedger
 	var receipts []scopedLifecycleRecord
 	if offlineDigest != "" {
@@ -278,9 +282,7 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 		if e != nil {
 			return zero, e
 		}
-		original := approved
-		original.ReviewSHA256 = ""
-		if nativePrepareStateDigest("scoped-offline-archive-review-v1", r, p, l, receipts, last, guard.DigestSHA256, original) != offlineDigest {
+		if scopedOfflineDigest(r, p, l, receipts, last, guard.DigestSHA256, lan.Digest, approved) != offlineDigest {
 			return zero, errors.New("offline archived original review changed")
 		}
 		n, pending, e := scopedOfflineJournal(archive, approved)
@@ -382,10 +384,6 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 		return zero, errors.New("native state not an approved retirement prefix")
 	}
 	present, err := nativePeerFreshTableLive(ctx, guard)
-	if err != nil {
-		return zero, err
-	}
-	lan, err := nativeLANLoad(r.Project, r.Bridge)
 	if err != nil {
 		return zero, err
 	}

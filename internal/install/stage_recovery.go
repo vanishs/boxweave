@@ -451,12 +451,22 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 		endpointDirectory = []uint64{uint64(own.Dev), own.Ino, uint64(own.Uid), uint64(own.Gid), uint64(again.Mode().Perm())}
 	}
 	out.FilesSHA256 = nativePrepareStateDigest("stage-recovery-files-v4", files, directory, endpointDirectory, gateMissing)
-	if nativeStep == "" || nativeStep == "quarantine_receipt" || nativeStep == "native_guard_restore" && !pendingQuarantine {
-		if _, e := nativeLANReady(ctx, p.Project, prefix.Origin.Bridge); e != nil {
-			lan, e := nativeLANLoad(p.Project, prefix.Origin.Bridge)
-			if e != nil {
-				return refuse("STAGE_LAN_REVIEW_UNVERIFIED")
+	// Follow fresh install order even after a crash. The bridge guard must
+	// exist first, then the LAN fence, then quarantine, then LAN activation.
+	// Bind the observed fence incarnation to the approval, including absence.
+	var lanProof string
+	awaitingReceipt := nativeStep == "quarantine_receipt" || prefix.Resume == "quarantine_receipt"
+	if stageNeedsLANFence(nativeStep) || nativeStep == "" || awaitingReceipt || nativeStep == "native_guard_restore" && !pendingQuarantine {
+		lan, e := nativeLANLoad(p.Project, prefix.Origin.Bridge)
+		if e != nil || lan.Boundary.Gateway4.String() != prefix.Origin.IPv4CIDR || lan.Boundary.Gateway6.String() != prefix.Origin.IPv6CIDR {
+			return refuse("STAGE_LAN_REVIEW_UNVERIFIED")
+		}
+		if _, e = lan.ready(ctx); e == nil {
+			if stageNeedsLANFence(nativeStep) || awaitingReceipt {
+				return refuse("STAGE_LAN_ACTIVE_BEFORE_QUARANTINE")
 			}
+			lanProof = nativePrepareStateDigest("active", lan.Digest)
+		} else {
 			fence, e := lan.Boundary.bootFence()
 			if e != nil {
 				return refuse("STAGE_LAN_PLAN_UNVERIFIED")
@@ -469,10 +479,16 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 				if !stageRecoveryAbsent(lan.receipt()) {
 					return refuse("STAGE_LAN_GUARD_LOST")
 				}
-			} else if _, e = lan.witness(ctx, fence, false); e != nil {
+			} else if current, err := lan.witness(ctx, fence, false); err != nil || current != handle {
 				return refuse("STAGE_LAN_FENCE_UNVERIFIED")
 			}
-			if nativeStep == "" {
+			lanProof = nativePrepareStateDigest("fence", lan.Digest, handle)
+			if stageNeedsLANFence(nativeStep) {
+				if handle == 0 {
+					out.MissingArtifacts = append([]string{nativeStep}, out.MissingArtifacts...)
+					nativeStep = "lan_fence"
+				}
+			} else if nativeStep == "" {
 				nativeStep = "lan_activation"
 			} else {
 				out.MissingArtifacts = append([]string{"lan_activation"}, out.MissingArtifacts...)
@@ -508,7 +524,7 @@ func ReviewStageRecovery(ctx context.Context, p Plan) StageRecoveryReview {
 			out.Next = "SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT"
 		}
 	}
-	out.ReviewSHA256 = nativePrepareStateDigest("stage-recovery-review-v1", out)
+	out.ReviewSHA256 = nativePrepareStateDigest("stage-recovery-review-v2", out, lanProof)
 	return out
 }
 
@@ -565,7 +581,7 @@ func ApplyStageRecovery(ctx context.Context, p Plan, review string, approved boo
 	if r.State != "REVIEW_READY" || r.ReviewSHA256 != review {
 		return r, errors.New("STAGE_REVIEW_CHANGED_OR_BLOCKED")
 	}
-	if len(r.MissingArtifacts) > 0 && r.MissingArtifacts[0] == "lan_activation" {
+	if len(r.MissingArtifacts) > 0 && (r.MissingArtifacts[0] == "lan_activation" || r.MissingArtifacts[0] == "lan_fence") {
 		origin, _, err := nativePeerFreshVerifiedPlan()
 		if err != nil || origin.Project != p.Project {
 			return r, errors.New("STAGE_LAN_SCOPE_UNVERIFIED")
@@ -577,8 +593,10 @@ func ApplyStageRecovery(ctx context.Context, p Plan, review string, approved boo
 		if err = lan.bootstrap(ctx); err != nil {
 			return r, err
 		}
-		if err = lan.activate(ctx, true); err != nil {
-			return r, err
+		if r.MissingArtifacts[0] == "lan_activation" {
+			if err = lan.activate(ctx, true); err != nil {
+				return r, err
+			}
 		}
 		after := ReviewStageRecovery(ctx, p)
 		if (after.State != "REVIEW_READY" && after.State != "STAGED") || after.IntentSHA256 != r.IntentSHA256 || after.ManifestSHA256 != r.ManifestSHA256 || after.BinarySHA256 != r.BinarySHA256 || after.FilesSHA256 != r.FilesSHA256 || len(after.MissingArtifacts) != len(r.MissingArtifacts)-1 || len(after.MissingArtifacts) > 0 && !reflect.DeepEqual(after.MissingArtifacts, r.MissingArtifacts[1:]) {
