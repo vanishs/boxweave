@@ -272,6 +272,7 @@ func scopedPeerBootCurrentContext(ctx context.Context, dir string, uid uint32, r
 	current := initial
 	prev := initial.DigestSHA256
 	var cache scopedPeerBootCompileCache
+	var projections peerGuardGroupCache
 	for i, name := range files {
 		if e := ctx.Err(); e != nil {
 			return zero, scopedPeerBootPolicy{}, e
@@ -284,7 +285,7 @@ func scopedPeerBootCurrentContext(ctx context.Context, dir string, uid uint32, r
 			return zero, last, errors.New("boot policy lineage mismatch")
 		}
 		next, e := cache.compile(r, p)
-		if e != nil || next.DigestSHA256 != p.AfterSHA256 || nativePeerGuardValidateOneDirectionDelta(current, next) != nil || !scopedPeerBootDelta(last.Active, p) {
+		if e != nil || next.DigestSHA256 != p.AfterSHA256 || projections.validate(current, next) != nil || !scopedPeerBootDelta(last.Active, p) {
 			return zero, last, errors.New("untrusted boot policy direction delta")
 		}
 		if e = scopedPeerBootJournal(dir, uid, p); e != nil {

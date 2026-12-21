@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/lxc/incus/v7/shared/api"
 )
@@ -165,6 +166,17 @@ func nativePeerFreshCurrentWithLAN(ctx context.Context, dir, project, bridge str
 }
 
 func readScopedGuard(ctx context.Context, dir, project, bridge string, requireLAN bool) (nativePeerFreshJournalRecord, *nativeLANBoundary, error) {
+	return observeScopedGuard(ctx, dir, project, bridge, requireLAN, nil)
+}
+
+type lanGuardTiming struct {
+	origin, history, lan, peer time.Duration
+}
+
+// Only the serialized LAN preflight overlaps independent readbacks. Boot,
+// recovery and transition callers retain their original observation order.
+func observeScopedGuard(ctx context.Context, dir, project, bridge string, requireLAN bool, timing *lanGuardTiming) (nativePeerFreshJournalRecord, *nativeLANBoundary, error) {
+	start := time.Now()
 	r, p, err := nativePeerFreshVerifiedPlanAt(dir)
 	if err != nil {
 		return r, nil, err
@@ -172,9 +184,20 @@ func readScopedGuard(ctx context.Context, dir, project, bridge string, requireLA
 	if r.Project != project || r.Bridge != bridge {
 		return r, nil, errors.New("fresh guard scope changed")
 	}
+	history := time.Now()
 	current, _, err := scopedPeerBootCurrentContext(ctx, dir, 0, r, p, "")
 	if err != nil {
 		return r, nil, err
+	}
+	if timing != nil && requireLAN {
+		timing.origin = history.Sub(start)
+		timing.history = time.Since(history)
+		lan, e := timing.readBoth(ctx, func() (*nativeLANBoundary, error) {
+			return nativeLANReady(ctx, project, bridge)
+		}, func() error {
+			return NativePeerGuardKernelReadback(ctx, current)
+		})
+		return r, lan, e
 	}
 	var lan *nativeLANBoundary
 	if requireLAN {
@@ -187,4 +210,28 @@ func readScopedGuard(ctx context.Context, dir, project, bridge string, requireLA
 		return r, nil, err
 	}
 	return r, lan, nil
+}
+
+func (t *lanGuardTiming) readBoth(ctx context.Context, readLAN func() (*nativeLANBoundary, error), readPeer func() error) (*nativeLANBoundary, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	done := make(chan error, 1)
+	go func() {
+		start := time.Now()
+		err := readPeer()
+		t.peer = time.Since(start)
+		done <- err
+	}()
+	start := time.Now()
+	lan, err := readLAN()
+	t.lan = time.Since(start)
+	peerErr := <-done
+	if err = errors.Join(err, peerErr, ctx.Err()); err != nil {
+		return nil, err
+	}
+	if lan == nil {
+		return nil, errors.New("missing verified LAN boundary")
+	}
+	return lan, nil
 }

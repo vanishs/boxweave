@@ -176,7 +176,8 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 			if err != nil || !lanPreflightOriginal(orig.Action, orig.State, orig.NativeOperationID) {
 				return NativePeerRootResponse{}, errors.New("invalid LAN preflight original")
 			}
-			_, boundary, err := nativePeerFreshCurrentWithLAN(callCtx, nativePeerFreshJournalDir, r.Project, r.Bridge)
+			var stages lanGuardTiming
+			_, boundary, err := observeScopedGuard(callCtx, nativePeerFreshJournalDir, r.Project, r.Bridge, true, &stages)
 			if err != nil {
 				return NativePeerRootResponse{}, err
 			}
@@ -189,8 +190,9 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 			if trace {
 				// Successful observations always perform two rounds of four
 				// explicit SDK reads. Transport retries are not counted here.
-				log.Printf("lan_preflight action=%s lock_us=%d original_guard_us=%d ownership_us=%d scope_reads=8",
-					orig.Action, acquired.Sub(queued).Microseconds(), checked.Sub(acquired).Microseconds(), time.Since(checked).Microseconds())
+				log.Printf("lan_preflight action=%s lock_us=%d original_guard_us=%d ownership_us=%d scope_reads=8 origin_us=%d history_us=%d lan_us=%d peer_us=%d",
+					orig.Action, acquired.Sub(queued).Microseconds(), checked.Sub(acquired).Microseconds(), time.Since(checked).Microseconds(),
+					stages.origin.Microseconds(), stages.history.Microseconds(), stages.lan.Microseconds(), stages.peer.Microseconds())
 			}
 			return NativePeerRootResponse{Status: "LAN_READY"}, nil
 		}
