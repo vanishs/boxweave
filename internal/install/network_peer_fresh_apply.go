@@ -171,6 +171,7 @@ func readScopedGuard(ctx context.Context, dir, project, bridge string, requireLA
 
 type lanGuardTiming struct {
 	origin, history, lan, peer time.Duration
+	records                    int
 }
 
 // Only the serialized LAN preflight overlaps independent readbacks. Boot,
@@ -185,13 +186,14 @@ func observeScopedGuard(ctx context.Context, dir, project, bridge string, requir
 		return r, nil, errors.New("fresh guard scope changed")
 	}
 	history := time.Now()
-	current, _, err := scopedPeerBootCurrentContext(ctx, dir, 0, r, p, "")
+	current, last, err := scopedPeerBootCurrentContext(ctx, dir, 0, r, p, "")
 	if err != nil {
 		return r, nil, err
 	}
 	if timing != nil && requireLAN {
 		timing.origin = history.Sub(start)
 		timing.history = time.Since(history)
+		timing.records = last.Sequence
 		lan, e := timing.readBoth(ctx, func() (*nativeLANBoundary, error) {
 			return nativeLANReady(ctx, project, bridge)
 		}, func() error {

@@ -69,25 +69,37 @@ func scopedPeerEffectWrite(d *os.File, name string, r scopedPeerEffectRecord) er
 	}
 	return d.Sync()
 }
-func scopedPeerEffectRead(d *os.File, uid uint32, name string) (scopedPeerEffectRecord, error) {
-	var zero scopedPeerEffectRecord
+func scopedPeerEffectBytes(d *os.File, uid uint32, name string) ([]byte, error) {
 	fd, e := unix.Openat(int(d.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if e != nil {
-		return zero, e
+		return nil, e
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	st, e := f.Stat()
 	if e != nil {
-		return zero, e
+		return nil, e
 	}
 	sys, ok := st.Sys().(*syscall.Stat_t)
 	if !ok || sys.Uid != uid || sys.Nlink != 1 || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 {
-		return zero, errors.New("untrusted scoped Peer journal record")
+		return nil, errors.New("untrusted scoped Peer journal record")
 	}
-	b, e := io.ReadAll(io.LimitReader(f, 8193))
-	if e != nil || len(b) > 8192 {
-		return zero, errors.New("invalid scoped Peer journal size")
+	if st.Size() < 1 || st.Size() > 8192 {
+		return nil, errors.New("invalid scoped Peer journal size")
+	}
+	b := make([]byte, st.Size()+1)
+	n, e := io.ReadFull(f, b)
+	if e != io.ErrUnexpectedEOF || int64(n) != st.Size() {
+		return nil, errors.New("invalid scoped Peer journal size")
+	}
+	return b[:n], nil
+}
+
+func scopedPeerEffectRead(d *os.File, uid uint32, name string) (scopedPeerEffectRecord, error) {
+	var zero scopedPeerEffectRecord
+	b, e := scopedPeerEffectBytes(d, uid, name)
+	if e != nil {
+		return zero, e
 	}
 	var r scopedPeerEffectRecord
 	if json.Unmarshal(b, &r) != nil {

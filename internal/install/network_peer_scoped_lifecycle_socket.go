@@ -190,9 +190,9 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 			if trace {
 				// Successful observations always perform two rounds of four
 				// explicit SDK reads. Transport retries are not counted here.
-				log.Printf("lan_preflight action=%s lock_us=%d original_guard_us=%d ownership_us=%d scope_reads=8 origin_us=%d history_us=%d lan_us=%d peer_us=%d",
+				log.Printf("lan_preflight action=%s lock_us=%d original_guard_us=%d ownership_us=%d scope_reads=8 origin_us=%d history_us=%d lan_us=%d peer_us=%d history_records=%d",
 					orig.Action, acquired.Sub(queued).Microseconds(), checked.Sub(acquired).Microseconds(), time.Since(checked).Microseconds(),
-					stages.origin.Microseconds(), stages.history.Microseconds(), stages.lan.Microseconds(), stages.peer.Microseconds())
+					stages.origin.Microseconds(), stages.history.Microseconds(), stages.lan.Microseconds(), stages.peer.Microseconds(), stages.records)
 			}
 			return NativePeerRootResponse{Status: "LAN_READY"}, nil
 		}
