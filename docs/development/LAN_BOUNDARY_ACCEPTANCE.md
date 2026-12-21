@@ -50,6 +50,21 @@ crediting an observation. A successful outer command is not a packet verdict.
 | A9 | 89929826d955c7683fb69a03f804d044 recorded five equal snapshots, the Forward marker and post-hop stops. bd0c03ca05f7edd775028bf017021cca and 2ecdc70e635b9a71794ceaaebf602041 cover history. | Use a fresh private directory per cohort and run. Preserve existing snapshots. Confirm Shares across the hop, explicit refusal cases and final pinned start. |
 | A10 / A11 | a2bdaa790c4f2a9f21b2d69f558e56d2 and 2505e506fc49bfef3799a0ec74c10262 cover foreign churn and cleanup. 0019c02ed3d58e6dc473eb5add1b96a4 checked CLI/MCP. | Distinguish namespace and public egress. Keep missing upstream IPv6 visible. Verify read-only Doctor under drift and healthy controls. |
 
+Additional installed evidence from the same series, for reconciliation:
+
+- A1 interactive ac8b3bc2e9857e5ee03da04a51334573, unattended ace65fa79cb5a2f3e109dbba112dd9c3
+  and invalid fresh db88ff82502da8608ece779958b6914e. A8 interrupted uninstall
+  ae9b020bb7097b392d93acda1672d631 and reinstall 7fd49edee4c9a76cb4912d1d4fd8e567.
+- A4 Host 4bf348589da6aab5aded98292bef1fd9 and Forward 6843b87bcf5663e51ee30e60721c38a8.
+  A5 grant/revoke 8020468516e8da6509bb058b7a625c68 and live revoke
+  9d9f1e9617bcc12170aa27ff27a76557. Preserve protocol-specific evidence.
+- A3 ordinary LAN a02a1a30db887ec8cdec9b16b1e7cbc1 and A10 public IPv4
+  90e450c547b8e3e9e6c4b87b3cc262ca used separate exit profiles. Their results
+  cannot be exchanged. The upstream IPv6 failure is not guest denial.
+- A9 Shares packet check a94265f11f2786b7970a992700e3fa6f follows the
+  round trip 9c1ef726c756cb273a9ceb6a3258d55c. A11 healthy Doctor
+  0e855f02ebde83ea9ed0850735220e6a and drift without repair 0e1cc16898d0723cb0e02d4a21036dd8.
+
 ### Evidence to preserve from 944dfc79
 
 L0 operation IDs below identify observations, not commands to repeat.
@@ -238,8 +253,31 @@ python3 lan_installed_https.py allow "$LAN_IP" --pin "$PIN"
 Require matching positive controls from an independent allowed client
 during the denied interval and verify packet counters or capture. Timeout
 or refusal alone cannot prove isolation. Save exit status and output.
-Repeat for each routed family. Use the existing transfer probe for established
-flows. This helper covers new connections only.
+Repeat for each routed family. The six-byte /probe response ends normally
+and its EOF cannot demonstrate interruption. For established flows use
+the same pinned responder with stream mode in both the guest and a
+separate, continuously allowed client. Use separate logs and fresh paths.
+
+```sh
+python3 lan_installed_https.py stream "$LAN_IP" --pin "$PIN" --seconds 90 > stream.log
+```
+
+Wait for several STREAM_READ rows from each client before disabling
+Internet on the guest. This uses one TLS connection per client without
+reconnect. Each row contains a connection label, sequence, server send
+UTC ns and client read UTC ns. Preserve the server's STREAM_WRITE log
+and independent packet captures. Bound clock offsets and record the
+confirmed disable time and operation ID. Leave Internet off past the
+guest's four-second read timeout. Require the allowed transfer to reach
+STREAM_COMPLETE. Confirm fresh connections fail during the denied
+interval and succeed again after re-enable.
+
+STREAM_EOF, STREAM_INTERRUPTED and nonzero exit are observations, never
+standalone proof. Check that the sender was producing new frames across
+disable, with no delivery of new denied frames. Separate queued bytes
+from new writes by sequence and capture. A local write can be buffered.
+Unexpected delivery fails. A server error, missing baseline, expired
+transfer, failed control or ambiguous timing leaves this subcase OPEN.
 
 #### When the outer LAN is protected
 
