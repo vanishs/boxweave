@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"os"
 	"os/user"
@@ -157,8 +158,16 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		defer func() { cancelWatch(); <-watchDone }()
 	}
 	return nativePeerRootServeListener(ctx, ln, uint32(uid), func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
+		trace := req.ReviewMode == lanPreflight && os.Getenv("BOXWEAVE_TRACE_LAN_PREFLIGHT") == "1"
+		var queued, acquired, checked time.Time
+		if trace {
+			queued = time.Now()
+		}
 		lifecycleSerial.Lock()
 		defer lifecycleSerial.Unlock()
+		if trace {
+			acquired = time.Now()
+		}
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
 		}
@@ -171,8 +180,17 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 			if err != nil {
 				return NativePeerRootResponse{}, err
 			}
+			if trace {
+				checked = time.Now()
+			}
 			if err = boundary.observeOwned(callCtx); err != nil {
 				return NativePeerRootResponse{}, err
+			}
+			if trace {
+				// Successful observations always perform two rounds of four
+				// explicit SDK reads. Transport retries are not counted here.
+				log.Printf("lan_preflight action=%s lock_us=%d original_guard_us=%d ownership_us=%d scope_reads=8",
+					orig.Action, acquired.Sub(queued).Microseconds(), checked.Sub(acquired).Microseconds(), time.Since(checked).Microseconds())
 			}
 			return NativePeerRootResponse{Status: "LAN_READY"}, nil
 		}

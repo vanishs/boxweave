@@ -340,6 +340,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		ManifestSHA: diagnosticHash(manifest), Transition: transition, Blockers: []string{}}
 	ctx, err = reviewLANTransition(ctx, p, &r)
 	if err != nil {
+		if is171(source) && errors.Is(err, errLANBridgeNotEmpty) {
+			err = explainLANPreparation(ctx, p, source, err)
+		}
 		return r, err
 	}
 	if gate, gateErr := openForwardGate(false); gateErr != nil {
@@ -479,6 +482,9 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 			}
 			if e == nil {
 				_, e = forwardNativeObservedProject(ctx, p, l, true, source.StateSchema, r.ProjectEvolution, "source")
+				if r.LANMigration != nil && errors.Is(e, errLANPowerRequired) {
+					e = explainLANPreparation(ctx, p, source, e)
+				}
 			}
 			if e != nil {
 				r.Blockers = append(r.Blockers, e.Error())

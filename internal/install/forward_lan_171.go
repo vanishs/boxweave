@@ -39,6 +39,7 @@ type lanACLChange struct {
 	old, current api.NetworkACLPut
 	seen         api.NetworkACL
 	etag, box    string
+	instance     *api.Instance
 }
 
 func lanConversion(ctx context.Context) *lanMigrationState {
@@ -236,6 +237,23 @@ func (m *lanMigrationState) remove(ctx context.Context) error {
 	return m.endpoint(ctx, true)
 }
 
+func lanMigrationStopped(inst *api.Instance) bool {
+	return inst != nil && inst.Status == "Stopped" && inst.Config["boot.autostart"] == "false" &&
+		inst.ExpandedConfig["boot.autostart"] == "false"
+}
+
+// The ACL ETag protects only the ACL. A Box can be replaced under the
+// same name, or its NIC/profile can drift independently of that ETag.
+func (a lanACLChange) sameTarget(inst *api.Instance, project, acl string) bool {
+	before := a.instance
+	return lanMigrationStopped(before) && lanMigrationStopped(inst) &&
+		before.Name == a.box && inst.Name == a.box && before.Project == project && inst.Project == project &&
+		before.Config["volatile.uuid"] != "" && before.Config["volatile.uuid"] == inst.Config["volatile.uuid"] &&
+		before.Config["user.boxweave.create_operation"] == inst.Config["user.boxweave.create_operation"] &&
+		inst.ExpandedDevices["eth0"]["security.acls"] == acl &&
+		reflect.DeepEqual(before.ExpandedDevices, inst.ExpandedDevices)
+}
+
 func (m *lanMigrationState) convert(ctx context.Context) error {
 	if m.acls == nil {
 		return errors.New("LAN_MIGRATION_INVENTORY_REQUIRED")
@@ -244,7 +262,9 @@ func (m *lanMigrationState) convert(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
+	defer client.Disconnect()
 	root := client.UseProject("default")
+	tenant := client.UseProject(m.record.Boundary.Project)
 	var names []string
 	for n := range m.acls {
 		names = append(names, n)
@@ -259,8 +279,8 @@ func (m *lanMigrationState) convert(ctx context.Context) error {
 		if e = m.endpoint(ctx, !m.down); e != nil {
 			return e
 		}
-		inst, _, err := client.UseProject(m.record.Boundary.Project).GetInstance(a.box)
-		if err != nil || inst == nil || inst.Status != "Stopped" || inst.ExpandedConfig["boot.autostart"] != "false" || inst.ExpandedDevices["eth0"]["security.acls"] != name {
+		inst, _, err := tenant.GetInstance(a.box)
+		if err != nil || !a.sameTarget(inst, m.record.Boundary.Project, name) {
 			return errors.New("LAN_MIGRATION_BOX_CHANGED")
 		}
 		actual, tag, err := root.GetNetworkACL(name)
@@ -271,8 +291,15 @@ func (m *lanMigrationState) convert(ctx context.Context) error {
 			return fmt.Errorf("LAN_MIGRATION_DISPATCH_UNKNOWN: %w", err)
 		}
 		actual, tag, err = root.GetNetworkACL(name)
+		if err != nil {
+			return fmt.Errorf("LAN_MIGRATION_READBACK_FAILED: %w", err)
+		}
+		inst, _, err = tenant.GetInstance(a.box)
+		if err != nil || !a.sameTarget(inst, m.record.Boundary.Project, name) {
+			return errors.New("LAN_MIGRATION_BOX_CHANGED_AFTER_WRITE")
+		}
 		a.seen.NetworkACLPut = want
-		if err != nil || tag == "" || !reflect.DeepEqual(actual, &a.seen) {
+		if tag == "" || !reflect.DeepEqual(actual, &a.seen) {
 			return errors.New("LAN_MIGRATION_READBACK_FAILED")
 		}
 	}

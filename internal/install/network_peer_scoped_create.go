@@ -290,11 +290,14 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 		}
 		actual, tag, err := c.GetNetworkACL(acl)
 		if migration != nil {
-			if err != nil || actual == nil || inst.Status != "Stopped" || inst.Config["boot.autostart"] != "false" || inst.ExpandedConfig["boot.autostart"] != "false" {
-				return errors.New("LAN_MIGRATION_STOP_BOXES_AND_DISABLE_AUTOSTART")
+			if err != nil || actual == nil || tag == "" {
+				return errors.New("LAN_MIGRATION_ACL_UNVERIFIED")
+			}
+			if !lanMigrationStopped(inst) {
+				return errLANPowerRequired
 			}
 			old, e := nativeScopedBoundaryACL(nil, NativePrepareTarget{Project: r.Project, Network: r.Bridge, ACL: acl}, nw, policy.Active, policy.Revoked, NativePeerACLSubject{UUID: b.UUID, IPv4: b.IPv4, IPv6: b.IPv6})
-			change := lanACLChange{old.NetworkACLPut, want.NetworkACLPut, *actual, tag, b.Name}
+			change := lanACLChange{old.NetworkACLPut, want.NetworkACLPut, *actual, tag, b.Name, inst}
 			if e != nil || !migration.accepts(change) {
 				return errors.New("LAN_MIGRATION_ACL_DRIFT")
 			}

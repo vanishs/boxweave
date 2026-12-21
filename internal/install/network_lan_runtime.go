@@ -213,11 +213,16 @@ func nativeLANLoad(project, bridge string) (nativeLANRecord, error) {
 	return r, r.validate(host, project, bridge)
 }
 
+var errLANBridgeNotEmpty = errors.New("unverified empty LAN bridge")
+
 func nativeLANPorts(ctx context.Context, bridge string, owned []api.Instance) error {
 	if len(owned) == 0 {
 		entries, err := os.ReadDir(filepath.Join("/sys/class/net", bridge, "brif"))
-		if err != nil || len(entries) != 0 {
-			return errors.New("unverified empty LAN bridge")
+		if err != nil {
+			return err
+		}
+		if len(entries) != 0 {
+			return errLANBridgeNotEmpty
 		}
 		return ctx.Err()
 	}

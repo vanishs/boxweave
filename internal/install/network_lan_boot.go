@@ -229,20 +229,17 @@ func (b nativeLANBoundary) observeOwned(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	root := c.UseProject("default")
-	def, dt, err := root.GetProject("default")
-	if err != nil || dt == "" || def == nil || def.Name != "default" || def.Config["features.networks"] != "true" {
-		return errors.New("default LAN network namespace unverified")
+	defer c.Disconnect()
+	root, tenant := c.UseProject("default"), c.UseProject(b.Project)
+	read := func() (lanScopeSample, error) {
+		return b.readScope(ctx, root.GetProject, tenant.GetProject, root.GetNetwork)
 	}
-	nw, tag, err := c.UseProject("default").GetNetwork(b.Owner.Name)
-	if err != nil || tag == "" || !b.matchesBridge(nw) {
-		return errors.New("Incus LAN bridge differs from reviewed scope")
+	first, err := read()
+	if err != nil {
+		return err
 	}
-	project, pt, err := c.UseProject(b.Project).GetProject(b.Project)
-	if err != nil || pt == "" || project == nil || project.Name != b.Project || project.Config["features.networks"] != "false" || !scopedProjectScopeMatches(project.Config, b.Owner.Name) {
-		return errors.New("unverified LAN project network scope")
-	}
-	owned, err := c.UseProject(b.Project).GetInstances(api.InstanceTypeAny)
+	nw := first.network
+	owned, err := tenant.GetInstances(api.InstanceTypeAny)
 	if err != nil {
 		return err
 	}
@@ -257,19 +254,14 @@ func (b nativeLANBoundary) observeOwned(ctx context.Context) error {
 		return err
 	}
 
-	again, etag, err := c.UseProject("default").GetNetwork(b.Owner.Name)
-	if err != nil || !b.matchesBridge(again) || etag != tag || !sameLANConsumers(nw.UsedBy, again.UsedBy) {
-		return errors.New("LAN bridge changed during observation")
+	second, err := read()
+	if err != nil {
+		return err
 	}
-	projectAgain, ptAgain, err := c.UseProject(b.Project).GetProject(b.Project)
-	if err != nil || projectAgain == nil || projectAgain.Name != b.Project || ptAgain != pt || projectAgain.Config["features.networks"] != "false" || !scopedProjectScopeMatches(projectAgain.Config, b.Owner.Name) {
-		return errors.New("LAN project changed during observation")
+	if !first.sameScope(second) {
+		return errors.New("LAN bridge or project changed during observation")
 	}
-	defAgain, dtAgain, err := root.GetProject("default")
-	if err != nil || dtAgain != dt || defAgain == nil || defAgain.Name != "default" || defAgain.Config["features.networks"] != "true" {
-		return errors.New("default LAN project changed during observation")
-	}
-	last, err := c.UseProject(b.Project).GetInstances(api.InstanceTypeAny)
+	last, err := tenant.GetInstances(api.InstanceTypeAny)
 	if err != nil {
 		return err
 	}
