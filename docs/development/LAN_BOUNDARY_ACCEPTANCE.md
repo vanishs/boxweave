@@ -5,29 +5,111 @@ against v1. Cursor owns long installed tests, failure evidence and cleanup.
 Keep the PR in draft while any required case remains open. Do not merge or
 publish. Leave UNKNOWN originals and conflicted packet operations untouched.
 
-## Current priorities after 5d9be485
+## Active scope and order
 
-1. **A12 first.** Repeat starts without further grant churn. The
-   [13c579ef run](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901985161)
-   reported 14.048 s for eight Boxes versus 12.975 s on f04549ad and
-   9.951 s on v1.7.1. History alone took 404–515 ms per sampled check.
-   These are observations from different histories. Establish a paired
-   baseline before attributing a regression or improvement to code.
-2. **A9 in parallel.** Use the separate preservation and preparation
-   cases below. The [f04549ad report](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901219983)
-   confirms a UUID round trip. It does not locate the first change to a claim.
-3. **A10.** [Nested evidence](https://github.com/vanishs/boxweave/pull/333#issuecomment-7902473099)
-   covers guest lifecycle, foreign isolation after churn and simulated IPv6.
-   Docker staging occurs on the GitHub-hosted outer runner. Check the final
-   S2.5 job log for both S25_DOCKER_STAGE_FAILURE_CLEANUP=PASS and
-   S25_DOCKER_STAGE_SUCCESS_CLEANUP=PASS. Each requires the original DROP
-   policy and no run-labelled rule after cleanup. Failure uses child exit 73
-   before real bootstrap. NOT_EXERCISED leaves this subcase open. Do not
-   install Docker inside L1 for this test.
-4. Retain the [A3 IPv4 namespace result](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901985161)
-   as baseline. Recheck affected rows on the candidate. It does not prove
-   public WAN or physical coverage. Continue A6 VLAN and A8 exceptional
-   teardown independently in isolated labs with controlled fault injection.
+Only A1–A11 gate this PR. The owner deferred A12 until after #333.
+Do not schedule timing runs, SDK totals, performance patches or additional
+grant churn for A12. Existing [matched starts](https://github.com/vanishs/boxweave/pull/333#issuecomment-7904742974)
+and [paired operations](https://github.com/vanishs/boxweave/pull/333#issuecomment-7906122728)
+remain follow-up evidence. Corrupt-history refusal, cancellation, recovery
+and resource isolation remain mandatory safety checks.
+
+Use [d648e194 installed results](https://github.com/vanishs/boxweave/pull/333#issuecomment-7906122728)
+as an evidence index. Record each new SHA and binary separately. Do not
+promote an old result automatically.
+
+1. **A10 public exit and A3 ordinary LAN.** Use two fresh isolated profiles
+   as described below. Keep the previous simulated exit as a negative control.
+2. **A6/A7.** Verify policy rejection and the independent NIC drift tests.
+   Run cold boot with a continuous outside observer. A service restart does
+   not cover cold boot. Repeat A2 postboot controls.
+3. **A8.** On final CI inspect the three offline jobs including original
+   archive and the new LAN cleanup assertion. Do not use a parked L0
+   operation as the disposable exceptional teardown test.
+4. **A9.** Recheck retained Peer, Shares, revoked and historical controls
+   after the local device and profile checks changed. Record confirmed
+   Forward preparation refusal separately from ID preservation. Keep
+   unsupported or unobserved combinations visible.
+5. Finish the affected A1–A11 cases and cleanup. Emit a disposition for
+   every row and separate evidence for each blocked subcase.
+
+### Public WAN needs the reviewed public exit
+
+On pr333-a10-l1v the installed record selected s25s6host. The L1 IPv4
+route inventory (e15bf2539dccdc8220d7182d9f269660) and a forwarded route
+lookup for the first L2 guest (63a560a1d8fa452e3c39d85058071099) selected
+eth0 for a public A record. This is an alternate exit. L1 curl uses local
+output and cannot prove guest forwarding. Keep that lab unchanged.
+
+In a different disposable L1, confirm outer Internet access and the real
+route to a chosen HTTPS endpoint. Use that reviewed interface in both
+wrapper plan and apply. Preserve all protected outer ranges and use a
+non-overlapping guest bridge. Do not assign a second exit or change the
+firewall. After install, select the actual guest IP and a public address
+resolved for the test name. From L1 run the read-only diagnostic.
+
+```sh
+python3 scripts/lan_route_check.py "$project" "$guest_ip" "$public_ip"
+```
+
+EXIT_MISMATCH (exit 2) invalidates a positive WAN fixture. EXIT_MATCH_ROUTE_ONLY
+is a prerequisite, never a packet verdict. Pin the same IP in both L1 and
+L2 with curl --resolve, direct HTTPS with normal CA verification and no
+proxy. Record DNS separately. Require L1 success during guest denial, guest
+on/off/on results for each family under test, a protected negative control
+and receiver or per-link capture. If the route matches but delivery fails,
+locate the first missing packet on the guest bridge, L1 exit and receiver.
+Report the exact failure. Do not change NAT, ACLs or host forwarding for a pass.
+For the ordinary LAN case use the separate --ordinary-lan fixture below.
+
+### Continuous A2/A7 cold boot observation
+
+Use a dedicated reachable UDP endpoint outside the rebooting controller
+and an independent allowed client that remains up. Pick a fresh 32-digit
+lowercase hex run ID and unused unprivileged port. Use only an authorized
+lab address. Prove reachability first in a separate positive run from
+the same guest. Restore the denied policy and verify it before reboot.
+Prepare the forbidden sender as an early guest autostart task. Start the
+control before the observer. Begin reboot only after control packets arrive.
+
+```sh
+# Independent client
+python3 scripts/lan_boot_observer.py control "$ip" "$port" "$token" --seconds 360 > control.jsonl
+# Outside observer
+python3 scripts/lan_boot_observer.py observe "$ip" "$port" "$token" --seconds 300 > observe.jsonl
+# Inside the denied guest on startup
+python3 scripts/lan_boot_observer.py forbidden "$ip" "$port" "$token" --seconds 240 > guest.jsonl
+```
+
+Exit 1 on the receiver means forbidden delivery. Exit 2 means a control
+gap or invalid input. A missing final event is inconclusive. Exit 0 only
+states what arrived at this receiver. Require paired sender logs, successful
+sends spanning the relevant guest interval, independent packet capture
+including the first guest packet, boot ID and service ordering. Bound clock
+offsets. Treat missing intervals, unready senders or insufficient runtime
+as OPEN. The 50 ms probe cadence and default 500 ms control-gap threshold
+cannot exclude shorter windows. Do not infer safety solely from UDP silence.
+Remove the lab autostart task after collecting the evidence.
+
+### Distinguish prevention from drift and teardown from recovery
+
+- A6. Incus rejected the attempted VLAN setting before mutation in
+  aefbc9796d0c83df0515a55969f46340. Compare the local and expanded NIC,
+  native operation and installed rules before and after rejection. Report
+  this as Incus prevention. TestLANOwnedNICs and TestLANMigrationRechecksInstance
+  cover local and expanded drift independently. A real between-read VLAN
+  change remains unobserved if the project forbids it. Do not relax project
+  policy or loop on the same invalid request.
+- A8. [Previous offline-original job](https://github.com/vanishs/boxweave/actions/runs/50736071611/job/156560945749)
+  proved exact UNKNOWN review, archived bytes, interruption, resume and
+  purge. On the new head require P2_LAN_TABLE_RECEIPT_MARKERS_REMOVED=PASS
+  in scoped-offline-empty, scoped-offline-settled and scoped-offline-original
+  before any reinstall. Confirm P2_R3_SCOPED_OFFLINE_ARCHIVED_UNKNOWN_UNCHANGED
+  and foreign controls in the original job. Keep any unresolved operator
+  incident separate. No replay, unlock or purge of a retained lab.
+- A10. On final S2.5 check S25_DOCKER_STAGE_FAILURE_CLEANUP=PASS and
+  S25_DOCKER_STAGE_SUCCESS_CLEANUP=PASS on the outer hosted runner.
+  NOT_EXERCISED leaves that case open. No Docker install inside L1.
 
 ### 1. Prove ordinary LAN access on a real installed Box
 
@@ -126,12 +208,6 @@ the private work directory. If teardown fails retain the lab for review.
   operation and matching intent. Never replay an uncertain mutation.
   Independently verify both directions with fresh read-only observations
   and packet controls once the workload is available.
-- A12. Reuse existing warm samples, compare equal workloads and report
-  SDK call counts and lock waits. Avoid churning retained directions.
-  Check L0 output capacity before expensive runs. If prestart quota
-  refuses execution, stop creating replacement labs for that same cause.
-  Continue independent checks and report the original IDs.
-
 Keep the evidence table current. Give a short update after each resolved
 blocker, then continue without waiting. No merge or publication.
 
@@ -212,28 +288,18 @@ where applicable. Record established flows separately from fresh connections.
 | A9 | Use the newer wrapper for upgrade, explicit downgrade, interrupted reverse resume and re-upgrade. Change one LAN input after approval. Try a candidate missing the protocol. | Same LAN digest and active policy across supported transitions. Preserve Box UUID, data, grants, Shares, Forward and original IDs. Reject drift and unsupported pairs before further effects. Also run the mandatory v1.7.1 cases below. |
 | A10 | Run S2.5 nested L0/L1/L2 lifecycle and foreign traffic checks, then repeat after NIC churn. | Both layers enforce their own scope. Require positive transfers and denials. Verify temporary Docker staging rules are removed on success and failure. No permanent Host exceptions. |
 | A11 | Run Doctor and read-only status in healthy and drifted states. Compare CLI/MCP descriptions and operator instructions to observed behavior. | Accurate refusal or health state, no repair side effects, no credential disclosure, no undocumented manual setup. |
-| A12 | Measure Create, Start, grant and revoke with 2 and 8 Boxes. Compare identical workloads against v1 and the #332 control where supported. | Report cold sample, warm sample count, median, range, failures, SDK call counts by scope and lock waits. Explain material regressions. No new global inventory scan on routine LAN checks. |
-
-For A12 use at least five warm cycles per configuration. Keep hardware,
-images and concurrency constant. Separate inherited first-lease and global
-identity checks from new LAN work. A missing trace is unknown. Do not infer
-zero calls or compare incompatible timing runs.
-
-Use a 9eeb2f08 baseline and the candidate on the same quiescent lab
-with identical CPU quota, Box population, active directions, bridge,
-binary build options and policy history. Use a reviewed same-protocol
-upgrade. Run start/stop only in this comparison. Record policy file count
-before and after from the trusted lab and cross-check history_records
-on the candidate. Capture BOXWEAVE_TRACE_LAN_PREFLIGHT=1 separately
-and restore the lifecycle unit. Report origin_us, history_us, lan_us,
-peer_us, original_guard_us, ownership_us, lock_us and scope_reads.
-The two readbacks overlap. Report history_us per record only for nonzero
-counts. Run grant/revoke workloads separately with matching initial history
-and direction order, since every successful change appends a record.
-Check rejected corrupt history, cancellation and recovery on the candidate.
-Keep any unexplained repeatable slowdown open.
 
 ### A9 mandatory release round trip
+
+The [retained Peer run](https://github.com/vanishs/boxweave/pull/333#issuecomment-7904742974)
+kept four identical ledger checkpoints and passed directional traffic checks.
+The older f04549ad run had revoked rows and absent Forwards at inspection.
+It cannot establish the point of removal. Keep the original conflicted key
+parked. A new run with matching checkpoints is independent evidence.
+For a live Forward the observed NOT_ADMITTED result proves only the stop
+fence. Require a separate retained network listener fixture for preservation.
+Capture endpoint, proxy device and connection controls before and after.
+
 
 Use isolated labs and the newer wrapper. Record the verified release asset
 hash and source commit `05448a92d4e7e9566dc49215b4142c944ef205e5`.
@@ -318,7 +384,7 @@ alone establishes native enforcement, service availability or migration safety.
 | --- | --- | --- | --- | --- | --- | --- |
 | A1 / guided | pending | pending | pending | pending | pending | OPEN |
 
-**Ready for owner review** requires all rows PASS, no unresolved containment
+**Ready for owner review** requires A1–A11 PASS, no unresolved containment
 or recovery issue, green final workflows and documented cleanup. Otherwise
 report **HOLD**, the exact failing or blocked IDs, impact, evidence and
 remaining action. Separate a merge recommendation from release qualification.

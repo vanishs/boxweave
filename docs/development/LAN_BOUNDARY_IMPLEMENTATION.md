@@ -133,7 +133,7 @@ A physical uplink can carry both an ordinary device and a protected routed workl
 
 - [ ] Update Doctor, CLI, MCP descriptions, installation and security documentation, relevant agent skills and CI. Keep existing MCP authority and wire contracts. Describe LAN exposure when internet is enabled. Report drift without exposing credentials or mutating state. Remove prototype switches and unused compatibility branches.
 - [ ] Run source checks per [quality gates](../process/QUALITY_GATES.md), including build, focused unit and negative tests, full applicable Go/Python checks, shell and documentation checks. Record actual execution and skips. Keep the draft open for Cursor's independent installed acceptance.
-- [ ] Deliver versioned lab scripts and a matrix covering P1–P3 on the exact final candidate and nested L1/L2. Include real LAN HTTPS, WAN, Host services, foreign private and public workloads, Stop/Start, IPv6, DNS/DHCP, Peer, Forward, reboot, abnormal recovery and retirement. Compare with v1 and the pinned experimental control. Record complexity removed, cold/warm timings and observed global reads.
+- [ ] Deliver versioned lab scripts and a matrix covering P1–P3 on the exact final candidate and nested L1/L2. Include real LAN HTTPS, WAN, Host services, foreign private and public workloads, Stop/Start, IPv6, DNS/DHCP, Peer, Forward, reboot, abnormal recovery and retirement. Record the final functional evidence for A1–A11. The owner deferred A12 performance comparisons, timing work and SDK call counts to a separate follow-up after #333.
 
 ## Evidence and stop conditions
 

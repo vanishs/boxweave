@@ -161,6 +161,19 @@ selection. The installer resolves it again before applying and binds the
 concrete link to the approved digest. This selection does not classify VPN,
 policy routing, or remote workloads. Review those paths separately.
 
+An explicitly selected test link can carry simulated traffic while public
+traffic still routes through another interface. Only the approved exit is
+eligible for Box internet traffic. A successful Host request does not prove
+a guest can use that route. Check the forwarded route for a real guest
+address and a resolved destination on the controller before diagnosing a
+timeout. Keep the protected ranges intact.
+
+```sh
+ip -4 route get "$DESTINATION_IP" from "$GUEST_IP" iif "$BRIDGE"
+```
+
+Use the same reviewed exit and protected ranges for plan and apply.
+
 ```sh
 sudo sh install.sh --plan --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"
 sudo sh install.sh --interactive --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"
