@@ -616,6 +616,9 @@ func forwardFilesAt(ctx context.Context, roots []forwardFileRoot) (string, error
 			if e != nil {
 				return e
 			}
+			if root.path == nativePeerFreshJournalDir && rel == lanRecordTmpName {
+				return lanConversion(ctx).verifyPartial(root.path)
+			}
 			if lanConversion(ctx) != nil && root.path == nativePeerFreshJournalDir && rel == lanRecordName {
 				return nil // Independently bound by the migration review.
 			}

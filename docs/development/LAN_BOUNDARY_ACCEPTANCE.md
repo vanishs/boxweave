@@ -6,6 +6,79 @@ on this branch, and repeat the affected checks until the merge decision is
 supported. Keep the PR in draft while any required result is open. Report
 the decision to the owner. Merge and publication are separate actions.
 
+## Current handoff after e373e5ba
+
+Start with the [installed progress report](https://github.com/vanishs/boxweave/pull/333#issuecomment-7898025073).
+Record the tested binary digest per row. Reuse unaffected evidence with its
+original revision and explain applicability. Rebuild once for the changed
+publication code and rerun A1, A8 and A9 first where it affects persistence.
+Do not repeat the full matrix for a wording or test-only change.
+
+### 1. Prove ordinary LAN access on a real installed Box
+
+Use `scripts/lan_installed_https.py` on an independent, owned, ordinary LAN
+endpoint and in the guest. Use an existing authorized route over the approved
+exit. The endpoint must be outside every protected prefix, distinct from
+Host, gateway, peer and public WAN. A protected outer network remains a
+negative control. Never narrow its protection to make this test pass.
+If no suitable endpoint exists, report the topology gap and continue.
+
+On the dedicated responder bind only its test address. Use a private
+temporary directory and stop the foreground responder after the test.
+
+```sh
+umask 077
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=lan-lab -keyout lab.key -out lab.crt
+python3 scripts/lan_installed_https.py serve "$LAN_IP" --cert lab.crt --key lab.key
+```
+
+Copy only the printed certificate SHA256 through the trusted control channel.
+Use the same IP, port and pin for all samples. Run the following in the
+guest, changing Internet through the supported controller between commands.
+
+```sh
+python3 lan_installed_https.py allow "$LAN_IP" --pin "$PIN"
+# After confirmed Internet off
+python3 lan_installed_https.py deny "$LAN_IP" --pin "$PIN"
+# After confirmed Internet on
+python3 lan_installed_https.py allow "$LAN_IP" --pin "$PIN"
+```
+
+Require matching positive controls from an independent allowed client
+during the denied interval and verify packet counters or capture. Timeout
+or refusal alone cannot prove isolation. Save exit status and output.
+Repeat for each routed family. Use the existing transfer probe for established
+flows. This helper covers new connections only.
+
+### 2. Close the remaining safety cases
+
+- A6/A7/A10. Put the continuous observer outside the rebooting lab.
+  Preserve timestamped sender and receiver logs and an allowed control
+  across the boot. Record gaps as inconclusive. Correlate guard, Incus,
+  autostart and first delivered packet. Include VLAN and NIC handoff,
+  guest reboot and nested foreign traffic after churn.
+- A8/A9. Test incomplete temporary publication with the original review.
+  Stop after create and mid-write in ACTIVATING. Verify the forward file
+  seal permits only the original record prefix and resume completes.
+  Reject wrong bytes, hard links, unexpected owner or mode, simultaneous
+  temporary and final records, and residue before activation or on downgrade.
+  Exercise fresh stage separately. Never erase a suspect file to obtain PASS.
+- A9. Keep the ordinary running 1.7.1 preparation refusal separate from
+  stopped-fixture conversion. Dependency removal and recreation cannot
+  prove preserved IDs. Report any remaining unsupported combination explicitly.
+  Resolve the post-reupgrade key conflict by inspecting the original
+  operation and matching intent. Never replay an uncertain mutation.
+  Independently verify both directions with fresh read-only observations
+  and packet controls once the workload is available.
+- A12. Reuse existing warm samples, compare equal workloads and report
+  SDK call counts and lock waits. Avoid churning retained directions.
+  Check L0 output capacity before expensive runs. If prestart quota
+  refuses execution, stop creating replacement labs for that same cause.
+  Continue independent checks and report the original IDs.
+
+Keep the evidence table current. Give a short update after each resolved
+blocker, then continue without waiting. No merge or publication.
+
 ## Starting evidence
 
 [ec6fbf8d](https://github.com/vanishs/boxweave/commit/ec6fbf8d37d7e4079fde61c740065fd56e97028e)

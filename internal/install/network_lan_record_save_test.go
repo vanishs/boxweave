@@ -1,6 +1,7 @@
 package install
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -106,4 +107,38 @@ func nativeLANRepublish(dir string, payload []byte) error {
 	}
 	defer d.Close()
 	return nativeLANPublish(d, payload, nil)
+}
+
+func TestLANMigrationPartialSeal(t *testing.T) {
+	dir := t.TempDir()
+	m := &lanMigrationState{phase: "ACTIVATING"}
+	data, err := json.Marshal(m.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(dir, lanRecordTmpName)
+	if err = os.WriteFile(tmp, data[:10], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.verifyPartial(dir); err != nil {
+		t.Fatal(err)
+	}
+	m.down = true
+	if m.verifyPartial(dir) == nil {
+		t.Fatal("accepted downgrade residue")
+	}
+	m.down, m.phase = false, "SEALED"
+	if m.verifyPartial(dir) == nil {
+		t.Fatal("accepted residue before activation")
+	}
+	m.phase = "ACTIVATING"
+	if err = os.WriteFile(tmp, []byte("foreign"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if m.verifyPartial(dir) == nil || nativeLANRepublish(dir, data) == nil {
+		t.Fatal("accepted unrelated root-owned temporary file")
+	}
+	if got, err := os.ReadFile(tmp); err != nil || string(got) != "foreign" {
+		t.Fatal("foreign temporary file changed")
+	}
 }

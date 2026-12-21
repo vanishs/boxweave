@@ -58,12 +58,13 @@ func (r nativeLANRecord) save(d *os.File) error {
 // temp file; the final name is either absent or the complete approved record.
 func nativeLANPublish(d *os.File, data []byte, fault func(string) error) error {
 	fd := int(d.Fd())
-	if _, err := unix.Openat(fd, lanRecordName, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0); err == nil {
+	var final unix.Stat_t
+	if err := unix.Fstatat(fd, lanRecordName, &final, unix.AT_SYMLINK_NOFOLLOW); err == nil {
 		return os.ErrExist
 	} else if !errors.Is(err, unix.ENOENT) {
 		return err
 	}
-	if err := nativeLANDropUnpublished(fd); err != nil {
+	if err := checkLANPartial(fd, data, true); err != nil {
 		return err
 	}
 	n, err := unix.Openat(fd, lanRecordTmpName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
@@ -74,9 +75,13 @@ func nativeLANPublish(d *os.File, data []byte, fault func(string) error) error {
 	if err = nativeLANFault(fault, "after_create"); err != nil {
 		return errors.Join(err, f.Close())
 	}
-	_, err = f.Write(data)
+	mid := len(data) / 2
+	_, err = f.Write(data[:mid])
 	if err == nil {
 		err = nativeLANFault(fault, "during_write")
+	}
+	if err == nil {
+		_, err = f.Write(data[mid:])
 	}
 	if err == nil {
 		err = f.Sync()
@@ -97,10 +102,32 @@ func nativeLANPublish(d *os.File, data []byte, fault func(string) error) error {
 	return d.Sync()
 }
 
-func nativeLANDropUnpublished(fd int) error {
+// The seal may project away only a prefix of this exact approved record.
+func (m *lanMigrationState) verifyPartial(dir string) error {
+	if m == nil || m.down || m.phase != "ACTIVATING" {
+		return errors.New("unexpected LAN publication outside forward activation")
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	fd := int(d.Fd())
+	var st unix.Stat_t
+	if err = unix.Fstatat(fd, lanRecordName, &st, unix.AT_SYMLINK_NOFOLLOW); !errors.Is(err, unix.ENOENT) {
+		return errors.New("ambiguous LAN publication")
+	}
+	data, err := json.Marshal(m.record)
+	if err != nil {
+		return err
+	}
+	return checkLANPartial(fd, append(data, '\n'), false)
+}
+
+func checkLANPartial(fd int, data []byte, remove bool) error {
 	var st unix.Stat_t
 	err := unix.Fstatat(fd, lanRecordTmpName, &st, unix.AT_SYMLINK_NOFOLLOW)
-	if errors.Is(err, unix.ENOENT) {
+	if remove && errors.Is(err, unix.ENOENT) {
 		return nil
 	}
 	if err != nil {
@@ -110,8 +137,25 @@ func nativeLANDropUnpublished(fd int) error {
 	if err = unix.Fstat(fd, &dir); err != nil {
 		return err
 	}
-	if st.Uid != dir.Uid || st.Nlink != 1 || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&0777 != 0600 || st.Size > 65536 {
+	if st.Uid != dir.Uid || st.Nlink != 1 || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&07777 != 0600 || st.Size > 65536 {
 		return errors.New("untrusted unpublished LAN review")
+	}
+	n, err := unix.Openat(fd, lanRecordTmpName, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(n), lanRecordTmpName)
+	defer f.Close()
+	var seen unix.Stat_t
+	if err = unix.Fstat(n, &seen); err != nil || seen.Dev != st.Dev || seen.Ino != st.Ino {
+		return errors.New("LAN publication identity changed")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, 65537))
+	if err != nil || int64(len(raw)) != st.Size || !bytes.HasPrefix(data, raw) {
+		return errors.New("unrelated LAN publication")
+	}
+	if !remove {
+		return nil
 	}
 	return unix.Unlinkat(fd, lanRecordTmpName, 0)
 }
