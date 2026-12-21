@@ -820,6 +820,9 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		if e != nil {
 			return "", preflightNative(e)
 		}
+		if power != "stop" && len(retained) == 0 && boxStatus.HasProxy {
+			return "", preflightNative(native.ErrNativeDependents)
+		}
 		if power != "restart" && boxStatus.NativeState == want {
 			return "", state.ErrNoNativeChange
 		}
@@ -852,6 +855,9 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		}
 		if current.NativeState != want {
 			return state.VerificationObservation{Reason: "VERIFY_REQUESTED_POSTSTATE_MISMATCH", Cause: native.ErrUnverified}
+		}
+		if power != "stop" && len(retained) == 0 && current.HasProxy {
+			return state.VerificationObservation{Reason: "VERIFY_POWER_FORWARD_DEVICE", Cause: native.ErrNativeDependents}
 		}
 		if len(retained) != 0 {
 			if _, e := s.Store.PowerForwards(ctx, r.ID, box); e != nil {

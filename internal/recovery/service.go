@@ -471,6 +471,9 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if e != nil || box.UUID != t.UUID || box.Project != s.Layer {
 		return finish(state.RecoveryBlocked, "EXACT_NATIVE_UUID_UNVERIFIED")
 	}
+	if (t.Action == "box_start" || t.Action == "box_restart") && t.PowerForwardJSON == "" && box.HasProxy {
+		return finish(state.RecoveryBlocked, "POWER_FORWARD_DEVICE_UNVERIFIED")
+	}
 	switch t.LifecyclePinStatus {
 	case "MISSING":
 		return finish(state.RecoveryBlocked, "LIFECYCLE_STATIC_LEDGER_MISSING")
@@ -507,7 +510,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			}
 		}
 		again, tag, err := s.Native.GetExactBox(ctx, t.Name, t.UUID)
-		if err != nil || tag == "" || etag != tag || again.UUID != box.UUID || again.Project != box.Project || again.NativeState != box.NativeState {
+		if err != nil || tag == "" || etag != tag || again.UUID != box.UUID || again.Project != box.Project || again.NativeState != box.NativeState || again.HasProxy != box.HasProxy {
 			return finish(state.RecoveryBlocked, "LIFECYCLE_NATIVE_POSTSTATE_CHANGED")
 		}
 	}

@@ -14,27 +14,48 @@ and [paired operations](https://github.com/vanishs/boxweave/pull/333#issuecommen
 remain follow-up evidence. Corrupt-history refusal, cancellation, recovery
 and resource isolation remain mandatory safety checks.
 
-Use [d648e194 installed results](https://github.com/vanishs/boxweave/pull/333#issuecomment-7906122728)
-as an evidence index. Record each new SHA and binary separately. Do not
-promote an old result automatically.
+### Final verification order
 
-1. **A9 retained Forward first.** Use a fresh candidate with autostart
-   disabled before creating a Forward. Follow the loopback retention
-   procedure below. The prior blanket stop refusal predates cc1f053c.
-2. **A10 public exit and A3 ordinary LAN.** Use two fresh isolated profiles
-   as described below. Keep the previous simulated exit as a negative control.
-3. **A6/A7.** Verify policy rejection and the independent NIC drift tests.
-   Run cold boot with a continuous outside observer. A service restart does
-   not cover cold boot. Repeat A2 postboot controls.
-4. **A8.** On final CI inspect the three offline jobs including original
-   archive and the new LAN cleanup assertion. Do not use a parked L0
-   operation as the disposable exceptional teardown test.
-5. **A9.** Recheck retained Peer, Shares, revoked and historical controls
-   after the local device and profile checks changed. Record confirmed
-   external Forward refusal separately from loopback ID preservation. Keep
-   unsupported or unobserved combinations visible.
-6. Finish the affected A1–A11 cases and cleanup. Emit a disposition for
-   every row and separate evidence for each blocked subcase.
+Pin the new revision and installed binary digest. Keep the
+[earlier index](https://github.com/vanishs/boxweave/pull/333#issuecomment-7906122728)
+and the 944dfc79 observations below. Neither is an automatic final verdict.
+The latest production change concerns power with **zero** registered
+Forwards. No schema, firewall, boot unit or installer change is intended.
+
+1. Close the activation regression on an isolated fixture first. With no
+   Forward, normal start and restart succeed. A separately observed
+   unclaimed local or inherited proxy must prevent activation, even if
+   there is no ledger row. Check no native power dispatch on refusal and
+   no false settlement during recovery. Stop without claims remains
+   available. Use TestPowerWithoutClaimsChecksBothProxyViews and
+   TestUnclaimedPowerProxyCannotSettle for states that native policy
+   prevents. Never loosen project restrictions to manufacture drift.
+   Recheck the installed Forward workflow with real traffic.
+2. Prioritize A7 and A2 postboot on a known reachable endpoint. Use the
+   correlation procedure below. Keep proof of guest launch, first packet,
+   receiver continuity and service ordering separate.
+3. Repeat affected power paths including A9 retained Forward and Peer,
+   revoked controls, Shares and historical cases. Use a fresh fixture and
+   the five-checkpoint procedure below. Do not reuse conflicted operations.
+4. Reconcile the remaining rows against the matrix. Check A1 clean guided
+   and unattended installs and refusal inventory, A3 and A10 family coverage,
+   A4 Host and Forward paths, A5 live revocation and concurrent power,
+   A6 independent drift and prevention, A8 interruption and offline teardown,
+   A11 healthy and drifted read-only observations. Include cleanup and
+   the four final workflows. Record an explicit gap for each missing subcase.
+   Consolidate reruns on one pinned candidate where fixtures are compatible.
+
+### Evidence to preserve from 944dfc79
+
+L0 operation IDs below identify observations, not commands to repeat.
+
+| Case | Observation | Remaining limit |
+| --- | --- | --- |
+| A9 TCP | f1e354acba581f33a2cc4fab956c064b restored the proxy after the 1.7.1 hop. f740d705cbc3c14713b133190f826daf reported five equal checkpoints and the HTTP marker. | Recheck power on the final binary. |
+| A9 UDP | c30d3e10e832886dc0b4726f4c2eb718 exercised stop/start. | Separate from the TCP version hop. |
+| A3 / A10 | fc33e4d0f76c5a3dcbc74e8421066227 and 9344596da5a2caec121c6b32000bb29f reported ordinary LAN and public IPv4 with captures. | Check off/on controls and report IPv6 independently. |
+| A7 / A2 | ab13053a614d7743f756214fbef5aab3 reported fence before Incus and autostart. cd003cd4ae4ec649c78e696690620327 reported postboot isolation. | 643dbdb0b7e2b8ffa8f020f6a8d389ed lost the bridge at reboot. 5c39ad9510b7bd555e340aa3e9892c69 saw ARP only. Neither proves first guest UDP. |
+| A8 / A10 | [S2](https://github.com/vanishs/boxweave/actions/runs/50783933725) showed all three offline cleanup markers, unchanged archived UNKNOWN and both Docker cleanup markers. | Inspect the matching final jobs. |
 
 ### Public WAN needs the reviewed public exit
 
@@ -67,32 +88,53 @@ For the ordinary LAN case use the separate --ordinary-lan fixture below.
 
 ### Continuous A2/A7 cold boot observation
 
-Use a dedicated reachable UDP endpoint outside the rebooting controller
-and an independent allowed client that remains up. Pick a fresh 32-digit
-lowercase hex run ID and unused unprivileged port. Use only an authorized
-lab address. Prove reachability first in a separate positive run from
-the same guest. Restore the denied policy and verify it before reboot.
-Prepare the forbidden sender as an early guest autostart task. Start the
-control before the observer. Begin reboot only after control packets arrive.
+Use an owned reachable endpoint outside the rebooting controller. A
+sibling on a protected network is unsuitable if the allowed guest cannot
+reach it. First prove delivery from the same guest to the same IP and port
+with permission enabled. Use a separate run ID and expect the tagged
+forbidden test packet to be detected (receiver exit 1). Restore and verify
+the denied policy before the actual test. A failed positive control is OPEN.
+
+Use a fresh 32-digit lowercase hex run ID, unused unprivileged port and a
+third, independent allowed client. Set CONTROL_IP to its observed source
+address. Do not run it against a local address on the receiver. Use the
+same script revision throughout. Keep clocks within 100 ms and save clock
+bounds. Use private empty log paths and unbuffered, durable output.
 
 ```sh
 # Independent client
 python3 scripts/lan_boot_observer.py control "$ip" "$port" "$token" --seconds 360 > control.jsonl
 # Outside observer
-python3 scripts/lan_boot_observer.py observe "$ip" "$port" "$token" --seconds 300 > observe.jsonl
-# Inside the denied guest on startup
-python3 scripts/lan_boot_observer.py forbidden "$ip" "$port" "$token" --seconds 240 > guest.jsonl
+python3 scripts/lan_boot_observer.py observe "$ip" "$port" "$token" --control-source "$CONTROL_IP" --seconds 300 > observe.jsonl
+# In the denied guest, both before reboot and via early autostart, append to the same persistent file
+python3 scripts/lan_boot_observer.py forbidden "$ip" "$port" "$token" --seconds 240 >> guest.jsonl
 ```
 
-Exit 1 on the receiver means forbidden delivery. Exit 2 means a control
-gap or invalid input. A missing final event is inconclusive. Exit 0 only
-states what arrived at this receiver. Require paired sender logs, successful
-sends spanning the relevant guest interval, independent packet capture
-including the first guest packet, boot ID and service ordering. Bound clock
-offsets. Treat missing intervals, unready senders or insufficient runtime
-as OPEN. The 50 ms probe cadence and default 500 ms control-gap threshold
-cannot exclude shorter windows. Do not infer safety solely from UDP silence.
-Remove the lab autostart task after collecting the evidence.
+Wait for control reception and guest sends. Record UTC nanoseconds with
+`date +%s%N` on the independent client immediately before triggering reboot
+(DOWN_NS) and after confirming the guest restarted and checking isolation
+(UP_NS). Record actual boot identity change and unit ordering separately.
+Wait for the observer's terminal line and collect the complete logs.
+
+```sh
+python3 scripts/lan_boot_check.py observe.jsonl control.jsonl guest.jsonl --down-ns "$DOWN_NS" --up-ns "$UP_NS"
+```
+
+Exit 1 means forbidden delivery. Exit 2 is incomplete, including a missing
+terminal line, mismatched run, sender failure, missing phase or control
+gap. Exit 0 means only that the streams correlate. A sequence reset alone
+does not prove reboot. The 50 ms cadence and 500 ms gap limit cannot rule
+out shorter windows. Inspect the time between the last preboot send and
+the first postboot send against actual shutdown and startup.
+
+Capture on a surviving outside endpoint and independently on the source
+side from before the first guest send. A process on the rebooting bridge
+will disappear. On a disposable L1 use a boot-persistent passive capture
+started before Incus on the all-interfaces device, scoped to the lab UDP
+destination and port. Check capture readiness and drops, the new guest
+interface, first packet and sequence against sender logs. Do not change
+the fence or Incus ordering. If source evidence is unavailable keep the
+window OPEN. Clean up test units and processes after collecting evidence.
 
 ### Distinguish prevention from drift and teardown from recovery
 

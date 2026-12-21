@@ -4,8 +4,10 @@ import unittest
 from unittest.mock import Mock
 
 if __package__:
+    from .lan_boot_check import check
     from .lan_boot_observer import observe, summary
 else:
+    from lan_boot_check import check
     from lan_boot_observer import observe, summary
 
 
@@ -29,6 +31,58 @@ class BootWitness(unittest.TestCase):
                 self.assertEqual(observe(sock, token, 1, .5), 1)
         self.assertEqual(output.getvalue().count('"kind": "received"'), 2)
         self.assertIn("FORBIDDEN_DELIVERY", output.getvalue())
+
+    def test_source_filter_never_hides_forbidden(self):
+        token = b"a" * 32
+        sock = Mock()
+        sock.recvfrom.side_effect = [(token + b"/" + segment, ("192.0.2.1", 8080))
+                                     for segment in (b"control/1", b"forbidden/2")]
+        from unittest.mock import patch
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            with patch(observe.__module__ + ".time.monotonic", side_effect=[0, .1, .2, 1, 1]):
+                self.assertEqual(observe(sock, token, 1, .5, control_source="192.0.2.2"), 1)
+        self.assertIn('"controls": 0', output.getvalue())
+
+
+class BootStreams(unittest.TestCase):
+    def setUp(self):
+        def row(t, kind, **fields):
+            return dict(run="a" * 64, kind=kind, utc_ns=t * 100000000, mono_ns=t * 100000000, **fields)
+        self.obs = [row(1, "observer-start", duration=4, control_source="192.0.2.2")]
+        self.obs.extend(row(i, "received", seq=i, role="control") for i in range(2, 41))
+        self.obs.append(row(41, "NO_FORBIDDEN_DELIVERY_OBSERVED", controls=39, forbidden=0))
+        self.ctl = [row(i, "sent", seq=i, role="control") for i in range(42)]
+        self.guest = [row(t, "sent", seq=i, role="forbidden")
+                      for epoch in (range(1, 13), range(22, 38)) for i, t in enumerate(epoch)]
+
+    def verify(self):
+        return check(self.obs, self.ctl, self.guest, 1200000000, 3000000000)
+
+    def test_full_window_and_truncated_delivery(self):
+        self.assertEqual(self.verify(), 0)
+        self.obs.pop()
+        with self.assertRaises(ValueError):
+            self.verify()
+        self.obs[3]["role"] = "forbidden"
+        self.assertEqual(self.verify(), 1)
+
+    def test_incomplete_evidence(self):
+        for stream, index, key, value in [
+            ("guest", 12, "seq", 12), ("guest", 15, "kind", "send-error"),
+            ("guest", 10, "run", "b" * 64), ("ctl", 4, "seq", 3),
+            ("obs", 3, "mono_ns", 1500000000), ("obs", 0, "control_source", None),
+            ("obs", -1, "controls", 0), ("obs", 3, "seq", 99),
+        ]:
+            with self.subTest(stream=stream, index=index, key=key):
+                item = getattr(self, stream)[index]
+                old = item[key]
+                item[key] = value
+                with self.assertRaises(ValueError):
+                    self.verify()
+                item[key] = old
+        del self.guest[-5:]
+        with self.assertRaises(ValueError):
+            self.verify()
 
 
 if __name__ == "__main__":

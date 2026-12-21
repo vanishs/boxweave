@@ -27,6 +27,9 @@ successful creation and listener claim. It binds a digest of the ordered
 set to the power operation. Both native reads require exactly the local
 and expanded proxy devices. Completion and UNKNOWN recovery independently
 recheck the set and original pins. Device drift keeps recovery blocked.
+An empty ledger requires zero local and expanded proxy devices on start
+and restart. An unclaimed proxy blocks activation and recovery of an
+uncertain activation. Stop without claims remains available for containment.
 No power action creates, revokes, or republishes a Forward through the API.
 
 The Host listener disappears while the Box is stopped. The ledger still

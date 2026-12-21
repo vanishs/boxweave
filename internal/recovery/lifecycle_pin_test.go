@@ -95,3 +95,21 @@ func TestRetainedPowerRecoveryNeedsExactProxy(t *testing.T) {
 		}
 	}
 }
+
+type unexpectedProxyWitness struct{ witness }
+
+func (w unexpectedProxyWitness) GetExactBox(ctx context.Context, name, uuid string) (native.BoxState, string, error) {
+	box, tag, err := w.witness.GetExactBox(ctx, name, uuid)
+	box.HasProxy = true
+	return box, tag, err
+}
+
+func TestUnclaimedPowerProxyCannotSettle(t *testing.T) {
+	w := unexpectedProxyWitness{known()}
+	for _, action := range []string{"box_start", "box_restart"} {
+		_, p := (Service{Native: w, Layer: "layer"}).observe(t.Context(), original(action), "")
+		if p.Kind != state.RecoveryBlocked || p.Reason != "POWER_FORWARD_DEVICE_UNVERIFIED" {
+			t.Fatal(action, p.Kind, p.Reason)
+		}
+	}
+}

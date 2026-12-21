@@ -257,3 +257,29 @@ func TestPowerForwardExactInventory(t *testing.T) {
 		}
 	}
 }
+
+func TestPowerWithoutClaimsChecksBothProxyViews(t *testing.T) {
+	for _, action := range []string{"start", "restart", "stop"} {
+		inst := &api.Instance{}
+		if checkPowerInventory(inst, action, nil) != nil {
+			t.Fatal(action, "clean inventory rejected")
+		}
+		for _, expanded := range []bool{false, true} {
+			inst.Devices, inst.ExpandedDevices = nil, nil
+			devices := api.DevicesMap{"unexpected": api.ConfigMap{"type": "proxy"}}
+			if expanded {
+				inst.ExpandedDevices = devices
+			} else {
+				inst.Devices = devices
+			}
+			if !observedBoxState("lab", "owned", "uuid", inst).HasProxy {
+				t.Fatal("proxy missing from internal observation")
+			}
+			for _, empty := range [][]ForwardSpec{nil, {}} {
+				if (checkPowerInventory(inst, action, empty) == nil) != (action == "stop") {
+					t.Fatal(action, expanded, "unexpected unclaimed proxy decision")
+				}
+			}
+		}
+	}
+}

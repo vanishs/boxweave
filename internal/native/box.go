@@ -81,6 +81,7 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 }
 
 type BoxState struct {
+	HasProxy             bool               `json:"-"`
 	UserMetadata         *map[string]string `json:"user_metadata,omitempty"`
 	UserMetadataCoverage string             `json:"user_metadata_coverage,omitempty"`
 	GPUDevices           []GPUSelection     `json:"gpu_devices,omitempty"`
@@ -310,6 +311,7 @@ func (r Reader) GetExactBox(ctx context.Context, name, uuid string) (BoxState, s
 
 func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	out := BoxState{Project: project, Name: name, UUID: uuid, Description: inst.Description, Architecture: inst.Architecture, NativeStatusCode: int(inst.StatusCode), Type: string(inst.Type), Ephemeral: &inst.Ephemeral, Stateful: &inst.Stateful}
+	out.HasProxy = hasInstanceProxy(inst)
 	out.CreatedAt = optionalNativeTime(inst.CreatedAt)
 	out.LastUsedAt = optionalNativeTime(inst.LastUsedAt)
 	// Incus's instance_ready_state extension is a *guest-originated*
@@ -606,7 +608,7 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	if err != nil {
 		return "", err
 	}
-	if forwards != nil && (action == "restart" || exactPowerForwards(inst, forwards) != nil) {
+	if checkPowerInventory(inst, action, forwards) != nil {
 		return "", ErrNativeDependents
 	}
 	isRunning := inst.Status == "Running" || inst.Status == "Ready"
@@ -637,7 +639,7 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 			return "", err
 		}
 	}
-	if forwards != nil && exactPowerForwards(fresh, forwards) != nil {
+	if checkPowerInventory(fresh, action, forwards) != nil {
 		return "", ErrNativeDependents
 	}
 	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")

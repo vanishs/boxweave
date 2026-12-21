@@ -479,6 +479,18 @@ func forwardListenerRuntimeObserved(f ForwardSpec, status string) bool {
 	return f.Endpoints.Listen.Type != endpoint.Unix || status == "Running" || status == "Ready"
 }
 
+// Starting a Box can activate a proxy even when no ledger claim exists.
+// Stopping without claims must remain available for containment.
+func checkPowerInventory(inst *api.Instance, action string, forwards []ForwardSpec) error {
+	if action == "stop" && len(forwards) == 0 {
+		return nil
+	}
+	if action == "restart" && len(forwards) != 0 {
+		return ErrNativeDependents
+	}
+	return exactPowerForwards(inst, forwards)
+}
+
 func exactPowerForwards(inst *api.Instance, forwards []ForwardSpec) error {
 	if inst == nil {
 		return ErrNotOwned
