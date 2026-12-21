@@ -412,6 +412,10 @@ func (r Reader) PreflightDependentDelete(ctx context.Context, name, uuid string,
 	if inst.ExpandedConfig["security.protection.delete"] == "true" || inst.Config["security.protection.delete"] == "true" {
 		return ErrNativeDependents
 	}
+	return exactProxyInventory(inst, forwards)
+}
+
+func exactProxyInventory(inst *api.Instance, forwards []ForwardSpec) error {
 	expected := map[string]ForwardSpec{}
 	for _, f := range forwards {
 		if f.Validate() != nil {
@@ -421,6 +425,13 @@ func (r Reader) PreflightDependentDelete(ctx context.Context, name, uuid string,
 			return ErrNativeDependents
 		}
 		expected[f.Device] = f
+	}
+	for n, dev := range inst.Devices {
+		if dev["type"] == "proxy" {
+			if _, owned := expected[n]; !owned {
+				return ErrNativeDependents
+			}
+		}
 	}
 	for n, dev := range inst.ExpandedDevices {
 		if dev["type"] != "proxy" {
@@ -466,4 +477,25 @@ func (f ForwardSpec) VerifyForwardSocketIdentity(original hostlayout.EndpointObs
 // This is still only metadata/identity evidence, not a connection probe.
 func forwardListenerRuntimeObserved(f ForwardSpec, status string) bool {
 	return f.Endpoints.Listen.Type != endpoint.Unix || status == "Running" || status == "Ready"
+}
+
+func exactPowerForwards(inst *api.Instance, forwards []ForwardSpec) error {
+	if inst == nil {
+		return ErrNotOwned
+	}
+	for _, f := range forwards {
+		if !f.Endpoints.PowerRetainable() || f.ForwardID == "" {
+			return ErrNativeDependents
+		}
+	}
+	return exactProxyInventory(inst, forwards)
+}
+
+// VerifyPowerForwards checks retained devices, never application readiness.
+func (r Reader) VerifyPowerForwards(ctx context.Context, name, uuid string, forwards []ForwardSpec) error {
+	_, inst, _, err := r.confinedExactBox(ctx, name, uuid)
+	if err != nil {
+		return err
+	}
+	return exactPowerForwards(inst, forwards)
 }

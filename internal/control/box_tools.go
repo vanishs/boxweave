@@ -802,9 +802,19 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		power = "restart"
 	}
 	var nativeID string
+	var retained []native.ForwardSpec
 	effect := func(ctx context.Context) (string, error) {
 		if e := s.verifyLifecyclePin(ctx, r.ID, box); e != nil {
 			return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
+		}
+		if action == "box_start" || action == "box_stop" {
+			claims, err := s.Store.PowerForwards(ctx, r.ID, box)
+			if err != nil {
+				return "", state.PreDispatchError{Class: "POWER_FORWARD_UNVERIFIED"}
+			}
+			for _, f := range claims {
+				retained = append(retained, native.NewEndpointForwardSpec(f.ForwardID, f.NativeDevice, f.Endpoints, false))
+			}
 		}
 		boxStatus, _, e := s.Native.GetExactBox(ctx, box.Name, box.UUID)
 		if e != nil {
@@ -818,7 +828,7 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 				return "", state.PreDispatchError{Class: "LAN_POWER_PREFLIGHT_UNVERIFIED"}
 			}
 		}
-		id, e := s.Native.SetPowerWithTimeout(ctx, box.Name, box.UUID, power, seconds)
+		id, e := s.Native.SetPowerWithForwards(ctx, box.Name, box.UUID, power, seconds, retained)
 		nativeID = id
 		return id, preflightNative(e)
 	}
@@ -842,6 +852,14 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		}
 		if current.NativeState != want {
 			return state.VerificationObservation{Reason: "VERIFY_REQUESTED_POSTSTATE_MISMATCH", Cause: native.ErrUnverified}
+		}
+		if len(retained) != 0 {
+			if _, e := s.Store.PowerForwards(ctx, r.ID, box); e != nil {
+				return state.VerificationObservation{Reason: "VERIFY_POWER_FORWARD_LEDGER", Cause: e}
+			}
+			if e := s.Native.VerifyPowerForwards(ctx, box.Name, box.UUID, retained); e != nil {
+				return state.VerificationObservation{Reason: "VERIFY_POWER_FORWARD_DEVICE", Cause: e}
+			}
 		}
 		return s.verifyLifecyclePin(ctx, r.ID, box)
 	}

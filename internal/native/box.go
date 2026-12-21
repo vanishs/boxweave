@@ -595,12 +595,19 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 }
 
 func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action string, timeout int) (string, error) {
+	return r.SetPowerWithForwards(ctx, name, uuid, action, timeout, nil)
+}
+
+func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action string, timeout int, forwards []ForwardSpec) (string, error) {
 	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" && action != "restart" {
 		return "", ErrNativeUnsupported
 	}
 	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
 	if err != nil {
 		return "", err
+	}
+	if forwards != nil && (action == "restart" || exactPowerForwards(inst, forwards) != nil) {
+		return "", ErrNativeDependents
 	}
 	isRunning := inst.Status == "Running" || inst.Status == "Ready"
 	if (action == "start" && isRunning) || (action != "start" && !isRunning) {
@@ -629,6 +636,9 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 		if err := checkGPUStart(c, r.Project, fresh); err != nil {
 			return "", err
 		}
+	}
+	if forwards != nil && exactPowerForwards(fresh, forwards) != nil {
+		return "", ErrNativeDependents
 	}
 	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
 	if err != nil {

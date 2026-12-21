@@ -44,6 +44,7 @@ func lanPreparationReason(l state.MaintenanceLedger, owned []api.Instance, legac
 		ids[box.Name] = box.UUID
 	}
 	need := make(map[string]bool)
+	stopOnly := make(map[string]bool)
 	for i := range owned {
 		v := &owned[i]
 		id := ids[v.Name]
@@ -53,6 +54,7 @@ func lanPreparationReason(l state.MaintenanceLedger, owned []api.Instance, legac
 		delete(ids, v.Name)
 		if !lanMigrationStopped(v) {
 			need[id] = true
+			stopOnly[id] = (v.Status == "Running" || v.Status == "Ready") && v.Config["boot.autostart"] == "false" && v.ExpandedConfig["boot.autostart"] == "false"
 		}
 	}
 	if len(ids) != 0 || len(need) == 0 {
@@ -65,6 +67,9 @@ func lanPreparationReason(l state.MaintenanceLedger, owned []api.Instance, legac
 		}
 	}
 	for _, f := range l.Forwards {
+		if !legacy && stopOnly[f.Box] && f.State == "CONFIRMED" && f.ID != "" && f.ID == f.Original && f.Endpoints.PowerRetainable() {
+			continue
+		}
 		if f.State != "REVOKED" && need[f.Box] {
 			forwards++
 		}

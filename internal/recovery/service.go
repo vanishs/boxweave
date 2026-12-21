@@ -490,6 +490,22 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			}
 			return finish(state.RecoveryBlocked, "NATIVE_PINNED_NIC_UNVERIFIED")
 		}
+		if t.PowerForwardJSON != "" {
+			observer, ok := s.Native.(interface {
+				VerifyPowerForwards(context.Context, string, string, []native.ForwardSpec) error
+			})
+			var claims []state.ForwardClaim
+			if !ok || json.Unmarshal([]byte(t.PowerForwardJSON), &claims) != nil || len(claims) == 0 {
+				return finish(state.RecoveryBlocked, "POWER_FORWARD_OBSERVER_UNAVAILABLE")
+			}
+			var specs []native.ForwardSpec
+			for _, f := range claims {
+				specs = append(specs, native.NewEndpointForwardSpec(f.ForwardID, f.NativeDevice, f.Endpoints, false))
+			}
+			if observer.VerifyPowerForwards(ctx, t.Name, t.UUID, specs) != nil {
+				return finish(state.RecoveryBlocked, "POWER_FORWARD_DEVICE_UNVERIFIED")
+			}
+		}
 		again, tag, err := s.Native.GetExactBox(ctx, t.Name, t.UUID)
 		if err != nil || tag == "" || etag != tag || again.UUID != box.UUID || again.Project != box.Project || again.NativeState != box.NativeState {
 			return finish(state.RecoveryBlocked, "LIFECYCLE_NATIVE_POSTSTATE_CHANGED")
@@ -521,6 +537,11 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	}
 	view, p := finish(state.RecoverySettle, "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED")
 	p.NativeID, p.UUID, p.Fingerprint = t.NativeID, t.UUID, fingerprint(t.ID, t.NativeID, t.UUID, etag, box.NativeState)
+	if t.PowerForwardJSON != "" {
+		sum := sha256.Sum256([]byte(t.PowerForwardJSON))
+		p.PowerForwardDigest = hex.EncodeToString(sum[:])
+		p.Fingerprint = fingerprint(p.Fingerprint, p.PowerForwardDigest)
+	}
 	if t.LifecyclePinStatus == "PINNED" {
 		p.LifecycleBinding = t.LifecycleBinding
 		pin := p.LifecycleBinding
