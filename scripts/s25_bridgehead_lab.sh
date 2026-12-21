@@ -625,7 +625,11 @@ export BW_S25_PEER_FILE="$work/private/peer.rotated"
  test "$gateway" = 172.31.254.250
  test "$port:$proxy_port" = 18465:18466
  test "$net" = "incusbr-$(id -u boxweave)"
- if sudo iptables -w 5 -S FORWARD | grep -Fxq -- '-P FORWARD DROP'; then
+ forward_listing=
+ if command -v iptables >/dev/null 2>&1; then
+  forward_listing="$(sudo iptables -w 5 -S FORWARD)"
+ fi
+ if printf '%s\n' "$forward_listing" | grep -Fxq -- '-P FORWARD DROP'; then
   sudo iptables -w 5 -S DOCKER-USER >/dev/null
   bridge_cidr="$(sudo incus network get "$net" ipv4.address)"
   guest="$(sudo incus exec bw-s25-mcp-l1 --project "$project" -- ip -j -4 route get "$gateway" |
@@ -649,22 +653,48 @@ print(src)' "$bridge_cidr")"
     -p tcp -m multiport --sports "$port,$proxy_port" -m conntrack --ctdir REPLY --ctstate ESTABLISHED \
     -m comment --comment "$label" -j ACCEPT
   }
-  added_reply=0
-  added_forward=0
-  cleanup_stage_path() {
-   failed=0
-   if [ "$added_forward" = 1 ]; then stage_forward -D || failed=1; fi
-   if [ "$added_reply" = 1 ]; then stage_reply -D || failed=1; fi
-   if [ "$failed" != 0 ]; then echo S25_STAGE_PATH_CLEANUP_FAILED >&2; exit 1; fi
+  stage_absent() {
+   listing="$(sudo iptables -w 5 -S FORWARD)" || return 1
+   printf '%s\n' "$listing" | grep -Fxq -- '-P FORWARD DROP' || return 1
+   case "$listing" in *"$label"*) return 1 ;; esac
   }
-  trap cleanup_stage_path EXIT
-  stage_reply -A
-  added_reply=1
-  stage_forward -A
-  added_forward=1
+  with_stage_path() (
+   # This subshell also runs in a conditional. Check each effect explicitly
+   # because errexit can be suppressed throughout a conditional function.
+   added_reply=0
+   added_forward=0
+   cleanup_stage_path() {
+    failed=0
+    if [ "$added_forward" = 1 ]; then stage_forward -D || failed=1; fi
+    if [ "$added_reply" = 1 ]; then stage_reply -D || failed=1; fi
+    stage_absent || failed=1
+    if [ "$failed" != 0 ]; then echo S25_STAGE_PATH_CLEANUP_FAILED >&2; exit 1; fi
+   }
+   stage_absent || exit 1
+   trap cleanup_stage_path EXIT
+   stage_reply -A || exit 1
+   added_reply=1
+   stage_forward -A || exit 1
+   added_forward=1
+   stage_reply -C || exit 1
+   stage_forward -C || exit 1
+   "$@"
+  )
+  # Exercise failure after both exact rules are present without invoking
+  # the real bootstrap twice. Only the deliberate child exit is expected.
+  rc=0
+  with_stage_path sh -c 'exit 73' || rc=$?
+  test "$rc" = 73
+  stage_absent
+  echo S25_DOCKER_STAGE_FAILURE_CLEANUP=PASS
   echo S25_DISPOSABLE_DOCKER_FORWARD_STAGE_ONLY=1
+  with_stage_path "$work/staging/s25-lab-agent" bootstrap
+  stage_absent
+  echo S25_DOCKER_STAGE_SUCCESS_CLEANUP=PASS
+ else
+  echo S25_DOCKER_STAGE_CLEANUP=NOT_EXERCISED
+  "$work/staging/s25-lab-agent" bootstrap
  fi
- "$work/staging/s25-lab-agent" bootstrap
 )
 python3 scripts/s25_independent_verifier.py wan6inner
 # Evidence is captured *before* any original SDK cleanup. These outputs are

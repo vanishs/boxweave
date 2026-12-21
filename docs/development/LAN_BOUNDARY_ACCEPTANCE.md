@@ -1,29 +1,33 @@
 # PR #333 · Cursor handoff and installed acceptance
 
-Take ownership of [#333](https://github.com/vanishs/boxweave/pull/333) on
-`codex/lan-boundary-v1` against `v1`. Work through the matrix, fix defects
-on this branch, and repeat the affected checks until the merge decision is
-supported. Keep the PR in draft while any required result is open. Report
-the decision to the owner. Merge and publication are separate actions.
+Codex owns product fixes on [#333](https://github.com/vanishs/boxweave/pull/333)
+against v1. Cursor owns long installed tests, failure evidence and cleanup.
+Keep the PR in draft while any required case remains open. Do not merge or
+publish. Leave UNKNOWN originals and conflicted packet operations untouched.
 
-## Current handoff after 13c579ef
+## Current priorities after 5d9be485
 
-The [f04549ad results](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901219983) include
-a populated reverse and forward run. Keep the lost grant and Forward IDs
-explicitly open. Do not replay a conflicted operation or reuse UNKNOWN labs.
-Rebuild for the new guard code. Start with A3 and A12, then rerun affected
-safety rows below. Capture original_guard_us, origin_us, history_us,
-lan_us, peer_us, ownership_us and lock_us for matched start samples.
-LAN and peer reads overlap, so do not sum their durations. Keep tracing
-separate from timed runs. Compare with f04549ad and v1.7.1.
-
-### Earlier publication handoff
-
-Start with the [installed progress report](https://github.com/vanishs/boxweave/pull/333#issuecomment-7898025073).
-Record the tested binary digest per row. Reuse unaffected evidence with its
-original revision and explain applicability. Rebuild once for the changed
-publication code and rerun A1, A8 and A9 first where it affects persistence.
-Do not repeat the full matrix for a wording or test-only change.
+1. **A12 first.** Repeat starts without further grant churn. The
+   [13c579ef run](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901985161)
+   reported 14.048 s for eight Boxes versus 12.975 s on f04549ad and
+   9.951 s on v1.7.1. History alone took 404–515 ms per sampled check.
+   These are observations from different histories. Establish a paired
+   baseline before attributing a regression or improvement to code.
+2. **A9 in parallel.** Use the separate preservation and preparation
+   cases below. The [f04549ad report](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901219983)
+   confirms a UUID round trip. It does not locate the first change to a claim.
+3. **A10.** [Nested evidence](https://github.com/vanishs/boxweave/pull/333#issuecomment-7902473099)
+   covers guest lifecycle, foreign isolation after churn and simulated IPv6.
+   Docker staging occurs on the GitHub-hosted outer runner. Check the final
+   S2.5 job log for both S25_DOCKER_STAGE_FAILURE_CLEANUP=PASS and
+   S25_DOCKER_STAGE_SUCCESS_CLEANUP=PASS. Each requires the original DROP
+   policy and no run-labelled rule after cleanup. Failure uses child exit 73
+   before real bootstrap. NOT_EXERCISED leaves this subcase open. Do not
+   install Docker inside L1 for this test.
+4. Retain the [A3 IPv4 namespace result](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901985161)
+   as baseline. Recheck affected rows on the candidate. It does not prove
+   public WAN or physical coverage. Continue A6 VLAN and A8 exceptional
+   teardown independently in isolated labs with controlled fault injection.
 
 ### 1. Prove ordinary LAN access on a real installed Box
 
@@ -215,6 +219,20 @@ images and concurrency constant. Separate inherited first-lease and global
 identity checks from new LAN work. A missing trace is unknown. Do not infer
 zero calls or compare incompatible timing runs.
 
+Use a 9eeb2f08 baseline and the candidate on the same quiescent lab
+with identical CPU quota, Box population, active directions, bridge,
+binary build options and policy history. Use a reviewed same-protocol
+upgrade. Run start/stop only in this comparison. Record policy file count
+before and after from the trusted lab and cross-check history_records
+on the candidate. Capture BOXWEAVE_TRACE_LAN_PREFLIGHT=1 separately
+and restore the lifecycle unit. Report origin_us, history_us, lan_us,
+peer_us, original_guard_us, ownership_us, lock_us and scope_reads.
+The two readbacks overlap. Report history_us per record only for nonzero
+counts. Run grant/revoke workloads separately with matching initial history
+and direction order, since every successful change appends a record.
+Check rejected corrupt history, cancellation and recovery on the candidate.
+Keep any unexplained repeatable slowdown open.
+
 ### A9 mandatory release round trip
 
 Use isolated labs and the newer wrapper. Record the verified release asset
@@ -222,22 +240,57 @@ hash and source commit `05448a92d4e7e9566dc49215b4142c944ef205e5`.
 Build the candidate with an ordered version above 1.7.1. Test both empty
 and populated installations. Keep release metadata unchanged.
 
-1. Install real v1.7.1 with its matching installer. Seed internet on/off
-   Boxes, grants and revoked pairs, data, Forward and Shares. Capture UUIDs,
-   ACLs, marker groups, guard handles, credentials by digest and resource IDs.
-2. Confirm refusal before writes with running or autostart Boxes, unsettled
-   operations, missing uplink, unrecognized source commit and stale approval.
-   Stop Boxes and disable autostart. Plan and approve with identical exit and
-   protected prefixes. Verify the new rules, start Boxes and rerun packet tests.
-3. Stop again. Explicitly downgrade to the original v1.7.1 asset. Verify old
-   ACLs, bridge guard and absence of LAN table, markers and record. Boot,
-   start Boxes, check historical behavior and compare all retained resources.
-   Upgrade again. Repeat downgrade from a fresh candidate install.
+1. **Preparation refusals.** On v1.7.1 exercise ordinary running, active
+   Peer, Forward and mixed dependencies. Verify refusal before writes
+   with running or autostart Boxes, unsettled operations, missing uplink,
+   unrecognized source commit or stale approval. An explicit revoke or
+   release changes the baseline. Never report replacement IDs as preserved.
+2. **Uninterrupted ID retention.** Start on the candidate with autostart
+   disabled. Seed a confirmed directional Peer, revoked controls, data and
+   Shares. Stop through normal MCP. Keep all Boxes stopped across downgrade
+   to the verified 1.7.1 asset and immediate re-upgrade with the same reviewed
+   exit. No start, update or revoke on the legacy leg. Capture before
+   preparation, after stop, after downgrade and after re-upgrade. Verify
+   native ACLs, guards, UUIDs, bindings, data, credentials by digest and
+   the absence of LAN record, table and markers while downgraded. Then start
+   on the candidate and check real traffic in both directions. Separately
+   exercise an already stopped, autostart-off fixture with a retained network
+   Forward when available. A live Forward blocks ordinary stop even on the
+   candidate. A Unix listener additionally needs live runtime verification.
+   If a supported fixture is unavailable, mark that combination BLOCKED.
+   Do not force Incus power, edit SQLite or relax the admission checks.
+3. **Historical runtime.** Use another installation with no blocking claims
+   for legacy boot, start, packet checks and a complete upgrade, downgrade
+   and re-upgrade. Also test empty installs. Keep the historical runtime
+   evidence distinct from the retained-ID cohort.
 4. Interrupt both directions at record publication, guard changes, partial
    ACL conversion, binary switch and handoff. Resume only the original.
    Inject changed ACLs, consumers, ETags and foreign tables. Require refusal
    on unclassified state and no unrelated cleanup. Report unrecoverable
    interruptions as blockers. Same-protocol CI cannot close this row.
+
+#### A9 lab ledger comparison
+
+On each settled checkpoint in a disposable lab, run the following with a
+unique output name under a private directory outside installed state.
+Use the same project and script throughout. Keep all files private.
+
+```sh
+umask 077
+python3 scripts/lan_ledger_check.py capture "$project" > "$work/before.json"
+# Repeat capture to stopped.json, legacy.json and restored.json at the respective steps.
+python3 scripts/lan_ledger_check.py compare --require peer "$work/before.json" "$work/stopped.json" "$work/legacy.json" "$work/restored.json"
+```
+
+Use `--require forward` on the separate Forward cohort or both flags for
+a mixed fixture. The reader uses one read-only schema 10 transaction per
+capture. It hashes the complete rows including incarnations and endpoints.
+A confirmed Peer uses last_verified_operation_id. Its operation_id normally
+clears on success. A Forward uses forward_id and operation_id. ROW_CHANGED
+reports adjacent checkpoint numbers, kind, hashed identity and states.
+Equal states can still mean regrant or changed binding. Locate the first
+difference and correlate with original operation receipts. No ledger diff
+alone establishes native enforcement, service availability or migration safety.
 
 ## 3. Fix, retest and close
 

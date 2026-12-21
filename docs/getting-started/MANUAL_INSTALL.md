@@ -446,7 +446,10 @@ every Box before planning. Keep them stopped throughout maintenance. On
 published v1.7.1, ordinary `box_stop` and autostart-off `box_update` refuse
 with `DEPENDENCY_REVIEW_REQUIRED` while a confirmed Peer grant or a live
 Forward exists. Settle those dependencies with the installed v1.7.1 tools
-before the ordinary stop. Do not substitute an out-of-band Incus stop for
+before the ordinary stop. Revoking and creating a replacement changes
+the original identity. A retained confirmed Peer on an already stopped
+Box can also block ordinary start after downgrade to v1.7.1. Plan for
+that limitation before choosing to downgrade. Do not substitute an out-of-band Incus stop for
 that refusal. After the LAN candidate is installed, a confirmed Peer grant
 no longer blocks stop or autostart-off; a live Forward still requires
 dependency review before those lifecycle changes. Record which settings to
