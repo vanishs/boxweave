@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -140,5 +141,28 @@ func TestLANMigrationPartialSeal(t *testing.T) {
 	}
 	if got, err := os.ReadFile(tmp); err != nil || string(got) != "foreign" {
 		t.Fatal("foreign temporary file changed")
+	}
+}
+
+func TestLANJournalTmpSealRequiresConversion(t *testing.T) {
+	dir := t.TempDir()
+	m := &lanMigrationState{phase: "ACTIVATING"}
+	data, err := json.Marshal(m.record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(dir, lanRecordTmpName)
+	if err = os.WriteFile(tmp, data[:10], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = lanJournalTmpSeal(context.Background(), dir); err == nil {
+		t.Fatal("accepted LAN publication residue without conversion")
+	}
+	ctx := context.WithValue(context.Background(), lanConversionKey{}, m)
+	if err = lanJournalTmpSeal(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(tmp); err != nil || string(got) != string(data[:10]) {
+		t.Fatal("conversion seal changed the original prefix", err, got)
 	}
 }

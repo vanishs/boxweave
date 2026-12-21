@@ -102,6 +102,16 @@ func nativeLANPublish(d *os.File, data []byte, fault func(string) error) error {
 	return d.Sync()
 }
 
+// Residue outside an active conversion is unverified external state, not a
+// panic and not an adoptable file.
+func lanJournalTmpSeal(ctx context.Context, dir string) error {
+	migration := lanConversion(ctx)
+	if migration == nil {
+		return errors.New("UPGRADE_EXTERNAL_STATE_UNVERIFIED")
+	}
+	return migration.verifyPartial(dir)
+}
+
 // The seal may project away only a prefix of this exact approved record.
 func (m *lanMigrationState) verifyPartial(dir string) error {
 	if m == nil || m.down || m.phase != "ACTIVATING" {
