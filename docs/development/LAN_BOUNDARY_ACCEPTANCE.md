@@ -14,27 +14,45 @@ and [paired operations](https://github.com/vanishs/boxweave/pull/333#issuecommen
 remain follow-up evidence. Corrupt-history refusal, cancellation, recovery
 and resource isolation remain mandatory safety checks.
 
-### Final verification order
+### Current priorities after bb2f0294
 
-Pin the new revision, installed commit, binary digest and lab identity
-before each run. A work_ref alone is not version evidence. The A7 lab
-inspected in d385a7e8c7b6d5e8fb3a7761ad37956b still used the earlier
-944dfc79 binary digest despite the newer work label.
+Use the [installed matrix and original IDs](https://github.com/vanishs/boxweave/pull/333#issuecomment-7930580634)
+as the baseline. Nested digest e146e948… and hosted f9b6bd04… are
+different. Record actual installed commit and binary per fixture. Preserve
+the prior A1/A2/A4/A5/A8/A9/A10/A11 subcase evidence where applicable.
+Do not transfer a PASS between binaries without explaining equivalence.
 
-1. Recheck ordinary start/restart and the retained Forward and Peer paths
-   on the final build. The pinned NIC seen **before** LAN preflight now
-   has to match both SDK reads before activation. Run TestPowerNICReadback
-   alongside TestLANOwnedNICs and TestLANMigrationRechecksInstance. Exercise
-   local and expanded NIC drift, clean power and stop. Keep the existing
-   zero-claim proxy, recovery and restart controls. Check a refused
-   activation has no native dispatch. Do not change project restrictions.
-2. Prioritize A7 and A2 postboot. Prove the receiver path before scheduling
-   another reboot. Use the surviving parent fixture below. In parallel
-   close A5 with a valid running-state refusal and a stopped delete.
-3. Reconcile each remaining subcase against the matrix and the final CI
-   logs. Recheck affected power paths on the new binary. Keep unaffected
-   evidence with explicit equivalence. Do not restart the entire matrix
-   because of an unrelated lab setup failure. Keep A12 deferred.
+1. **A3 release blocker.** Reproduce the 332 post-disable reads from
+   2c00e4c9… against the new binary in a fresh ordinary LAN lab. Use the
+   pinned stream procedure below. Record both native and durable completion
+   times, guest and control labels, server writes, receiver capture and
+   original-direction conntrack inventory before and after. New frames
+   generated after confirmed disable must never arrive. Keep the control
+   streaming. Verify rejection of new connections and successful re-enable.
+   Repeat with bidirectional UDP, public IPv4 on the actual exit, IPv6 on
+   the separate routed fixture, and with a confirmed Peer. Check sibling
+   transfers, both Peer directions as authorized, DNS and Forward. Exercise
+   repeat disable and stopped Box update. No manual conntrack edits.
+2. Verify the new helper fails closed on missing evidence and that UNKNOWN
+   recovery cannot succeed from matching NIC state. Use focused Go tests
+   for overlap, partial output, drift, residual flows and uncertain deletion.
+   Keep 9a7503d4727b03d5a5c74481bcc4839d parked. Do not replay it.
+3. **A7.** The extra nested layer failed at apparmor_parser exit 243.
+   Inspect the actual install result, service and denial logs first. Do not
+   repeat the same failed setup, weaken confinement or reboot the parent.
+   If unavailable use an independent authorized endpoint reachable from
+   the guest with Internet on. Prove the positive path first. Preserve
+   upstream IPv6 unavailability separately from routed dual-stack proof.
+4. **A9.** Retain the two successful ACL interruption cases. For empty
+   DRAINING, a completed original is not a held operation. Require an
+   observed transition from no matching stage to the intended original's
+   stage. Bind temporary-publication tests to this checkout and a fresh
+   work directory, never candidate-4dbe or an existing LAN record. Compare
+   approved semantic inputs separately from interface indexes and document
+   the digest change. Do not silently waive the digest requirement.
+5. Recheck affected power/egress, concurrency, cleanup and final CI. Keep
+   A6 native prevention distinct from actual drift. Post one A1–A11 table
+   with failures, outstanding cases, cleanup and exact evidence.
 
 ### L0 evidence index for the 1c7f3774 work series
 

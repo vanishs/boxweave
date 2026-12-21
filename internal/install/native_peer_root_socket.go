@@ -73,7 +73,7 @@ func nativePeerRootPeerIdentity(conn *net.UnixConn, expected uint32, pid int) er
 }
 
 func nativePeerRootValidateRequest(req NativePeerRootRequest) error {
-	if req.ReviewMode == lanPreflight && scopedLifecycleID.MatchString(req.OperationID) && req == (NativePeerRootRequest{OperationID: req.OperationID, ReviewMode: lanPreflight}) {
+	if (req.ReviewMode == lanPreflight || req.ReviewMode == lanDisableFlows) && scopedLifecycleID.MatchString(req.OperationID) && req == (NativePeerRootRequest{OperationID: req.OperationID, ReviewMode: req.ReviewMode}) {
 		return nil
 	}
 	if req.ReviewMode == "project_repair_apply" {

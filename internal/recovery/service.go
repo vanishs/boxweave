@@ -537,6 +537,10 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		if json.Unmarshal([]byte(t.SafeIntent), &in) != nil || in.BoxID != t.UUID || !native.InstanceChangesMatch(in.Changes, box) {
 			return finish(state.RecoveryApproval, "UPDATE_POSTSTATE_UNVERIFIED")
 		}
+		// NIC state cannot prove completion of the separate flow drain.
+		if in.Changes.Internet != nil && !*in.Changes.Internet {
+			return finish(state.RecoveryBlocked, "LAN_FLOW_COMPLETION_UNVERIFIED")
+		}
 	}
 	view, p := finish(state.RecoverySettle, "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED")
 	p.NativeID, p.UUID, p.Fingerprint = t.NativeID, t.UUID, fingerprint(t.ID, t.NativeID, t.UUID, etag, box.NativeState)

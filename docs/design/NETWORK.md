@@ -19,6 +19,32 @@ both markers initially unassigned. A changed hardware address or a competing
 marker blocks activation. For unresolved cases and the installed acceptance
 matrix see the [implementation plan](../development/LAN_BOUNDARY_IMPLEMENTATION.md).
 
+## Revoking established Internet flows
+
+Changing the Incus NIC default action can leave established TCP and UDP
+traffic active. The installed update path first observes native completion,
+the requested NIC state and static binding. The lifecycle helper accepts
+only the operation ID. It independently verifies an owned VERIFYING
+box_update with explicit Internet false, native receipt, pinned addresses,
+incarnation and local and expanded reject actions.
+
+The helper enumerates both IP families by original source. It excludes
+the guest bridge (including Peer and gateway) and non-unicast targets.
+Before any deletion it checks managed network overlap, foreign NICs,
+owner inventory and host routes. It rechecks the original and NIC before
+each exact family/source/destination deletion. All protocols and ports
+for that external destination are in scope. There is no reverse purge,
+source-wide delete, global flush or caller-selected address. The helper
+requires complete readback of both families and a final identity check.
+An ambiguous inventory, more than 512 external destinations, failed effect
+or residual tuple prevents success. Do not replay an uncertain original.
+Recovery cannot infer the separate drain from a matching NIC. Preserve the
+original for review. A disabled NIC can already be in effect in this case.
+
+This is a point-in-time check. A conntrack readback cannot establish actual
+packet delivery, drain application buffers or prove exclusive control over
+other host administrators. Require the installed live-transfer controls.
+
 ## Pinned NIC during activation
 
 For ordinary start and restart, the controller keeps an operation-local

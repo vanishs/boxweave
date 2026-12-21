@@ -651,7 +651,15 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 				if !native.InstanceChangesMatch(changes, actual) {
 					return state.VerificationObservation{Reason: "VERIFY_REQUESTED_POSTSTATE_MISMATCH", Cause: native.ErrUnverified}
 				}
-				return s.verifyLifecyclePin(ctx, r.ID, box)
+				if err := s.verifyLifecyclePin(ctx, r.ID, box); err != nil {
+					return err
+				}
+				if changes.Internet != nil && !*changes.Internet {
+					if err := install.NativeLANDisableFlows(ctx, r.ID); err != nil {
+						return state.VerificationObservation{Reason: "VERIFY_LAN_FLOWS_UNVERIFIED", Cause: err}
+					}
+				}
+				return nil
 			}
 			r, err = s.submitNative(r, effect, verify)
 			return &mcp.CallToolResult{}, r, err

@@ -171,6 +171,12 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
 		}
+		if req.ReviewMode == lanDisableFlows {
+			if err := disableLANFlows(callCtx, db, req.OperationID, r.Project, r.Bridge); err != nil {
+				return NativePeerRootResponse{}, err
+			}
+			return NativePeerRootResponse{Status: "LAN_FLOWS_ABSENT"}, nil
+		}
 		if req.ReviewMode == lanPreflight {
 			orig, err := db.Get(callCtx, req.OperationID)
 			if err != nil || !lanPreflightOriginal(orig.Action, orig.State, orig.NativeOperationID) {
