@@ -49,14 +49,24 @@ func powerForwardSet(ctx context.Context, q credentialRowQuery, layer, uuid, inc
 }
 
 func boundPowerForwards(ctx context.Context, q credentialRowQuery, id, layer, uuid, inc string) ([]ForwardClaim, error) {
-	all, key, err := powerForwardSet(ctx, q, layer, uuid, inc)
-	if err != nil {
-		return nil, err
-	}
+	// Historical migration snapshots predate the endpoint columns. Read
+	// only common fields unless this original actually bound a proxy set.
 	var count int
 	var actual string
-	err = q.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(MIN(resource_key),'') FROM operation_resource_claims WHERE operation_id=? AND layer=? AND resource_key GLOB ?", id, layer, powerForwardPrefix+"*").Scan(&count, &actual)
-	if err != nil || count > 1 || key != actual {
+	err := q.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(MIN(resource_key),'') FROM operation_resource_claims WHERE operation_id=? AND layer=? AND resource_key GLOB ?", id, layer, powerForwardPrefix+"*").Scan(&count, &actual)
+	if err != nil || count > 1 {
+		return nil, ErrResourceLocked
+	}
+	if count == 0 {
+		var live bool
+		err = q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED')", layer, uuid).Scan(&live)
+		if err != nil || live {
+			return nil, ErrResourceLocked
+		}
+		return nil, nil
+	}
+	all, key, err := powerForwardSet(ctx, q, layer, uuid, inc)
+	if err != nil || key == "" || key != actual {
 		return nil, ErrResourceLocked
 	}
 	return all, nil

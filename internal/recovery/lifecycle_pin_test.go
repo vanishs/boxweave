@@ -2,9 +2,11 @@ package recovery
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/vanishs/boxweave/internal/endpoint"
 	"github.com/vanishs/boxweave/internal/native"
 	"github.com/vanishs/boxweave/internal/state"
 )
@@ -50,5 +52,46 @@ func TestN3LifecycleNativePinMatrix(t *testing.T) {
 				t.Fatal(p)
 			}
 		})
+	}
+}
+
+type powerProxyWitness struct {
+	lifecyclePinWitness
+	drift bool
+}
+
+func (w powerProxyWitness) VerifyPowerForwards(_ context.Context, name, uuid string, specs []native.ForwardSpec) error {
+	if w.drift || name != "owned" || uuid != bu || len(specs) != 1 || specs[0].Validate() != nil ||
+		specs[0].Endpoints.Listen.Port != 24113 || specs[0].ExternalAcknowledged {
+		return native.ErrNativeDependents
+	}
+	return nil
+}
+
+func TestRetainedPowerRecoveryNeedsExactProxy(t *testing.T) {
+	target := original("box_start")
+	target.LifecyclePinStatus = "PINNED"
+	target.LifecycleBinding = state.VerifiedCreateBinding{Bridge: "bwbr0", ACL: "bw-peer", MAC: "02:16:3e:11:22:33", IPv4: "10.24.18.11", IPv6: "fd43:18::11"}
+	const id = "0123456789abcdef0123456789abcdef"
+	data, err := json.Marshal([]state.ForwardClaim{{
+		ForwardID: id, NativeDevice: "bwpf-" + id[:16], Endpoints: endpoint.NetworkPair("tcp", "127.0.0.1", 24113, 80),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.PowerForwardJSON = string(data)
+	w := lifecyclePinWitness{witness: known()}
+	for _, tc := range []struct {
+		native Observer
+		want   string
+	}{
+		{w, "POWER_FORWARD_OBSERVER_UNAVAILABLE"},
+		{powerProxyWitness{w, true}, "POWER_FORWARD_DEVICE_UNVERIFIED"},
+		{powerProxyWitness{w, false}, "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
+	} {
+		_, p := (Service{Native: tc.native, Layer: "layer"}).observe(t.Context(), target, "")
+		if p.Reason != tc.want || (p.Kind == state.RecoverySettle) != (p.PowerForwardDigest != "") {
+			t.Fatal(tc.want, p.Kind, p.Reason)
+		}
 	}
 }

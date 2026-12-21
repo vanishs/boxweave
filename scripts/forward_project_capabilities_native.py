@@ -118,6 +118,31 @@ def http_check(address):
     finally:
         conn.close()
 
+def start_http(m, uuid, key):
+    setup = mutate(m, "box_exec", key, box_id=uuid, argv=["/bin/sh", "-ec",
+        "install -d -m 755 /srv/bw-http; printf 'BoxWeave HTTP test OK\\n' > /srv/bw-http/index.html; "
+        "systemd-run --unit=bw-http --property=User=nobody --property=NoNewPrivileges=yes "
+        "/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/bw-http; "
+        "sleep 1; systemctl is-active --quiet bw-http"], timeout_ms=15000)
+    assert m.operation_output(setup["operation_id"])["exit_code"] == 0
+
+def check_retained(m, uuid, original, device):
+    row, = forward_list(m, uuid)
+    assert row["state"] == "CONFIRMED" and row["native_verified"]
+    assert row["forward_id"] == original and row["native_device"] == device
+    assert command("sudo", "incus", "--project", project, "config", "device", "get", name,
+                   device, "listen") == f"tcp:127.0.0.1:{port}"
+
+
+def check_loopback_packet():
+    for _ in range(40):
+        if [row.split()[3] for row in listener_rows()] == [f"127.0.0.1:{port}"]:
+            http_check("127.0.0.1")
+            return
+        time.sleep(0.25)
+    raise AssertionError("missing exact retained loopback listener")
+
+
 m = connect("disabled")
 try:
     check_project_tuning(m)
@@ -133,12 +158,7 @@ try:
     assert running["error_class"] == "GPU_REQUIRES_STOPPED" and not running.get("native_operation_id")
     assert m.call("box_get", {"box_id": uuid}).structured["box"]["gpu_config_state"] == "NONE"
     print("GPU_FREE_CREATE_AND_RUNNING_CHANGE_DENIAL=PASS", flush=True)
-    setup = mutate(m, "box_exec", "http", box_id=uuid, argv=["/bin/sh", "-ec",
-        "install -d -m 755 /srv/bw-http; printf 'BoxWeave HTTP test OK\\n' > /srv/bw-http/index.html; "
-        "systemd-run --unit=bw-http --property=User=nobody --property=NoNewPrivileges=yes "
-        "/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/bw-http; "
-        "sleep 1; systemctl is-active --quiet bw-http"], timeout_ms=15000)
-    assert m.operation_output(setup["operation_id"])["exit_code"] == 0
+    start_http(m, uuid, "http")
     args = {"box_id": uuid, "endpoints": {"listen": {"type": "tcp", "address": "0.0.0.0", "port": port},
             "connect": {"type": "tcp", "port": 8080}}, "confirm_external_exposure": True}
     try:
@@ -172,9 +192,38 @@ try:
     http_check("127.0.0.1")
     http_check(host)
     print("FORWARD_INSTALL_WILDCARD_HTTP_PACKET=PASS", flush=True)
+    try:
+        m.call("box_stop", {"box_id": uuid, "idempotency_key": "project-capability-external-stop"})
+    except MCPToolError as exc:
+        assert exc.diagnostic.get("code") == "DEPENDENCY_REVIEW_REQUIRED", exc.diagnostic
+    else:
+        raise AssertionError("external Forward allowed stop")
+    http_check(host)
     mutate(m, "endpoint_forward_delete", "remove", forward_id=row["forward_id"])
     assert not forward_list(m, uuid)
     wait_listener(False)
+    # Exercise the installed control path, with the same Forward and Box
+    # throughout. A confirmed device on a stopped Box has no active socket.
+    loop = mutate(m, "endpoint_forward_create", "retained-loopback", box_id=uuid,
+                  endpoints={"listen": {"type": "tcp", "address": "127.0.0.1", "port": port},
+                             "connect": {"type": "tcp", "port": 8080}})
+    retained = loop["operation_id"]
+    device = "bwpf-" + retained[:16]
+    check_retained(m, uuid, retained, device)
+    check_loopback_packet()
+    mutate(m, "box_stop", "retained-stop", box_id=uuid)
+    wait_listener(False)
+    check_retained(m, uuid, retained, device)
+    mutate(m, "box_start", "retained-start", box_id=uuid)
+    mutate(m, "box_wait_ready", "retained-ready", box_id=uuid,
+           checks=["running", "exec", "ipv4"], timeout_seconds=120)
+    start_http(m, uuid, "retained-http")
+    check_retained(m, uuid, retained, device)
+    check_loopback_packet()
+    mutate(m, "endpoint_forward_delete", "remove-retained", forward_id=retained)
+    wait_listener(False)
+    assert not forward_list(m, uuid)
+    print("FORWARD_LOOPBACK_RETAINED_STOP_START_HTTP=PASS", flush=True)
     # Native policy denial is separate from the service policy. With no
     # active forwards, temporarily tighten the exact owned test Project.
     command("sudo", "incus", "project", "set", project, "restricted.devices.proxy=block")

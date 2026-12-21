@@ -19,6 +19,23 @@ both markers initially unassigned. A changed hardware address or a competing
 marker blocks activation. For unresolved cases and the installed acceptance
 matrix see the [implementation plan](../development/LAN_BOUNDARY_IMPLEMENTATION.md).
 
+## Retained Forward during power changes
+
+For a pinned Box the candidate can keep confirmed loopback network
+Forwards across ordinary stop/start. Admission verifies each original
+successful creation and listener claim. It binds a digest of the ordered
+set to the power operation. Both native reads require exactly the local
+and expanded proxy devices. Completion and UNKNOWN recovery independently
+recheck the set and original pins. Device drift keeps recovery blocked.
+No power action creates, revokes, or republishes a Forward through the API.
+
+The Host listener disappears while the Box is stopped. The ledger still
+reserves its endpoint against other BoxWeave claims. An unrelated Host
+process could bind the port during that time. Check application identity
+after restart. External binds, Unix sockets, unverified originals and mixed
+sets containing those cases require separate dependency review. Restart,
+update, rebuild and snapshot restore retain their existing restrictions.
+
 ## Scoped Peer v2 (sole current v1 architecture)
 
 Scoped Peer v2 uses a dedicated UUID-derived ACL per Box incarnation. There is no supported shared-ACL mode or fallback. The initial quarantine policy is a temporary fail-closed preparation boundary, not shared-ACL Peer execution. Legacy or mixed installations are refused; retained security requirements are verified against Scoped behavior.

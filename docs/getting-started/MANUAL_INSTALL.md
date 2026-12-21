@@ -464,8 +464,15 @@ the original identity. A retained confirmed Peer on an already stopped
 Box can also block ordinary start after downgrade to v1.7.1. Plan for
 that limitation before choosing to downgrade. Do not substitute an out-of-band Incus stop for
 that refusal. After the LAN candidate is installed, a confirmed Peer grant
-no longer blocks stop or autostart-off; a live Forward still requires
-dependency review before those lifecycle changes. Record which settings to
+no longer blocks stop or autostart-off. On a pinned Box, ordinary stop and
+start can retain confirmed TCP/UDP Forwards between Host loopback and
+guest loopback. All live Forwards must qualify. Set autostart off before
+creating them. A live Forward still blocks changing that setting or
+requesting a restart. External, wildcard and Unix endpoints require
+dependency review. Do not expect a listener while the Box is stopped.
+A different Host process can occupy the port. Verify the application
+response after start. Keep a retained Box stopped on the historical leg
+and return to the newer candidate before starting it. Record which settings to
 restore after verification. Review existing internet-enabled
 Boxes for new access to the selected LAN. Include `--lan-uplink "$UPLINK"`
 and any `--lan-protected "$PROTECTED"` in both `--upgrade --plan` and

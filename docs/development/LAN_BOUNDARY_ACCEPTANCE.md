@@ -18,19 +18,22 @@ Use [d648e194 installed results](https://github.com/vanishs/boxweave/pull/333#is
 as an evidence index. Record each new SHA and binary separately. Do not
 promote an old result automatically.
 
-1. **A10 public exit and A3 ordinary LAN.** Use two fresh isolated profiles
+1. **A9 retained Forward first.** Use a fresh candidate with autostart
+   disabled before creating a Forward. Follow the loopback retention
+   procedure below. The prior blanket stop refusal predates cc1f053c.
+2. **A10 public exit and A3 ordinary LAN.** Use two fresh isolated profiles
    as described below. Keep the previous simulated exit as a negative control.
-2. **A6/A7.** Verify policy rejection and the independent NIC drift tests.
+3. **A6/A7.** Verify policy rejection and the independent NIC drift tests.
    Run cold boot with a continuous outside observer. A service restart does
    not cover cold boot. Repeat A2 postboot controls.
-3. **A8.** On final CI inspect the three offline jobs including original
+4. **A8.** On final CI inspect the three offline jobs including original
    archive and the new LAN cleanup assertion. Do not use a parked L0
    operation as the disposable exceptional teardown test.
-4. **A9.** Recheck retained Peer, Shares, revoked and historical controls
+5. **A9.** Recheck retained Peer, Shares, revoked and historical controls
    after the local device and profile checks changed. Record confirmed
-   Forward preparation refusal separately from ID preservation. Keep
+   external Forward refusal separately from loopback ID preservation. Keep
    unsupported or unobserved combinations visible.
-5. Finish the affected A1–A11 cases and cleanup. Emit a disposition for
+6. Finish the affected A1–A11 cases and cleanup. Emit a disposition for
    every row and separate evidence for each blocked subcase.
 
 ### Public WAN needs the reviewed public exit
@@ -296,10 +299,40 @@ kept four identical ledger checkpoints and passed directional traffic checks.
 The older f04549ad run had revoked rows and absent Forwards at inspection.
 It cannot establish the point of removal. Keep the original conflicted key
 parked. A new run with matching checkpoints is independent evidence.
-For a live Forward the observed NOT_ADMITTED result proves only the stop
-fence. Require a separate retained network listener fixture for preservation.
-Capture endpoint, proxy device and connection controls before and after.
+The old NOT_ADMITTED outcome on d648e194 established the old stop fence.
+Do not replay that key or upgrade an active lab in place to test a new
+admission rule.
 
+#### Retain a loopback Forward through the original asset
+
+1. Install the new candidate in a separate disposable lab. Use a pinned
+   Box with explicit autostart false. Create a guest loopback HTTP service
+   returning a unique marker. Publish 127.0.0.1 TCP to guest loopback TCP
+   through MCP. Record exact UUID, Forward ID, creation operation, device
+   and endpoints. Check real HTTP content and capture the first ledger
+   checkpoint. Test UDP separately with an echo response.
+2. Call ordinary box_stop and wait for terminal success. Verify the Box
+   stopped, both local and expanded proxy devices still match and the
+   actual listener is gone. Check CONFIRMED and the same original ID.
+   Capture stopped.json. A confirmed device alone never proves packets.
+3. Use the newer wrapper to downgrade to the original 1.7.1 asset with
+   Boxes stopped. Capture legacy.json. Re-upgrade immediately without
+   power changes on 1.7.1. Capture restored.json. Compare all four files
+   with --require forward. Confirm native device identity at each hop.
+4. Start on the new candidate, wait for readiness, start the application
+   again if needed and verify the same marker and listener. Capture
+   started.json, then compare all five checkpoints. Delete the original
+   Forward normally only after the comparison. Verify socket absence.
+5. Negative controls on separate fixtures include wildcard/external,
+   Unix endpoints, mixed eligible and ineligible claims, update and
+   restart. Require dependency refusal and no new native power operation.
+   Exercise port occupation on a disposable fixture after stop. Require
+   no false success from the wrong service. Record any uncertain original
+   and do not replay. Check mismatched local/expanded proxies and
+   unavailable recovery evidence with the focused Go tests.
+6. The installed Forward workflow must emit
+   FORWARD_LOOPBACK_RETAINED_STOP_START_HTTP=PASS. This covers ordinary
+   power and application traffic. The real release hop remains separate.
 
 Use isolated labs and the newer wrapper. Record the verified release asset
 hash and source commit `05448a92d4e7e9566dc49215b4142c944ef205e5`.
@@ -319,11 +352,9 @@ and populated installations. Keep release metadata unchanged.
    preparation, after stop, after downgrade and after re-upgrade. Verify
    native ACLs, guards, UUIDs, bindings, data, credentials by digest and
    the absence of LAN record, table and markers while downgraded. Then start
-   on the candidate and check real traffic in both directions. Separately
-   exercise an already stopped, autostart-off fixture with a retained network
-   Forward when available. A live Forward blocks ordinary stop even on the
-   candidate. A Unix listener additionally needs live runtime verification.
-   If a supported fixture is unavailable, mark that combination BLOCKED.
+   on the candidate and check real traffic in both directions. Use the separate
+   retained loopback procedure above for Forward. A Unix listener still
+   needs live runtime verification and remains outside this power route.
    Do not force Incus power, edit SQLite or relax the admission checks.
 3. **Historical runtime.** Use another installation with no blocking claims
    for legacy boot, start, packet checks and a complete upgrade, downgrade
