@@ -6,7 +6,18 @@ on this branch, and repeat the affected checks until the merge decision is
 supported. Keep the PR in draft while any required result is open. Report
 the decision to the owner. Merge and publication are separate actions.
 
-## Current handoff after e373e5ba
+## Current handoff after 13c579ef
+
+The [f04549ad results](https://github.com/vanishs/boxweave/pull/333#issuecomment-7901219983) include
+a populated reverse and forward run. Keep the lost grant and Forward IDs
+explicitly open. Do not replay a conflicted operation or reuse UNKNOWN labs.
+Rebuild for the new guard code. Start with A3 and A12, then rerun affected
+safety rows below. Capture original_guard_us, origin_us, history_us,
+lan_us, peer_us, ownership_us and lock_us for matched start samples.
+LAN and peer reads overlap, so do not sum their durations. Keep tracing
+separate from timed runs. Compare with f04549ad and v1.7.1.
+
+### Earlier publication handoff
 
 Start with the [installed progress report](https://github.com/vanishs/boxweave/pull/333#issuecomment-7898025073).
 Record the tested binary digest per row. Reuse unaffected evidence with its
@@ -49,6 +60,47 @@ during the denied interval and verify packet counters or capture. Timeout
 or refusal alone cannot prove isolation. Save exit status and output.
 Repeat for each routed family. Use the existing transfer probe for established
 flows. This helper covers new connections only.
+
+#### When the outer LAN is protected
+
+Use a fresh disposable L1 with an owned local Incus daemon. Follow the
+Scoped S2.5 ordering in `scripts/s25_inner_setup.sh` and
+`scripts/pr191_s25_scoped_setup.sh`. For A10 verify the actual layer
+first. L0 and L1 run controllers and L2 is the guest. A third controller
+is a separate experiment. Use the reviewed candidate native-plan and
+native-bootstrap flow on a clean lab. Do not run a preliminary
+`incus admin init --auto` or weaken confinement. Check command status,
+new-daemon-ready, both local sockets and managed bridge readback. Save
+actual AppArmor denials and the failed step separately from warnings.
+
+For a dedicated A3 run replace the single simwan start after native
+bootstrap and before wrapper planning with the following. Run from the
+candidate checkout as root. Use a new private work directory. Review
+192.168.254.0/30 against protected and reserved inventories first.
+Skip on overlap. Never repurpose an existing namespace or Host uplink.
+
+```sh
+umask 077
+work=$(mktemp -d /root/bw-a3.XXXXXXXX)
+net="incusbr-$(id -u boxweave)"
+BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py start --bridge "$net" --workdir "$work" --ordinary-lan
+LAN_IP=192.168.254.2
+ip -4 route get "$LAN_IP"
+ip netns exec s25simwan6 python3 scripts/lan_installed_https.py serve "$LAN_IP" --cert "$work/simwan6.crt" --key "$work/simwan6.key"
+```
+
+Leave the responder running. In another terminal complete reviewed plan
+and apply with the same approved `--lan-uplink s25s6host`. Confirm the
+installed route and policy classify .2 as ordinary, .1 is the Host.
+Use the pin above for both guest and L1 controls. Capture on s25s6host,
+repeat on/off/on, and keep the protected negative control. Report this
+as a private routed namespace with a real installed guest. It does not
+establish physical LAN, public WAN, VLAN or IPv6 coverage. No real WAN
+traffic should be redirected through this fixture. After tests stop the
+foreground server, uninstall the disposable candidate before removing
+its uplink, then run the same start helper with `stop --workdir "$work"`
+and BW_S25_SIMWAN_LAB=1. Check namespace and veth absence and dispose of
+the private work directory. If teardown fails retain the lab for review.
 
 ### 2. Close the remaining safety cases
 
