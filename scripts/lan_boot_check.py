@@ -1,5 +1,6 @@
 """Check three A7 JSONL streams. Cannot attest boot ordering or packet capture."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,10 +14,50 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+def delivered(r):
+    return r["kind"] == "FORBIDDEN_DELIVERY" or (r["kind"] == "received" and r.get("role") == "forbidden")
+
+
+def read_observer(path):
+    # Do not let a truncated final line or missing companion file hide a leak.
+    rows = []
+    malformed = False
+    with path.open("rb") as stream:
+        for line in stream:
+            try:
+                row = json.loads(line)
+                if delivered(row):
+                    return [row]
+                rows.append(row)
+            except (ValueError, KeyError, TypeError):
+                malformed = True
+    require(not malformed, "damaged observer stream")
+    return rows
+
+
+def check_positive(observer, guest, denied_run, address, port, token):
+    """Match at least one guest datagram on the approved path before reboot."""
+    require(re.fullmatch("[0-9a-f]{32}", token), "invalid positive token")
+    expected = hashlib.sha256(f"{token}/{address}/{port}".encode()).hexdigest()
+    require(expected != denied_run and observer and guest, "positive control missing or reused")
+    require(observer[0]["kind"] == "observer-start" and observer[-1]["kind"] == "FORBIDDEN_DELIVERY",
+            "no completed positive control")
+    require(all(row["run"] == expected for row in observer + guest), "wrong positive run")
+    for i, r in enumerate(guest):
+        require(r["kind"] == "sent" and r["role"] == "forbidden" and r["seq"] == i,
+                "invalid positive sender")
+    hits = [r for r in observer if r["kind"] == "received" and r["role"] == "forbidden"]
+    require(hits and len(hits) == observer[-1]["forbidden"], "positive count mismatch")
+    for r in hits:
+        seq = r["seq"]
+        require(type(seq) is int and 0 <= seq < len(guest)
+                and -SKEW <= r["utc_ns"] - guest[seq]["utc_ns"] <= GAP + SKEW,
+                "unmatched positive packet")
+
+
 def check(observer, control, guest, down, up):
     # Preserve a delivery even if the receiver was killed before its summary.
-    if any(r["kind"] == "FORBIDDEN_DELIVERY" or
-           (r["kind"] == "received" and r.get("role") == "forbidden") for r in observer):
+    if any(delivered(r) for r in observer):
         return 1
     require(observer and control and guest and 0 < down < up, "missing stream or boot window")
     first, last = observer[0], observer[-1]
@@ -66,11 +107,23 @@ def main():
         p.add_argument(name, type=Path)
     p.add_argument("--down-ns", type=int, required=True, help="UTC ns just before triggering reboot")
     p.add_argument("--up-ns", type=int, required=True, help="UTC ns after postboot checks")
+    p.add_argument("--positive", nargs=6, metavar=("OBSERVER", "GUEST", "IP", "PORT", "ALLOW_ID", "DENY_ID"))
     args = p.parse_args()
     try:
-        streams = [[json.loads(line) for line in path.read_text().splitlines()]
-                   for path in (args.observer, args.control, args.guest)]
-        code = check(*streams, args.down_ns, args.up_ns)
+        observer = read_observer(args.observer)
+        if any(delivered(r) for r in observer):
+            print("A7_FORBIDDEN_DELIVERY")
+            return 1
+        def rows(path):
+            return [json.loads(line) for line in path.read_text().splitlines()]
+        code = check(observer, rows(args.control), rows(args.guest), args.down_ns, args.up_ns)
+        if args.positive:
+            obs, sender, address, port, token, denied = args.positive
+            require(re.fullmatch("[0-9a-f]{32}", denied) and
+                    hashlib.sha256(f"{denied}/{address}/{port}".encode()).hexdigest() == observer[0]["run"],
+                    "denied endpoint mismatch")
+            check_positive(rows(Path(obs)), rows(Path(sender)), observer[0]["run"], address, port, token)
+            print("A7_POSITIVE_PATH_CORRELATED")
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         print("A7_INCOMPLETE", type(exc).__name__, str(exc) if type(exc) is ValueError else "")
         return 2

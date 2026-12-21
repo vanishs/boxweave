@@ -453,11 +453,8 @@ func exactProxyInventory(inst *api.Instance, forwards []ForwardSpec) error {
 // VerifyPinnedDeleteNIC makes the ledger pin an independently observed exact
 // native device witness, not an authority to edit an arbitrary NIC.
 func (r Reader) VerifyPinnedDeleteNIC(ctx context.Context, name, uuid, bridge, acl, mac, v4, v6 string) error {
-	_, inst, _, e := r.confinedExactBox(ctx, name, uuid)
-	if e != nil {
-		return e
-	}
-	return ValidatePeerACLBox(inst, r.Project, bridge, acl, PeerACLBox{Name: name, UUID: uuid, MAC: mac, IPv4: v4, IPv6: v6}, false)
+	_, err := r.ObservePowerNIC(ctx, name, uuid, bridge, acl, mac, v4, v6)
+	return err
 }
 
 // VerifyForwardSocketIdentity checks a confirmed Unix listener's exact

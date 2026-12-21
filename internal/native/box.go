@@ -597,10 +597,10 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 }
 
 func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action string, timeout int) (string, error) {
-	return r.SetPowerWithForwards(ctx, name, uuid, action, timeout, nil)
+	return r.SetPowerWithForwards(ctx, name, uuid, action, timeout, nil, nil)
 }
 
-func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action string, timeout int, forwards []ForwardSpec) (string, error) {
+func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action string, timeout int, forwards []ForwardSpec, pin *PowerNIC) (string, error) {
 	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" && action != "restart" {
 		return "", ErrNativeUnsupported
 	}
@@ -628,7 +628,7 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	if (action == "start" && runningNow) || (action != "start" && !runningNow) {
 		return "", ErrNativeUnsupported
 	}
-	if action != "stop" && !nicPrivate(fresh.ExpandedDevices) {
+	if action != "stop" && (!nicPrivate(fresh.ExpandedDevices) || !stablePowerNIC(pin, inst, fresh)) {
 		return "", ErrUnsafeNetwork
 	}
 	if action != "stop" {

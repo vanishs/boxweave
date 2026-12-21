@@ -1,13 +1,17 @@
 import contextlib
+import hashlib
+import json
+from pathlib import Path
+import tempfile
 import io
 import unittest
 from unittest.mock import Mock
 
 if __package__:
-    from .lan_boot_check import check
+    from .lan_boot_check import check, check_positive, read_observer
     from .lan_boot_observer import observe, summary
 else:
-    from lan_boot_check import check
+    from lan_boot_check import check, check_positive, read_observer
     from lan_boot_observer import observe, summary
 
 
@@ -65,6 +69,38 @@ class BootStreams(unittest.TestCase):
             self.verify()
         self.obs[3]["role"] = "forbidden"
         self.assertEqual(self.verify(), 1)
+
+    def test_positive_requires_same_path_fresh_id_and_matching_sends(self):
+        token = "b" * 32
+        run = hashlib.sha256(f"{token}/192.168.254.2/19252".encode()).hexdigest()
+        sent = [dict(self.guest[0], run=run)]
+        observed = [dict(self.obs[0], run=run), dict(sent[0], kind="received"),
+                    dict(self.obs[-1], run=run, kind="FORBIDDEN_DELIVERY", forbidden=1)]
+
+        def verify(port="19252", denied="a" * 64):
+            check_positive(observed, sent, denied, "192.168.254.2", port, token)
+
+        verify()
+        with self.assertRaises(ValueError):
+            verify(port="19253")
+        with self.assertRaises(ValueError):
+            verify(denied=run)
+        observed[1]["seq"] = 10
+        with self.assertRaises(ValueError):
+            verify()
+        del observed[1]
+        with self.assertRaises(ValueError):
+            verify()
+
+    def test_delivery_survives_damaged_log_and_missing_senders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "observe.jsonl"
+            log.write_text('{"kind":')
+            with self.assertRaises(ValueError):
+                read_observer(log)
+            hit = dict(self.obs[2], role="forbidden")
+            log.write_text('bad line\n' + json.dumps(hit) + '\n{"kind":')
+            self.assertEqual(check(read_observer(log), [], [], 0, 0), 1)
 
     def test_incomplete_evidence(self):
         for stream, index, key, value in [

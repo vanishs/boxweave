@@ -19,6 +19,17 @@ both markers initially unassigned. A changed hardware address or a competing
 marker blocks activation. For unresolved cases and the installed acceptance
 matrix see the [implementation plan](../development/LAN_BOUNDARY_IMPLEMENTATION.md).
 
+## Pinned NIC during activation
+
+For ordinary start and restart, the controller keeps an operation-local
+copy of the verified Box UUID, host port, volatile MAC and the local and
+expanded eth0 definitions. Both native reads before power dispatch must
+still match it. An added NIC, address, ACL, VLAN or route change refuses
+activation even when the resulting NIC would still pass the generic
+private-network check. Stop retains its existing checks. This comparison
+does not provide an atomic Incus transaction. Keep post-dispatch
+verification and UNKNOWN protection for uncertain effects.
+
 ## Retained Forward during power changes
 
 For a pinned Box the candidate can keep confirmed loopback network

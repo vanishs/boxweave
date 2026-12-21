@@ -478,17 +478,23 @@ func (s *Service) submitNative(r state.Receipt, effect state.NativeEffect, verif
 // Verify existing pin before and after a mutation; no implicit change to
 // network bindings or address fences during ordinary power/resource operations.
 func (s *Service) verifyLifecyclePin(ctx context.Context, id string, box state.OwnedBox) error {
+	_, err := s.observeLifecyclePin(ctx, id, box)
+	return err
+}
+
+func (s *Service) observeLifecyclePin(ctx context.Context, id string, box state.OwnedBox) (*native.PowerNIC, error) {
 	pin, err := s.Store.LifecyclePinnedNIC(ctx, id, box)
 	if err != nil {
-		return state.VerificationObservation{Reason: "VERIFY_LIFECYCLE_LEDGER_UNVERIFIED", Cause: err}
+		return nil, state.VerificationObservation{Reason: "VERIFY_LIFECYCLE_LEDGER_UNVERIFIED", Cause: err}
 	}
 	if pin == nil {
-		return nil
+		return nil, nil
 	}
-	if err := s.Native.VerifyPinnedDeleteNIC(ctx, box.Name, box.UUID, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6); err != nil {
-		return state.VerificationObservation{Reason: "VERIFY_LIFECYCLE_NATIVE_UNVERIFIED", Cause: err}
+	observed, err := s.Native.ObservePowerNIC(ctx, box.Name, box.UUID, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6)
+	if err != nil {
+		return nil, state.VerificationObservation{Reason: "VERIFY_LIFECYCLE_NATIVE_UNVERIFIED", Cause: err}
 	}
-	return nil
+	return observed, nil
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
@@ -804,7 +810,8 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 	var nativeID string
 	var retained []native.ForwardSpec
 	effect := func(ctx context.Context) (string, error) {
-		if e := s.verifyLifecyclePin(ctx, r.ID, box); e != nil {
+		pin, e := s.observeLifecyclePin(ctx, r.ID, box)
+		if e != nil {
 			return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
 		}
 		if action == "box_start" || action == "box_stop" {
@@ -831,7 +838,7 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 				return "", state.PreDispatchError{Class: "LAN_POWER_PREFLIGHT_UNVERIFIED"}
 			}
 		}
-		id, e := s.Native.SetPowerWithForwards(ctx, box.Name, box.UUID, power, seconds, retained)
+		id, e := s.Native.SetPowerWithForwards(ctx, box.Name, box.UUID, power, seconds, retained, pin)
 		nativeID = id
 		return id, preflightNative(e)
 	}

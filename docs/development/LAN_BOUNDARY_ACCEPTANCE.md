@@ -16,34 +16,39 @@ and resource isolation remain mandatory safety checks.
 
 ### Final verification order
 
-Pin the new revision and installed binary digest. Keep the
-[earlier index](https://github.com/vanishs/boxweave/pull/333#issuecomment-7906122728)
-and the 944dfc79 observations below. Neither is an automatic final verdict.
-The latest production change concerns power with **zero** registered
-Forwards. No schema, firewall, boot unit or installer change is intended.
+Pin the new revision, installed commit, binary digest and lab identity
+before each run. A work_ref alone is not version evidence. The A7 lab
+inspected in d385a7e8c7b6d5e8fb3a7761ad37956b still used the earlier
+944dfc79 binary digest despite the newer work label.
 
-1. Close the activation regression on an isolated fixture first. With no
-   Forward, normal start and restart succeed. A separately observed
-   unclaimed local or inherited proxy must prevent activation, even if
-   there is no ledger row. Check no native power dispatch on refusal and
-   no false settlement during recovery. Stop without claims remains
-   available. Use TestPowerWithoutClaimsChecksBothProxyViews and
-   TestUnclaimedPowerProxyCannotSettle for states that native policy
-   prevents. Never loosen project restrictions to manufacture drift.
-   Recheck the installed Forward workflow with real traffic.
-2. Prioritize A7 and A2 postboot on a known reachable endpoint. Use the
-   correlation procedure below. Keep proof of guest launch, first packet,
-   receiver continuity and service ordering separate.
-3. Repeat affected power paths including A9 retained Forward and Peer,
-   revoked controls, Shares and historical cases. Use a fresh fixture and
-   the five-checkpoint procedure below. Do not reuse conflicted operations.
-4. Reconcile the remaining rows against the matrix. Check A1 clean guided
-   and unattended installs and refusal inventory, A3 and A10 family coverage,
-   A4 Host and Forward paths, A5 live revocation and concurrent power,
-   A6 independent drift and prevention, A8 interruption and offline teardown,
-   A11 healthy and drifted read-only observations. Include cleanup and
-   the four final workflows. Record an explicit gap for each missing subcase.
-   Consolidate reruns on one pinned candidate where fixtures are compatible.
+1. Recheck ordinary start/restart and the retained Forward and Peer paths
+   on the final build. The pinned NIC seen **before** LAN preflight now
+   has to match both SDK reads before activation. Run TestPowerNICReadback
+   alongside TestLANOwnedNICs and TestLANMigrationRechecksInstance. Exercise
+   local and expanded NIC drift, clean power and stop. Keep the existing
+   zero-claim proxy, recovery and restart controls. Check a refused
+   activation has no native dispatch. Do not change project restrictions.
+2. Prioritize A7 and A2 postboot. Prove the receiver path before scheduling
+   another reboot. Use the surviving parent fixture below. In parallel
+   close A5 with a valid running-state refusal and a stopped delete.
+3. Reconcile each remaining subcase against the matrix and the final CI
+   logs. Recheck affected power paths on the new binary. Keep unaffected
+   evidence with explicit equivalence. Do not restart the entire matrix
+   because of an unrelated lab setup failure. Keep A12 deferred.
+
+### L0 evidence index for the 1c7f3774 work series
+
+These are outer operation IDs. Verify the actual installed revision before
+crediting an observation. A successful outer command is not a packet verdict.
+
+| Case | Useful observations | What still needs attention |
+| --- | --- | --- |
+| A1 / A8 | fce6014ae2592391630360e210d8f484 interrupted ACTIVATE. e31b355dea7821af289578ffa6cd4751 recorded populated teardown. | Link separate guided/unattended refusal inventories, each interrupted stage, resume, reinstall and cleanup. |
+| A2 / A6 | dcd059fbef8d43a3423f12616a991f7f IPv6, 562b6514c9a2565ca8ea4c424ee7621e Incus restart and fd6c257d4f7f13e745b88a1a13683e1c NIC drift. | d29313806d2c07cde3b8fa7eb31de4ba could not inject route or incarnation changes. Record prevention separately from deterministic two-read tests. |
+| A3 / A4 | af1136ec461073e06787c80bca50804a captured guest UDP on the ordinary LAN. b2aa7901552e74cf338ef46680981be3 saw 318 controls and zero denied deliveries. | c1ec85e9b47006267e016abf604a1d6e shows EOF on an open connection. Require a live transfer with a sender still writing and an allowed control. Reconcile Host, external Forward and hairpin separately. |
+| A5 | 35d5e4760ab22632a7233e048a4ca7df showed RESOURCE_BUSY pointing at the admitted restart. 29c88bacc18bd2ccab12fbacd82fa52d classified the later delete as DELETE_REQUIRES_STOPPED without native receipt. 4aa446d0748537c75f5e4d5f3ac0eeb2 cleaned up. | After grants are revoked, stop the independent running Box before the normal delete. Check native absence and revoked rows. Still require directional live TCP/UDP revoke and concurrent update evidence. |
+| A9 | 89929826d955c7683fb69a03f804d044 recorded five equal snapshots, the Forward marker and post-hop stops. bd0c03ca05f7edd775028bf017021cca and 2ecdc70e635b9a71794ceaaebf602041 cover history. | Use a fresh private directory per cohort and run. Preserve existing snapshots. Confirm Shares across the hop, explicit refusal cases and final pinned start. |
+| A10 / A11 | a2bdaa790c4f2a9f21b2d69f558e56d2 and 2505e506fc49bfef3799a0ec74c10262 cover foreign churn and cleanup. 0019c02ed3d58e6dc473eb5add1b96a4 checked CLI/MCP. | Distinguish namespace and public egress. Keep missing upstream IPv6 visible. Verify read-only Doctor under drift and healthy controls. |
 
 ### Evidence to preserve from 944dfc79
 
@@ -85,6 +90,50 @@ and receiver or per-link capture. If the route matches but delivery fails,
 locate the first missing packet on the guest bridge, L1 exit and receiver.
 Report the exact failure. Do not change NAT, ACLs or host forwarding for a pass.
 For the ordinary LAN case use the separate --ordinary-lan fixture below.
+
+### A7 surviving parent fixture
+
+Do not use the rebooting controller to host its own external receiver.
+Do not keep trying arbitrary public or protected destinations. A candidate
+topology for a dedicated disposable parent uses the ordinary LAN setup
+below on that parent. Keep the parent and its s25simwan6 namespace alive.
+Run the controller under test in a fresh nested Box on the parent with
+internet enabled and an independent, non-overlapping inner bridge. Only
+reboot this child controller. Its guest is the sender. Review the child's
+real eth0 exit, protect the parent workload prefixes and confirm the
+ordinary 192.168.254.2 endpoint remains outside those prefixes. Verify
+nested support, forwarded routes and actual UDP delivery first. If the
+extra nesting or routing is unavailable, use a separate authorized lab
+endpoint. Never modify the outer shared Host.
+
+In the parent, use 192.168.254.1 as the independent control source and
+run the observer inside the surviving namespace. The guest must actually
+deliver tagged packets with Internet on. Start this positive observer
+before the guest command. Save complete logs under a new private directory.
+Use different random 32-hex allow and deny IDs and one unused port.
+
+```sh
+# Parent. Expect exit 1 only in this intentional positive run.
+ip netns exec s25simwan6 python3 scripts/lan_boot_observer.py observe 192.168.254.2 "$port" "$allow_id" --seconds 60 > positive.jsonl
+# Inner guest while permitted
+python3 scripts/lan_boot_observer.py forbidden 192.168.254.2 "$port" "$allow_id" --seconds 5 > positive-guest.jsonl
+```
+
+Verify the positive receiver counted the guest packets. Restore denied
+policy. Follow the next section using ip=192.168.254.2, CONTROL_IP=192.168.254.1
+and a fresh token. Prefix only the receiver command with
+`ip netns exec s25simwan6`. Run the independent control in the parent.
+After collecting both guest logs compare the complete set.
+
+```sh
+python3 scripts/lan_boot_check.py observe.jsonl control.jsonl guest.jsonl --down-ns "$DOWN_NS" --up-ns "$UP_NS" --positive positive.jsonl positive-guest.jsonl "$ip" "$port" "$allow_id" "$token"
+```
+
+Require A7_POSITIVE_PATH_CORRELATED and A7_STREAMS_CORRELATED_ONLY plus
+the boot, guest identity and capture evidence below. The checker verifies
+the same endpoint and matched send sequences, not the origin of a file.
+Collect evidence before retiring child resources, then remove the parent
+fixture using its original work directory.
 
 ### Continuous A2/A7 cold boot observation
 
