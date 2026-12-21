@@ -327,23 +327,49 @@ func (r nativeLANRecord) clearMarkers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = readLANReceipt(r.receipt(), p.DigestSHA256)
-	if os.IsNotExist(err) {
-		for _, l := range []nativeLANLink{b.Owner, b.Uplinks[0]} {
-			if g, e := nativeLANGroup(l.Name); e != nil || g != 0 {
-				return errors.New("LAN marker ownership uncertain")
-			}
+	absent := func() error {
+		if h, e := nativeLANHandle(ctx, p.Table); e != nil || h != 0 {
+			return errors.New("LAN guard absence unverified")
 		}
-		return nil
+		return ctx.Err()
+	}
+	// A missing receipt alone cannot establish a completed removal.
+	if err = absent(); err != nil {
+		return err
+	}
+	handle, err := readLANReceipt(r.receipt(), p.DigestSHA256)
+	if os.IsNotExist(err) {
+		return b.unmarked(nativeLANGroup)
 	}
 	if err != nil {
 		return err
 	}
-	if h, e := nativeLANHandle(ctx, p.Table); e != nil || h != 0 {
-		return errors.New("LAN guard still present")
-	}
 	if err = b.mark(ctx, true); err != nil {
 		return err
 	}
+	// Recheck both links as a pair, including a marker already cleared by
+	// an interrupted removal. Keep the receipt on any inconclusive result.
+	live, err := r.live(true)
+	if err != nil || live.Owner != b.Owner || live.Uplinks[0] != b.Uplinks[0] {
+		return errors.New("LAN link changed during marker removal")
+	}
+	if err = b.unmarked(nativeLANGroup); err != nil {
+		return err
+	}
+	if err = absent(); err != nil {
+		return err
+	}
+	if current, e := readLANReceipt(r.receipt(), p.DigestSHA256); e != nil || current != handle {
+		return errors.New("LAN receipt changed during marker removal")
+	}
 	return os.Remove(r.receipt())
+}
+
+func (b nativeLANBoundary) unmarked(group func(string) (uint32, error)) error {
+	for _, l := range []nativeLANLink{b.Owner, b.Uplinks[0]} {
+		if g, err := group(l.Name); err != nil || g != 0 {
+			return errors.New("LAN marker ownership uncertain")
+		}
+	}
+	return nil
 }

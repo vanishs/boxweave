@@ -25,6 +25,20 @@ func (b nativeLANBoundary) matchesBridge(nw *api.Network) bool {
 	return nw != nil && nw.Managed && nw.Project == "default" && nw.Name == b.Owner.Name && nw.Type == "bridge" && nw.Status == "Created" && nw.Config["bridge.external_interfaces"] == "" && !lanHasExtraRoutes(nw.Config) && nw.Config["ipv4.address"] == b.Gateway4.String() && nw.Config["ipv6.address"] == b.Gateway6.String()
 }
 
+// The local device and the profile-expanded device can change independently.
+// A local override must not hide a tagged or separately routed NIC.
+func lanNICOverride(inst *api.Instance) bool {
+	for name, dev := range inst.Devices {
+		if name != "eth0" && dev["type"] == "nic" {
+			return true
+		}
+		if name == "eth0" && (dev["vlan"] != "" || dev["vlan.tagged"] != "" || lanHasExtraRoutes(dev)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (b nativeLANBoundary) ownedNames(owned []api.Instance) (map[string]string, error) {
 	if len(owned) > networklimits.MaxProjectBoxes {
 		return nil, errors.New("unbounded LAN project inventory")
@@ -45,7 +59,7 @@ func (b nativeLANBoundary) ownedNames(owned []api.Instance) (map[string]string, 
 			}
 		}
 		d := inst.ExpandedDevices["eth0"]
-		if d["type"] != "nic" || d["network"] != b.Owner.Name || d["parent"] != "" && d["parent"] != b.Owner.Name || d["nictype"] != "" && d["nictype"] != "bridged" || lanHasExtraRoutes(d) || d["vlan"] != "" || d["vlan.tagged"] != "" {
+		if lanNICOverride(&inst) || d["type"] != "nic" || d["network"] != b.Owner.Name || d["parent"] != "" && d["parent"] != b.Owner.Name || d["nictype"] != "" && d["nictype"] != "bridged" || lanHasExtraRoutes(d) || d["vlan"] != "" || d["vlan.tagged"] != "" {
 			return nil, errors.New("unreviewed LAN NIC or route")
 		}
 		for _, family := range []struct {
@@ -78,6 +92,7 @@ func (b nativeLANBoundary) stableConsumers(first, last []api.Instance) error {
 	for _, inst := range last {
 		prev := before[inst.Name]
 		if prev == nil || prev.StatusCode != inst.StatusCode || prev.Status != inst.Status ||
+			!maps.Equal(prev.Devices["eth0"], inst.Devices["eth0"]) ||
 			!maps.Equal(prev.ExpandedDevices["eth0"], inst.ExpandedDevices["eth0"]) {
 			return errors.New("LAN instance or effective NIC changed during observation")
 		}

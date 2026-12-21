@@ -91,6 +91,9 @@ func TestLANMigrationRechecksInstance(t *testing.T) {
 	}
 	for _, mutate := range []func(*api.Instance){
 		func(i *api.Instance) { i.Config["volatile.uuid"] = "replacement" },
+		func(i *api.Instance) { i.Devices = api.DevicesMap{"proxy": {"type": "proxy"}} },
+		func(i *api.Instance) { i.Profiles = []string{"other"} },
+		func(i *api.Instance) { i.Devices = api.DevicesMap{"eth0": {"vlan.tagged": "5"}} },
 		func(i *api.Instance) { i.Status = "Running" },
 		func(i *api.Instance) { i.Config["boot.autostart"] = "true" },
 		func(i *api.Instance) { i.ExpandedConfig["boot.autostart"] = "true" },
@@ -139,5 +142,30 @@ func TestLANPreparationCountsOnlyAffectedBoxes(t *testing.T) {
 	owned[0].Config["volatile.uuid"] = "replacement"
 	if lanPreparationReason(l, owned, true, errLANBridgeNotEmpty) != errLANBridgeNotEmpty {
 		t.Fatal("diagnosed an unverified replacement")
+	}
+}
+
+func TestLANRemovalNeedsBothMarkersAbsent(t *testing.T) {
+	b := lanTestBoundary()
+	for _, link := range []nativeLANLink{b.Owner, b.Uplinks[0]} {
+		for _, value := range []uint32{0, link.Group, 999} {
+			err := b.unmarked(func(name string) (uint32, error) {
+				if name == link.Name {
+					return value, nil
+				}
+				return 0, nil
+			})
+			if (err == nil) != (value == 0) {
+				t.Fatal(link.Name, value, err)
+			}
+		}
+		if b.unmarked(func(name string) (uint32, error) {
+			if name == link.Name {
+				return 0, errors.New("unreadable")
+			}
+			return 0, nil
+		}) == nil {
+			t.Fatal("missing group read accepted", link.Name)
+		}
 	}
 }

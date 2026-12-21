@@ -247,8 +247,12 @@ func lanMigrationStopped(inst *api.Instance) bool {
 func (a lanACLChange) sameTarget(inst *api.Instance, project, acl string) bool {
 	before := a.instance
 	return lanMigrationStopped(before) && lanMigrationStopped(inst) &&
+		!lanNICOverride(before) && !lanNICOverride(inst) &&
+		reflect.DeepEqual(before.Profiles, inst.Profiles) &&
+		reflect.DeepEqual(before.Devices, inst.Devices) &&
 		before.Name == a.box && inst.Name == a.box && before.Project == project && inst.Project == project &&
 		before.Config["volatile.uuid"] != "" && before.Config["volatile.uuid"] == inst.Config["volatile.uuid"] &&
+		before.Config["user.boxweave.create_operation"] != "" &&
 		before.Config["user.boxweave.create_operation"] == inst.Config["user.boxweave.create_operation"] &&
 		inst.ExpandedDevices["eth0"]["security.acls"] == acl &&
 		reflect.DeepEqual(before.ExpandedDevices, inst.ExpandedDevices)

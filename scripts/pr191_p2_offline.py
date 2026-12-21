@@ -122,6 +122,39 @@ def cold_original(db, original):
             return row, claims, all_ops
 
 
+def lan_retirement_witness(project):
+    """Independent kernel/receipt checks around this disposable installed run."""
+    record = json.loads((u.SCOPED_JOURNAL / "lan-boundary.json").read_text())
+    boundary = record["Boundary"]
+    assert boundary["Project"] == project
+    owner = boundary["Owner"]
+    uplink, = boundary["Uplinks"]
+    assert (owner["Group"], uplink["Group"]) == (31415, 31416)
+    assert re.fullmatch(r"[0-9a-f]{64}", record["Digest"])
+    receipt = Path("/run/boxweave-lan-" + record["Digest"])
+    table = "bw_lan_" + hashlib.sha256((project + "\0" + owner["Name"]).encode()).hexdigest()[:16]
+
+    def check(active):
+        tables = json.loads(run("/usr/sbin/nft", "-j", "-a", "list", "tables", "inet"))["nftables"]
+        assert tables and "metainfo" in tables[0]
+        matches = [obj["table"]["handle"] for obj in tables[1:]
+                   if obj["table"]["family"] == "inet" and obj["table"]["name"] == table]
+        if active:
+            handle, = matches
+            assert handle > 0 and re.fullmatch(str(handle) + r" [a-f0-9]{64}\n", receipt.read_text())
+        else:
+            assert not matches and not os.path.lexists(receipt)
+        for link in (owner, uplink):
+            assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", link["Name"]) and link["Name"] not in (".", "..")
+            path = Path("/sys/class/net") / link["Name"]
+            assert int((path / "netdev_group").read_text()) == (link["Group"] if active else 0)
+        if not active:
+            print("P2_LAN_TABLE_RECEIPT_MARKERS_REMOVED=PASS", flush=True)
+
+    check(True)
+    return check
+
+
 def verify_complete(project, incus_pid):
     record = u.scoped_audit(project)
     assert record["status"] == "COMPLETE" and record["scoped_plan"]["offline_entry"] is True
@@ -193,7 +226,7 @@ def quiesce_shared_archive_reader(project):
     return True
 
 
-def exceptional(project, receipt, digest, work, box):
+def exceptional(project, receipt, digest, work, box, check_lan):
     original = stage_original(project, work / "p2-offline-original.test", box)
     shared = quiesce_shared_archive_reader(project)
     marker = None
@@ -277,6 +310,7 @@ def exceptional(project, receipt, digest, work, box):
     tty_run(["sh", "uninstall.sh", "--offline-resume", "--project", project],
             [(("Type " + prompt).encode(), prompt)])
     done, final_archive = verify_complete(project, incus_pid)
+    check_lan(False)
     assert archive == final_archive
     assert run("incus", "project", "show", "p2-r3-foreign") == foreign_project
     assert run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default") == foreign
@@ -579,6 +613,7 @@ def missing_ack(project, receipt, digest):
 def main(project, receipt, digest, mode):
     work = exact_fixture(project, receipt, digest)
     assert mode in ("empty", "settled", "original")
+    check_lan = lan_retirement_witness(project)
     active_pid = pid(u.UNIT.name)
     denied, _ = plan(project)
     assert denied.returncode == 1 and "owned service not proven inactive: " + u.UNIT.name in denied.stderr
@@ -588,7 +623,7 @@ def main(project, receipt, digest, mode):
     box = seed(project, receipt) if mode != "empty" else None
     run("systemctl", "stop", u.UNIT.name)
     if mode == "original":
-        exceptional(project, receipt, digest, work, box)
+        exceptional(project, receipt, digest, work, box, check_lan)
         return
     # Settled offline drain keeps the Root lifecycle observer active.
     # Its query-only SQLite reads may rebuild SHM, not durable data.
@@ -611,6 +646,7 @@ def main(project, receipt, digest, mode):
     tty_run(["sh", "uninstall.sh", "--offline-full", "--project", project],
             [(("Type " + approval).encode(), approval)])
     record, archive = verify_complete(project, incus_pid)
+    check_lan(False)
     if mode == "settled":
         drain = u.read_json(archive / "drain-receipt.json")
         assert drain["phase"] == "DRAINED" and drain["index"] == len(drain["steps"]) == 2

@@ -47,6 +47,9 @@ func TestLANOwnedNICs(t *testing.T) {
 	}
 	for _, change := range []func(*api.Instance){
 		func(i *api.Instance) { i.Config["volatile.uuid"] = "replacement" },
+		func(i *api.Instance) { i.Devices = api.DevicesMap{"eth0": {"type": "nic"}} },
+		func(i *api.Instance) { i.ExpandedDevices["eth0"]["vlan"] = "7" },
+		func(i *api.Instance) { i.ExpandedDevices["eth0"]["vlan.tagged"] = "7,8" },
 		func(i *api.Instance) { i.Config["volatile.eth0.host_name"] = "veth9" },
 		func(i *api.Instance) { i.Config["volatile.eth0.hwaddr"] = "00:16:3e:00:00:02" },
 		func(i *api.Instance) { i.Status = "Running" },
@@ -64,6 +67,10 @@ func TestLANOwnedNICs(t *testing.T) {
 	}
 	for _, change := range []func(*api.Instance){
 		func(i *api.Instance) { i.ExpandedDevices["eth0"]["vlan"] = "3" },
+		func(i *api.Instance) { i.Devices = api.DevicesMap{"eth0": {"vlan": "3"}} },
+		func(i *api.Instance) { i.Devices = api.DevicesMap{"eth0": {"vlan.tagged": "3,5"}} },
+		func(i *api.Instance) { i.Devices = api.DevicesMap{"eth0": {"ipv4.routes": "10.0.0.0/8"}} },
+		func(i *api.Instance) { i.Devices = api.DevicesMap{"eth1": {"type": "nic"}} },
 		func(i *api.Instance) { i.ExpandedDevices["eth0"]["vlan.tagged"] = "3,5" },
 		func(i *api.Instance) { i.ExpandedDevices["eth0"]["ipv4.address"] = "10.83.0.255" },
 		func(i *api.Instance) { i.Project = "unrelated" },
