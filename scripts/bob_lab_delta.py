@@ -21,6 +21,7 @@ TOOLING_PREFIXES = (
     "scripts/mcp_transfer.py",
     "scripts/test_bob_",
     "scripts/test_mcp_",
+    "scripts/test_bwdev_",
     "docs/development/",
     "dev/",
     ".agents/skills/",

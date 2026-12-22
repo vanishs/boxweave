@@ -23,6 +23,10 @@ class DeltaTests(unittest.TestCase):
         self.assertTrue(docs["reuse_installed"])
         tooling = classify_paths(["scripts/bob_lab_delivery.py", "docs/development/LAB_TOOLS.md"])
         self.assertEqual(tooling, "TOOLING_ONLY")
+        self.assertEqual(classify_paths(["scripts/test_bwdev_discovery.py",
+                                         "dev/harness/context.py"]),
+                         "TOOLING_ONLY")
+        self.assertEqual(classify_paths(["scripts/test_bwdev_bob.py"]), "TOOLING_ONLY")
         source = classify(
             installed_commit="a" * 40, product_head="b" * 40,
             paths=["internal/controller.go"])

@@ -126,6 +126,45 @@ class DiscoveryTests(unittest.TestCase):
                          ["skill.boxweave-diagnostics"])
         self.assertEqual(query("peer isolation")[0]["assets"], [])
         self.assertEqual(query("token receipt")[0]["assets"][0]["id"], "tool.inner-mcp")
+        extra = (
+            ("transfer-resume", "tool.native-transfer"),
+            ("keep-output", "tool.inner-mcp"),
+            ("candidate pin", "tool.lab-identity"),
+            ("候选钉", "tool.lab-identity"),
+            ("checkout dirty", "tool.lab-identity"),
+            ("installed commit", "tool.lab-delta"),
+            ("已安装提交", "tool.lab-delta"),
+            ("嵌套主机", "tool.nested-host"),
+            ("安装重封", "tool.lab-install"),
+            ("内层MCP", "tool.inner-mcp"),
+            ("内层令牌", "tool.inner-mcp"),
+            ("交付计划", "tool.lab-delivery"),
+            ("证据包", "tool.lab-delivery"),
+            ("库存清单", "tool.lab-delivery"),
+            ("box_file_list", "tool.lab-delivery"),
+            ("UNKNOWN_BLOCKER", "tool.lab-delivery"),
+            ("OUTPUT_PENDING", "tool.lab-delivery"),
+            ("接收方预检", "tool.lab-preflight"),
+            ("attention_complete", "tool.lab-activity"),
+            ("cancelled check", "tool.ci-schedule"),
+            ("script-first", "skill.box-development"),
+            ("mode mismatch", "tool.lab-identity"),
+        )
+        for text, expected in extra:
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], expected)
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertIn("tool.native-transfer",
+                      [a["id"] for a in query("transfer resume")[0]["assets"]])
+        self.assertEqual(query("预检")[0]["assets"], [])
+        self.assertEqual(query("库存")[0]["assets"], [])
+        self.assertEqual(query("chmod guest for another repository")[0]["assets"], [])
+        self.assertEqual([a["id"] for a in query("安装升级")[0]["assets"][:1]],
+                         ["knowledge.maintenance"])
+        self.assertEqual(query("Box source transfer")[0]["assets"][0]["id"],
+                         "skill.box-development")
 
     def test_independent_volume_navigation(self):
         for text in ("volume_list files", "volume_list mode=backups",
