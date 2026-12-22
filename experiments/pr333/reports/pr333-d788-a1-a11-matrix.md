@@ -7,7 +7,9 @@ cursor:
 
 Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / nested binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`. d788c2e4 changed observer, checker and docs only. Completed A3/A9 installed rows were not rebuilt or replayed solely for this delta. PR #333 remains draft. A12 deferred. UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` parked (`INSPECT_REQUIRED`, claim RETAINED). No merge, publication, AppArmor weakening, or retained-parent reboot.
 
-CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail. Workflows [50954258740](https://github.com/vanishs/boxweave/actions/runs/50954258740), [50954258644](https://github.com/vanishs/boxweave/actions/runs/50954258644), [50954258657](https://github.com/vanishs/boxweave/actions/runs/50954258657), [50954258689](https://github.com/vanishs/boxweave/actions/runs/50954258689). d1f5cb76 CI remains 58/50/8/0.
+CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
+
+Experiment assets: branch `experiment/pr333-acceptance-assets` commit `327f058fe609762cbfd6fd3231d122c3be183cc0`. Paths: `scripts/pr333_d788_a7_preflight_r4.py`, `scripts/pr333_d788_a9_digest_recompute_r2.py`, `experiments/pr333/reports/pr333-d788-a7-preflight.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge. Workflows [50954258740](https://github.com/vanishs/boxweave/actions/runs/50954258740), [50954258644](https://github.com/vanishs/boxweave/actions/runs/50954258644), [50954258657](https://github.com/vanishs/boxweave/actions/runs/50954258657), [50954258689](https://github.com/vanishs/boxweave/actions/runs/50954258689). d1f5cb76 CI remains 58/50/8/0.
 
 Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
 

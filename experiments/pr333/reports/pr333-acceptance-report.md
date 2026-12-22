@@ -4,7 +4,7 @@ HEAD: product `d788c2e461c3901567138fafabc46fcab5601e9e` on `codex/lan-boundary-
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
 Latest owner comment: `7934415378` (continue installed acceptance on d788 helpers, A7 first). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets`. Previous archive commit `65e9043909c8b12b2f1edbdcb4545d1dfd93c7cf`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `327f058fe609762cbfd6fd3231d122c3be183cc0`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. Paths: `scripts/pr333_d788_a7_preflight_r4.py`, `scripts/pr333_d788_a9_digest_recompute_r2.py`, `scripts/lan_boot_observer.py`, `scripts/lan_boot_check.py`, `experiments/pr333/reports/pr333-d788-a7-preflight.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/evidence/pr333-d788-a7-preflight-r4-positive.jsonl`.
 
 ## d788c2e4 phase
 
