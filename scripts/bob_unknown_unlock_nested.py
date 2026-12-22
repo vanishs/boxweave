@@ -182,6 +182,37 @@ def produce_unknown_by_interrupt(token, box_id, sleep_key, how):
         return original_op
 
 
+def inspect_and_unlock(client, original_op, box_id, unlock_key, report, prefix):
+    before = inspect_original(client, original_op["operation_id"])
+    before_diag = before.get("diagnosis") or {}
+    if before_diag.get("claim_protection") != "RETAINED":
+        refuse(prefix + " inspect before unlock was not RETAINED")
+    unlocked = call_ok(client, "operation_recover", {
+        "operation_id": original_op["operation_id"],
+        "mode": "unlock",
+        "idempotency_key": unlock_key,
+    })
+    diagnosis = unlocked.get("diagnosis") or {}
+    if diagnosis.get("claim_protection") != "REVIEWED_RELEASED" or diagnosis.get("disposition") != "UNKNOWN_UNLOCKED":
+        refuse(prefix + " unlock reply did not retire protection")
+    after = inspect_original(client, original_op["operation_id"])
+    after_diag = after.get("diagnosis") or {}
+    if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
+        refuse(prefix + " inspect after unlock still required recovery")
+    got = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
+    if (got.get("operation") or {}).get("state") != "UNKNOWN":
+        refuse(prefix + " unlock settled the original UNKNOWN")
+    orig_nav = got.get("recovery_navigation") or {}
+    if orig_nav.get("claim_protection") != "REVIEWED_RELEASED":
+        refuse(prefix + " operation_get still treated unlocked UNKNOWN as retained")
+    if (orig_nav.get("next_action") or {}).get("kind") == "INSPECT_RECOVERY":
+        refuse(prefix + " operation_get still asked to inspect recovery after unlock")
+    report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
+    report[prefix + "_unlock_operation_id"] = unlocked.get("operation_id")
+    report["checks"][prefix + "_unlock"] = "PASS"
+    return unlocked
+
+
 def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report, prefix):
     before = inspect_original(client, original_op["operation_id"])
     before_diag = before.get("diagnosis") or {}
@@ -322,6 +353,74 @@ def record_force_stop(client, project, name, box_id, run, report, prefix):
     })["operation_id"], 180)
     require_succeeded(ready, "ready after force-stop")
     report["checks"][prefix + "_ready_after_force_stop"] = "PASS"
+
+
+def record_product_stop(client, box_id, run, report, prefix):
+    started = call_ok(client, "box_exec", {
+        "box_id": box_id,
+        "argv": ["/bin/sleep", "90"],
+        "timeout_ms": 120000,
+        "idempotency_key": "unknown-unlock-stop-sleep-" + prefix + "-" + run,
+    })
+    sleep_id = started["operation_id"]
+    deadline = time.monotonic() + 30
+    sleep_state = started.get("state")
+    while time.monotonic() < deadline and sleep_state not in ("RUNNING", "DISPATCHING", "VERIFYING"):
+        observed = client.call("operation_get", {"operation_id": sleep_id}).structured
+        sleep_state = (observed.get("operation") or {}).get("state")
+        if sleep_state in ("SUCCEEDED", "FAILED", "UNKNOWN"):
+            refuse("product-stop sleep finished before box_stop")
+        time.sleep(0.3)
+    stop = call_ok(client, "box_stop", {
+        "box_id": box_id,
+        "timeout_seconds": 1,
+        "idempotency_key": "unknown-unlock-product-stop-" + prefix + "-" + run,
+    })
+    stop = wait_operation(client, stop["operation_id"], 120)
+    stop_op = (stop or {}).get("operation") or stop or {}
+    report[prefix + "_product_stop_state"] = stop_op.get("state")
+    report[prefix + "_product_stop_operation_id"] = stop_op.get("operation_id") or stop.get("operation_id")
+    observed = wait_operation(client, sleep_id, 60)
+    sleep_final = (observed.get("operation") or {}).get("state")
+    report[prefix + "_product_stop_exec_state"] = sleep_final
+    report[prefix + "_product_stop_exec_operation_id"] = sleep_id
+    unlocked_any = False
+    box = call_ok(client, "box_get", {"box_id": box_id})
+    native = ((box.get("box") or {}).get("native_state") or "")
+    if stop_op.get("state") == "UNKNOWN":
+        inspect_and_unlock(client, stop_op, box_id,
+                           "unknown-unlock-product-stop-unlock-" + prefix + "-" + run,
+                           report, prefix + "_product_stop")
+        unlocked_any = True
+    if sleep_final == "UNKNOWN":
+        original = observed.get("operation") or {"operation_id": sleep_id, "state": "UNKNOWN"}
+        inspect_and_unlock(client, original, box_id,
+                           "unknown-unlock-product-stop-exec-unlock-" + prefix + "-" + run,
+                           report, prefix + "_product_stop_exec")
+        unlocked_any = True
+    if not unlocked_any:
+        report["checks"][prefix + "_product_stop_recorded"] = "PASS"
+        report[prefix + "_product_stop_note"] = (
+            "product box_stop left stop=%s exec=%s rather than UNKNOWN" % (stop_op.get("state"), sleep_final)
+        )
+    if native != "Running":
+        started_box = wait_operation(client, call_ok(client, "box_start", {
+            "box_id": box_id,
+            "idempotency_key": "unknown-unlock-product-stop-start-" + prefix + "-" + run,
+        })["operation_id"], 120)
+        require_succeeded(started_box, "start after product stop")
+    follow = wait_operation(client, call_ok(client, "box_exec", {
+        "box_id": box_id,
+        "argv": ["/bin/true"],
+        "idempotency_key": "unknown-unlock-product-stop-follow-" + prefix + "-" + run,
+    })["operation_id"], 60)
+    require_succeeded(follow, prefix + " follow-up after product stop")
+    ready = wait_operation(client, call_ok(client, "box_wait_ready", {
+        "box_id": box_id,
+        "idempotency_key": "unknown-unlock-product-stop-ready-" + prefix + "-" + run,
+    })["operation_id"], 180)
+    require_succeeded(ready, "ready after product stop")
+    report["checks"][prefix + "_ready_after_product_stop"] = "PASS"
 
 
 def incus_exec(project, name, argv, timeout=300):
@@ -542,7 +641,11 @@ def main(argv=None):
             force_id = create_ready_box(client, args.l2_box_name + "-force", "unknown-unlock-l2-force-create-" + args.run_id, apparmor=apparmor)
             report["l2_force_box_id"] = force_id
             record_force_stop(client, args.project, args.l2_box_name + "-force", force_id, args.run_id, report, "l2")
+            stop_id = create_ready_box(client, args.l2_box_name + "-stop", "unknown-unlock-l2-stop-create-" + args.run_id, apparmor=apparmor)
+            report["l2_stop_box_id"] = stop_id
+            record_product_stop(client, stop_id, args.run_id, report, "l2")
             cleanup_box(client, box_id, "unknown-unlock-l2-cleanup-" + args.run_id)
+            cleanup_box(client, stop_id, "unknown-unlock-l2-stop-cleanup-" + args.run_id)
             cleanup_box(client, force_id, "unknown-unlock-l2-force-cleanup-" + args.run_id)
             kill_id = create_ready_box(client, args.l2_box_name + "-kill", "unknown-unlock-l2-kill-create-" + args.run_id, apparmor=apparmor)
             report["l2_kill_box_id"] = kill_id

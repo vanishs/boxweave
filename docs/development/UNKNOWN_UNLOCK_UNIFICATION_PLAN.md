@@ -147,9 +147,13 @@ wrapper together with `install_core.py`. Nested layers also check
 
 After unlock, `operation_output_get` still reports an unverified Exec
 outcome when output metadata is missing, but its next action reads the
-original instead of requiring recovery inspection. Parent-stop
-acceptance stops the lab Box while an inner Exec is in flight, then
-unlocks any resulting UNKNOWN.
+original instead of requiring recovery inspection. `operation_get` also
+rewrites the unlocked UNKNOWN receipt next action from host-local review
+to the released-history navigation. Nested acceptance now force-stops a
+guest with product `box_stop` while Exec is in flight, then unlocks any
+resulting UNKNOWN. Stopping the outer lab Box from published L0 can
+itself leave an L0 UNKNOWN that published L0 cannot unlock; nested
+product stop therefore runs inside the candidate controller.
 
 ## Implementation sequence
 

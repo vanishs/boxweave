@@ -188,6 +188,10 @@ func (s *Service) operationGetView(ctx context.Context, principal RequestPrincip
 			view.Recovery = &navigation
 			view.RecoverySnapshotMatches = &matches
 		}
+		if view.Operation != nil && result.State == "UNKNOWN" && matches &&
+			navigation.ClaimProtection == "REVIEWED_RELEASED" && navigation.NextAction.Kind != "" {
+			view.Operation.NextAction = navigation.NextAction
+		}
 	}
 	if in.wants("transfer") && result.Action == "box_file_transfer" {
 		transfer, err := s.Store.ReadTransferProgress(ctx, principal.Layer, result)
