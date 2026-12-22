@@ -4,7 +4,7 @@ HEAD: `d1f5cb76c3268ced87fc08b10eb4992e11df0924` on `codex/lan-boundary-v1` agai
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
 Latest owner comments: `7931085642` (resume Cursor installed acceptance on `d1f5cb76`, A3 first) and `7932869464` (A7 recursion comparison and MCP guidance). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `cf5d870ec702a27964c740e8b69582b5bfcf5404`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `9608be89ba3561614eb8a72a92eaa5614b48c4e8`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`.
 
 ## d1f5cb76 A3 retest on a fresh ordinary-LAN fixture
 
@@ -24,7 +24,7 @@ CI on this HEAD: 58 checks, 50 success, 8 skipped, 0 fail. Skipped set is the sa
 | A9 temporary publication hold / original resume | PASS | Same report. Complete tmp 552 bytes held ACTIVATING; resume PASS. |
 | A9 mid-write publication prefix | PASS | `internal/pr333-d1f5cb76-a9-midwrite.md`. Fresh lab `pr333-d1f5-a9mw`. TMP size 277 incomplete JSON; resume L0 `e78178cb1ca25ad8a54a751c0f8b2255`. |
 | A9 digest vs index | observed | Policy extra prefix changed digest. Nested reboot changed live ifindex 237→239 and 3→2; recorded digest unchanged; settled doctor ready. |
-| A9 remaining interrupt sites / unsettled-operations | OPEN | Guard, handoff, binary-switch, reverse publication and unsettled-operations refusal not yet rerun on d1f5. Two-ACL successes retained. UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` parked. |
+| A9 remaining interrupt sites / unsettled-operations | PASS | `internal/pr333-d1f5cb76-a9-remaining-interrupt.md`. Guard hold `1840fcdf2e8eb8c4b54ff38138ce934a` resume `66438dd924d04f939ce7b0973199082f`. Reverse hold `ff5fc07ef5ae7e2574ca76258b6fff81` resume `1026d18b1e6e4270504b3fc3c256f884`. Binary hold `4ce9b4c2be4cf1a025695b7e30b202fb` resume `49943d75b1d4c3093047d5ef488d0beb`. Handoff hold `cb3c895956281c77c119d42f468526e5` resume `c9ec4c0c558162f66e9bdaeaf7918b4b`. Unsettled plan `d02cb9bd6f35e84c41d50634cfec630d` `LAN_MIGRATION_REQUIRES_SETTLED_ORIGINALS`. Two-ACL successes retained. UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` parked. |
 
 Merge recommendation: **HOLD**. Do not merge. Do not publish. Keep draft.
 
@@ -112,7 +112,7 @@ Details: `internal/pr333-bb2f0294-*.md`.
 - A3/A10 public IPv6 remain OPEN. Nested L1 public IPv6 HTTPS control still fails with curl 7.
 - A7 extra-layer child controller remains BLOCKED. Fresh 7.8 fixture created a managed bridge only after inner-daemon AppArmor disable, and grandchild start still failed. Parent was not rebooted. Independent positive receiver proof is not cold-boot proof.
 - A6 true between-read VLAN/route/incarnation injection remains unobserved because project/native policy prevents the mutation.
-- A9 remaining interrupt sites and unsettled-operations refusal remain OPEN.
+- A9 remaining empty interrupt sites and unsettled-operations refusal are PASS on d1f5cb76. Two-ACL successes remain retained from bb2f0294.
 - Other A1/A2/A4/A5/A6/A8/A10/A11 PASS rows remain recorded on bb2f0294 with explicit identity; they were not automatically transferred.
 - UNKNOWN originals remain locked.
 
