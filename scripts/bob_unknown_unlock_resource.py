@@ -248,9 +248,22 @@ def produce_artifact_unknown(token, run):
         return artifact_id, original, tail, chunk
 
 
+def restart_after_abort(token, original_id, label):
+    subprocess.check_call(["systemctl", "restart", "boxweave.service"])
+    wait_service()
+    time.sleep(1)
+    if subprocess.run(["systemctl", "is-active", "--quiet", "boxweave.service"], check=False).returncode != 0:
+        refuse(label + " controller did not stay active after leftover abort")
+    with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
+        orig = call_ok(client, "operation_get", {"operation_id": original_id})
+        if (orig.get("operation") or {}).get("state") != "UNKNOWN":
+            refuse(label + " restart rewrote the original UNKNOWN")
+        return client.call("host_status", {}).structured
+
+
 def produce_transfer_unknown(token, box_id, run):
     chunk = 1024 * 1024
-    data = b"r" * (chunk + 7)
+    data = b"r" * (chunk * 2)
     first, tail = data[:chunk], data[chunk:]
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         begin = wait_operation(client, call_ok(client, "box_file_transfer", {
@@ -366,6 +379,8 @@ def main(argv=None):
         if (orig.get("operation") or {}).get("state") != "UNKNOWN":
             refuse("artifact abort rewrote the original UNKNOWN")
         report["checks"]["artifact_history_after_unlock"] = "PASS"
+        restart_after_abort(token, art_original["operation_id"], "artifact")
+        report["checks"]["artifact_restart_after_abort"] = "PASS"
 
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         box_id = create_ready_box(client, "unlock-resource", "unknown-unlock-resource-create-" + run)
@@ -414,8 +429,11 @@ def main(argv=None):
         orig = call_ok(client, "operation_get", {"operation_id": xfer_original["operation_id"]})
         if (orig.get("operation") or {}).get("state") != "UNKNOWN":
             refuse("transfer abort rewrote the original UNKNOWN")
-        cleanup_box(client, box_id, "unknown-unlock-resource-cleanup-" + run)
         report["checks"]["transfer_history_after_unlock"] = "PASS"
+        restart_after_abort(token, xfer_original["operation_id"], "transfer")
+        report["checks"]["transfer_restart_after_abort"] = "PASS"
+    with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
+        cleanup_box(client, box_id, "unknown-unlock-resource-cleanup-" + run)
         report["checks"]["cleanup"] = "PASS"
 
     dumped = json.dumps(report, indent=2, sort_keys=True)
