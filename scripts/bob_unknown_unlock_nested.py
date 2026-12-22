@@ -474,26 +474,40 @@ def record_product_stop(client, project, name, box_id, run, report, prefix):
                 "product box_stop left stop=%s exec=%s rather than UNKNOWN" % (
                     ((stop or {}).get("operation") or {}).get("state"), sleep_final)
             )
-    box = call_ok(client, "box_get", {"box_id": box_id})
-    native = ((box.get("box") or {}).get("native_state") or "")
-    if native != "Running":
+    native = wait_native_after_stop(client, box_id)
+    report[prefix + "_product_stop_native_after"] = native
+    if native == "Stopped":
         started_box = wait_operation(client, call_ok(client, "box_start", {
             "box_id": box_id,
             "idempotency_key": "unknown-unlock-product-stop-start-" + prefix + "-" + run,
         })["operation_id"], 120)
         require_succeeded(started_box, "start after product stop")
+    elif native != "Running":
+        refuse(prefix + " native state after product stop was " + str(native))
+    ready = wait_operation(client, call_ok(client, "box_wait_ready", {
+        "box_id": box_id,
+        "idempotency_key": "unknown-unlock-product-stop-ready-" + prefix + "-" + run,
+    })["operation_id"], 180)
+    require_succeeded(ready, "ready after product stop")
     follow = wait_operation(client, call_ok(client, "box_exec", {
         "box_id": box_id,
         "argv": ["/bin/true"],
         "idempotency_key": "unknown-unlock-product-stop-follow-" + prefix + "-" + run,
     })["operation_id"], 60)
     require_succeeded(follow, prefix + " follow-up after product stop")
-    ready = wait_operation(client, call_ok(client, "box_wait_ready", {
-        "box_id": box_id,
-        "idempotency_key": "unknown-unlock-product-stop-ready-" + prefix + "-" + run,
-    })["operation_id"], 180)
-    require_succeeded(ready, "ready after product stop")
     report["checks"][prefix + "_ready_after_product_stop"] = "PASS"
+
+
+def wait_native_after_stop(client, box_id, seconds=240):
+    deadline = time.monotonic() + seconds
+    native = ""
+    while time.monotonic() < deadline:
+        box = call_ok(client, "box_get", {"box_id": box_id})
+        native = ((box.get("box") or {}).get("native_state") or "")
+        if native == "Stopped":
+            return native
+        time.sleep(1)
+    return native
 
 
 def record_idle_product_stop(client, box_id, run, report, prefix):
@@ -513,14 +527,21 @@ def record_idle_product_stop(client, box_id, run, report, prefix):
     else:
         report["checks"][prefix + "_idle_stop_recorded"] = "PASS"
         report[prefix + "_idle_stop_note"] = "idle product box_stop left %s rather than UNKNOWN" % stop_op.get("state")
-    box = call_ok(client, "box_get", {"box_id": box_id})
-    native = ((box.get("box") or {}).get("native_state") or "")
-    if native != "Running":
+    native = wait_native_after_stop(client, box_id)
+    report[prefix + "_idle_stop_native_after"] = native
+    if native == "Stopped":
         started_box = wait_operation(client, call_ok(client, "box_start", {
             "box_id": box_id,
             "idempotency_key": "unknown-unlock-idle-stop-start-" + prefix + "-" + run,
         })["operation_id"], 120)
         require_succeeded(started_box, "start after idle product stop")
+    elif native != "Running":
+        refuse(prefix + " native state after idle product stop was " + str(native))
+    ready = wait_operation(client, call_ok(client, "box_wait_ready", {
+        "box_id": box_id,
+        "idempotency_key": "unknown-unlock-idle-stop-ready-" + prefix + "-" + run,
+    })["operation_id"], 180)
+    require_succeeded(ready, "ready after idle product stop")
     follow = wait_operation(client, call_ok(client, "box_exec", {
         "box_id": box_id,
         "argv": ["/bin/true"],
