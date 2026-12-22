@@ -213,7 +213,8 @@ func readScopedPeerOriginalTx(ctx context.Context, tx *sql.Tx, id, project, brid
 	}
 	rows, e = tx.QueryContext(ctx, `SELECT source_uuid,source_incarnation,target_uuid,
   target_incarnation,source_ipv4,target_ipv4,source_ipv6,target_ipv6,
-  desired,status,operation_id,COALESCE(last_verified_operation_id,'')
+  desired,status,operation_id,COALESCE(last_verified_operation_id,''),
+  CASE WHEN `+unlockedUnknownPeerSQL(released)+` THEN 1 ELSE 0 END
   FROM peer_grants WHERE project=? ORDER BY source_uuid,target_uuid`, project)
 	if e != nil {
 		return zero, e
@@ -224,12 +225,15 @@ func readScopedPeerOriginalTx(ctx context.Context, tx *sql.Tx, id, project, brid
 	history := sha256.New()
 	for rows.Next() {
 		var p PeerGrantBinding
-		var desired int
+		var desired, unlocked int
 		var st, original, verified string
 		if e = rows.Scan(&p.SourceUUID, &p.SourceIncarnation, &p.TargetUUID,
 			&p.TargetIncarnation, &p.SourceIPv4, &p.TargetIPv4, &p.SourceIPv6,
-			&p.TargetIPv6, &desired, &st, &original, &verified); e != nil {
+			&p.TargetIPv6, &desired, &st, &original, &verified, &unlocked); e != nil {
 			break
+		}
+		if unlocked == 1 {
+			continue
 		}
 		total++
 		row, e2 := json.Marshal(struct {

@@ -458,8 +458,11 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                 # Historical unlocked originals stay in the ledger hash and
                 # do not keep uninstall or drain blocked.
                 if state == "UNKNOWN" and conn.execute(
-                        "SELECT 1 FROM recovery_audit WHERE operation_id=? AND decision='UNKNOWN_UNLOCKED' LIMIT 1",
-                        (op,)).fetchone():
+                        """SELECT 1 FROM recovery_audit a
+                           JOIN operations r ON r.layer=? AND r.action='operation_recover'
+                             AND r.resource_key='unlock:'||a.operation_id AND r.state='SUCCEEDED'
+                           WHERE a.operation_id=? AND a.decision='UNKNOWN_UNLOCKED' LIMIT 1""",
+                        (layer, op)).fetchone():
                     historical_released_other.append([op, box, "", 0, "UNKNOWN_UNLOCKED", ""])
                     continue
                 # A reviewed UNKNOWN is never rewritten to SUCCEEDED/FAILED.
@@ -498,8 +501,8 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                  for u, p, n, s in conn.execute(
                      "SELECT uuid,project,name,state FROM owned_boxes WHERE deleted_at=0 ORDER BY uuid")]
         for table, condition in (
-            ("peer_grants", "status NOT IN ('REVOKED') AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
-            ("forward_claims", "state NOT IN ('REVOKED') AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
+            ("peer_grants", "status NOT IN ('REVOKED') AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||peer_grants.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
+            ("forward_claims", "state NOT IN ('REVOKED') AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||forward_claims.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
             ("network_address_fences", "state NOT IN ('RELEASED')"),
             ("exec_output_gc", "state NOT IN ('REVIEWED_RELEASED','EXPIRED')" if guided else "state NOT IN ('REVIEWED_RELEASED')"),
         ):
@@ -3886,6 +3889,11 @@ def scoped_drain_scope(report):
     unlocked_history = [row for row in l.get("nonterminal_or_unknown_originals", [])
                         if unlocked_unknown_history(row) and not reviewed_update_retirement_history(row)
                         and not reviewed_local_retirement_history(row)]
+    unlocked_ids = {row["id"] for row in unlocked_history}
+    scope["peers"] = [p for p in scope["peers"]
+                      if not (p.get("state") == "UNKNOWN" and p.get("original") in unlocked_ids)]
+    scope["forwards"] = [f for f in scope["forwards"]
+                         if not (f.get("state") == "UNKNOWN" and f.get("original") in unlocked_ids)]
     if unlocked_history:
         scope.setdefault("reviewed_updates", []).extend(
             {"id": row["id"], "box_uuid": row.get("box_uuid") or "",
@@ -4590,9 +4598,13 @@ def offline_scope_blockers(report, preview):
         blockers.append("OFFLINE_EXACT_LEASE_PROOF_UNVERIFIED")
     if n.get("base_acl_config") != "RECORDED_PREIMAGE_MATCH":
         blockers.append("OFFLINE_LEGACY_ACL_DELTA_REQUIRES_PROOF")
-    if any(p["state"] != "REVOKED" for p in l.get("peers", [])):
+    unlocked_ids = {row["id"] for row in l.get("nonterminal_or_unknown_originals", [])
+                    if unlocked_unknown_history(row)}
+    if any(p["state"] != "REVOKED" and not (p.get("state") == "UNKNOWN" and p.get("original") in unlocked_ids)
+           for p in l.get("peers", [])):
         blockers.append("OFFLINE_PEER_POLICY_REQUIRES_PROOF")
-    if any(f["state"] != "REVOKED" for f in l.get("forwards", [])):
+    if any(f["state"] != "REVOKED" and not (f.get("state") == "UNKNOWN" and f.get("original") in unlocked_ids)
+           for f in l.get("forwards", [])):
         blockers.append("OFFLINE_FORWARD_POLICY_REQUIRES_PROOF")
     if l.get("legacy_pending_retirements") or l.get("legacy_compactions"):
         blockers.append("OFFLINE_LEGACY_RETIREMENT_JOURNAL_REQUIRES_PROOF")

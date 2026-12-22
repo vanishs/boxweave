@@ -33,8 +33,13 @@ func (s *Store) ReadPeerRevocationSnapshot(ctx context.Context, project, bridge,
 		return nil, nil, err
 	}
 	defer tx.Rollback()
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT source_uuid,source_incarnation,target_uuid,target_incarnation,"+
-		"source_ipv4,target_ipv4,source_ipv6,target_ipv6,desired,status,operation_id "+
+		"source_ipv4,target_ipv4,source_ipv6,target_ipv6,desired,status,operation_id,"+
+		"CASE WHEN "+unlockedUnknownPeerSQL(released)+" THEN 1 ELSE 0 END "+
 		"FROM peer_grants WHERE project=? ORDER BY source_uuid,target_uuid", project)
 	if err != nil {
 		return nil, nil, err
@@ -43,13 +48,13 @@ func (s *Store) ReadPeerRevocationSnapshot(ctx context.Context, project, bridge,
 	var pending int
 	for rows.Next() {
 		var p PeerGrantBinding
-		var desired int
+		var desired, unlocked int
 		var status, operationID string
 		if err = rows.Scan(&p.SourceUUID, &p.SourceIncarnation, &p.TargetUUID, &p.TargetIncarnation,
-			&p.SourceIPv4, &p.TargetIPv4, &p.SourceIPv6, &p.TargetIPv6, &desired, &status, &operationID); err != nil {
+			&p.SourceIPv4, &p.TargetIPv4, &p.SourceIPv6, &p.TargetIPv6, &desired, &status, &operationID, &unlocked); err != nil {
 			break
 		}
-		if status == "REVOKED" && desired == 0 {
+		if unlocked == 1 || status == "REVOKED" && desired == 0 {
 			continue
 		}
 		src, ok1 := owners[p.SourceUUID]

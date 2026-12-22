@@ -93,3 +93,42 @@ func TestUnlockUnknownCreateDoesNotKeepCapacity(t *testing.T) {
 		t.Fatalf("pending after unlock: %+v %v", after, err)
 	}
 }
+
+func TestUnlockUnknownPeerGrantDoesNotKeepFence(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	peer, err := s.OwnedBox(ctx, box.Project, "11111111-1111-4111-8111-000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"source_box_id": box.UUID, "target_box_id": peer.UUID, "allow": true})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-peer-original-key", RequestID: "unlock-peer", Action: "box_peer_set", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw, ResourceKeys: []string{"box:" + box.Name, "box:" + peer.Name}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_PEER_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status,operation_id)
+ VALUES(?,?,?,?,?,1,'UNKNOWN',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	stopRaw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	stop := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-peer-stop-before", RequestID: "unlock-peer-stop-before", Action: "box_stop", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: stopRaw}
+	if _, err = s.AdmitScoped(ctx, stop); err == nil {
+		t.Fatal("unreleased UNKNOWN peer grant did not fence stop")
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-peer-release-key"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AdmitScoped(ctx, stop); err != nil {
+		t.Fatalf("unlocked UNKNOWN peer grant still fenced stop: %v", err)
+	}
+	got, err := s.Get(ctx, orig.ID)
+	if err != nil || got.State != "UNKNOWN" {
+		t.Fatalf("peer original changed: %+v %v", got, err)
+	}
+}

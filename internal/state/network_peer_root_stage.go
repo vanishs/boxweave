@@ -104,7 +104,7 @@ func (s *Store) StageRootPeerRevocation(ctx context.Context, id string) error {
 	}
 	// Pending or UNKNOWN sibling directions must never be dropped
 	// during an otherwise valid whole-policy ACL rewrite.
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status IN ('PENDING','UNKNOWN')",
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM peer_grants WHERE project=? AND (status='PENDING' OR (status='UNKNOWN' AND NOT ("+unlockedUnknownPeerSQL(released)+")))",
 		intent.Project).Scan(&siblingBusy); err != nil || siblingBusy != 0 {
 		return ErrResourceLocked
 	}

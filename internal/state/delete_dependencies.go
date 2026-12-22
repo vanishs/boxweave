@@ -31,7 +31,11 @@ func readCascadeParent(ctx context.Context, tx *sql.Tx, id string) (deleteParent
 }
 
 func countDeleteDependencies(ctx context.Context, tx *sql.Tx, project, uuid string) (peer, forward, pinned, fences int, err error) {
-	err = tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' AND (source_uuid=? OR target_uuid=?)),(SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED'),(SELECT COUNT(*) FROM network_bindings WHERE project=? AND box_uuid=? AND state!='RELEASED'),(SELECT COUNT(*) FROM network_address_fences WHERE project=? AND box_uuid=? AND state!='RELEASED')", project, uuid, uuid, project, uuid, project, uuid, project, uuid).Scan(&peer, &forward, &pinned, &fences)
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return
+	}
+	err = tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' AND (source_uuid=? OR target_uuid=?) AND NOT ("+unlockedUnknownPeerSQL(released)+")),(SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED' AND NOT ("+unlockedUnknownForwardSQL(released)+")),(SELECT COUNT(*) FROM network_bindings WHERE project=? AND box_uuid=? AND state!='RELEASED'),(SELECT COUNT(*) FROM network_address_fences WHERE project=? AND box_uuid=? AND state!='RELEASED')", project, uuid, uuid, project, uuid, project, uuid, project, uuid).Scan(&peer, &forward, &pinned, &fences)
 	return
 }
 
@@ -96,10 +100,14 @@ func validateDeleteAdmission(ctx context.Context, tx *sql.Tx, a Admission) (bool
 		return false, ErrResourceLocked
 	}
 	var bad int
-	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' AND ((source_uuid=? AND source_incarnation!=?) OR (target_uuid=? AND target_incarnation!=?) OR status!='CONFIRMED' OR desired!=1)", a.Layer, a.BoxUUID, a.Incarnation, a.BoxUUID, a.Incarnation).Scan(&bad); e != nil || bad != 0 {
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return false, e
+	}
+	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' AND NOT ("+unlockedUnknownPeerSQL(released)+") AND ((source_uuid=? AND source_incarnation!=?) OR (target_uuid=? AND target_incarnation!=?) OR status!='CONFIRMED' OR desired!=1)", a.Layer, a.BoxUUID, a.Incarnation, a.BoxUUID, a.Incarnation).Scan(&bad); e != nil || bad != 0 {
 		return false, ErrResourceLocked
 	}
-	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims f WHERE f.project=? AND f.box_uuid=? AND f.state!='REVOKED' AND (f.state!='CONFIRMED' OR f.incarnation!=? OR NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=f.forward_id AND o.action='endpoint_forward_create' AND o.state='SUCCEEDED' AND o.layer=f.project AND o.box_uuid=f.box_uuid AND o.incarnation=f.incarnation))", a.Layer, a.BoxUUID, a.Incarnation).Scan(&bad); e != nil || bad != 0 {
+	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims f WHERE f.project=? AND f.box_uuid=? AND f.state!='REVOKED' AND NOT (f.state='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=f.operation_id AND ("+released+"))) AND (f.state!='CONFIRMED' OR f.incarnation!=? OR NOT EXISTS (SELECT 1 FROM operations o WHERE o.id=f.forward_id AND o.action='endpoint_forward_create' AND o.state='SUCCEEDED' AND o.layer=f.project AND o.box_uuid=f.box_uuid AND o.incarnation=f.incarnation))", a.Layer, a.BoxUUID, a.Incarnation).Scan(&bad); e != nil || bad != 0 {
 		return false, ErrResourceLocked
 	}
 	pinned, e := verifyDeletePinned(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation)

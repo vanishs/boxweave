@@ -33,6 +33,13 @@ def wait_operation(client, operation_id, seconds=90):
     return last
 
 
+def require_succeeded(receipt, label):
+    op = (receipt or {}).get("operation") or receipt or {}
+    if op.get("state") != "SUCCEEDED":
+        refuse("%s ended as %s/%s" % (label, op.get("state"), op.get("error_class") or ""))
+    return op
+
+
 def wait_service(timeout=60):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -95,6 +102,7 @@ def main(argv=None):
     parser.add_argument("--expect-commit", required=True)
     parser.add_argument("--project", default="user-1001")
     parser.add_argument("--box-name", default="unlock-inner")
+    parser.add_argument("--run-id", default="001")
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args(argv)
     if os.geteuid() != 0:
@@ -110,11 +118,15 @@ def main(argv=None):
 
     token_id = token_receipt_id(args.receipt)
     token = token_from_receipt(args.receipt)
+    run = args.run_id
+    if not run or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for ch in run):
+        refuse("run-id must be a short token")
     report = {
         "scope": "UNKNOWN_UNLOCK_ACCEPT",
         "commit": args.expect_commit,
         "token_id": token_id,
         "project": args.project,
+        "run_id": run,
         "checks": {},
     }
 
@@ -125,22 +137,20 @@ def main(argv=None):
             "memory_mib": 512,
             "disk_gib": 2,
             "internet": True,
-            "idempotency_key": "unknown-unlock-inner-create-001",
+            "idempotency_key": "unknown-unlock-inner-create-" + run,
         })
         created = wait_operation(client, created["operation_id"], 120)
-        if (created.get("operation") or {}).get("state") != "SUCCEEDED":
-            refuse("inner box create did not succeed")
+        require_succeeded(created, "inner box create")
         box_id = created["operation"].get("box_uuid") or created["operation"].get("box_id")
         report["inner_box_id"] = box_id
         report["create_operation_id"] = created["operation"]["operation_id"]
 
         ready = call_ok(client, "box_wait_ready", {
             "box_id": box_id,
-            "idempotency_key": "unknown-unlock-inner-ready-001",
+            "idempotency_key": "unknown-unlock-inner-ready-" + run,
         })
         ready = wait_operation(client, ready["operation_id"], 120)
-        if (ready.get("operation") or {}).get("state") != "SUCCEEDED":
-            refuse("inner box was not ready")
+        require_succeeded(ready, "inner box wait_ready")
 
         before_native = native_box(args.box_name, args.project)
         report["native_before"] = {
@@ -152,7 +162,7 @@ def main(argv=None):
             "box_id": box_id,
             "argv": ["/bin/sleep", "90"],
             "timeout_ms": 120000,
-            "idempotency_key": "unknown-unlock-inner-sleep-001",
+            "idempotency_key": "unknown-unlock-inner-sleep-" + run,
         })
         sleep_id = started["operation_id"]
         report["sleep_operation_id"] = sleep_id
@@ -198,14 +208,14 @@ def main(argv=None):
         expect_blocker(client, "box_exec", {
             "box_id": box_id,
             "argv": ["/bin/true"],
-            "idempotency_key": "unknown-unlock-blocked-exec-001",
+            "idempotency_key": "unknown-unlock-blocked-exec-" + run,
         })
         report["checks"]["blocked_before_unlock"] = "PASS"
 
         unlocked = call_ok(client, "operation_recover", {
             "operation_id": original_op["operation_id"],
             "mode": "unlock",
-            "idempotency_key": "unknown-unlock-mcp-unlock-001",
+            "idempotency_key": "unknown-unlock-mcp-unlock-" + run,
         })
         diagnosis = unlocked.get("diagnosis") or {}
         if diagnosis.get("claim_protection") != "REVIEWED_RELEASED" or diagnosis.get("disposition") != "UNKNOWN_UNLOCKED":
@@ -220,18 +230,17 @@ def main(argv=None):
         follow = call_ok(client, "box_exec", {
             "box_id": box_id,
             "argv": ["/bin/true"],
-            "idempotency_key": "unknown-unlock-after-exec-001",
+            "idempotency_key": "unknown-unlock-after-exec-" + run,
         })
         follow = wait_operation(client, follow["operation_id"], 60)
-        if (follow.get("operation") or {}).get("state") != "SUCCEEDED":
-            refuse("follow-up exec remained blocked after unlock")
+        require_succeeded(follow, "follow-up exec after unlock")
         report["checks"]["followup_after_unlock"] = "PASS"
 
         replay = call_ok(client, "box_exec", {
             "box_id": box_id,
             "argv": ["/bin/sleep", "90"],
             "timeout_ms": 120000,
-            "idempotency_key": "unknown-unlock-inner-sleep-001",
+            "idempotency_key": "unknown-unlock-inner-sleep-" + run,
         })
         replay_op = replay.get("operation") or replay
         if replay_op.get("operation_id") != original_op["operation_id"] or replay_op.get("state") != "UNKNOWN":
@@ -249,18 +258,17 @@ def main(argv=None):
 
         ready = call_ok(client, "box_wait_ready", {
             "box_id": box_id,
-            "idempotency_key": "unknown-unlock-inner-ready-002",
+            "idempotency_key": "unknown-unlock-inner-ready-after-" + run,
         })
         ready = wait_operation(client, ready["operation_id"], 120)
-        if (ready.get("operation") or {}).get("state") != "SUCCEEDED":
-            refuse("wait_ready remained blocked after unlock")
+        require_succeeded(ready, "wait_ready after unlock")
         report["checks"]["wait_ready_after_unlock"] = "PASS"
 
         started = call_ok(client, "box_exec", {
             "box_id": box_id,
             "argv": ["/bin/sleep", "90"],
             "timeout_ms": 120000,
-            "idempotency_key": "unknown-unlock-inner-sleep-cli-001",
+            "idempotency_key": "unknown-unlock-inner-sleep-cli-" + run,
         })
         cli_sleep_id = started["operation_id"]
         deadline = time.monotonic() + 30
@@ -291,14 +299,14 @@ def main(argv=None):
         report["cli_unknown_operation_id"] = cli_op["operation_id"]
         expect_blocker(client, "box_stop", {
             "box_id": box_id,
-            "idempotency_key": "unknown-unlock-blocked-stop-001",
+            "idempotency_key": "unknown-unlock-blocked-stop-" + run,
         })
         report["checks"]["blocked_before_cli_unlock"] = "PASS"
 
     cli = subprocess.run(
         ["/usr/local/bin/boxweave", "recover", "-project", args.project,
          "-action", "unlock", "-operation", cli_op["operation_id"],
-         "-recovery-key", "unknown-unlock-cli-unlock-001", "-approve-local"],
+         "-recovery-key", "unknown-unlock-cli-unlock-" + run, "-approve-local"],
         check=False, text=True, capture_output=True, timeout=30)
     if cli.returncode != 0:
         refuse("CLI unlock failed: " + (cli.stderr or cli.stdout)[:500])
@@ -316,21 +324,65 @@ def main(argv=None):
         follow = call_ok(client, "box_exec", {
             "box_id": box_id,
             "argv": ["/bin/true"],
-            "idempotency_key": "unknown-unlock-after-cli-exec-001",
+            "idempotency_key": "unknown-unlock-after-cli-exec-" + run,
         })
         follow = wait_operation(client, follow["operation_id"], 60)
-        if (follow.get("operation") or {}).get("state") != "SUCCEEDED":
-            refuse("follow-up exec remained blocked after CLI unlock")
+        require_succeeded(follow, "follow-up exec after CLI unlock")
         report["checks"]["followup_after_cli_unlock"] = "PASS"
+
+        extra = call_ok(client, "box_create", {
+            "name": args.box_name + "-after",
+            "cpu": 1,
+            "memory_mib": 512,
+            "disk_gib": 2,
+            "internet": True,
+            "idempotency_key": "unknown-unlock-inner-create-after-" + run,
+        })
+        extra = wait_operation(client, extra["operation_id"], 120)
+        extra_op = require_succeeded(extra, "create after unlock")
+        extra_id = extra_op.get("box_uuid") or extra_op.get("box_id")
+        report["create_after_unlock_id"] = extra_id
+        report["checks"]["create_after_unlock"] = "PASS"
+
+        doctor = subprocess.run(
+            ["/usr/local/bin/boxweave", "doctor", "-project", args.project],
+            check=False, text=True, capture_output=True, timeout=60)
+        if doctor.returncode != 0:
+            refuse("doctor failed after unlock: " + (doctor.stderr or doctor.stdout)[:500])
+        doctor_json = json.loads(doctor.stdout)
+        if doctor_json.get("ready") is not True:
+            refuse("doctor was not ready after unlock")
+        report["checks"]["doctor_after_unlock"] = "PASS"
+
+        stopped = call_ok(client, "box_stop", {
+            "box_id": box_id,
+            "idempotency_key": "unknown-unlock-inner-stop-" + run,
+        })
+        stopped = wait_operation(client, stopped["operation_id"], 120)
+        require_succeeded(stopped, "stop after unlock")
+        report["checks"]["stop_after_unlock"] = "PASS"
 
         deleted = call_ok(client, "box_delete", {
             "box_id": box_id,
-            "idempotency_key": "unknown-unlock-inner-delete-001",
+            "idempotency_key": "unknown-unlock-inner-delete-" + run,
         })
         deleted = wait_operation(client, deleted["operation_id"], 120)
-        if (deleted.get("operation") or {}).get("state") != "SUCCEEDED":
-            refuse("delete remained blocked after unlock")
+        require_succeeded(deleted, "delete after unlock")
         report["checks"]["delete_after_unlock"] = "PASS"
+
+        extra_stopped = call_ok(client, "box_stop", {
+            "box_id": extra_id,
+            "idempotency_key": "unknown-unlock-inner-stop-after-" + run,
+        })
+        extra_stopped = wait_operation(client, extra_stopped["operation_id"], 120)
+        require_succeeded(extra_stopped, "stop extra box after unlock")
+        extra_deleted = call_ok(client, "box_delete", {
+            "box_id": extra_id,
+            "idempotency_key": "unknown-unlock-inner-delete-after-" + run,
+        })
+        extra_deleted = wait_operation(client, extra_deleted["operation_id"], 120)
+        require_succeeded(extra_deleted, "delete extra box after unlock")
+        report["checks"]["cleanup_after_unlock"] = "PASS"
 
     dumped = json.dumps(report, indent=2, sort_keys=True)
     if token in dumped:

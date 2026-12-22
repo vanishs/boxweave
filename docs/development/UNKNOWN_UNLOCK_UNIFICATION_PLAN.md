@@ -49,6 +49,21 @@ counts as released for every action, including `box_peer_set` and endpoint
 forwards. Call sites that currently ignore released history, or that keep
 Peer UNKNOWN latched after generic release, must use this predicate.
 
+## Mid-plan correction: leftover UNKNOWN peer and forward rows
+
+Unlock does not rewrite `peer_grants` or `forward_claims`. After a peer or
+forward original is unlocked, those rows can remain `UNKNOWN`. Grant,
+revoke, delete, drain and offline inventory still treated any `UNKNOWN`
+grant or forward as a live fence. Those readers now ignore a leftover
+`UNKNOWN` network row only when its original has the same protection-
+release witness. An unreleased or orphan `UNKNOWN` grant still blocks.
+
+## Mid-plan correction: delete still requires a stopped Box
+
+A running Box still returns `DELETE_REQUIRES_STOPPED`. That is the normal
+Delete contract, not an UNKNOWN lock. Acceptance now stops the Box after
+unlock, then deletes it.
+
 ## Mid-plan correction: upgrade and repair still saw released history
 
 Admission already ignored a released UNKNOWN, but upgrade, Project repair

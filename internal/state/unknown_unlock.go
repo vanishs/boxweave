@@ -26,6 +26,17 @@ func unknownUnlockSQL() string {
 )`
 }
 
+// unlockedUnknownPeerSQL is true for a leftover UNKNOWN peer grant whose
+// original already has a valid protection-release witness. Unlock does not
+// rewrite the grant row; later work must not treat that history as a lock.
+func unlockedUnknownPeerSQL(released string) string {
+	return `peer_grants.status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=peer_grants.operation_id AND (` + released + `))`
+}
+
+func unlockedUnknownForwardSQL(released string) string {
+	return `forward_claims.state='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=forward_claims.operation_id AND (` + released + `))`
+}
+
 func unknownUnlockAdmission(r RecoveryRequest) (Admission, error) {
 	if r.Stream != "" || r.Review != nil || r.DiscardReviewSHA256 != "" || r.GCReviewSHA256 != "" {
 		return Admission{}, ErrInvalid
