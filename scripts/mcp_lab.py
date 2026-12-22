@@ -9,7 +9,15 @@ import uuid
 from pathlib import Path
 
 from mcp_testkit import (LoopbackMCP, MCPError, ProbeReport,
-                         token_from_env, token_from_file)
+                         token_from_env, token_from_file, token_from_receipt)
+
+
+def credential(args):
+    if getattr(args, "token_receipt", None):
+        return token_from_receipt(args.token_receipt)
+    if args.token_file:
+        return token_from_file(args.token_file)
+    return token_from_env(args.token_env)
 
 
 from mcp_suite import Journal, read_json, run, validate
@@ -22,6 +30,8 @@ def cli_parser() -> argparse.ArgumentParser:
     creds = ap.add_mutually_exclusive_group()
     creds.add_argument("--token-env", default="BOXWEAVE_MCP_TOKEN", help="environment variable containing Bearer token")
     creds.add_argument("--token-file", type=Path, help="owner-only file (chmod 600), never CLI argv raw token")
+    creds.add_argument("--token-receipt", type=Path,
+                       help="owner-only token-create receipt; the token is never printed")
     ap.add_argument("--timeout", type=float, default=12.0)
     ap.add_argument("--report", type=Path, help="write sanitized JSON report (no tokens/arguments)")
     ap.add_argument("--allow-mutations", action="store_true", help="opt in for disposable test fixtures only")
@@ -41,6 +51,8 @@ def cli_parser() -> argparse.ArgumentParser:
     p.add_argument("--exec-output", action="store_true")
     p.add_argument("--expected-exit", type=int, default=0)
     p.add_argument("--max-stream-bytes", type=int, default=1024*1024)
+    p.add_argument("--keep-output", action="store_true",
+                   help="keep bounded guest stdout/stderr after complete pagination")
     p = subs.add_parser("transfer-status", help="read-only original staged-transfer progress")
     p.add_argument("transfer_id")
     p = subs.add_parser("transfer-copy", help="verified exclusive copy on disposable fixtures")
@@ -54,7 +66,15 @@ def cli_parser() -> argparse.ArgumentParser:
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--destination-box", required=True)
     p.add_argument("--destination-path", required=True)
-    p.add_argument("--chunk-bytes", type=int, default=65536)
+    p.add_argument("--chunk-bytes", type=int, default=65536,
+                   help="upload quantum, 1..1048576; omitted uses 65536")
+    p.add_argument("--journal", type=Path, required=True)
+    p = subs.add_parser("transfer-resume", help="continue an original staged upload from next_range")
+    p.add_argument("transfer_id")
+    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--destination-box", required=True)
+    p.add_argument("--destination-path", required=True)
+    p.add_argument("--run-id", required=True, help="original or resume run identity; reuse only for exact retries")
     p.add_argument("--journal", type=Path, required=True)
     p = subs.add_parser("artifact-seal", help="seal an exact reviewed disposable guest file")
     p.add_argument("--source-box", required=True)
@@ -131,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
             from mcp_continue import recovery_review
             if args.allow_mutations or args.report:
                 raise ValueError("recovery review is read-only")
-            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            token = credential(args)
             with LoopbackMCP(args.url,token=token,timeout=args.timeout,allow_mutations=False) as client:
                 result=recovery_review(client,args.operation_id,project=args.project,commit=args.commit)
             print(json.dumps(result,indent=2,sort_keys=True))
@@ -145,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.allow_mutations or args.report:
                 raise ValueError("continuation review is read-only")
             if args.observe:
-                token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+                token = credential(args)
                 with LoopbackMCP(args.url,token=token,timeout=args.timeout,allow_mutations=False) as client:
                     result=review(args.journal,expected_run=args.run_id,client=client,
                                   project=args.project,commit=args.commit)
@@ -197,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if plan["plan_sha256"] != args.plan_sha256:
                 raise ValueError("reviewed workflow plan changed")
-            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            token = credential(args)
             with LoopbackMCP(args.url, token=token, timeout=args.timeout,
                              allow_mutations=args.allow_mutations) as mcp:
                 result = execute(mcp, case, args.journal, uuid.uuid4().hex)
@@ -206,14 +226,23 @@ def main(argv: list[str] | None = None) -> int:
         except (MCPError, ValueError, KeyError, TypeError, OSError):
             print("ERROR: workflow rejected or incomplete; inspect any original journal", file=sys.stderr)
             return 1
-    if args.action in ("transfer-copy", "transfer-upload", "transfer-status",
+    if args.action in ("transfer-copy", "transfer-upload", "transfer-resume", "transfer-status",
                        "artifact-seal", "artifact-publish", "artifact-verify"):
+        artifact_errors = ()
         try:
-            from mcp_transfer import copy_case, upload_case, read_source, execute, status, target
-            from mcp_artifact import seal_case, publish_case, verify
-            from artifact_handoff import HandoffError
+            from mcp_transfer import (copy_case, upload_case, read_source, execute, status,
+                                      target, inspect_source, stream_upload, stream_resume,
+                                      MAX_UPLOAD)
+            artifact_errors = ()
+            if args.action.startswith("artifact-"):
+                from mcp_artifact import seal_case, publish_case, verify
+                from artifact_handoff import HandoffError
+                artifact_errors = (HandoffError,)
             if args.report:
                 raise ValueError("transfer uses its own bounded JSON and journal")
+            stream = False
+            dest = None
+            case = None
             if args.action not in ("transfer-status", "artifact-verify"):
                 if not args.allow_mutations or not args.ack_disposable:
                     raise ValueError("mutation requires explicit disposable-fixture opt-in")
@@ -224,10 +253,18 @@ def main(argv: list[str] | None = None) -> int:
                     if args.action == "transfer-copy":
                         case = copy_case(target(args.source_box, args.source_path), dest, args.sha256)
                     elif args.action == "transfer-upload":
-                        case = upload_case(read_source(args.source), dest, chunk_bytes=args.chunk_bytes)
+                        source_record = inspect_source(args.source)
+                        if source_record["size"] > MAX_UPLOAD:
+                            stream = True
+                        else:
+                            case = upload_case(read_source(args.source), dest,
+                                               chunk_bytes=args.chunk_bytes)
+                    elif args.action == "transfer-resume":
+                        inspect_source(args.source)
+                        stream = True
                     else:
                         case = publish_case(args.artifact_id, args.size, args.sha256, dest)
-            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            token = credential(args)
             with LoopbackMCP(args.url, token=token, timeout=args.timeout,
                              allow_mutations=args.allow_mutations) as mcp:
                 if args.action == "transfer-status":
@@ -237,6 +274,15 @@ def main(argv: list[str] | None = None) -> int:
                     result = verify(mcp, project=args.project, artifact_id=args.artifact_id,
                                     size=args.size, digest=args.sha256)
                     rc = 0 if result["verdict"] == "VERIFIED_ARTIFACT" else 1
+                elif args.action == "transfer-resume":
+                    result = stream_resume(mcp, args.source, dest, args.transfer_id,
+                                           args.journal, args.run_id)
+                    rc = 0 if result["verdict"] == "PASS" else 1
+                elif stream:
+                    run_id = uuid.uuid4().hex
+                    result = stream_upload(mcp, args.source, dest, args.journal, run_id,
+                                           chunk_bytes=args.chunk_bytes)
+                    rc = 0 if result["verdict"] == "PASS" else 1
                 else:
                     run_id = uuid.uuid4().hex
                     result = execute(mcp, case, args.journal, run_id)
@@ -249,10 +295,10 @@ def main(argv: list[str] | None = None) -> int:
                     rc = 0 if result["verdict"] == "PASS" else 1
             print(json.dumps(result, indent=2, sort_keys=True))
             return rc
-        except HandoffError as exc:
+        except artifact_errors as exc:
             print(exc.code + ": Artifact verification refused", file=sys.stderr)
             return 1
-        except (MCPError, ValueError, KeyError, TypeError, OSError):
+        except (MCPError, ValueError, KeyError, TypeError, OSError, ImportError):
             print("ERROR: preparation or observation failed; preserve any existing journal", file=sys.stderr)
             return 1
     report = ProbeReport("boxweave-python-loopback-" + args.action)
@@ -261,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "run-many":
                 cases = select_cases(args.manifest, case_ids=args.case, tags=args.tag)
                 inputs = read_json(args.inputs)
-            token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+            token = credential(args)
             with LoopbackMCP(args.url, token=token, timeout=args.timeout,
                              allow_mutations=args.allow_mutations) as mcp:
                 if args.action == "run-many":
@@ -275,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
             suite = validate(read_json(args.scenario))
             inputs = read_json(args.inputs) if args.inputs else {}
             with Journal(args.journal) as journal:
-                token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+                token = credential(args)
                 with LoopbackMCP(args.url, token=token, timeout=args.timeout,
                                  allow_mutations=args.allow_mutations) as mcp:
                     result = run(suite, mcp, inputs=inputs, run_id=args.run_id or uuid.uuid4().hex,
@@ -286,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
                         out.write("\n")
                 print(json.dumps(result, indent=2, sort_keys=True))
                 return 0 if result["verdict"] == "PASS" else 1
-        token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
+        token = credential(args)
         with LoopbackMCP(args.url, token=token, timeout=args.timeout,
                          allow_mutations=args.allow_mutations) as mcp:
             tools = mcp.all_tools()
@@ -321,7 +367,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("operation emits its own bounded JSON; redirect stdout")
                 result = observe(mcp, args.operation_id, seconds=args.wait_seconds,
                                  exec_output=args.exec_output, expected_exit=args.expected_exit,
-                                 max_stream_bytes=args.max_stream_bytes)
+                                 max_stream_bytes=args.max_stream_bytes,
+                                 keep_output=args.keep_output)
                 print(json.dumps(result, indent=2, sort_keys=True))
                 return 0 if result["verdict"] in ("OPERATION_SUCCEEDED", "EXEC_VERIFIED") else 1
             elif args.action == "call":

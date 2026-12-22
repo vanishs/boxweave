@@ -82,6 +82,113 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(query("Box source transfer")[0]["assets"][0]["id"],
                          "skill.box-development")
 
+    def test_lab_tools_navigation(self):
+        for text in ("lab tools", "LAB_TOOLS", "nested lab tools", "实验室工具",
+                     "嵌套实验工具"):
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], "tool.lab-identity")
+                self.assertIn("docs/development/LAB_TOOLS.md", result["assets"][0]["paths"])
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("checkout-status")[0]["assets"][0]["id"], "tool.lab-identity")
+        self.assertEqual(query("wait_ready")[0]["assets"][0]["id"], "tool.lab-ready")
+        self.assertIn("tool.native-transfer",
+                      [a["id"] for a in query("transfer resume")[0]["assets"]])
+        self.assertEqual(query("lab tools for another repository")[0]["assets"], [])
+
+    def test_lab_helper_query_navigation(self):
+        cases = (
+            ("transfer_progress", "tool.lab-delivery"),
+            ("transfer progress", "tool.lab-delivery"),
+            ("lab receipt", "tool.lab-delivery"),
+            ("传输进度", "tool.lab-delivery"),
+            ("box_activity_get", "tool.lab-activity"),
+            ("活动页", "tool.lab-activity"),
+            ("nft isolation", "tool.lab-harness"),
+            ("隔离判定", "tool.lab-harness"),
+            ("chmod then reverify", "tool.lab-identity"),
+            ("交付后权限", "tool.lab-identity"),
+            ("就绪证明", "tool.lab-ready"),
+            ("check census", "tool.ci-schedule"),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], expected)
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("transfer_progress for another repository")[0]["assets"], [])
+        self.assertEqual(query("nft")[0]["assets"], [])
+        self.assertEqual(query("chmod")[0]["assets"], [])
+        self.assertEqual(query("就绪")[0]["assets"], [])
+        self.assertEqual([a["id"] for a in query("Box 未就绪")[0]["assets"][:1]],
+                         ["skill.boxweave-diagnostics"])
+        self.assertEqual(query("peer isolation")[0]["assets"], [])
+        self.assertEqual(query("token receipt")[0]["assets"][0]["id"], "tool.inner-mcp")
+        extra = (
+            ("transfer-resume", "tool.native-transfer"),
+            ("keep-output", "tool.inner-mcp"),
+            ("candidate pin", "tool.lab-identity"),
+            ("候选钉", "tool.lab-identity"),
+            ("checkout dirty", "tool.lab-identity"),
+            ("installed commit", "tool.lab-delta"),
+            ("已安装提交", "tool.lab-delta"),
+            ("嵌套主机", "tool.nested-host"),
+            ("安装重封", "tool.lab-install"),
+            ("内层MCP", "tool.inner-mcp"),
+            ("内层令牌", "tool.inner-mcp"),
+            ("交付计划", "tool.lab-delivery"),
+            ("证据包", "tool.lab-delivery"),
+            ("库存清单", "tool.lab-delivery"),
+            ("box_file_list", "tool.lab-delivery"),
+            ("UNKNOWN_BLOCKER", "tool.lab-delivery"),
+            ("OUTPUT_PENDING", "tool.lab-delivery"),
+            ("接收方预检", "tool.lab-preflight"),
+            ("attention_complete", "tool.lab-activity"),
+            ("cancelled check", "tool.ci-schedule"),
+            ("script-first", "skill.box-development"),
+            ("mode mismatch", "tool.lab-identity"),
+        )
+        for text, expected in extra:
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], expected)
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertIn("tool.native-transfer",
+                      [a["id"] for a in query("transfer resume")[0]["assets"]])
+        self.assertEqual(query("预检")[0]["assets"], [])
+        self.assertEqual(query("库存")[0]["assets"], [])
+        self.assertEqual(query("chmod guest for another repository")[0]["assets"], [])
+        self.assertEqual([a["id"] for a in query("安装升级")[0]["assets"][:1]],
+                         ["knowledge.maintenance"])
+        self.assertEqual(query("Box source transfer")[0]["assets"][0]["id"],
+                         "skill.box-development")
+        deeper = (
+            ("exact-owned-lab", "tool.lab-install"),
+            ("upgrade reseal", "tool.lab-install"),
+            ("升级重封", "tool.lab-install"),
+            ("exact-installed-lab", "tool.inner-mcp"),
+            ("exact-nesting-host", "tool.nested-host"),
+            ("exact-nested-lab", "tool.nested-host"),
+            ("chmod_then_reverify", "tool.lab-delivery"),
+            ("就绪超时", "tool.lab-ready"),
+            ("活动游标", "tool.lab-activity"),
+            ("stacked base", "tool.ci-schedule"),
+            ("bob catalog", "tool.bob"),
+            ("guest_exit_code", "tool.lab-delivery"),
+            ("保留标准输出", "tool.inner-mcp"),
+            ("原操作等待", "tool.lab-delivery"),
+        )
+        for text, expected in deeper:
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], expected)
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("install plan")[0]["assets"], [])
+
     def test_independent_volume_navigation(self):
         for text in ("volume_list files", "volume_list mode=backups",
                      "volume_apply file_export", "volume_apply backup_create",

@@ -39,7 +39,25 @@ class BobTests(unittest.TestCase):
         routes = {row["id"]: row for row in data["routes"]}
         for name, entry in (("local-composition", "scripts/bob_local.py"),
                             ("mcp-workflow", "scripts/mcp_workflow.py"),
-                            ("native-preflight", "scripts/ci_native_preflight.py")):
+                            ("native-preflight", "scripts/ci_native_preflight.py"),
+                            ("lab-identity", "scripts/bob_lab_identity.py"),
+                            ("lab-pin", "scripts/bob_candidate_pin.py"),
+                            ("lab-delivery", "scripts/bob_lab_delivery.py"),
+                            ("lab-receipt", "scripts/bob_lab_receipt.py"),
+                            ("lab-ready", "scripts/bob_lab_ready.py"),
+                            ("lab-activity", "scripts/bob_lab_activity.py"),
+                            ("lab-inventory", "scripts/bob_lab_inventory.py"),
+                            ("lab-evidence", "scripts/bob_lab_evidence.py"),
+                            ("lab-delta", "scripts/bob_lab_delta.py"),
+                            ("lab-preflight", "scripts/bob_lab_preflight.py"),
+                            ("lab-harness", "scripts/bob_lab_harness.py"),
+                            ("nested-host", "scripts/bob_nested_host_setup.sh"),
+                            ("lab-image", "scripts/bob_lab_image.sh"),
+                            ("lab-build", "scripts/bob_lab_build.sh"),
+                            ("lab-install", "scripts/bob_lab_install.py"),
+                            ("inner-token", "scripts/bob_inner_token.sh"),
+                            ("inner-mcp", "scripts/bob_inner_mcp.py"),
+                            ("ci-schedule", "scripts/bob_ci_schedule.py")):
             self.assertEqual(routes[name]["entry"], entry)
             self.assertTrue(routes[name]["present"])
         self.assertFalse(data["installed_acceptance"])

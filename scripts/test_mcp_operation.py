@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 
 from mcp_operation import observe
-from mcp_testkit import MCPProtocolError
+from mcp_testkit import MCPProtocolError, MCPToolError
 
 OID = "a"*32
 
@@ -46,6 +46,24 @@ class Client:
         return SimpleNamespace(structured=reply)
 
 
+class BusyClient(Client):
+    def __init__(self):
+        super().__init__()
+        self.busy = 1
+
+    def call(self, tool, args):
+        if tool == "operation_get" and self.busy:
+            self.busy -= 1
+            self.calls.append((tool, args))
+            raise MCPToolError("busy", diagnostic={
+                "code": "RESOURCE_BUSY", "category": "NORMAL_WAIT",
+                "admission": "NOT_ADMITTED", "original_state": "VERIFYING",
+                "next_action": {"kind": "READ_OPERATION", "tool": "operation_get",
+                                "operation_id": OID, "wait_ms": 0},
+            })
+        return super().call(tool, args)
+
+
 class OperationTests(unittest.TestCase):
     def test_binary_pages_and_exit(self):
         c = Client(exit_code=7)
@@ -55,7 +73,20 @@ class OperationTests(unittest.TestCase):
                          hashlib.sha256(c.data["stdout"]).hexdigest())
         self.assertEqual(result["streams"][0]["pages"], 2)
         self.assertEqual(result["streams"][1]["bytes_observed"], 5)
+        self.assertNotIn("output_text", result["streams"][0])
+        kept = observe(Client(exit_code=7), OID, exec_output=True, expected_exit=7,
+                       keep_output=True)
+        self.assertIsNone(kept["streams"][0]["output_text"])
+        self.assertEqual(kept["streams"][0]["output_base64"],
+                         base64.b64encode(bytes(range(256)) * 300).decode())
+        self.assertEqual(kept["streams"][1]["output_text"], "other")
         self.assertEqual(observe(Client(exit_code=7), OID, exec_output=True)["verdict"], "EXIT_MISMATCH")
+
+    def test_resource_busy_polls_original(self):
+        c = BusyClient()
+        result = observe(c, OID, seconds=1)
+        self.assertEqual(result["verdict"], "OPERATION_SUCCEEDED")
+        self.assertGreaterEqual(sum(name == "operation_get" for name, _ in c.calls), 2)
 
     def test_unknown_timeout_and_failed_no_output(self):
         for state, verdict in (("UNKNOWN", "UNKNOWN"), ("VERIFYING", "WAIT_EXPIRED"),
@@ -88,3 +119,5 @@ class OperationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             observe(c, "not-an-id")
         self.assertEqual(c.calls, [])
+        with self.assertRaises(ValueError):
+            observe(c, OID, keep_output=True)

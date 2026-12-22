@@ -72,7 +72,8 @@ python3 dev/bwdev --json bob mcp-report RUN_A RUN_B
 ```
 
 The catalog reports which entrypoints and guides are present in the checkout,
-including the local composition CLI, typed MCP workflow runner and
+including the local composition CLI, nested [lab tools](../docs/development/LAB_TOOLS.md),
+typed MCP workflow runner and
 [offline native preflight](../docs/development/CI_DEVELOPER_TOOLS.md#offline-native-preflight).
 Planning returns the existing profile plan plus observed local source identity,
 status and evidence kind. Use the original maintained tools for their actual
