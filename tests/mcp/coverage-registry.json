@@ -160,6 +160,7 @@
     ],
     "operation_recover": [
       "inspect",
+      "unlock",
       "reconcile",
       "gc_release_plan",
       "gc_release_apply",

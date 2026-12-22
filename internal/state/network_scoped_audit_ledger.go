@@ -99,14 +99,14 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 	// The complete retired lineage has already been checked above. Keep
 	// the exact reviewed history in the Root retirement digest as well.
 	ledger.ReviewedUpdates = history.Originals
-	localClosed, err := reviewedLocalClosurePredicate(ctx, tx)
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
 	if err != nil {
 		return zero, err
 	}
 	// The full history projection above has already required exact owned
 	// retirement lineage for every exception. SQL also refuses any foreign
 	// or orphaned claim.
-	closed := "(" + reviewedContainedUpdateReleasedSQL + ") OR (" + localClosed + ")"
+	closed := released
 
 	// A retirement is not an ordinary live network audit. Require all
 	// resources and original operations to have settled. Historical retained

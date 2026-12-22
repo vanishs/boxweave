@@ -222,12 +222,12 @@ func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, pr
 	}
 	// Match admission's exact reviewed Update history predicate. The original
 	// Create's phase, claims, actor, pin and native proof remain mandatory.
-	localClosed, err := reviewedLocalClosurePredicate(ctx, tx)
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
 	if err != nil {
 		return zero, err
 	}
 	var busy int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.action IN ('box_create','box_delete','box_peer_set','box_update','box_rebuild') AND o.state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT ((`+reviewedContainedUpdateReleasedSQL+`) OR (`+localClosed+`))`, project, id).Scan(&busy); err != nil || busy != 0 {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.action IN ('box_create','box_delete','box_peer_set','box_update','box_rebuild') AND o.state IN ('DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, project, id).Scan(&busy); err != nil || busy != 0 {
 		return zero, ErrResourceLocked
 	}
 	if _, err = readScopedTerminalPeerPolicyTx(ctx, tx, project, bridge); err != nil {
@@ -320,7 +320,11 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	if a.Action != "box_create" && a.Action != "box_delete" && a.Action != "box_update" && a.Action != "box_peer_set" && a.Action != "box_rebuild" && a.Action != "volume_attach" && a.Action != "volume_detach" {
 		return nil
 	}
-	const pendingCreate = `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return e
+	}
+	pendingCreate := `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action='box_create' AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.schema')=2 AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (` + released + `)`
 	if e := admissionBlock(ctx, tx, pendingCreate, a.Layer); e != nil {
 		var blocker AdmissionBlock
 		resource, independent := independentCreateAdmissionTarget(a)
@@ -350,9 +354,5 @@ func scopedCreateAdmissionBarrier(ctx context.Context, tx *sql.Tx, a Admission) 
 	if capacity.RemainingNewIdentities == 0 {
 		return ErrScopedIdentityCapacity
 	}
-	localClosed, e := reviewedLocalClosurePredicate(ctx, tx)
-	if e != nil {
-		return e
-	}
-	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set','box_rebuild','volume_attach','volume_detach') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT ((`+reviewedContainedUpdateReleasedSQL+`) OR (`+localClosed+`))`, a.Layer)
+	return admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.action IN ('box_create','box_delete','box_update','box_peer_set','box_rebuild','volume_attach','volume_detach') AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, a.Layer)
 }

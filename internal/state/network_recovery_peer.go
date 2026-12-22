@@ -104,7 +104,7 @@ func checkRecoveryPeerTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p Re
 	var n int
 	e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>?
  AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')
- AND (o.action='box_peer_set' OR NOT (`+released+`))`, t.Layer, t.ID, parent).Scan(&n)
+ AND NOT (`+released+`)`, t.Layer, t.ID, parent).Scan(&n)
 	if e != nil || n != 0 {
 		return ErrResourceLocked
 	}

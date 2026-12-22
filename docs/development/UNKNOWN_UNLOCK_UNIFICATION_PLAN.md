@@ -1,0 +1,72 @@
+# UNKNOWN protection and unlock unification
+
+Owner-requested implementation, 2026-12-22. Exact v1 base
+`c4f4ebd8d4db05363230d8491a58c8f33723bc0f`. This plan replaces the
+discussion-only investigation with the confirmed product behavior:
+
+- Any UNKNOWN original can be unlocked through MCP or CLI.
+- Unlock only removes protection. It does not settle, replay, adopt, delete
+  or change Incus.
+- Before unlock, the original still blocks conflicting work.
+- After unlock, the original remains UNKNOWN history and must not block
+  later work.
+- Previously unrecoverable UNKNOWN records, and future unseen
+  `error_class` values, must unlock the same way.
+
+The older [UNKNOWN recovery consolidation plan](UNKNOWN_RECOVERY_CONSOLIDATION_PLAN.md)
+remains historical. It still assumed no generic unlock.
+
+## Mid-plan correction: keep Schema 10
+
+The discussion draft proposed a new `unknown_unlocks` table and Schema 11.
+Current production catalog has **zero** migration edges. Schema 10 is a
+frozen clean-install baseline. A schema bump would be a separate
+compatibility project.
+
+Unlock therefore records durable history on existing Schema 10 tables:
+
+- a separate `operation_recover` receipt
+- `recovery_audit.decision='UNKNOWN_UNLOCKED'`
+- an original event `UNKNOWN_UNLOCKED_NO_REPLAY`
+
+No new table. Historical contained-local close, contained Update release
+and legacy `RELEASED` rows remain readable as already-unlocked protection.
+
+## Target model
+
+1. **Result**: `operations.state` may stay UNKNOWN. Same-key replay returns
+   the original receipt and never redispatches.
+2. **Protection**: a row is still defending if it is in-flight, or if it is
+   UNKNOWN and not protection-released.
+3. **Unlock**: one transaction writes the unlock witness. MCP and CLI call
+   the same store function.
+4. **Settlement**: optional reconcile may later prove SUCCEEDED or FAILED.
+   Settlement is not required to unlock.
+
+The single protection predicate is
+`effectiveClaimReleasedPredicate`, extended so a valid unlock witness
+counts as released for every action, including `box_peer_set` and endpoint
+forwards. Call sites that currently ignore released history, or that keep
+Peer UNKNOWN latched after generic release, must use this predicate.
+
+## Implementation sequence
+
+1. Add unlock write and the unified released predicate.
+2. Switch admission, Create, capacity, readiness, Delete, peer, volume,
+   GC, recovery settlement, Doctor, upgrade, uninstall and navigation to
+   that predicate.
+3. Expose `operation_recover mode=unlock` and
+   `boxweave recover --action unlock`.
+4. Update contracts, generated MCP catalog and focused tests.
+5. Debug on a nested lab Box until the acceptance checks pass.
+
+## Acceptance
+
+- Any action and any `error_class` can unlock through MCP and CLI.
+- Before unlock, conflicting work still returns `UNKNOWN_BLOCKER`.
+- After unlock, same-box work, Delete, wait_ready, new Create, capacity,
+  Doctor, upgrade and uninstall no longer fail because of that original.
+- Unlock does not change Incus. A Create that already left a Box keeps it.
+- Same-key replay of the original mutation still returns the original
+  UNKNOWN receipt.
+- Unlock of one layer does not touch another layer's ledger.

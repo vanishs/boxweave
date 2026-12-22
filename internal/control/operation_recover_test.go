@@ -110,6 +110,17 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 	if e != nil || g.State != "UNKNOWN" || g.ErrorClass != "TEST_ORIGINAL_UNKNOWN" {
 		t.Fatalf("original changed %+v %v", g, e)
 	}
+	unlocked, ok := call(s, map[string]any{"operation_id": original.ID, "mode": "unlock", "idempotency_key": "unlock-http-original-key-001"})
+	if !ok {
+		t.Fatal("unlock failed")
+	}
+	if unlocked["diagnosis"].(map[string]any)["claim_protection"] != "REVIEWED_RELEASED" {
+		t.Fatalf("unlock protection %+v", unlocked)
+	}
+	g, e = st.Get(ctx, original.ID)
+	if e != nil || g.State != "UNKNOWN" {
+		t.Fatalf("unlock settled original %+v %v", g, e)
+	}
 }
 
 func TestP1RecoveryWitnessModeExclusive(t *testing.T) {

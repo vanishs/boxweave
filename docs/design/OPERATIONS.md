@@ -133,6 +133,11 @@ unproved effects still refuse. These maintenance and independent Delete paths do
 the original claim. See [maintenance](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)
 and [Delete contract](MCP_TOOL_CONTRACTS.md#delete-lifecycle-and-remote-failure-visibility).
 
+`operation_recover mode=unlock` retires protection for any UNKNOWN
+original. Unlock writes a separate receipt, leaves the original UNKNOWN,
+and does not change Incus. After unlock, later work must not fail because
+of that historical original. CLI unlock uses the same store transaction.
+
 Existing operation_recover modes provide reviewed fixed installed Project
 capability repair and explicitly approved abandoned UNKNOWN Create discard.
 A discard is a separate reviewed action, not a successful original Create.

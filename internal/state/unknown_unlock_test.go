@@ -1,0 +1,95 @@
+package state
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestUnlockUnknownRetiresAnyProtection(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	raw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-original-start-key", RequestID: "unlock-original", Action: "box_start", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_BEFORE_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	next := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-blocked-followup-key", RequestID: "unlock-blocked", Action: "box_stop", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw}
+	if _, err = s.AdmitScoped(ctx, next); !errors.Is(err, ErrResourceLocked) {
+		t.Fatalf("expected blocker before unlock: %v", err)
+	}
+	rec, err := s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-protection-only-key"})
+	if err != nil || rec.Disposition != "UNKNOWN_UNLOCKED" || rec.Receipt.State != "SUCCEEDED" {
+		t.Fatalf("unlock: %+v %v", rec, err)
+	}
+	replay, err := s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-protection-only-key"})
+	if err != nil || !replay.Receipt.Duplicate || replay.Receipt.ID != rec.Receipt.ID {
+		t.Fatalf("replay: %+v %v", replay, err)
+	}
+	got, err := s.Get(ctx, orig.ID)
+	if err != nil || got.State != "UNKNOWN" || got.ErrorClass != "NEVER_SEEN_BEFORE_CLASS" {
+		t.Fatalf("original changed: %+v %v", got, err)
+	}
+	if _, err = s.AdmitScoped(ctx, next); err != nil {
+		t.Fatalf("follow-up still blocked: %v", err)
+	}
+	nav, err := s.ReadRecoveryNavigation(ctx, box.Project, orig.ID)
+	if err != nil || nav.ClaimProtection != "REVIEWED_RELEASED" {
+		t.Fatalf("navigation: %+v %v", nav, err)
+	}
+}
+
+func TestUnlockUnknownRejectsNonUnknownAndForeign(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	raw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-success-original", RequestID: "unlock-success", Action: "box_start", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-not-unknown-key"}); !errors.Is(err, ErrState) {
+		t.Fatalf("non-unknown: %v", err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: "user-9", ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-foreign-layer-key"}); !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrRevoked) {
+		t.Fatalf("foreign: %v", err)
+	}
+}
+
+func TestUnlockUnknownCreateDoesNotKeepCapacity(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, tok, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, _ := json.Marshal(ScopedCreateIntent{Schema: 2, Project: "user-1001", Bridge: "incusbr-1001", Name: "unlock-create", CPU: 1, MemoryMiB: 256, DiskGiB: 2, Options: json.RawMessage("{}")})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: "user-1001", ActorID: tok.ID, TokenID: tok.ID, Key: "unlock-create-original-key", RequestID: "unlock-create", Action: "box_create", ResourceKey: "box:unlock-create", SafeIntent: intent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NO_NATIVE_OPERATION_RECEIPT"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.ReadProjectBoxCapacity(ctx, "user-1001")
+	if err != nil || before.PendingCreates < 1 {
+		t.Fatalf("pending before unlock: %+v %v", before, err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: "user-1001", ActorID: tok.ID, TokenID: tok.ID, OriginalID: orig.ID, Key: "unlock-create-release-key"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.ReadProjectBoxCapacity(ctx, "user-1001")
+	if err != nil || after.PendingCreates != 0 {
+		t.Fatalf("pending after unlock: %+v %v", after, err)
+	}
+}

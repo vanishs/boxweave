@@ -657,17 +657,18 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 	// An installed root Peer revoke temporarily stops ALL owned NICs in a
 	// Project, including siblings not present in the original two-Box claim.
 	// The SQLite admission writer provides a Project-wide exclusive barrier.
-	// A root UNKNOWN may NEVER be bypassed by generic recovery RELEASED.
+	// Unlock retires that protection without settling the original UNKNOWN.
 	if cascade && a.Action == "box_delete" {
 		_, err = deleteLocalSiblingsTx(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation, a.ResourceKey, "")
 	} else if a.Action == "box_peer_set" {
 		err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
             WHERE o.layer=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-            AND (o.action='box_peer_set' OR NOT (`+released+`))`, a.Layer)
+            AND NOT (`+released+`)`, a.Layer)
 	} else {
 		err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o
             WHERE o.layer=? AND o.action='box_peer_set'
-            AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, a.Layer)
+            AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
+            AND NOT (`+released+`)`, a.Layer)
 	}
 	if err != nil {
 		return Receipt{}, err
@@ -717,18 +718,21 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var peers, forwards int
 		peerSQL := "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' " +
-			"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))"
+			"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))" +
+			" AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=peer_grants.operation_id AND (" + released + ")))"
 		// Confirmed directional grants do not recycle native IPs. Keep start,
 		// restart, stop, internet and other Box updates usable while a grant is
 		// active; still fence those actions when a peer original is unresolved.
 		// Delete, rebuild and snapshot restore stay fenced by any live grant.
 		if a.Action == "box_update" || a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_stop" {
 			peerSQL = "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status NOT IN ('REVOKED','CONFIRMED') " +
-				"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))"
+				"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))" +
+				" AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=peer_grants.operation_id AND (" + released + ")))"
 		}
 		err = tx.QueryRowContext(ctx,
 			"SELECT ("+peerSQL+"),"+
-				"(SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED')",
+				"(SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED'"+
+				" AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=forward_claims.operation_id AND ("+released+"))))",
 			a.Layer, a.BoxUUID, a.Incarnation, a.BoxUUID, a.Incarnation,
 			a.Layer, a.BoxUUID).Scan(&peers, &forwards)
 		if err != nil {

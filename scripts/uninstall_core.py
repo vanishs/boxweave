@@ -454,6 +454,14 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
             operation_hash.update(canonical([op, layer, box, state, native]) + b"\n")
             operation_count += 1
             if state not in TERMINAL:
+                # Unlock retires protection without rewriting UNKNOWN.
+                # Historical unlocked originals stay in the ledger hash and
+                # do not keep uninstall or drain blocked.
+                if state == "UNKNOWN" and conn.execute(
+                        "SELECT 1 FROM recovery_audit WHERE operation_id=? AND decision='UNKNOWN_UNLOCKED' LIMIT 1",
+                        (op,)).fetchone():
+                    historical_released_other.append([op, box, "", 0, "UNKNOWN_UNLOCKED", ""])
+                    continue
                 # A reviewed UNKNOWN is never rewritten to SUCCEEDED/FAILED.
                 # For full retirement, exact successful *later* Box Delete
                 # and an earlier local release audit must prove that no live
@@ -490,8 +498,8 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                  for u, p, n, s in conn.execute(
                      "SELECT uuid,project,name,state FROM owned_boxes WHERE deleted_at=0 ORDER BY uuid")]
         for table, condition in (
-            ("peer_grants", "status NOT IN ('REVOKED')"),
-            ("forward_claims", "state NOT IN ('REVOKED')"),
+            ("peer_grants", "status NOT IN ('REVOKED') AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
+            ("forward_claims", "state NOT IN ('REVOKED') AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
             ("network_address_fences", "state NOT IN ('RELEASED')"),
             ("exec_output_gc", "state NOT IN ('REVIEWED_RELEASED','EXPIRED')" if guided else "state NOT IN ('REVIEWED_RELEASED')"),
         ):
@@ -1971,8 +1979,8 @@ def scoped_offline_review(plan):
     if len(ids) != len(originals) or len(ids - historical) != sql["unresolved_operations"]:
         raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
     for x in originals:
-        if reviewed_update_retirement_history(x) or reviewed_local_retirement_history(x):
-            if x["box_uuid"] not in owners and x["id"] not in historical:
+        if reviewed_update_retirement_history(x) or reviewed_local_retirement_history(x) or unlocked_unknown_history(x):
+            if x.get("box_uuid") and x["box_uuid"] not in owners and x["id"] not in historical:
                 raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
             continue
         ack = x.get("native_receipt") is True and (
@@ -3852,6 +3860,11 @@ def reviewed_local_retirement_history(row):
             bool(VALID_SHA.fullmatch(row.get("reviewed_local_retirement_sha256") or "")))
 
 
+def unlocked_unknown_history(row):
+    return (row.get("state") == "UNKNOWN" and row.get("claim_protection") == "REVIEWED_RELEASED" and
+            bool(re.fullmatch(r"[a-f0-9]{32}", row.get("id") or "")))
+
+
 def scoped_drain_scope(report):
     l = report["ledger"]
     n = report["native"]
@@ -3870,6 +3883,15 @@ def scoped_drain_scope(report):
             key=lambda row: row["id"])
     local_history = [row for row in l.get("nonterminal_or_unknown_originals", [])
                      if reviewed_local_retirement_history(row)]
+    unlocked_history = [row for row in l.get("nonterminal_or_unknown_originals", [])
+                        if unlocked_unknown_history(row) and not reviewed_update_retirement_history(row)
+                        and not reviewed_local_retirement_history(row)]
+    if unlocked_history:
+        scope.setdefault("reviewed_updates", []).extend(
+            {"id": row["id"], "box_uuid": row.get("box_uuid") or "",
+             "proof": "UNKNOWN_UNLOCKED", "typed_unlock": True}
+            for row in unlocked_history)
+        scope["reviewed_updates"].sort(key=lambda row: row["id"])
     if local_history:
         scope.setdefault("reviewed_updates", []).extend(
             {"id": row["id"], "box_uuid": row["box_uuid"],

@@ -58,7 +58,7 @@ func newToolFailure(tool string, err error) ToolFailure {
 		next := state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: block.OriginalID, WaitMS: 1000}
 		code, category, msg := "RESOURCE_BUSY", "NORMAL_WAIT", "Existing original is in progress. Poll it before submitting the refused request. No new operation was admitted."
 		if block.State == "UNKNOWN" {
-			code, category, msg = "UNKNOWN_BLOCKER", "EFFECT_UNVERIFIED", "Existing original has an uncertain effect. Inspect recovery; do not redispatch or unlock. No new operation was admitted."
+			code, category, msg = "UNKNOWN_BLOCKER", "EFFECT_UNVERIFIED", "Existing original has an uncertain effect. Inspect it, then unlock if later work must proceed. Do not redispatch. No new operation was admitted."
 			next = state.NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: block.OriginalID, Mode: "inspect"}
 		}
 		f := failure(code, category, "NOT_ADMITTED", msg, next)

@@ -193,7 +193,7 @@ func (s *Store) ClaimReadiness(ctx context.Context, id string) error {
 	if e != nil {
 		return e
 	}
-	busy := `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT (` + released + `))`
+	busy := `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (` + released + `)`
 	if e = readinessScopedBlocker(ctx, tx, layer, uuid, inc, resource, true, busy, layer, id); e != nil {
 		return e
 	}
@@ -241,7 +241,7 @@ func readOnlyReadinessBlocker(ctx context.Context, tx *sql.Tx, layer, id, uuid, 
 	}
 	return readinessScopedBlocker(ctx, tx, layer, uuid, inc, resource, false, `SELECT o.id,o.state FROM operations o
  WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
- AND (o.action='box_peer_set' OR NOT (`+released+`))
+ AND NOT (`+released+`)
  AND NOT CASE WHEN o.action='box_create' AND o.box_uuid='' AND o.incarnation='' AND json_valid(o.safe_intent)
  THEN coalesce(
    json_extract(o.safe_intent,'$.schema')=2

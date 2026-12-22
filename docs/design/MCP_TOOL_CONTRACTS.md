@@ -60,7 +60,7 @@ Legacy successful structured responses are preserved. An MCP tool error has `isE
 
 - `INVALID_IDEMPOTENCY_KEY` / `INVALID_INPUT`: correct the request.
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
-- `UNKNOWN_BLOCKER`: inspect the exact original through `operation_recover` before considering reconciliation. No implicit replay or release.
+- `UNKNOWN_BLOCKER`: inspect the exact original through `operation_recover`. Unlock retires protection without settling or replaying. No implicit replay.
 - Capacity, name conflicts, dependency review and native preconditions have distinct or conservatively bounded codes. Missing or foreign identities remain non-enumerating.
 - `host_status.peer_mode` reports the installed architecture; the current runtime supports only Scoped v2. Readiness and attention are bounded observations; historical modes require their matching installed contract, not a current fallback. `operation_get.diagnostic` and `recovery_navigation` preserve original IDs. SAFE_RECOVER can point to evidence-bound reconciliation; local approval and unsupported paths do not become remote effects.
 
@@ -77,6 +77,7 @@ The Tool count stays at 37; an accepted request is not a native completion.
 | Mode | operation_id | Additional input | Result |
 | --- | --- | --- | --- |
 | `inspect` | Exact original | Optional Exec stream | Read-only evidence |
+| `unlock` | Exact UNKNOWN original | Separate idempotency_key | Durable unlock receipt; original stays UNKNOWN |
 | `reconcile` | Exact original | Separate idempotency_key; optional stream | Durable reconciliation result |
 | `project_repair_plan` | Empty string | No key, stream or review digest | project_policy |
 | `project_repair_apply` | Empty string | Exact review_sha256 and separate idempotency_key | reviewed_attempt |
@@ -111,6 +112,15 @@ the separate receipt `LOCAL_CLAIM_CLOSED` leaves the original state
 UNKNOWN and preserves its idempotency receipt. Native poststate and
 actual restored work must be checked independently. See the
 [operator guide](../process/DOCTOR_RECOVER.md#candidate-287-close-a-contained-local-unknown-without-settling-history).
+
+`unlock` is the generic protection release. It accepts any UNKNOWN
+original, including unseen `error_class` values, and writes a separate
+`UNKNOWN_UNLOCKED` receipt. The original stays UNKNOWN. Unlock does not
+settle, replay, adopt, delete or change Incus. After unlock, admission,
+capacity, readiness, Delete, Doctor, upgrade and uninstall treat that
+original as history. CLI `boxweave recover --action unlock` uses the same
+ledger transaction. Contained-local close and reconcile remain optional
+settlement or historical leaves; they are not required to unlock.
 
 UNKNOWN records outcome uncertainty, not a resource state. Conflict protection
 comes from the actual claims and supported independence proofs. Read-only

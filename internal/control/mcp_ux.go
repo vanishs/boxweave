@@ -87,7 +87,8 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 	case "operation_recover":
 		s.Properties["operation_id"].Description = "Exact authorized original; empty for project_repair_plan/apply only."
 		s.Properties["stream"].Description = "Original Exec stream for GC inspection or GC release plan/apply."
-		s.Properties["review_sha256"].Description = "Exact matching reviewed plan digest for *_apply; omit for inspect, reconcile and *_plan."
+		s.Properties["review_sha256"].Description = "Exact matching reviewed plan digest for *_apply; omit for inspect, unlock, reconcile and *_plan."
+		s.Properties["mode"].Description = "inspect, unlock, reconcile, or a reviewed plan/apply mode. unlock retires UNKNOWN protection only."
 	case "operation_get":
 		bounds("wait_ms", 0, 20000)
 		one, max := 1, operationGetMaxBatch

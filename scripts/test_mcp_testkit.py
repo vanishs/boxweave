@@ -189,7 +189,7 @@ class LoopbackSuite(unittest.TestCase):
             try:
                 for mode in ("inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan"):
                     self.assertTrue(c.call("operation_recover", {"mode": mode}).structured["reviewed"])
-                for mode in ("reconcile", "gc_release_apply", "project_repair_apply", "discard_create_apply", "unknown", None):
+                for mode in ("unlock", "reconcile", "gc_release_apply", "project_repair_apply", "discard_create_apply", "unknown", None):
                     with self.assertRaises(MCPUnsafeMutation):
                         c.call("operation_recover", {"mode": mode})
                 self.assertEqual(len(requests), 4)

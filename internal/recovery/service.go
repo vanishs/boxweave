@@ -143,14 +143,15 @@ func (s Service) projectIncident(ctx context.Context, t state.RecoveryTarget, v 
 	if err != nil {
 		return err
 	}
-	if nav.OriginalState != t.State || nav.UpdatedAt != t.UpdatedAt || (!t.Released && nav.ClaimProtection == "REVIEWED_RELEASED") {
+	if nav.OriginalState != t.State || nav.UpdatedAt != t.UpdatedAt {
 		return state.ErrConflict
 	}
 	v.UnknownIncident = nav.UnknownIncident
 	if v.GCStream == "" {
-		// Retain existing specialized network/lifecycle/domain refusal
-		// even if a legacy generic audit claims release.
-		if protectedNetworkRecovery(t) && t.Released {
+		// Unlock retires protection for every action, including network
+		// originals. A leftover legacy RELEASED row on a network original
+		// still does not count unless the unified predicate agrees.
+		if protectedNetworkRecovery(t) && t.Released && nav.ClaimProtection != "REVIEWED_RELEASED" {
 			v.ClaimProtection = "RETAINED"
 			return nil
 		}

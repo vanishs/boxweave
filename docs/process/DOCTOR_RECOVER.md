@@ -17,7 +17,7 @@ Start with `host_status` and the original Operation in MCP when the controller i
 
 | Situation | Recommended path |
 | --- | --- |
-| Lost response or UNKNOWN original | `operation_get`, then `operation_recover` inspect/reconcile where supported; use the existing original and review evidence. |
+| Lost response or UNKNOWN original | `operation_get`, then `operation_recover` inspect. Unlock retires protection without settling. Reconcile only when independent proof exists. |
 | Fixed Project capability drift | MCP project_repair_plan/apply; local recover --project-repair for offline repair. |
 | Abandon eligible UNKNOWN plain Create | MCP discard_create_plan/apply; local recover --discard-create. |
 | Retained Exec GC hold | MCP gc_release_plan/apply; local gc-inspect/challenge/release when stopped. |

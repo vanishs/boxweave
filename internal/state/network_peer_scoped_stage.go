@@ -169,7 +169,7 @@ func stageScopedPeerOriginalTx(ctx context.Context, tx *sql.Tx, id string) error
 	var busy int
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>?
   AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-  AND (o.action='box_peer_set' OR NOT (`+released+`))`, i.Project, id, parent).Scan(&busy)
+  AND NOT (`+released+`)`, i.Project, id, parent).Scan(&busy)
 	if e != nil || busy != 0 {
 		return ErrResourceLocked
 	}

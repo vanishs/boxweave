@@ -18,7 +18,7 @@ const serverContinuityInstructions = "BoxWeave is self-hosted Linux infrastructu
 	"Discover current capabilities with tools/list and host_status. A Box is an isolated Linux container; Images provide root filesystems, independent Volumes retain data beyond Box deletion, and Artifacts stage sealed portable data. Host refers to the current controller's host, not the guest or an outer layer. Use exact owned IDs from lists or verified created resources. Follow next_cursor even on empty pages; partial/unavailable observations are not absence or success. Schema ranges, defaults and conditional modes govern requests; runtime validation and authorization still apply.\n" +
 	"Choose the least-effect tool: box_list and box_get for identity/state; box_wait_ready for guest readiness; box_exec for guest commands, operation_output_get for original output. Operation SUCCEEDED does not guarantee guest exit 0; native Running is not readiness. For files, use box_file_list/read/search, exclusive box_file_apply, larger box_file_transfer, or sealed Artifact conversions. File read and browse results are inline by default; eligible resource links are optional. Follow raw-byte offsets; do not treat a partial digest as whole-file proof.\n" +
 	"Use box_peer_set for directional private Box access and endpoint_forward_create/list/delete for owned service publication to the current Host (TCP/UDP/Unix stream). Host listeners default private; external IP binds need explicit authorization and Host policy. Unix listeners use managed Host paths, never arbitrary paths or reverse publication. Check actual application reachability separately from native identity.\n" +
-	"Poll operation_get for original receipts, diagnostic and next_action. RESOURCE_BUSY is normal: poll the exact original. UNKNOWN_BLOCKER requires operation_recover inspect; follow recovery_navigation and box_activity_get evidence. Reconcile settles only proved original effects; reviewed plan/apply modes are separate requests and may require approval. Never blindly retry or unlock UNKNOWN. work_ref and agent_ref are correlation labels, not authorization or Agent identity; Actors cannot borrow another Actor's idempotency identity.\n" +
+	"Poll operation_get for original receipts, diagnostic and next_action. RESOURCE_BUSY is normal: poll the exact original. UNKNOWN_BLOCKER requires operation_recover inspect; unlock retires protection without settling or replaying. Follow recovery_navigation and box_activity_get evidence. Reconcile settles only proved original effects; reviewed plan/apply modes are separate requests and may require approval. Never blindly retry an uncertain original. work_ref and agent_ref are correlation labels, not authorization or Agent identity; Actors cannot borrow another Actor's idempotency identity.\n" +
 	"box_activity_get provides bounded ledger activity and read-only native_network comparison, not atomic or root/global trust proof. Cursor pages recheck scope and may require restart on drift. Capacity, readiness and native observations are not permission or allocation guarantees. Tool annotations describe possible effects, not authorization. BoxWeave records Operations, not Agent plans, conversation history, Git checkpoints or unrecorded work."
 
 // Each mutating tool still includes a short reminder for clients that omit
@@ -109,7 +109,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		mode.Enum = []any{"create", "mkdir", "batch_create"}
 	}
 	if tool.Name == "operation_recover" {
-		schema.Properties["mode"].Enum = []any{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply", "gc_release_plan", "gc_release_apply"}
+		schema.Properties["mode"].Enum = []any{"inspect", "unlock", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply", "gc_release_plan", "gc_release_apply"}
 		schema.Properties["stream"].Enum = []any{"stdout", "stderr"}
 	}
 	if tool.Name == "operation_output_get" {
@@ -164,7 +164,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 				var z Out
 				return nil, z, newToolFailure(tool.Name, state.ErrInvalid)
 			}
-			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan" || args.Mode == "gc_release_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "reconcile" || args.Mode == "discard_create_apply" || args.Mode == "project_repair_apply" || args.Mode == "gc_release_apply"))) {
+			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan" || args.Mode == "gc_release_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "unlock" || args.Mode == "reconcile" || args.Mode == "discard_create_apply" || args.Mode == "project_repair_apply" || args.Mode == "gc_release_apply"))) {
 				var z Out
 				return nil, z, keyToolFailure()
 			}

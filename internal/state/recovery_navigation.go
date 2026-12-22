@@ -144,25 +144,23 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 		v.ClaimProtection = "RETAINED"
 		v.Disposition = "INSPECT_REQUIRED"
 		v.NextAction = NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: id, Mode: "inspect"}
-		if released {
+		predicate, err := effectiveClaimReleasedPredicate(ctx, tx)
+		if err != nil {
+			return v, err
+		}
+		var effective bool
+		if err = tx.QueryRowContext(ctx, "SELECT ("+predicate+") FROM operations o WHERE o.id=?", id).Scan(&effective); err != nil {
+			return v, err
+		}
+		if effective {
+			v.ClaimProtection = "REVIEWED_RELEASED"
+			v.Disposition = "CLAIM_RELEASED_OUTCOME_UNKNOWN"
+			v.NextAction = NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}
+		} else if released {
 			if dependent || action == "box_peer_set" || action == "endpoint_forward_create" || action == "endpoint_forward_delete" {
 				v.Disposition = "NETWORK_LEGACY_RELEASE_REVIEW_REQUIRED"
 			} else {
-				predicate, err := effectiveClaimReleasedPredicate(ctx, tx)
-				if err != nil {
-					return v, err
-				}
-				var effective bool
-				if err = tx.QueryRowContext(ctx, "SELECT ("+predicate+") FROM operations o WHERE o.id=?", id).Scan(&effective); err != nil {
-					return v, err
-				}
-				if effective {
-					v.ClaimProtection = "REVIEWED_RELEASED"
-					v.Disposition = "CLAIM_RELEASED_OUTCOME_UNKNOWN"
-					v.NextAction = NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}
-				} else {
-					v.Disposition = "CLOSURE_EVIDENCE_UNVERIFIED"
-				}
+				v.Disposition = "CLOSURE_EVIDENCE_UNVERIFIED"
 			}
 		}
 	} else if !operationStateTerminal(v.OriginalState) {

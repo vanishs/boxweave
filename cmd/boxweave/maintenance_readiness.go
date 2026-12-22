@@ -166,6 +166,10 @@ func summarizeMaintenance(o maintenanceReport) maintenanceReadiness {
 			add("HISTORICAL_LOCAL_OUTCOME_UNKNOWN", "INFO", x.ID, "Preserve original UNKNOWN and reviewed closure in retirement archive; verify current native scope")
 			continue
 		}
+		if x.State == "UNKNOWN" && x.ClaimProtection == "REVIEWED_RELEASED" {
+			add("HISTORICAL_UNLOCKED_OUTCOME_UNKNOWN", "INFO", x.ID, "Preserve original UNKNOWN after unlock; protection is already retired")
+			continue
+		}
 		offline = true
 		code, severity := "ORIGINAL_IN_FLIGHT", "REVIEW"
 		if x.State == "UNKNOWN" {

@@ -64,7 +64,7 @@ func (s *Store) StageRootPeerRevocation(ctx context.Context, id string) error {
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o
 		WHERE o.layer=? AND o.id<>? AND o.id<>?
 		AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-		AND (o.action='box_peer_set' OR NOT (`+released+`))`,
+		AND NOT (`+released+`)`,
 		intent.Project, id, parent).Scan(&siblingBusy); err != nil || siblingBusy != 0 {
 		return ErrResourceLocked
 	}

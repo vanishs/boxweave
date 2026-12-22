@@ -199,7 +199,7 @@ func readScopedPeerOriginalTx(ctx context.Context, tx *sql.Tx, id, project, brid
 	var busy int
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>?
   AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-  AND (o.action='box_peer_set' OR NOT (`+released+`))`,
+  AND NOT (`+released+`)`,
 		project, id, parent).Scan(&busy)
 	if e != nil || busy != 0 {
 		return zero, ErrResourceLocked
