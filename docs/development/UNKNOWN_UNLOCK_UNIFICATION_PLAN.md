@@ -195,8 +195,30 @@ BoxWeave before finish. Full run `r3h` on host
 `e0aa05ce-0745-4f58-b507-1f9120ffb86b` passed and cleaned up. Earlier
 runs `r3f` and `r3g` produced the same inner UNKNOWN class and unlocked
 after a delayed native stop; those leftover hosts were cleaned after
-unlock. List and replay next-action unification is source-tested; the
-installed L1d binary remains `99448d59` until a later fresh install.
+unlock.
+
+Fresh lab `unknown-unlock-l1e` (`b22382f6-a842-4144-a556-2d16e31bd171`)
+installed candidate `8e1222267bf921cbf36af45cc172403b159aea51`, binary
+sha256 `09ccde9a9cea292052b08dd9269135b373bef3f3a4a4ca39d8dea0db2e10204b`,
+identity MATCH. Acceptance run `r3e` L0 Exec
+`a098479e678d569cbb564b9b9e3c56cb` SUCCEEDED, guest exit 0. Unreleased
+UNKNOWN still asked for host-local review. After MCP unlock
+`fcccff9082be99ad7e0f93ece6bd6dc9` of original
+`c863a7d3fa0ed4c931318ce15a59d199`, `operation_get`, `operation_list` and
+same-key replay no longer asked for host-local review. CLI unlock
+`8568313b3a0c20bc238881b28959db5b` of original
+`30f574c24f9a5845b7ab40b2125ed663` showed the same released-history
+readers. Originals stayed UNKNOWN.
+
+Nested run `r3e2` L0 Exec `f31c5724bb953cb690a66445eacbbd45` SUCCEEDED,
+guest exit 0. L2 restart UNKNOWN `168f956efeeab0f8770deaa2e7e07422` MCP
+unlock `65f650de3546407b5521c53105069e54`; SIGKILL UNKNOWN
+`52767361de0392c0c171814b2e5d6732` CLI unlock
+`b589236776ecc0fe279b032c524352fc`. Guest force-stop Exec
+`f49fd85958c15f097ac44c0bc64c439c` stayed SUCCEEDED. L3 host
+`79b4f4b1-8db3-4655-9048-116c808c563c` nested `r3e2l3` PASS, including
+restart UNKNOWN `f405fc6ee3bb9493b014af06688db69b` and SIGKILL UNKNOWN
+`60db5c2584a407c947fda220c09b0e5c`. L2 cleanup passed.
 
 ## Implementation sequence
 
