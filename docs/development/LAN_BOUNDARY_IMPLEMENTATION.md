@@ -1,7 +1,7 @@
 # LAN access on the v1 network boundary
 
 [Cursor handoff, installed matrix and sign-off](LAN_BOUNDARY_ACCEPTANCE.md)
-tracks the remaining independent acceptance. Earlier checkboxes describe
+records the installed results and owner-approved deferrals. A7 continuous cold-boot traffic remains required before stable. Public IPv6 is a follow-up when upstream connectivity is available. Earlier checkboxes describe
 the original implementation plan. Use the handoff matrix for current status. Use a disposable
 outer lab. Run scripts/lan_boundary_namespace.py first, then the matching
 candidate installer and the gates below. Record the exact draft head. Report
@@ -80,7 +80,7 @@ The implementation follows the scoped observations in [#332](https://github.com/
 | Nested | Run the S25 foreign fixture. Require the exact owned-prefix and protocol reject sets minus the two gateway addresses, stable table and rule identities, live final exit-drop counter increases, working positive controls and failed guest delivery in both directions. Rerun after NIC churn. |
 | Boot | Check the early fence's name and prefix anchors before Incus starts. Confirm the activation witness binds the exact same table handle, ordered rules and raw interface indexes. Lose or replace the boot receipt and verify refusal. |
 
-The local link group scan and inherited collision checks still cost work. Do not claim zero global reads without instrumentation. No prior installation may be converted in place.
+The local link group scan and inherited collision checks still cost work. Do not claim zero global reads without instrumentation. Only the reviewed offline maintenance path below may convert an existing installation.
 
 ## Decision and scope
 

@@ -1,28 +1,44 @@
-# PR #333 · Cursor handoff and installed acceptance
+# PR #333 · LAN boundary acceptance and release follow-up
 
-Codex owns product fixes on [#333](https://github.com/vanishs/boxweave/pull/333)
-against v1. Cursor owns long installed tests, failure evidence and cleanup.
-Keep the PR in draft while any required case remains open. Do not merge or
-publish. Leave UNKNOWN originals and conflicted packet operations untouched.
+## Integration scope
 
-## Active scope and order
+The owner moved A7 cold-boot packet acceptance after integration into v1.
+A7 remains OPEN and blocks stable publication. Preserve the pre-Incus fence,
+service ordering, recovery checks and postboot isolation evidence.
+Leave UNKNOWN originals and conflicted packet operations untouched.
 
-Only A1–A11 gate this PR. The owner deferred A12 until after #333.
+The owner deferred A12 until after #333.
 Do not schedule timing runs, SDK totals, performance patches or additional
 grant churn for A12. Existing [matched starts](https://github.com/vanishs/boxweave/pull/333#issuecomment-7904742974)
 and [paired operations](https://github.com/vanishs/boxweave/pull/333#issuecomment-7906122728)
 remain follow-up evidence. Corrupt-history refusal, cancellation, recovery
 and resource isolation remain mandatory safety checks.
 
-### Current priorities after d1f5cb76
+### Installed closeout
 
-Use the [installed results](https://github.com/vanishs/boxweave/pull/333#issuecomment-7933551718)
-and [A9 follow-up](https://github.com/vanishs/boxweave/pull/333#issuecomment-7934196761).
-The installed candidate digest starts with 95fad942, distinct from hosted
-f9b6bd04. Observer/checker-only edits leave the installed binary unchanged.
-Retain tested identities. Reopen affected rows when product inputs change.
+The [latest installed matrix](https://github.com/vanishs/boxweave/pull/333#issuecomment-7936592510)
+uses d1f5cb76, binary 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65.
+d788c2e4 changed only observer tooling, tests and documentation. This
+closeout changes documentation only. Hosted artifacts have their own identity.
+Reuse earlier observations only for unchanged paths. Reopen affected rows
+on product changes.
 
-1. **A7 first.** The archived d1f5 independent_rx script ran s25simwan6 on
+| ID | Evidence and limits |
+| --- | --- |
+| [A1](https://github.com/vanishs/boxweave/pull/333#issuecomment-7936244013) | Guided, unattended and invalid installations passed. |
+| [A2](https://github.com/vanishs/boxweave/pull/333#issuecomment-7935290705) | Installed isolation and lifecycle checks passed. |
+| [A3](https://github.com/vanishs/boxweave/pull/333#issuecomment-7933551718) | Public IPv4, ordinary lab LAN and routed IPv6 passed in their respective fixtures. Established guest streams reported zero reads after confirmed disable with continuing controls. |
+| [A4 and A11](https://github.com/vanishs/boxweave/pull/333#issuecomment-7935480458) | Host, proxy, alternate exit, diagnostics and tool checks passed. |
+| [A5](https://github.com/vanishs/boxweave/pull/333#issuecomment-7935887099) | Installed directional grant, live revoke, concurrency and deletion checks passed. |
+| [A6](https://github.com/vanishs/boxweave/pull/333#issuecomment-7935127438) | Unexpected port and NIC drift checks passed. Project/native prevention of VLAN, route and UUID mutations is distinct from deterministic coverage. Those live between-read mutations were not observed. |
+| A7 | Deferred. An observer in the rebooting lab cannot establish uninterrupted coverage. |
+| [A8](https://github.com/vanishs/boxweave/pull/333#issuecomment-7936592510) | Interrupt, decline, reinstall and populated retirement passed. Intentional UNKNOWN teardown evidence is hosted only. |
+| [A9](https://github.com/vanishs/boxweave/pull/333#issuecomment-7934196761) | Installed round trips and interruption checks. Two ACL holds are bb2f0294 evidence. [Digest recomputation](https://github.com/vanishs/boxweave/pull/333#issuecomment-7934849444) matched stored inputs in L0 operation eb75f7702f69a529dde297bf1b153d1f. |
+| [A10](https://github.com/vanishs/boxweave/pull/333#issuecomment-7934849444) | IPv4 capture and churn evidence includes bb2f0294 and d1f5cb76 public IPv4. Public IPv6 remains open. |
+
+### Deferred coverage
+
+1. **A7 after integration.** The archived d1f5 independent_rx script ran s25simwan6 on
    the ordinary LAN controller itself. It proved UDP delivery only. Use a
    surviving authorized receiver outside that controller and an independent
    control client. Prefer a separate already reachable owned endpoint over
@@ -31,28 +47,20 @@ Retain tested identities. Reopen affected rows when product inputs change.
    Inner daemon configuration cleared parser 243 for bridge creation but
    grandchild startup still failed. Do not repeat that fixture unchanged.
    Use the preflight below before committing to a reboot.
-2. **A3/A10 public IPv6.** Check address, route, AAAA and HTTPS from the
+2. **A3/A10 public IPv6 when available.** The owner explicitly permits
+   integration and stable publication without this public upstream test.
+   Keep it OPEN until reproduced. L1 curl -6 failed with exit 7 in L0 operation
+   b6e81ff7e4aed08ac411273e15d8dbae. This cannot prove guest denial.
+   Check address, route, AAAA and HTTPS from the
    prospective lab controller before installing another fixture. If that
    control fails, record the exact layer and error and continue independent
    work. Require an authorized working upstream for public on/off/on and
    sibling controls. Keep routed IPv6 and public IPv4 results separate.
-3. **A6.** Map each denied native mutation to the exact refusal and its
-   corresponding deterministic two-read test. Identify uncovered cases.
-   Keep actual installed drift, native prevention and simulated drift in
-   separate columns. Do not relax Project restrictions to force a result.
-4. **Retain A3 and A9 evidence.** Established IPv4 and routed IPv6 streams
-   reported zero guest reads after confirmation with continuing controls.
-   Retain the empty DRAINING, partial and complete temporary publication,
-   guard, reverse publication, binary switch, handoff and unsettled-plan
-   evidence. Two ACL holds remain bb2f0294 evidence. A stable stored digest
-   across ifindex changes alone does not prove recomputation equivalence.
-   Reconcile against the matrix below before signing off.
-5. Publish one A1–A11 table with tested SHA, binary, original IDs, evidence
-   paths, gaps, cleanup and final CI. Keep UNKNOWN 9a7503d4727b03d5a5c74481bcc4839d
-   parked. At each handoff update the [separate archive](https://github.com/vanishs/boxweave/pull/335)
-   and experiments/pr333/INDEX.md with the exact helper revision, failures
-   and reproducer. Reference the archive SHA in the report. Never merge
-   the archive into the product branch.
+
+Retain the [experiment archive](https://github.com/vanishs/boxweave/pull/335)
+at 09f86e1a87d7d294681011a542aea17b994ed7fa or later. Keep original
+9a7503d4727b03d5a5c74481bcc4839d parked. Do not merge the archive.
+The procedures below remain the reproduction and reporting guide.
 
 ### L0 evidence index for the 1c7f3774 work series
 
@@ -379,7 +387,7 @@ the private work directory. If teardown fails retain the lab for review.
   Independently verify both directions with fresh read-only observations
   and packet controls once the workload is available.
 Keep the evidence table current. Give a short update after each resolved
-blocker, then continue without waiting. No merge or publication.
+blocker, then continue without waiting. Test operators must not merge or publish.
 
 ## Starting evidence
 
@@ -580,9 +588,9 @@ alone establishes native enforcement, service availability or migration safety.
 
 | ID / case | SHA / binary / lab | Expected and observed | Control / operation / evidence | Fix and rerun | Cleanup | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| A1 / guided | pending | pending | pending | pending | pending | OPEN |
+| A7 / continuous UDP | pending | pending | pending | pending | retained | OPEN |
 
-**Ready for owner review** requires A1–A11 PASS, no unresolved containment
+**Integration** requires the non-deferred A1–A11 checks, no unresolved containment
 or recovery issue, green final workflows and documented cleanup. Otherwise
 report **HOLD**, the exact failing or blocked IDs, impact, evidence and
 remaining action. Separate a merge recommendation from release qualification.
