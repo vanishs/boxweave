@@ -149,11 +149,15 @@ After unlock, `operation_output_get` still reports an unverified Exec
 outcome when output metadata is missing, but its next action reads the
 original instead of requiring recovery inspection. `operation_get` also
 rewrites the unlocked UNKNOWN receipt next action from host-local review
-to the released-history navigation. Nested acceptance now force-stops a
-guest with product `box_stop` while Exec is in flight, then unlocks any
-resulting UNKNOWN. Stopping the outer lab Box from published L0 can
-itself leave an L0 UNKNOWN that published L0 cannot unlock; nested
-product stop therefore runs inside the candidate controller.
+to the released-history navigation.
+
+Nested acceptance records that product `box_stop` returns
+`RESOURCE_BUSY` while Exec is in flight. A native guest force-stop and
+an idle short-timeout product stop currently settle without leaving
+UNKNOWN. Controller restart and SIGKILL still produce UNKNOWN, and
+those originals unlock on the second and third layers. Stopping the
+outer lab Box from published L0 can itself leave an L0 UNKNOWN that
+published L0 cannot unlock.
 
 ## Implementation sequence
 
