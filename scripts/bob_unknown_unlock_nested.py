@@ -498,6 +498,20 @@ def wait_guest_ready_native(project, name, timeout=180):
     refuse("guest " + name + " did not become exec-ready")
 
 
+def wait_nested_controller_ready(project, name, timeout=180):
+    wait_guest_ready_native(project, name, timeout)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        probe = incus_exec(project, name, [
+            "/bin/sh", "-c",
+            "incus info >/dev/null && systemctl is-active --quiet boxweave.service",
+        ], timeout=20)
+        if probe.returncode == 0:
+            return
+        time.sleep(2)
+    refuse("nested controller on " + name + " did not become ready")
+
+
 def candidate_wrapper(src):
     for path in reversed(sorted(Path("/root").glob("unknown-unlock-build-*/install.sh"))):
         if "PY_BOXWEAVE_INSTALL" in path.read_text(encoding="utf-8", errors="replace"):

@@ -47,11 +47,15 @@ def wait_service(timeout=90):
     import subprocess
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if subprocess.run(["systemctl", "is-active", "--quiet", "boxweave.service"],
-                          check=False).returncode == 0:
+        incus_ready = subprocess.run(
+            ["incus", "info"], check=False, capture_output=True, timeout=10).returncode == 0
+        boxweave_ready = subprocess.run(
+            ["systemctl", "is-active", "--quiet", "boxweave.service"],
+            check=False).returncode == 0
+        if incus_ready and boxweave_ready:
             return
         time.sleep(0.5)
-    refuse("BoxWeave service did not become active")
+    refuse("Incus or BoxWeave service did not become active")
 
 
 def installed_commit():
@@ -59,16 +63,51 @@ def installed_commit():
     return json.loads(subprocess.check_output(["/usr/local/bin/boxweave", "build-info"], timeout=30))
 
 
+def guest_enforce():
+    return Path("/proc/1/attr/current").read_text(encoding="utf-8").strip().endswith("(enforce)")
+
+
+def inner_project():
+    import subprocess
+    listed = subprocess.check_output(["incus", "project", "list", "--format", "csv"], text=True, timeout=30)
+    for line in listed.splitlines():
+        name = line.split(",", 1)[0].strip()
+        if name.startswith("user-"):
+            return name
+    refuse("installed nested Project was not found")
+
+
+def ensure_lab_lowlevel():
+    if not guest_enforce():
+        return False
+    import subprocess
+    subprocess.check_call(
+        ["incus", "project", "set", inner_project(), "restricted.containers.lowlevel", "allow"],
+        timeout=30)
+    return True
+
+
 def create_ready_box(client, name, key):
-    created = client.call("box_create", {
+    arguments = {
         "name": name,
         "cpu": 1,
         "memory_mib": 512,
         "disk_gib": 2,
         "internet": True,
         "idempotency_key": key,
-    }).structured
+    }
+    if guest_enforce():
+        arguments["lxc.apparmor.profile"] = "unchanged"
+    created = client.call("box_create", arguments).structured
     created = wait_operation(client, created["operation_id"], 180)
+    op = (created.get("operation") or created or {})
+    if op.get("state") == "UNKNOWN":
+        client.call("operation_recover", {
+            "operation_id": op.get("operation_id") or created.get("operation_id"),
+            "mode": "unlock",
+            "idempotency_key": key + "-unlock",
+        })
+        refuse("create " + name + " ended as UNKNOWN/" + str(op.get("error_class") or "") + " and was unlocked")
     op = require_succeeded(created, "create " + name)
     box_id = op.get("box_uuid") or op.get("box_id")
     ready = client.call("box_wait_ready", {
@@ -219,6 +258,9 @@ def main(argv=None):
     if info.get("commit") != args.expect_commit or info.get("state_schema") != 10:
         refuse("installed candidate identity differs")
     token = token_from_receipt(args.receipt)
+    if args.phase == "finish":
+        wait_service()
+    ensure_lab_lowlevel()
     report = {
         "scope": "UNKNOWN_UNLOCK_PARENT_STOP",
         "commit": args.expect_commit,

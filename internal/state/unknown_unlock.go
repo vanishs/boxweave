@@ -111,6 +111,22 @@ func originalProtectionReleasedQuery(ctx context.Context, q credentialRowQuery, 
 	return ok, err
 }
 
+func releasedUnknownNextAction(id string) NextAction {
+	return NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: id, View: "evidence"}
+}
+
+func receiptNextAction(ctx context.Context, q credentialRowQuery, status, action, id string) NextAction {
+	next := nextAction(status, action, id)
+	if status != "UNKNOWN" || id == "" || q == nil {
+		return next
+	}
+	released, err := originalProtectionReleasedQuery(ctx, q, id)
+	if err != nil || !released {
+		return next
+	}
+	return releasedUnknownNextAction(id)
+}
+
 // OriginalProtectionReleased reports whether an UNKNOWN original already
 // has a valid protection-release witness. Unlock, local close and legacy
 // reviewed release all count. The original result may still be UNKNOWN.

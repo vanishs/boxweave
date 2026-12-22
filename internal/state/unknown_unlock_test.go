@@ -23,6 +23,10 @@ func TestUnlockUnknownRetiresAnyProtection(t *testing.T) {
 	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_BEFORE_CLASS"); err != nil {
 		t.Fatal(err)
 	}
+	before, err := s.Get(ctx, orig.ID)
+	if err != nil || before.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+		t.Fatalf("unreleased UNKNOWN next action: %+v %v", before.NextAction, err)
+	}
 	next := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-blocked-followup-key", RequestID: "unlock-blocked", Action: "box_stop", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw}
 	if _, err = s.AdmitScoped(ctx, next); !errors.Is(err, ErrResourceLocked) {
 		t.Fatalf("expected blocker before unlock: %v", err)
@@ -38,6 +42,26 @@ func TestUnlockUnknownRetiresAnyProtection(t *testing.T) {
 	got, err := s.Get(ctx, orig.ID)
 	if err != nil || got.State != "UNKNOWN" || got.ErrorClass != "NEVER_SEEN_BEFORE_CLASS" {
 		t.Fatalf("original changed: %+v %v", got, err)
+	}
+	if got.NextAction.Kind == "HOST_LOCAL_REVIEW" {
+		t.Fatalf("unlocked original still demanded host-local review: %+v", got.NextAction)
+	}
+	listed, err := s.ListOperations(ctx, OperationQuery{Layer: box.Project, Requester: token, State: "UNKNOWN", Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundListed := false
+	for _, item := range listed.Operations {
+		if item.ID != orig.ID {
+			continue
+		}
+		foundListed = true
+		if item.NextAction.Kind == "HOST_LOCAL_REVIEW" {
+			t.Fatalf("unlocked original list still demanded host-local review: %+v", item.NextAction)
+		}
+	}
+	if !foundListed {
+		t.Fatal("unlocked original missing from UNKNOWN list")
 	}
 	if _, err = s.AdmitScoped(ctx, next); err != nil {
 		t.Fatalf("follow-up still blocked: %v", err)

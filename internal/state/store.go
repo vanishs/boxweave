@@ -603,7 +603,7 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 			}
 		}
 		found.Duplicate = true
-		found.NextAction = nextAction(found.State, found.Action, found.ID)
+		found.NextAction = receiptNextAction(ctx, tx, found.State, found.Action, found.ID)
 		decorateOperationResources(&found, priorIntent)
 		return found, tx.Commit()
 	}
@@ -888,7 +888,7 @@ func (s *Store) Get(ctx context.Context, id string) (Receipt, error) {
 		return r, ErrNotFound
 	}
 	if err == nil {
-		r.NextAction = nextAction(r.State, r.Action, r.ID)
+		r.NextAction = receiptNextAction(ctx, s.db, r.State, r.Action, r.ID)
 	}
 	return r, err
 }

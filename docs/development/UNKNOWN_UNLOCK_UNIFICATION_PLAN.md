@@ -157,7 +157,46 @@ an idle short-timeout product stop currently settle without leaving
 UNKNOWN. Controller restart and SIGKILL still produce UNKNOWN, and
 those originals unlock on the second and third layers. Stopping the
 outer lab Box from published L0 can itself leave an L0 UNKNOWN that
-published L0 cannot unlock.
+published L0 cannot unlock. Parent-stop of a nested controller host is
+therefore repeated from a candidate lab that can unlock, instead of
+waiting on that published L0 original.
+
+## Round 3: list and replay after unlock
+
+`operation_get` already rewrote an unlocked UNKNOWN receipt away from
+host-local review. `operation_list`, `Get`, scoped original reads and
+same-key original replay still used `nextAction` alone, so reconnect
+could still present `HOST_LOCAL_REVIEW` after protection was gone.
+Those readers now use the same released-protection predicate. An
+unreleased UNKNOWN still asks for host-local review.
+
+A later parent-stop attempt on nested host `unlock-parent-host`
+produced a real Create UNKNOWN before any inner Exec started. The nested
+controller recorded `470b8ff043c5b6ca417df02fa5d34064` as
+`POSTCONDITION_UNVERIFIED` / `VERIFY_CREATE_START_TERMINAL_FAILURE`
+because the inner container start failed AppArmor `unconfined` on an
+enforce nested host. Conflicting create returned `UNKNOWN_BLOCKER`.
+MCP unlock `7d823af789f26390acbc36b8b9cf51ff` retired protection; the
+original stayed UNKNOWN and inspect reported `NOT_REQUIRED`. Unlock did
+not adopt the leftover stopped native instance. Nested parent-stop
+acceptance now uses the documented inherited-enforce lab path.
+
+Parent-stop of a nested controller host on lab `unknown-unlock-l1d`
+then produced real UNKNOWN records. A short-timeout stop of the nested
+host left L1d original `b66980e9019e862e34e9ea0746d2de06` as
+`POSTCONDITION_UNVERIFIED`; unlock `d70ae3849489ab70a2bb1630e7964610`
+retired protection and the original stayed UNKNOWN. Stopping that host
+while inner Exec `25a1de151f810f011ceaccd17a1afdbb` was in flight left
+the nested original UNKNOWN / `PROCESS_RESTART_OR_LOST_ACK`; unlock
+`340ed37574fb747652d235ad4903ecfd` retired protection and later work
+passed. The native stop can finish after the UNKNOWN receipt, so the lab
+waits until the host is Stopped, then starts it and waits for Incus and
+BoxWeave before finish. Full run `r3h` on host
+`e0aa05ce-0745-4f58-b507-1f9120ffb86b` passed and cleaned up. Earlier
+runs `r3f` and `r3g` produced the same inner UNKNOWN class and unlocked
+after a delayed native stop; those leftover hosts were cleaned after
+unlock. List and replay next-action unification is source-tested; the
+installed L1d binary remains `99448d59` until a later fresh install.
 
 ## Implementation sequence
 
