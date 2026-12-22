@@ -10,6 +10,7 @@ import re
 import sys
 
 SHA = re.compile(r"[0-9a-f]{40}")
+DIGEST = re.compile(r"[0-9a-f]{64}")
 BOX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 OID = re.compile(r"[0-9a-f]{32}")
 CLAIMS = frozenset({"PASS", "FAIL", "OPEN", "BLOCKED"})
@@ -32,11 +33,20 @@ def operation_state(receipt):
 
 
 def pack(*, item, commit, box_id, operation_id, guest_exit, identity, operation,
-         claimed=None):
+         claimed=None, product_head=None, installed_commit=None,
+         hosted_digest=None, installed_digest=None):
     if not item or len(item) > 64:
         raise ValueError("bounded item name required")
     if not SHA.fullmatch(commit):
         raise ValueError("exact source commit required")
+    if product_head is not None and not SHA.fullmatch(product_head):
+        raise ValueError("exact product HEAD required")
+    if installed_commit is not None and not SHA.fullmatch(installed_commit):
+        raise ValueError("exact installed commit required")
+    if hosted_digest is not None and not DIGEST.fullmatch(hosted_digest):
+        raise ValueError("hosted digest must be 64 hex characters")
+    if installed_digest is not None and not DIGEST.fullmatch(installed_digest):
+        raise ValueError("installed digest must be 64 hex characters")
     if not BOX.fullmatch(box_id):
         raise ValueError("owned Box UUID required")
     if not OID.fullmatch(operation_id):
@@ -48,6 +58,11 @@ def pack(*, item, commit, box_id, operation_id, guest_exit, identity, operation,
     state, oid = operation_state(operation)
     if oid not in (None, operation_id):
         raise ValueError("original operation mismatch")
+    expected_commit = installed_commit or commit
+    if installed_commit is not None and product_head is None:
+        product_head = commit if commit != installed_commit else installed_commit
+    if installed_commit is not None and commit not in {installed_commit, product_head}:
+        raise ValueError("evidence commit must be the installed commit or product HEAD")
     gaps = []
     if identity.get("verdict") != "MATCH":
         gaps.append("identity")
@@ -57,8 +72,22 @@ def pack(*, item, commit, box_id, operation_id, guest_exit, identity, operation,
         gaps.append("operation")
     if guest_exit != 0:
         gaps.append("guest_exit")
-    if (identity.get("checkout") or {}).get("commit") not in (None, commit):
+    checkout_commit = (identity.get("checkout") or {}).get("commit")
+    binary_commit = ((identity.get("binary") or {}).get("build_info") or {}).get("commit")
+    if checkout_commit not in (None, expected_commit):
         gaps.append("commit")
+    if binary_commit not in (None, expected_commit):
+        gaps.append("build_commit")
+    identity_digest = (identity.get("binary") or {}).get("sha256")
+    if installed_digest is not None and identity_digest not in (None, installed_digest):
+        gaps.append("installed_digest")
+    if hosted_digest is not None:
+        if installed_digest is None:
+            gaps.append("hosted_digest_is_not_lab_identity")
+        elif hosted_digest == installed_digest:
+            gaps.append("hosted_digest_equals_installed")
+        if identity_digest == hosted_digest and identity_digest != installed_digest:
+            gaps.append("hosted_digest_used_as_lab")
     supported = "PASS" if not gaps else ("BLOCKED" if "unknown" in gaps else "OPEN")
     if claimed == "PASS" and supported != "PASS":
         verdict = "OPEN"
@@ -72,6 +101,8 @@ def pack(*, item, commit, box_id, operation_id, guest_exit, identity, operation,
         "",
         f"- verdict: {verdict}",
         f"- commit: `{commit}`",
+        f"- product_head: `{product_head or commit}`",
+        f"- installed_commit: `{installed_commit or commit}`",
         f"- box_id: `{box_id}`",
         f"- operation_id: `{operation_id}`",
         f"- operation_state: {state}",
@@ -84,6 +115,8 @@ def pack(*, item, commit, box_id, operation_id, guest_exit, identity, operation,
         "scope": "LAB_EVIDENCE_PACK",
         "item": item,
         "commit": commit,
+        "product_head": product_head or commit,
+        "installed_commit": installed_commit or commit,
         "box_id": box_id,
         "operation_id": operation_id,
         "operation_state": state,
@@ -114,6 +147,10 @@ def main(argv=None):
     parser.add_argument("--identity", type=Path, required=True)
     parser.add_argument("--operation", type=Path, required=True)
     parser.add_argument("--claimed")
+    parser.add_argument("--product-head")
+    parser.add_argument("--installed-commit")
+    parser.add_argument("--hosted-digest")
+    parser.add_argument("--installed-digest")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
@@ -122,7 +159,11 @@ def main(argv=None):
             operation_id=args.operation_id, guest_exit=args.guest_exit,
             identity=load_json(args.identity),
             operation=load_json(args.operation),
-            claimed=args.claimed)
+            claimed=args.claimed,
+            product_head=args.product_head,
+            installed_commit=args.installed_commit,
+            hosted_digest=args.hosted_digest,
+            installed_digest=args.installed_digest)
         if args.output is not None:
             write_output(args.output, result["markdown"])
         print(json.dumps({k: v for k, v in result.items() if k != "markdown"},

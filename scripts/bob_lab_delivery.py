@@ -21,7 +21,8 @@ def absolute_path(path):
     return path
 
 
-def plan_delivery(source, destination, mode, *, apply_limit=APPLY_LIMIT):
+def plan_delivery(source, destination, mode, *, apply_limit=APPLY_LIMIT,
+                 copy_from=None):
     source = absolute_path(source)
     destination = absolute_path(destination)
     if not MODE.fullmatch(mode):
@@ -29,20 +30,55 @@ def plan_delivery(source, destination, mode, *, apply_limit=APPLY_LIMIT):
     if type(apply_limit) is not int or apply_limit < 1:
         raise ValueError("apply limit must be a positive integer")
     record = file_digest(source)
-    route = "APPLY" if record["size"] <= apply_limit else "TRANSFER"
+    if copy_from is not None:
+        copy_from = absolute_path(copy_from)
+        if str(copy_from) == str(destination):
+            raise ValueError("copy source and destination must differ")
+        route = "COPY"
+    elif record["size"] <= apply_limit:
+        route = "APPLY"
+    else:
+        route = "TRANSFER"
     return {
         "scope": SCOPE,
         "source": record,
         "destination": str(destination),
         "mode": mode,
+        "mode_adjust": record["mode"] != mode,
         "apply_limit": apply_limit,
         "route": route,
+        "copy_from": str(copy_from) if copy_from is not None else None,
         "guest_identity": [
             "python3", "scripts/bob_lab_identity.py",
             "--file", str(destination),
             "--expect-sha256", record["sha256"],
             "--expect-mode", mode,
         ],
+    }
+
+
+def followup_delivery(plan, receipt, *, copy_available=False):
+    if plan.get("scope") != SCOPE:
+        raise ValueError("delivery plan required")
+    if not isinstance(receipt, dict):
+        raise ValueError("JSON object required")
+    code = receipt.get("code") or receipt.get("error_class")
+    if code not in {"INVALID_INPUT", "NOT_ADMITTED"}:
+        raise ValueError("apply or admission refusal required")
+    next_route = None
+    if plan.get("route") == "APPLY":
+        next_route = "COPY" if copy_available else "TRANSFER"
+    elif plan.get("route") == "TRANSFER" and copy_available:
+        next_route = "COPY"
+    return {
+        "scope": "LAB_DELIVERY_FOLLOWUP",
+        "action": "STOP_ORIGINAL",
+        "reason": code,
+        "original_route": plan.get("route"),
+        "next_logical_route": next_route,
+        "retry_original": False,
+        "change_original_transport": False,
+        "dispatch": False,
     }
 
 
@@ -115,19 +151,31 @@ def main(argv=None):
     plan.add_argument("--destination", type=Path, required=True)
     plan.add_argument("--mode", required=True)
     plan.add_argument("--apply-limit", type=int, default=APPLY_LIMIT)
+    plan.add_argument("--copy-from", type=Path)
     plan.add_argument("--output", type=Path, required=True)
     verify = sub.add_parser("verify")
     verify.add_argument("--plan", type=Path, required=True)
     verify.add_argument("--receipt", type=Path, required=True)
+    follow = sub.add_parser("followup")
+    follow.add_argument("--plan", type=Path, required=True)
+    follow.add_argument("--receipt", type=Path, required=True)
+    follow.add_argument("--copy-available", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.action == "plan":
             written = write_plan(
                 plan_delivery(args.file, args.destination, args.mode,
-                              apply_limit=args.apply_limit),
+                              apply_limit=args.apply_limit,
+                              copy_from=args.copy_from),
                 args.output)
             print(json.dumps(written, indent=2, sort_keys=True))
             return 0
+        if args.action == "followup":
+            result = followup_delivery(
+                load_json(args.plan), load_json(args.receipt),
+                copy_available=args.copy_available)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 1
         result = verify_delivery(load_json(args.plan), load_json(args.receipt))
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if result["verdict"] == "MATCH" else 1

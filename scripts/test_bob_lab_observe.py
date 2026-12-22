@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from bob_lab_delivery import plan_delivery, verify_delivery
+from bob_lab_delivery import followup_delivery, plan_delivery, verify_delivery
 from bob_lab_evidence import pack
 from bob_lab_identity import check, observe
 from bob_lab_inventory import classify
@@ -47,6 +47,18 @@ class DeliveryTests(unittest.TestCase):
             })
             self.assertEqual(digest["verdict"], "MISMATCH")
             self.assertEqual(digest["mismatches"], ["mode"])
+            copied = plan_delivery(
+                large.resolve(), Path("/root/lab/copied.bin"), "0755",
+                copy_from=Path("/root/lab/source.bin"))
+            self.assertEqual(copied["route"], "COPY")
+            follow = followup_delivery(
+                transfer, {"code": "INVALID_INPUT"}, copy_available=True)
+            self.assertEqual(follow["action"], "STOP_ORIGINAL")
+            self.assertEqual(follow["next_logical_route"], "COPY")
+            self.assertFalse(follow["change_original_transport"])
+            local_mode = plan_delivery(
+                small.resolve(), Path("/root/lab/helper.sh"), "0644")
+            self.assertTrue(local_mode["mode_adjust"])
 
 
 class ReceiptTests(unittest.TestCase):
@@ -77,6 +89,15 @@ class ReceiptTests(unittest.TestCase):
             }],
         }, OID)
         self.assertEqual(page["action"], "READ_NEXT_PAGE")
+        refused = classify_next({"code": "INVALID_INPUT"})
+        self.assertEqual(refused["action"], "STOP_ORIGINAL")
+        self.assertFalse(refused["retry"])
+        self.assertFalse(refused["change_transport"])
+        blocked = classify_next({
+            "code": "UNKNOWN_BLOCKER",
+            "next_action": {"operation_id": OID},
+        })
+        self.assertEqual(blocked["action"], "INSPECT_UNKNOWN")
 
 
 class InventoryAndEvidenceTests(unittest.TestCase):
@@ -97,6 +118,9 @@ class InventoryAndEvidenceTests(unittest.TestCase):
         self.assertEqual(report["unknown"][0]["operation_id"], OID)
         self.assertEqual(report["verdict"], "INCOMPLETE")
         self.assertFalse(report["recover"])
+        empty = classify({"boxes": [], "next_cursor": "more"}, None, "bob-lab-")
+        self.assertEqual(empty["verdict"], "INCOMPLETE")
+        self.assertEqual(empty["box_next_cursor"], "more")
 
     def test_evidence_refuses_unsupported_pass(self):
         identity = check(observe(), expect_sha256=None)
@@ -108,6 +132,27 @@ class InventoryAndEvidenceTests(unittest.TestCase):
             claimed="PASS")
         self.assertEqual(result["verdict"], "OPEN")
         self.assertIn("claimed_pass", result["gaps"])
+        reused = pack(
+            item="reuse", commit="d" * 40, box_id=BOX, operation_id=OID,
+            guest_exit=0,
+            identity={"verdict": "MATCH",
+                      "checkout": {"commit": "c" * 40},
+                      "binary": {"sha256": "e" * 64,
+                                 "build_info": {"commit": "c" * 40}}},
+            operation={"operation_id": OID, "state": "SUCCEEDED"},
+            claimed="PASS", product_head="d" * 40, installed_commit="c" * 40,
+            installed_digest="e" * 64, hosted_digest="f" * 64)
+        self.assertEqual(reused["verdict"], "PASS")
+        hosted = pack(
+            item="hosted", commit="c" * 40, box_id=BOX, operation_id=OID,
+            guest_exit=0,
+            identity={"verdict": "MATCH",
+                      "binary": {"sha256": "f" * 64,
+                                 "build_info": {"commit": "c" * 40}}},
+            operation={"operation_id": OID, "state": "SUCCEEDED"},
+            claimed="PASS", installed_digest="e" * 64, hosted_digest="f" * 64)
+        self.assertEqual(hosted["verdict"], "OPEN")
+        self.assertIn("hosted_digest_used_as_lab", hosted["gaps"])
 
     def test_build_commit_mismatch(self):
         report = {"binary": {"sha256": "c" * 64, "mode": "0755",

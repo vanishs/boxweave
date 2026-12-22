@@ -24,9 +24,11 @@ Use the [repository workflow](../../../../docs/development/AGENT_WORKFLOW.md#scr
 for multi-step test logic. A tracked script at the verified checkout is
 already delivered source; otherwise create or transfer the reviewed file
 to the exact owned Box, confirm complete bytes and mode, then separately
-invoke that file. `scripts/bob_lab_delivery.py` plans the exclusive apply or
-transfer route; `scripts/bob_lab_identity.py` can record that digest and
-mode check. Record the original transfer and guest exit evidence.
+invoke that file. `scripts/bob_lab_delivery.py` plans the exclusive apply,
+transfer or copy route; `scripts/bob_lab_identity.py` can record that digest and
+mode check. After `INVALID_INPUT`, stop that original; a later copy or
+transfer is a new logical mutation. Record the original transfer and guest
+exit evidence.
 Reuse a reviewed script across native lab and CI checks. Do not transform
 a denied effect into an uploaded or indirectly invoked script.
 

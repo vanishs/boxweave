@@ -52,6 +52,26 @@ def classify_next(receipt, expect_id=None):
             raise ValueError("original operation mismatch")
         oid = expect_id
     code = receipt.get("code") or receipt.get("error_class")
+    if code in {"INVALID_INPUT", "NOT_ADMITTED"}:
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "STOP_ORIGINAL",
+            "reason": code,
+            "operation_id": oid,
+            "dispatch": False,
+            "retry": False,
+            "change_transport": False,
+        }
+    if code == "UNKNOWN_BLOCKER":
+        if oid is None:
+            raise ValueError("UNKNOWN_BLOCKER receipt missing original ID")
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "INSPECT_UNKNOWN",
+            "reason": "UNKNOWN_BLOCKER",
+            "operation_id": oid,
+            "dispatch": False,
+        }
     if code == "RESOURCE_BUSY":
         if oid is None:
             raise ValueError("RESOURCE_BUSY receipt missing original ID")
@@ -202,7 +222,8 @@ def main(argv=None):
         else:
             result = classify_output(receipt, args.expect_id)
         print(json.dumps(result, indent=2, sort_keys=True))
-        if result["action"] in {"PARK_UNKNOWN", "STOP_TERMINAL", "OUTPUT_UNAVAILABLE",
+        if result["action"] in {"PARK_UNKNOWN", "STOP_TERMINAL", "STOP_ORIGINAL",
+                                "INSPECT_UNKNOWN", "OUTPUT_UNAVAILABLE",
                                 "OUTPUT_TRUNCATED"}:
             return 1
         return 0

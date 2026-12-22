@@ -43,11 +43,12 @@ Deliver the reviewed file to the exact owned development or test Box
 using an exact Git checkout or the supported native file transfer. Verify
 the intended revision or complete file digest and required mode, then invoke
 the script in a separate bounded Exec. `scripts/bob_lab_delivery.py` selects
-the exclusive apply or transfer route; `scripts/bob_lab_identity.py` records
-that digest and mode check; nested host, candidate, receipt and evidence
-helpers, including transfer resume, original wait, install reseal and inner
-MCP, are listed in [lab tools](LAB_TOOLS.md). Retain the transfer and execution
-originals and actual exit evidence. Do not embed an entire multi-step test
+the exclusive apply, transfer or copy route; `scripts/bob_lab_identity.py`
+records that digest and mode check; nested host, candidate, HEAD-delta,
+receipt, preflight and evidence helpers, including transfer resume, original
+wait, install reseal and inner MCP, are listed in [lab tools](LAB_TOOLS.md).
+Retain the transfer and execution originals and actual exit evidence.
+Do not embed an entire multi-step test
 program in the Exec argument or require a human to relay routine commands.
 A normal single read, source edit, build, or existing test invocation does
 not require a new wrapper. CI can invoke the same tracked scripts.

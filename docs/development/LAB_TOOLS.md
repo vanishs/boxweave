@@ -22,10 +22,12 @@ Plan exclusive delivery from the local reviewed file, then deliver with the sele
 
 ```sh
 python3 scripts/bob_lab_delivery.py plan --file /absolute/scripts/example.py --destination /absolute/guest/example.py --mode 0755 --output /absolute/delivery.json
+python3 scripts/bob_lab_delivery.py plan --file /absolute/scripts/example.py --destination /absolute/guest/example.py --mode 0755 --copy-from /absolute/other-box/example.py --output /absolute/copy.json
 python3 scripts/bob_lab_delivery.py verify --plan /absolute/delivery.json --receipt /absolute/guest-identity.json
+python3 scripts/bob_lab_delivery.py followup --plan /absolute/delivery.json --receipt /absolute/refusal.json
 ```
 
-Files up to 65,536 bytes use exclusive `box_file_apply`. Larger files use native transfer. After a refusal, keep the original route; do not switch transport.
+Files up to 65,536 bytes use exclusive `box_file_apply`. Larger files use native transfer. A verified file already present on another owned Box can use native copy. Record the local mode separately from the required guest mode. After `INVALID_INPUT` or `NOT_ADMITTED`, stop that original. A later copy or transfer is a new logical mutation; do not change the refused request's transport.
 
 Cloud or connector sessions that already hold an L0 receipt can classify the next read without dispatching:
 
@@ -36,7 +38,27 @@ python3 scripts/bob_lab_inventory.py --boxes /absolute/box_list.json --operation
 python3 scripts/bob_lab_evidence.py --item delivery --commit "$SOURCE" --box-id "$BOX" --operation-id "$OPERATION" --guest-exit 0 --identity /absolute/identity.json --operation /absolute/operation.json
 ```
 
-`RESOURCE_BUSY` and in-flight states poll the original. `UNKNOWN` stays parked. Output pages follow `next_offset` until each stream has ended. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
+`RESOURCE_BUSY` and in-flight states poll the original. `INVALID_INPUT` and `NOT_ADMITTED` stop that original. `UNKNOWN` stays parked. `UNKNOWN_BLOCKER` stays inspect-only. Output pages follow `next_offset` until each stream has ended. List pages follow `next_cursor` even when the page is empty. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. When product HEAD moved by documentation only, keep the installed commit and binary digest distinct from the product HEAD and from any hosted CI digest. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
+
+## HEAD rebind, receiver and public IPv6 preflight
+
+Classify a HEAD movement before rebuilding or reusing installed rows:
+
+```sh
+python3 scripts/bob_lab_delta.py --installed-commit "$INSTALLED" --product-head "$HEAD" --checkout /absolute/src --from-commit "$INSTALLED"
+python3 scripts/bob_lab_evidence.py --item reuse --commit "$INSTALLED" --product-head "$HEAD" --installed-commit "$INSTALLED" --installed-digest "$DIGEST" --hosted-digest "$HOSTED" --box-id "$BOX" --operation-id "$OPERATION" --guest-exit 0 --identity /absolute/identity.json --operation /absolute/operation.json
+```
+
+Documentation-only or helper-only deltas may reuse the installed binary. Product source changes require a rebuild. A hosted digest is never the nested lab binary identity.
+
+Receiver and public-IPv6 checks classify saved observations. They do not reboot, and they do not retry an unavailable upstream:
+
+```sh
+python3 scripts/bob_lab_preflight.py receiver --observation /absolute/receiver.json --protected-prefix "$PREFIX"
+python3 scripts/bob_lab_preflight.py ipv6 --observation /absolute/ipv6.json
+```
+
+A receiver that shares the controller boot identity, sits on a caller-supplied protected prefix, or is unreachable is `BLOCKED`. A different boot ID alone is not independence; reboot survival must be observed. `curl -6` exit 7 is missing upstream, recorded as `OPEN`, and is not guest denial. Routed IPv6 remains a separate observation.
 
 ## Nested host, image and candidate build
 
