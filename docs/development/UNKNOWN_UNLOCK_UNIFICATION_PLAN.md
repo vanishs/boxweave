@@ -49,6 +49,14 @@ counts as released for every action, including `box_peer_set` and endpoint
 forwards. Call sites that currently ignore released history, or that keep
 Peer UNKNOWN latched after generic release, must use this predicate.
 
+## Mid-plan correction: upgrade helper treated the old install as a copied binary
+
+`scripts/bob_lab_install.py` refused `--mode upgrade` whenever the currently
+installed controller did not already match the new candidate digest. That
+made a reviewed nested reseal impossible. Upgrade now only requires a real
+installed service with a verified build commit. Fresh install still refuses
+a copied `/usr/local/bin/boxweave`.
+
 ## Mid-plan correction: leftover UNKNOWN peer and forward rows
 
 Unlock does not rewrite `peer_grants` or `forward_claims`. After a peer or
