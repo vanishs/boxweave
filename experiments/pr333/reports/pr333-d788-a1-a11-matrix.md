@@ -9,7 +9,7 @@ Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e
 
 CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
 
-Experiment assets: branch `experiment/pr333-acceptance-assets`. Paths after this increment: `scripts/pr333_d1f5_a2_isolation.py`, `scripts/pr333_d1f5_a2_ipv6.py`, `scripts/pr333_d1f5_a2_ipv6_r2.py`, `scripts/pr333_d1f5_a2_guest_reboot.py`, `scripts/pr333_d1f5_a2_reuse.py`, `scripts/pr333_d1f5_a2_incus_restart.sh`, `experiments/pr333/reports/pr333-d788-a2-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
+Experiment assets: branch `experiment/pr333-acceptance-assets` commit `10d663097b5d8cc56e94fa515d0663c5279aeb67`. Paths after this increment: `scripts/pr333_d1f5_a2_isolation.py`, `scripts/pr333_d1f5_a2_ipv6.py`, `scripts/pr333_d1f5_a2_ipv6_r2.py`, `scripts/pr333_d1f5_a2_guest_reboot.py`, `scripts/pr333_d1f5_a2_reuse.py`, `scripts/pr333_d1f5_a2_incus_restart.sh`, `experiments/pr333/reports/pr333-d788-a2-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
 
 Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
 
