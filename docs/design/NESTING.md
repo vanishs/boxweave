@@ -34,6 +34,14 @@ Use the current [network contract](NETWORK.md) and [installation prerequisites](
 
 A nesting property alone does not prove usable child storage, idmaps, networking, service hardening or quota enforcement. An outer disk limit is not proof of an inner disk/Exec-spool quota. Distinguish usable storage from verified quota; report actual capabilities and any unsupported operation. No assumed universal depth or hostile-tenant isolation, and no unconfined/privileged fallback.
 
+## Functional nesting and per-depth security
+
+`security.nesting=true` permits nested containers. It does not grant AppArmor policy administration, a separate policy namespace, or independent per-depth isolation. Inside a nested Box, read the actual PID 1 AppArmor label. A first-layer host may print `unconfined` as a namespace-relative label; that observation is not proof that the Box is unrestricted by the outer policy. A deeper child commonly inherits an enforcing ancestor label.
+
+Default nested Incus initialization on an enforcing child can fail when `apparmor_parser` cannot load the dnsmasq profile (`exit 243`, policy-admin denied). That failure is a capability limit of the current host, not a reason to disable host or ancestor AppArmor, set `unconfined`, or use a privileged container.
+
+Historical functional recursion used an inherited enforcing label and changed only each inner daemon. That path is not independent per-depth AppArmor isolation, and it is not a verified product bootstrap on every Incus version. After any inner daemon change, re-check ancestor and child labels, Project permissions, UID/GID maps, managed-network creation, and whether a further child actually starts. If network creation or guest start is unavailable, report the exact native error and use a separate authorized lab endpoint. Do not advertise unverified or weakened confinement as supported. See [security](SECURITY.md) and the typed nesting/AppArmor field descriptions on `box_create`.
+
 ## Local MCP access inside nested development Boxes
 
 The MCP service binds to its own loopback by default. An outer forward to a guest bridge IP does not itself reach an inner loopback listener. A guest-local authenticated client, or an explicitly authorized supported test endpoint, can exercise the independent inner controller. Protect each layer's credentials. Follow actual endpoint, authorization, native and client platform checks; historical failures do not impose a blanket product restriction.

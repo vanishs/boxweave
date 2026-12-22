@@ -6,7 +6,7 @@ For a new deployment, start with the [quick start](QUICK_START.md). This page is
 
 ## 1. Prepare the Host
 
-The host is the environment where this installation runs. For [BoxWeave-on-BoxWeave](../design/NESTING.md), it may be an authorized development Box running its own Incus. Local operator review/apply procedures run there, not on the physical parent. Use the granted lab scope and preserve unrelated consumers; actual installer checks remain the same.
+The host is the environment where this installation runs. For [BoxWeave-on-BoxWeave](../design/NESTING.md), it may be an authorized development Box running its own Incus. Local operator review/apply procedures run there, not on the physical parent. Use the granted lab scope and preserve unrelated consumers; actual installer checks remain the same. Nested Incus still needs a usable storage pool and managed bridge on that host; `security.nesting` alone does not prove those capabilities or independent per-depth AppArmor isolation. See [functional nesting and per-depth security](../design/NESTING.md#functional-nesting-and-per-depth-security).
 
 Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (documented 7.5+ baseline; RC21 observed 7.6 and 7.7; verify actual target prerequisites). Incus must already be installed and initialized with a storage pool and managed bridge. The BoxWeave distribution wrapper does not install or initialize Incus for you.
 
