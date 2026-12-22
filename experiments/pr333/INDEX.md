@@ -3,7 +3,7 @@
 Archive branch: `experiment/pr333-acceptance-assets`.
 Product HEAD at first archive: `d1f5cb76c3268ced87fc08b10eb4992e11df0924` on `codex/lan-boundary-v1`.
 Current product helper SHA for this increment: `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`.
-This increment archives d1f5 installed A8 interrupt, decline, reinstall and populated-teardown evidence. This increment archive commit: pending first archive commit. Previous latest: `0d48c7f872137efa6eb53a60caa8c042e85a23d0`.
+This increment archives d1f5 installed A8 interrupt, decline, reinstall and populated-teardown evidence. This increment archive commit: `c2073c53bf2863bd564ad4f8d3ad6dd89ef515d3`. Previous latest: `0d48c7f872137efa6eb53a60caa8c042e85a23d0`.
 This branch is an audit and reproduction archive. Do not merge it into PR #333 or `v1`.
 Codex decides which assets belong in the product repository.
 

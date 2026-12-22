@@ -9,7 +9,7 @@ Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e
 
 CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
 
-Experiment assets: this increment archives d1f5 A8 helpers and evidence. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
+Experiment assets: branch `experiment/pr333-acceptance-assets` increment `c2073c53bf2863bd564ad4f8d3ad6dd89ef515d3`. This increment paths: `scripts/pr333_d1f5_a8_populated_teardown.py`, `experiments/pr333/reports/pr333-d788-a8-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
 
 Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
 
