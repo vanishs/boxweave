@@ -150,21 +150,18 @@ def frozen_operation_state(operation_id):
     return row[0]
 
 
-def wait_inflight(client, operation_id, label):
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        observed = client.call("operation_get", {"operation_id": operation_id}).structured
-        state = (observed.get("operation") or {}).get("state")
-        if state in ("RUNNING", "DISPATCHING", "VERIFYING"):
-            return state
-        if state in ("SUCCEEDED", "FAILED", "UNKNOWN"):
-            refuse(label + " finished before controller interrupt as " + str(state))
-    refuse(label + " never reached an in-flight state")
-
-
 def freeze_inflight(operation_id, label):
-    freeze_controller()
-    frozen = frozen_operation_state(operation_id)
+    deadline = time.monotonic() + 5
+    frozen = None
+    while time.monotonic() < deadline:
+        frozen = frozen_operation_state(operation_id)
+        if frozen in ("RUNNING", "DISPATCHING", "VERIFYING"):
+            freeze_controller()
+            frozen = frozen_operation_state(operation_id)
+            break
+        if frozen in ("SUCCEEDED", "FAILED", "UNKNOWN"):
+            refuse(label + " settled before freeze as " + str(frozen))
+        time.sleep(0.001)
     if frozen not in ("RUNNING", "DISPATCHING", "VERIFYING"):
         interrupt_controller()
         refuse(label + " settled before freeze as " + str(frozen))
@@ -240,7 +237,8 @@ def produce_artifact_unknown(token, run):
             "idempotency_key": "unknown-unlock-art-tail-" + run,
         })
         pending_id = pending["operation_id"]
-        wait_inflight(client, pending_id, "artifact tail chunk")
+    # A warm 1 MiB range can settle in tens of milliseconds. Freeze as soon
+    # as the original is admitted instead of polling MCP until it finishes.
     freeze_inflight(pending_id, "artifact tail chunk")
     interrupt_unverified_range(ARTIFACT_STAGE / artifact_id, chunk, chunk)
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
@@ -294,7 +292,6 @@ def produce_transfer_unknown(token, box_id, run):
             "idempotency_key": "unknown-unlock-xfer-tail-" + run,
         })
         pending_id = pending["operation_id"]
-        wait_inflight(client, pending_id, "transfer tail chunk")
     freeze_inflight(pending_id, "transfer tail chunk")
     interrupt_unverified_range(transfer_stage_path(transfer_id), chunk, len(tail))
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:

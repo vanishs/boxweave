@@ -243,8 +243,9 @@ leaving the object stuck with no cleanup path.
    - abort, and Artifact delete, become the cleanup path for the leftover
    - startup Artifact range recovery skips a historical UNKNOWN chunk whose
      object was already aborted or deleted, so the controller can restart
-   - installed Artifact/transfer UNKNOWN needs a 1 MiB tail chunk so the
-     controller can be frozen before the range settles
+   - installed Artifact/transfer UNKNOWN needs a 1 MiB tail chunk and an
+     immediate freeze after admission, because a warm range can settle in
+     tens of milliseconds
 4. Tests. Focused Go tests cover the readers and the Artifact/transfer
    history path. Nested acceptance checks activity readers after unlock.
    Remaining installed nested proof uses a fresh lab because same-version
