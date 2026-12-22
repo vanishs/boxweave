@@ -92,6 +92,9 @@ func TestUnlockUnknownArtifactBecomesHistory(t *testing.T) {
 	if _, err = s.Artifact(ctx, b.Project, start.ID); err == nil {
 		t.Fatal("aborted historical artifact still readable")
 	}
+	if err = s.RecoverArtifactRanges(ctx); err != nil {
+		t.Fatalf("restart recovery after abort: %v", err)
+	}
 	orig, err := s.Get(ctx, pending.ID)
 	if err != nil || orig.State != "UNKNOWN" {
 		t.Fatalf("original changed: %+v %v", orig, err)
@@ -181,6 +184,9 @@ func TestUnlockUnknownTransferBecomesHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTransferTest(t, s, abort.ID, "SUCCEEDED")
+	if err = s.RecoverFileTransfers(ctx); err != nil {
+		t.Fatalf("restart recovery after transfer abort: %v", err)
+	}
 	orig, err := s.Get(ctx, pending.ID)
 	if err != nil || orig.State != "UNKNOWN" {
 		t.Fatalf("original changed: %+v %v", orig, err)

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"time"
 )
@@ -52,6 +53,11 @@ func (s *Store) RecoverArtifactRanges(ctx context.Context) error {
 
 func (s *Store) recoverArtifactRange(ctx context.Context, layer, id string, in ArtifactIntent) error {
 	a, e := s.Artifact(ctx, layer, in.ArtifactID)
+	if errors.Is(e, ErrNotFound) {
+		// Abort or delete after unlock removes leftover bytes. The original
+		// chunk stays UNKNOWN history and must not block controller startup.
+		return nil
+	}
 	if e != nil {
 		return e
 	}

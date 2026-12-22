@@ -241,6 +241,8 @@ leaving the object stuck with no cleanup path.
    - upgrade skips unlocked UNKNOWN transfer rows and their pending ranges
    - continuing chunk/commit on that unverified object stays refused
    - abort, and Artifact delete, become the cleanup path for the leftover
+   - startup Artifact range recovery skips a historical UNKNOWN chunk whose
+     object was already aborted or deleted, so the controller can restart
 4. Tests. Focused Go tests cover the readers and the Artifact/transfer
    history path. Nested acceptance checks activity readers after unlock.
    Remaining installed nested proof uses a fresh lab because same-version
