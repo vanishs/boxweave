@@ -115,24 +115,37 @@ def transfer_stage_path(transfer_id):
     return FILE_STAGE / row[0]
 
 
-def interrupt_unverified_range(path, offset, size):
-    freeze_controller()
-    leave_unverified_range(path, offset, size)
-    interrupt_controller()
+def frozen_operation_state(operation_id):
+    connection = sqlite3.connect("file:%s?mode=ro" % LEDGER, uri=True, timeout=5)
+    try:
+        row = connection.execute("SELECT state FROM operations WHERE id=?", (operation_id,)).fetchone()
+    finally:
+        connection.close()
+    if not row:
+        refuse("frozen original missing")
+    return row[0]
 
 
-def wait_inflight(client, operation_id, label):
+def freeze_inflight(client, operation_id, label):
     deadline = time.monotonic() + 30
-    state = None
     while time.monotonic() < deadline:
         observed = client.call("operation_get", {"operation_id": operation_id}).structured
         state = (observed.get("operation") or {}).get("state")
         if state in ("RUNNING", "DISPATCHING", "VERIFYING"):
-            return state
+            freeze_controller()
+            frozen = frozen_operation_state(operation_id)
+            if frozen not in ("RUNNING", "DISPATCHING", "VERIFYING"):
+                interrupt_controller()
+                refuse(label + " settled before freeze as " + str(frozen))
+            return frozen
         if state in ("SUCCEEDED", "FAILED", "UNKNOWN"):
             refuse(label + " finished before controller interrupt as " + str(state))
-        time.sleep(0.05)
     refuse(label + " never reached an in-flight state")
+
+
+def interrupt_unverified_range(path, offset, size):
+    leave_unverified_range(path, offset, size)
+    interrupt_controller()
 
 
 def unknown_original(client, operation_id, label):
@@ -199,7 +212,7 @@ def produce_artifact_unknown(token, run):
             "idempotency_key": "unknown-unlock-art-tail-" + run,
         })
         pending_id = pending["operation_id"]
-        wait_inflight(client, pending_id, "artifact tail chunk")
+        freeze_inflight(client, pending_id, "artifact tail chunk")
     interrupt_unverified_range(ARTIFACT_STAGE / artifact_id, chunk, chunk)
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = unknown_original(client, pending_id, "artifact tail chunk")
@@ -239,10 +252,8 @@ def produce_transfer_unknown(token, box_id, run):
             "idempotency_key": "unknown-unlock-xfer-tail-" + run,
         })
         pending_id = pending["operation_id"]
-        wait_inflight(client, pending_id, "transfer tail chunk")
-    freeze_controller()
-    leave_unverified_range(transfer_stage_path(transfer_id), chunk, len(tail))
-    interrupt_controller()
+        freeze_inflight(client, pending_id, "transfer tail chunk")
+    interrupt_unverified_range(transfer_stage_path(transfer_id), chunk, len(tail))
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = unknown_original(client, pending_id, "transfer tail chunk")
         return transfer_id, original, tail, chunk
