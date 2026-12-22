@@ -1,0 +1,147 @@
+L0 84dedf1f1865ae96037ca255bbbb3cc8
+=== stdout exit 0 ===
+A2_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+box_create 30ecc33567940e5bf7906844be477653 SUCCEEDED
+box_create 92c5d23e5e6028e33390d05a2c184057 SUCCEEDED
+box_wait_ready 1acb7087910925c608e633c175183eb0 SUCCEEDED
+box_exec e11ff6811477f177b11ac80dd16f0d45 SUCCEEDED
+box_exec efe2bc0b80efda34119a6c5ef7e5072b SUCCEEDED
+box_exec f292c7a6243d0e87a1f7dc7bc8dd6e09 SUCCEEDED
+box_exec 353e48a4f91d1c72e472483713cc7e8f SUCCEEDED
+box_wait_ready 82eeb8f5bf242cd696ee1469a3a5d77e SUCCEEDED
+box_exec 25de0010e32256dd6173ec35b30e1a15 SUCCEEDED
+box_exec 332b4aa7da85c36a064eb909fa4a95b8 SUCCEEDED
+box_exec 0445ec18ac623abc62ba233a02df8b6e SUCCEEDED
+box_exec 4dda8f1c0f833b61adcd5f709317f56c SUCCEEDED
+A2_ADDR a=0bbd2ee1-37e0-4c4c-a6cf-2ed76fc08d9b 10.136.199.147 b=b60e5cbd-f4c4-4a05-945d-a299240a3333 10.136.199.125
+A2_NIC pr333-d1f5-a2-a
+architecture: x86_64
+config:
+  boot.autostart: "true"
+  image.architecture: amd64
+  image.description: Ubuntu noble amd64 (20261218_07:42)
+  image.os: Ubuntu
+  image.release: noble
+  image.requirements.cgroup: v2
+  image.serial: "20261218_07:42"
+  image.type: squashfs
+  image.variant: default
+  limits.cpu: "1"
+  limits.memory: 512MiB
+  raw.idmap: |-
+    uid 1001 1001
+    gid 990 990
+  user.boxweave.create_operation: 30ecc33567940e5bf7906844be477653
+  volatile.base_image: 637f32184878c59cd7f8f0066aa12c23793266389f206c30115ea1db837e37f3
+  volatile.cloud-init.instance-id: 52037fca-b9d1-45c1-a45d-ade81990d5fe
+  volatile.eth0.host_name: veth4f9a8b12
+  volatile.idmap.base: "0"
+  volatile.idmap.current: '[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1001},{"Isuid":true,"Isgid":false,"Hostid":1001,"Nsid":1001,"Maprange":1},{"Isuid":true,"Isgid":false,"Hostid":1001002,"Nsid":1002,"Maprange":998998998},{"Isuid":false,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":990},{"Isuid":false,"Isgid":true,"Hostid":990,"Nsid":990,"Maprange":1},{"Isuid":false,"Isgid":true,"Hostid":1000991,"Nsid":991,"Maprange":998999009}]'
+  volatile.idmap.next: '[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1001},{"Isuid":true,"Isgid":false,"Hostid":1001,"Nsid":1001,"Maprange":1},{"Isuid":true,"Isgid":false,"Hostid":1001002,"Nsid":1002,"Maprange":998998998},{"Isuid":false,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":990},{"Isuid":false,"Isgid":true,"Hostid":990,"Nsid":990,"Maprange":1},{"Isuid":false,"Isgid":true,"Hostid":1000991,"Nsid":991,"Maprange":998999009}]'
+  volatile.last_state.idmap: '[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1001},{"Isuid":true,"Isgid":false,"Hostid":1001,"Nsid":1001,"Maprange":1},{"Isuid":true,"Isgid":false,"Hostid":1001002,"Nsid":1002,"Maprange":998998998},{"Isuid":false,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":990},{"Isuid":false,"Isgid":true,"Hostid":990,"Nsid":990,"Maprange":1},{"Isuid":false,"Isgid":true,"Hostid":1000991,"Nsid":991,"Maprange":998999009}]'
+  volatile.last_state.power: RUNNING
+  volatile.uuid: 0bbd2ee1-37e0-4c4c-a6cf-2ed76fc08d9b
+  volatile.uuid.generation: 0bbd2ee1-37e0-4c4c-a6cf-2ed76fc08d9b
+devices:
+  bw-host-shares:
+    path: /mnt/shares
+    propagation: rslave
+    readonly: "false"
+    recursive: "true"
+    required: "true"
+    source: /var/lib/boxweave/shares/views/0bbd2ee1-37e0-4c4c-a6cf-2ed76fc08d9b
+    type: disk
+  eth0:
+    hwaddr: 36:66:66:28:32:a3
+    ipv4.address: 10.136.199.147
+    ipv6.address: fd42:d59b:df59:c8e5:3466:66ff:fe28:32a3
+    name: eth0
+    network: incusbr-1001
+    security.acls: bw-peer-28f8c9d2a553f029f7f064890dda5bcb3bf31d9afc047a21
+    security.acls.default.egress.action: reject
+    security.acls.default.ingress.action: reject
+    security.ipv4_filtering: "true"
+    security.ipv6_filtering: "true"
+    security.mac_filtering: "true"
+    type: nic
+  root:
+    path: /
+    pool: default
+    size: 4GiB
+    type: disk
+ephemeral: false
+profiles:
+  - default
+stateful: false
+description: ""
+
+A2_NIC pr333-d1f5-a2-b
+architecture: x86_64
+config:
+  boot.autostart: "true"
+  image.architecture: amd64
+  image.description: Ubuntu noble amd64 (20261218_07:42)
+  image.os: Ubuntu
+  image.release: noble
+  image.requirements.cgroup: v2
+  image.serial: "20261218_07:42"
+  image.type: squashfs
+  image.variant: default
+  limits.cpu: "1"
+  limits.memory: 512MiB
+  raw.idmap: |-
+    uid 1001 1001
+    gid 990 990
+  user.boxweave.create_operation: 92c5d23e5e6028e33390d05a2c184057
+  volatile.base_image: 637f32184878c59cd7f8f0066aa12c23793266389f206c30115ea1db837e37f3
+  volatile.cloud-init.instance-id: e1639893-ea98-4398-9941-c1dcaccc623f
+  volatile.eth0.host_name: veth8383f1b3
+  volatile.idmap.base: "0"
+  volatile.idmap.current: '[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1001},{"Isuid":true,"Isgid":false,"Hostid":1001,"Nsid":1001,"Maprange":1},{"Isuid":true,"Isgid":false,"Hostid":1001002,"Nsid":1002,"Maprange":998998998},{"Isuid":false,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":990},{"Isuid":false,"Isgid":true,"Hostid":990,"Nsid":990,"Maprange":1},{"Isuid":false,"Isgid":true,"Hostid":1000991,"Nsid":991,"Maprange":998999009}]'
+  volatile.idmap.next: '[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1001},{"Isuid":true,"Isgid":false,"Hostid":1001,"Nsid":1001,"Maprange":1},{"Isuid":true,"Isgid":false,"Hostid":1001002,"Nsid":1002,"Maprange":998998998},{"Isuid":false,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":990},{"Isuid":false,"Isgid":true,"Hostid":990,"Nsid":990,"Maprange":1},{"Isuid":false,"Isgid":true,"Hostid":1000991,"Nsid":991,"Maprange":998999009}]'
+  volatile.last_state.idmap: '[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1001},{"Isuid":true,"Isgid":false,"Hostid":1001,"Nsid":1001,"Maprange":1},{"Isuid":true,"Isgid":false,"Hostid":1001002,"Nsid":1002,"Maprange":998998998},{"Isuid":false,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":990},{"Isuid":false,"Isgid":true,"Hostid":990,"Nsid":990,"Maprange":1},{"Isuid":false,"Isgid":true,"Hostid":1000991,"Nsid":991,"Maprange":998999009}]'
+  volatile.last_state.power: RUNNING
+  volatile.uuid: b60e5cbd-f4c4-4a05-945d-a299240a3333
+  volatile.uuid.generation: b60e5cbd-f4c4-4a05-945d-a299240a3333
+devices:
+  bw-host-shares:
+    path: /mnt/shares
+    propagation: rslave
+    readonly: "false"
+    recursive: "true"
+    required: "true"
+    source: /var/lib/boxweave/shares/views/b60e5cbd-f4c4-4a05-945d-a299240a3333
+    type: disk
+  eth0:
+    hwaddr: ce:3c:28:41:97:5d
+    ipv4.address: 10.136.199.125
+    ipv6.address: fd42:d59b:df59:c8e5:cc3c:28ff:fe41:975d
+    name: eth0
+    network: incusbr-1001
+    security.acls: bw-peer-4679d83d451369af7dc6824af38096efa72abb7347c7f3f6
+    security.acls.default.egress.action: reject
+    security.acls.default.ingress.action: reject
+    security.ipv4_filtering: "true"
+    security.ipv6_filtering: "true"
+    security.mac_filtering: "true"
+    type: nic
+  root:
+    path: /
+    pool: default
+    size: 4GiB
+    type: disk
+ephemeral: false
+profiles:
+  - default
+stateful: false
+description: ""
+
+A2_BRIDGE_PORTS
+45: veth4f9a8b12@if44: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master incusbr-1001 state forwarding priority 32 cost 2 
+47: veth8383f1b3@if46: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master incusbr-1001 state forwarding priority 32 cost 2 
+box_exec b637f5eb83fe682a6f332521bfd2aa60 SUCCEEDED
+box_exec fcb349a4da37bd3c0e6fda9fe2c0f95b SUCCEEDED
+box_exec f94b00a61c5083f576178ce570ce0b78 SUCCEEDED
+box_exec 03367b12ed731ca08eb8beda1ed3036a SUCCEEDED
+PR333_A2_ISOLATION=PASS
+=== stderr exit 0 ===

@@ -1,0 +1,10 @@
+L0 df449fbf62e2cf884930b1104614b14f
+=== stdout exit 1 ===
+A2_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+box_wait_ready d6dc6a1b7964a93279e72d712689452c SUCCEEDED
+box_exec 9ace41a02eafcc679f78ae3bf0e26ebe SUCCEEDED
+box_exec 9ecd790140d5c0a9c20ea9485ff0a181 SUCCEEDED
+box_exec 95fd6f507c8b718f5b51270143a37099 SUCCEEDED
+box_exec 5c1af94569cead8bb7b4a35e7c97c790 SUCCEEDED
+=== stderr exit 1 ===
+pr333-a2v6-local-a-20261222d1f5a2v6 exit 8 expected 0

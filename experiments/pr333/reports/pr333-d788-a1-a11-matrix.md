@@ -3,13 +3,13 @@ cursor:
   subagentId: "bc-114c4ef2-8175-586b-82ae-04752c3c76b3"
 ---
 
-# PR #333 A1–A11 matrix after d1f5 A6 installed reruns
+# PR #333 A1–A11 matrix after d1f5 A2 and A6 installed reruns
 
 Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / nested binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`. d788c2e4 changed observer, checker and docs only. Completed A3/A9 installed rows were not rebuilt or replayed solely for this delta. PR #333 remains draft. A12 deferred. UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` parked. No merge, publication, AppArmor weakening, or retained-parent reboot.
 
 CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
 
-Experiment assets: branch `experiment/pr333-acceptance-assets`. Paths after this increment: `scripts/pr333_d1f5_a6_*.py`, `experiments/pr333/reports/pr333-d788-a6-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a6-coverage-map.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
+Experiment assets: branch `experiment/pr333-acceptance-assets`. Paths after this increment: `scripts/pr333_d1f5_a2_isolation.py`, `scripts/pr333_d1f5_a2_ipv6.py`, `scripts/pr333_d1f5_a2_ipv6_r2.py`, `scripts/pr333_d1f5_a2_guest_reboot.py`, `scripts/pr333_d1f5_a2_reuse.py`, `scripts/pr333_d1f5_a2_incus_restart.sh`, `experiments/pr333/reports/pr333-d788-a2-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
 
 Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
 
@@ -19,7 +19,7 @@ Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377b
 | --- | --- | --- | --- | --- | --- |
 | CI | d788c2e4 | 58/50/8/0 | d1f5cb76 same counts | n/a | PASS hosted |
 | A1 unattended / interactive / invalid | bb2f0294 `e146e948…` | `internal/pr333-bb2f0294-a1-interactive.md`, `internal/pr333-bb2f0294-a1-invalid-unattended.md` | not transferred to d1f5 | labs retained | PASS inherited |
-| A2 isolation / reuse / IPv6 / power / Incus restart | bb2f0294 a1i | `internal/pr333-bb2f0294-a2-isolation.md` | not transferred to d1f5 | pair retained | PASS inherited |
+| A2 isolation / reuse / IPv6 / power / Incus restart | d1f5cb76 a9e `0fbb0fda-a94b-4cb4-953f-9911b91402ea` `95fad942…` | `internal/pr333-d788-a2-d1f5-installed.md` | bb2f PASS retained as historical | isolation pair retained; reuse pair deleted | PASS |
 | A3 ordinary LAN IPv4 HTTPS / stream / remaining | d1f5cb76 a3w `962448d8-4ce4-49bf-bf08-e7ae7d64e77e` `95fad942…` | `internal/pr333-d1f5cb76-a3-stream.md`, `internal/pr333-d1f5cb76-a3-remaining.md` | bb2f stream FAIL historical | guests retained, internet restored False | PASS |
 | A3 routed IPv6 | d1f5cb76 a3w | `internal/pr333-d1f5cb76-a3-ipv6.md` documentation prefix | separate from public IPv6 | guests retained | PASS routed |
 | A3 public IPv4 WAN | d1f5cb76 a10x `4dca7da7-0444-480a-a4fa-4cb3c734b54d` | `internal/pr333-d1f5cb76-a3-public-wan.md` | bb2f IPv4 WAN historical | lab retained | PASS |
@@ -42,4 +42,4 @@ Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377b
 
 ## Recommendation
 
-**HOLD.** Required A1–A11 rows are not all PASS on the installed d1f5 identity with current d788 helpers. Keep draft. Do not merge or publish.
+**HOLD.** A7 remains BLOCKED and public IPv6 remains OPEN. A1/A4/A5/A8/A11 are not yet transferred to d1f5. Keep draft. Do not merge or publish.

@@ -3,7 +3,7 @@
 Archive branch: `experiment/pr333-acceptance-assets`.
 Product HEAD at first archive: `d1f5cb76c3268ced87fc08b10eb4992e11df0924` on `codex/lan-boundary-v1`.
 Current product helper SHA for this increment: `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`.
-This increment archive commit: `43671ba652a0aa0fbe9cfb77f1483293f1b8f7f6`.
+This increment archives d1f5 installed A2 helpers and evidence. Cite the latest `experiment/pr333-acceptance-assets` commit in the #333 phase report.
 This branch is an audit and reproduction archive. Do not merge it into PR #333 or `v1`.
 Codex decides which assets belong in the product repository.
 
@@ -29,7 +29,8 @@ A helper docstring that says `sanitized` means credentials are omitted from that
 | A9 remaining interrupt / unsettled-operations | d1f5cb76 | PASS | Empty guard, reverse publication, binary-switch and handoff holds with original resume. Unsettled create original refused the LAN hop. Two-ACL successes retained from bb2f0294. |
 | A9 digest recomputation | d1f5cb76 a3w | observed MATCH | `pr333_d788_a9_digest_recompute_r2.py` L0 `eb75f7702f69a529dde297bf1b153d1f`. Index+1 and extra Protected change the digest. |
 | A6 unexpected port / handoff / MAC / IPv4 / Peer retain | d1f5cb76 a9e | PASS installed | Lab `pr333-d1f5-a9e`. VLAN/route/UUID mutations PREVENTED by project/native policy. Between-read injection of those three fields remains unobserved. |
-| A1/A2/A4/A5/A8/A10/A11 | bb2f0294 | PASS recorded on previous HEAD | Not automatically transferred to d1f5. |
+| A2 isolation / IPv6 / reuse / stop-start / Incus restart | d1f5cb76 a9e | PASS | Isolation pair retained Running. First IPv6 helper FAIL retained; r2 PASS. |
+| A1/A4/A5/A8/A10/A11 | bb2f0294 | PASS recorded on previous HEAD | Not automatically transferred to d1f5. A10 public IPv4 already PASS on d1f5. |
 | A12 | deferred | deferred | Owner excluded A12 from #333 merge criteria. |
 
 ## Layout
@@ -347,6 +348,12 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 | `scripts/pr333_d788_a7_preflight_r4.py` | A7 d788 preflight using guest ping/UDP as the allowed-route gate. Pushes the d788 observer into the guest. Runs `--preflight`. Restores deny. Never reboots. | Deliver to the owned nested lab as `/root/pr333/d788/pr333_d788_a7_preflight_r4.py`, verify hash/mode, then invoke separately with `box_exec`. | A7 | `d788c2e461c3901567138fafabc46fcab5601e9e` | L0 `74362ea554a5fe3eec0d89cf0dca1f3d` `PR333_A7_PREFLIGHT=BLOCKED_SHARED_RECEIVER`. Reboot skipped. |
 | `scripts/pr333_d788_a9_digest_recompute.py` | First LAN digest recompute helper. Hashes the recorded file with Digest zeroed. | Deliver to the owned nested lab as `/root/pr333/d788/pr333_d788_a9_digest_recompute.py`, verify hash/mode, then invoke separately with `box_exec`. | A9 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | MATCH True for stored digest. Nested Boundary fields were missed, so index-plus-one lines are not credited. |
 | `scripts/pr333_d788_a9_digest_recompute_r2.py` | Recompute the installed LAN digest from nested Boundary fields and live indexes. Read-only. | Deliver to the owned nested lab as `/root/pr333/d788/pr333_d788_a9_digest_recompute_r2.py`, verify hash/mode, then invoke separately with `box_exec`. | A9 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `eb75f7702f69a529dde297bf1b153d1f` MATCH True. INDEX_PLUS_ONE and EXTRA_PROTECTED changed the digest. |
+| `scripts/pr333_d1f5_a2_guest_reboot.py` | A2 guest stop/start isolation on the d1f5cb76 A2 pair. Stops and starts `pr333-d1f5-a2-b`, then requires local HTTP and peer denial. Does not reboot the nested lab. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a2_guest_reboot.py`, verify hash/mode, then invoke separately with `box_exec`. | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `b287a95a71bcf59220743c57f5b35deb` `PR333_A2_GUEST_REBOOT=PASS`. |
+| `scripts/pr333_d1f5_a2_incus_restart.sh` | A2 isolation after nested Incus daemon restart on d1f5cb76. Restarts `incus.service` only. Does not reboot the lab Box or outer host. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a2_incus_restart.sh`, verify hash/mode, then invoke separately as root on that lab. | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `c745fa57eaf2a5df6998c07384e70ea0` `PR333_A2_INCUS_RESTART_ISOLATION=PASS`. |
+| `scripts/pr333_d1f5_a2_isolation.py` | A2 default IPv4 isolation on the d1f5cb76 lab. Creates two Boxes with no Peer grant and requires local HTTP, both-direction deny, NIC filtering, scoped ACLs and bridge ports. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a2_isolation.py`, verify hash/mode, then invoke separately with `box_exec`. | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `84dedf1f1865ae96037ca255bbbb3cc8` `PR333_A2_ISOLATION=PASS`. |
+| `scripts/pr333_d1f5_a2_ipv6.py` | First A2 IPv6 isolation helper on d1f5cb76. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a2_ipv6.py`, verify hash/mode, then invoke separately with `box_exec`. | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Helper FAIL L0 `df449fbf62e2cf884930b1104614b14f`: local probe exit 8 after a single 256-byte recv. Original was not replayed. |
+| `scripts/pr333_d1f5_a2_ipv6_r2.py` | A2 IPv6 isolation r2. Reads the HTTP body with `HTTPConnection` instead of one short recv. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a2_ipv6_r2.py`, verify hash/mode, then invoke separately with `box_exec`. | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `0fb0e3a290feeb980a804d1d432e4e82` `PR333_A2_IPV6_ISOLATION=PASS`. |
+| `scripts/pr333_d1f5_a2_reuse.py` | A2 name reuse on d1f5cb76. Dedicated pair; requires a new UUID after delete/recreate and peer denial. Cleans up the dedicated pair. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a2_reuse.py`, verify hash/mode, then invoke separately with `box_exec`. | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `83c5f8c273a75b9c6572d13f404e4634` `PR333_A2_REUSE=PASS`. Old UUID `38c8596d-e4e5-436e-9af3-81cc2fb991f5`, new UUID `b2e53b29-c886-4be1-85c4-cb16af4a9bb6`. |
 | `scripts/pr333_d1f5_a3_create_guest.py` | Create the d1f5 A3 public-WAN guest and sibling on a reviewed installed lab. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a3_create_guest.py`, verify hash/mode, then invoke separately with `box_exec`. | A3 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Used on d1f5cb76 unless the matching report records a helper FAIL that is not the packet verdict. |
 | `scripts/pr333_d1f5_a3_https_serve.sh` | Start the pinned ordinary-LAN HTTPS responder on the d1f5cb76 A3 lab. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a3_https_serve.sh`, verify hash/mode, then invoke separately as root on that lab. | A3 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Used on d1f5cb76 unless the matching report records a helper FAIL that is not the packet verdict. |
 | `scripts/pr333_d1f5_a3_ipv6.py` | Routed IPv6 A3 checks on the d1f5cb76 ordinary-LAN lab. Uses the existing simwan6 documentation prefix 2001:db8:25:2026::/64. This is routed fixture proof, not public IPv6. Public curl -6 failure must stay explicit. Pins | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a3_ipv6.py`, verify hash/mode, then invoke separately with `box_exec`. | A3 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Used on d1f5cb76 unless the matching report records a helper FAIL that is not the packet verdict. |
@@ -464,9 +471,10 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 | `reports/pr333-d788-a7-preflight.md` | A7 d788c2e4 preflight on retained d1f5 ordinary-LAN lab | A7 | `d788c2e461c3901567138fafabc46fcab5601e9e` | BLOCKED shared receiver. Reboot skipped. |
 | `reports/pr333-d788-a6-coverage-map.md` | A6 refusal versus deterministic coverage map | A6 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Installed d1f5 mutations recorded. Between-read VLAN/route/UUID injection remains unobserved. |
 | `reports/pr333-d788-a6-d1f5-installed.md` | A6 installed reruns on d1f5cb76 empty lab a9e | A6 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Unexpected port, handoff, NIC drift and Peer retain r2 PASS. Route/UUID PREVENTED. |
+| `reports/pr333-d788-a2-d1f5-installed.md` | A2 installed isolation, IPv6, reuse, stop/start and Incus restart on d1f5cb76 | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | PASS. Isolation pair retained. |
 | `reports/pr333-d788-a9-digest.md` | A9 LAN digest recomputation on d1f5cb76 a3w | A9 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | MATCH True on corrected helper. |
 | `reports/pr333-d788-a3-a10-ipv6.md` | A3/A10 public IPv6 upstream recheck | A3/A10 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | OPEN. Routed IPv6 remains separate. |
-| `reports/pr333-d788-a1-a11-matrix.md` | A1–A11 matrix after d1f5 A6 installed reruns | setup/other | `d788c2e461c3901567138fafabc46fcab5601e9e` | HOLD. Public IPv6 OPEN. A7 BLOCKED. A6 installed PASS on d1f5 with PREVENTED VLAN/route/UUID. |
+| `reports/pr333-d788-a1-a11-matrix.md` | A1–A11 matrix after d1f5 A2 and A6 installed reruns | setup/other | `d788c2e461c3901567138fafabc46fcab5601e9e` | HOLD. Public IPv6 OPEN. A7 BLOCKED. A2 and A6 installed PASS on d1f5. |
 | `reports/pr333-d3d969da-a1-a11-hold.md` | PR #333 d3d969da A1–A11 continuation after owner comments 7906414081 / 7906660429 | A1 | `d3d969da` | Primary written evidence for this case. |
 | `reports/pr333-l0-recovery-acceptance.md` | PR #333 L0 恢复后的安装验收进展 | setup/other | `various / see reports` | Primary written evidence for this case. |
 | `reports/pr333-lab-cleanup-report.md` | PR #333 实验室导出与清理报告 | setup/other | `various / see reports` | Primary written evidence for this case. |
@@ -479,6 +487,13 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 
 | File | Purpose | Item | Notes |
 | --- | --- | --- | --- |
+| `evidence/pr333-d788-a2-d1f5-isolation.txt` | A2 IPv4 isolation stdout/stderr. L0 `84dedf1f1865ae96037ca255bbbb3cc8`. | A2 | PASS. |
+| `evidence/pr333-d788-a2-d1f5-ipv6-fail.txt` | First A2 IPv6 helper stdout/stderr. L0 `df449fbf62e2cf884930b1104614b14f`. | A2 | Helper FAIL. Original not replayed. |
+| `evidence/pr333-d788-a2-d1f5-ipv6-r2.txt` | A2 IPv6 r2 stdout/stderr. L0 `0fb0e3a290feeb980a804d1d432e4e82`. | A2 | PASS. |
+| `evidence/pr333-d788-a2-d1f5-guest-reboot.txt` | A2 guest stop/start stdout/stderr. L0 `b287a95a71bcf59220743c57f5b35deb`. | A2 | PASS. |
+| `evidence/pr333-d788-a2-d1f5-reuse.txt` | A2 name-reuse stdout/stderr. L0 `83c5f8c273a75b9c6572d13f404e4634`. | A2 | PASS. |
+| `evidence/pr333-d788-a2-d1f5-incus-restart.txt` | A2 nested Incus-restart stdout/stderr. L0 `c745fa57eaf2a5df6998c07384e70ea0`. | A2 | PASS. |
+| `evidence/pr333-d788-a2-d1f5-inventory.txt` | Post-A2 nested inventory. L0 `1aba87122a938f4ce2458bde496fdf2f`. | A2 | Isolation pair retained Running. |
 | `evidence/pr333-d788-a6-d1f5-unexpected.txt` | Unexpected-port helper stdout/stderr. L0 `c5074c763ec788f697fbd3375008aa9a`. | A6 | PASS. |
 | `evidence/pr333-d788-a6-d1f5-handoff.txt` | Handoff-port helper stdout/stderr. L0 `40005a3fc260ea2e40f835851febb4a7`. | A6 | PASS. |
 | `evidence/pr333-d788-a6-d1f5-nic-drift.txt` | NIC-drift helper stdout/stderr. L0 `d09519d6bf62e30b52842b390e7b2151`. | A6 | PASS. VLAN refused by project. |
@@ -500,7 +515,7 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 ## Known issues and next suggestions
 
 - Keep PR #333 draft/HOLD until remaining OPEN and BLOCKED rows have observed evidence.
-- Next installed work: A7 remains BLOCKED until a surviving authorized receiver exists outside the reboot domain. Public IPv6 remains OPEN. Remaining inherited A1/A2/A4/A5/A8/A11 rows are not automatically transferred to d1f5.
+- Next installed work: A7 remains BLOCKED until a surviving authorized receiver exists outside the reboot domain. Public IPv6 remains OPEN. Remaining inherited A1/A4/A5/A8/A11 rows are not automatically transferred to d1f5. A2 installed PASS on d1f5.
 - Public IPv6 stays OPEN until an independent IPv6 path exists.
 - A7 cold-boot packet evidence stays BLOCKED without a surviving receiver outside a rebooting controller.
 - UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` remains parked.

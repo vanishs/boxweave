@@ -4,7 +4,7 @@ HEAD: product `d788c2e461c3901567138fafabc46fcab5601e9e` on `codex/lan-boundary-
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
 Latest owner comment: `7934415378` (continue installed acceptance on d788 helpers, A7 first). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `43671ba652a0aa0fbe9cfb77f1483293f1b8f7f6`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. This increment paths: `scripts/pr333_d1f5_a6_unexpected_port.py`, `scripts/pr333_d1f5_a6_handoff_port.py`, `scripts/pr333_d1f5_a6_nic_drift.py`, `scripts/pr333_d1f5_a6_route_incarnation.py`, `scripts/pr333_d1f5_a6_peer_retain.py`, `scripts/pr333_d1f5_a6_peer_retain_r2.py`, `scripts/pr333_d1f5_a6_peer_cleanup.py`, `scripts/pr333_d1f5_a6_peer_cleanup_r2.py`, `experiments/pr333/reports/pr333-d788-a6-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a6-coverage-map.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `4406d3cf9dc270be16babc384c782f42f4e29503` at A6 close; A2 increment SHA is cited in the #333 phase comment after push. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. This increment paths: `scripts/pr333_d1f5_a2_isolation.py`, `scripts/pr333_d1f5_a2_ipv6.py`, `scripts/pr333_d1f5_a2_ipv6_r2.py`, `scripts/pr333_d1f5_a2_guest_reboot.py`, `scripts/pr333_d1f5_a2_reuse.py`, `scripts/pr333_d1f5_a2_incus_restart.sh`, `experiments/pr333/reports/pr333-d788-a2-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`.
 
 ## d788c2e4 phase
 
@@ -29,6 +29,18 @@ Lab `pr333-d1f5-a9e` UUID `0fbb0fda-a94b-4cb4-953f-9911b91402ea`. Nested binary 
 - Post inventory L0 `c4f32c6d33948be9534b884b8c6b395e`: nested boxes empty, no foreign veth.
 
 A6 installed PASS on d1f5. Between-read VLAN/route/UUID injection remains unobserved. A7 BLOCKED. Public IPv6 OPEN. HOLD.
+
+## d1f5cb76 A2 installed checks
+
+Lab `pr333-d1f5-a9e`. Details: `internal/pr333-d788-a2-d1f5-installed.md`.
+
+- IPv4 isolation L0 `84dedf1f1865ae96037ca255bbbb3cc8` PASS. Pair `0bbd2ee1-37e0-4c4c-a6cf-2ed76fc08d9b` / `b60e5cbd-f4c4-4a05-945d-a299240a3333`.
+- First IPv6 helper L0 `df449fbf62e2cf884930b1104614b14f` FAIL retained. r2 L0 `0fb0e3a290feeb980a804d1d432e4e82` PASS.
+- Guest stop/start L0 `b287a95a71bcf59220743c57f5b35deb` PASS.
+- Name reuse L0 `83c5f8c273a75b9c6572d13f404e4634` PASS. New UUID `b2e53b29-c886-4be1-85c4-cb16af4a9bb6`.
+- Nested Incus restart L0 `c745fa57eaf2a5df6998c07384e70ea0` PASS. Lab Box was not rebooted.
+
+A2 installed PASS on d1f5. Isolation pair retained. HOLD.
 
 ## d1f5cb76 A3 retest on a fresh ordinary-LAN fixture
 
@@ -137,7 +149,7 @@ Details: `internal/pr333-bb2f0294-*.md`.
 - A7 extra-layer child controller remains BLOCKED. d788 `--preflight` refused the same-controller receiver. Parent was not rebooted. Independent positive receiver proof is not cold-boot proof.
 - A6 true between-read VLAN/route/incarnation injection remains unobserved because project/native policy prevents the mutation.
 - A9 remaining empty interrupt sites and unsettled-operations refusal are PASS on d1f5cb76. Digest recomputation on a3w MATCH True. Two-ACL successes remain retained from bb2f0294.
-- Other A1/A2/A4/A5/A6/A8/A10/A11 PASS rows remain recorded on bb2f0294 with explicit identity; they were not automatically transferred.
+- A2 and A6 installed PASS on d1f5cb76. Other A1/A4/A5/A8/A11 PASS rows remain recorded on bb2f0294 with explicit identity; they were not automatically transferred.
 - UNKNOWN originals remain locked.
 
 ## Recommendation
