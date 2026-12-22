@@ -2,16 +2,18 @@ package install
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vanishs/boxweave/internal/state"
 )
 
 func TestPR178N3BootPolicyJournalChain(t *testing.T) {
-	for _, fault := range []string{"none", "unpublished", "missing-stage", "wrong-receipt", "unknown-original", "symlink-policy", "missing-policy"} {
+	for _, fault := range []string{"none", "unpublished", "missing-stage", "bad-prefix", "extra-byte", "wrong-stage", "bad-final", "wrong-receipt", "unknown-original", "symlink-policy", "missing-policy"} {
 		t.Run(fault, func(t *testing.T) {
 			ctx := context.Background()
 			proof, nw, obs := pr178FourRootScopedFixture(t)
@@ -73,6 +75,29 @@ func TestPR178N3BootPolicyJournalChain(t *testing.T) {
 			}
 			switch fault {
 			case "unpublished":
+			case "bad-prefix", "extra-byte", "wrong-stage", "bad-final":
+				path := filepath.Join(dir, "peer-"+proof.OriginalID, "step-01-verified.json")
+				if fault == "bad-prefix" {
+					path = filepath.Join(filepath.Dir(path), "step-00-intent.json")
+				}
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body := string(raw)
+				switch fault {
+				case "bad-prefix":
+					body = strings.Replace(body, `"PreimageSHA256":"`, `"PreimageSHA256":"!`, 1)
+				case "extra-byte":
+					body += "\n"
+				case "wrong-stage":
+					body = strings.Replace(body, "STAGE_VERIFIED", "DISPATCH_UNKNOWN", 1)
+				case "bad-final":
+					body = strings.Replace(body, nativePrepareStateDigest("fixture-prefix", 2), strings.Repeat("c", 64), 1)
+				}
+				if body == string(raw) || os.WriteFile(path, []byte(body), 0600) != nil {
+					t.Fatal("failed to inject journal fault")
+				}
 			case "missing-stage":
 				if e = os.Remove(filepath.Join(dir, "peer-"+proof.OriginalID, "step-01-verified.json")); e != nil {
 					t.Fatal(e)
@@ -146,5 +171,38 @@ func TestPR178N3BootPolicyJournalChain(t *testing.T) {
 				t.Fatal(got, last, e)
 			}
 		})
+	}
+}
+
+func TestPeerJournalBatchWaitsAndReturnsFirstFailure(t *testing.T) {
+	first := errors.New("first journal")
+	second := errors.New("second journal")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	batch := []scopedPeerBootPolicy{{Sequence: 1}, {Sequence: 2}}
+	done := make(chan struct{})
+	visited := [2]bool{}
+	err := checkPeerJournals(ctx, batch, func(p scopedPeerBootPolicy) error {
+		visited[p.Sequence-1] = true
+		if p.Sequence == 2 {
+			close(done)
+			return second
+		}
+		select {
+		case <-done:
+			return first
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	if !errors.Is(err, first) || !visited[0] || !visited[1] {
+		t.Fatal("incomplete or unordered validation", err)
+	}
+	cancel()
+	if err := checkPeerJournals(ctx, batch, func(scopedPeerBootPolicy) error {
+		t.Error("work after cancellation")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

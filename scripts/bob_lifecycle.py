@@ -411,7 +411,7 @@ def apply_argv(bound, native, *, reviewer=None, recovery_key=None):
     project = bound["project"]
     binary = bound["binary"]
     if bound["action"] == "install":
-        return ["sh", bound["wrapper"]["path"], "--fresh", "--apply", "--project", project,
+        return ["sh", bound["wrapper"]["path"], "--fresh", "--apply", "--lan-uplink", "@default", "--project", project,
                 "--local-binary", binary["path"], "--sha256", binary["sha256"],
                 "--confirm-host-sha256", native["host"],
                 "--scoped-fresh-review-sha256", native["review"]]

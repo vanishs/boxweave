@@ -103,6 +103,25 @@ class FreshInstallerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ERR, "scoped manifest"):
                     NS["refuse_scoped_existing"]()
 
+    def test_fresh_requires_lan_candidate_before_planning(self):
+        for info in (None, {"filesystem_layout": 2}, {"filesystem_layout": 2, "lan_protocol": "other"}):
+            with self.subTest(info=info), patch.dict(NS, {"command_json": Mock(return_value=info)}):
+                with self.assertRaises(ERR):
+                    NS["require_fresh_lan_candidate"](Path("/candidate"))
+
+    def test_apply_binds_final_default_exit_and_protected_prefix(self):
+        args = SimpleNamespace(project="user-1001", lan_uplink="@default", lan_protected="10.1.0.0/16")
+        resolve = Mock(side_effect=["eth0", "eth1"])
+        review = Mock(side_effect=[{"ReviewSHA256": SHA}, {"ReviewSHA256": OLD}])
+        with patch.dict(NS, {"current_host_digest": lambda: PREV, "reviewed_default_uplink": resolve,
+                             "scoped_review": review}):
+            approved = {"ReviewSHA256": SHA}
+            flags = NS["recheck_lan_plan"]("/candidate", args, PREV, approved)
+            self.assertEqual(flags, ["-lan-uplink", "eth0", "-lan-protected", "10.1.0.0/16"])
+            review.assert_called_once_with("/candidate", args.project, flags)
+            with self.assertRaisesRegex(ERR, "changed after approval"):
+                NS["recheck_lan_plan"]("/candidate", args, PREV, approved)
+
     def test_scoped_review_binds_native_host_and_mode(self):
         machine = "0123456789abcdef" * 2
         native_host = NS["digest"](("boxweave-native-host-v1|" + machine).encode())
@@ -139,7 +158,7 @@ class FreshInstallerTests(unittest.TestCase):
                 "current_host_digest": Mock(return_value=OLD),
                 "scoped_review": reader,
                 "require_layout_v2": Mock(),
-                "command_json": Mock(return_value={"filesystem_layout": 2}),
+                "command_json": Mock(return_value={"filesystem_layout": 2, "lan_protocol": "scoped-lan-v1"}),
             }), patch("subprocess.run") as run, patch("sys.stdout", new_callable=io.StringIO) as out:
                 NS["main"]()
                 reader.assert_called_once()
@@ -186,6 +205,19 @@ class FreshInstallerTests(unittest.TestCase):
                 NS["private_json"](p, p.stat().st_uid)
 
 class UpgradeInstallerTests(unittest.TestCase):
+    def test_exact_171_lan_route(self):
+        old = dict(build=dict(version="1.7.1", state_schema=10,
+                              commit="05448a92d4e7e9566dc49215b4142c944ef205e5"))
+        new = dict(build=dict(lan_protocol="scoped-lan-v1"))
+        for direction, source, target in (("FORWARD", old, new), ("DOWNGRADE", new, old)):
+            review = dict(source=source, target=target, transition=direction,
+                          lan_sha256=SHA, lan_migration=dict(Digest=SHA))
+            NS["require_lan_maintenance"](review)
+            for invalid in (dict(review, lan_migration=None), dict(review, lan_sha256=OLD),
+                            dict(review, source=target, target=source), dict(review, source=old, target=old)):
+                with self.assertRaises(ERR):
+                    NS["require_lan_maintenance"](invalid)
+
     def args(self, **overrides):
         return SimpleNamespace(**dict(dict(fresh=False, upgrade=False, scoped_peer_fresh=False,
                                           scoped_fresh_review_sha256=None, upgrade_review_sha256=None,
@@ -195,11 +227,11 @@ class UpgradeInstallerTests(unittest.TestCase):
 
     def identities(self):
         manifest = dict(binary_sha256=OLD, version="1.0.0", build_commit="1"*40, state_schema=10, forward_baseline=NS["CURRENT_FORWARD_BASELINE"])
-        target = dict(sha256=SHA, build=dict(version="1.1.0", commit="2"*40,
+        target = dict(sha256=SHA, build=dict(version="1.1.0", commit="2"*40, lan_protocol="scoped-lan-v1",
                       forward_baseline=NS["CURRENT_FORWARD_BASELINE"], state_schema=10, filesystem_layout=2))
-        review = dict(schema=1, baseline=NS["CURRENT_FORWARD_BASELINE"], project="user-1001",
+        review = dict(schema=1, lan_sha256=SHA, baseline=NS["CURRENT_FORWARD_BASELINE"], project="user-1001",
                       ready=True, blockers=[], transition="FORWARD", review_sha256=PREV, host_sha256=PREV,
-                      source=dict(sha256=OLD, build=dict(version=manifest["version"],
+                      source=dict(sha256=OLD, build=dict(version=manifest["version"], lan_protocol="scoped-lan-v1",
                                                         commit=manifest["build_commit"], forward_baseline=NS["CURRENT_FORWARD_BASELINE"], state_schema=10)), target=target)
         return manifest, review
 
@@ -256,6 +288,14 @@ class UpgradeInstallerTests(unittest.TestCase):
                 NS["root_binary_sha"].return_value = OLD
                 with self.assertRaisesRegex(ERR, "INSTALLED_BINARY_UNVERIFIED"):
                     NS["compatible_manifest"](self.args(), 1001)
+
+    def test_maintenance_rejects_incomplete_lan_evidence(self):
+        _, valid = self.identities()
+        NS["require_lan_maintenance"](valid)
+        for row in (None, dict(valid, source=None), dict(valid, target={"build": None}),
+                    dict(valid, lan_sha256=int("1" * 64)), dict(valid, target={"build": {}})):
+            with self.subTest(row=row), self.assertRaisesRegex(ERR, "LAN_PROTOCOL"):
+                NS["require_lan_maintenance"](row)
 
     def test_upgrade_review_binds_exact_build_digest_project_and_readiness(self):
         manifest, review = self.identities()
@@ -879,6 +919,23 @@ class UpgradeInstallerTests(unittest.TestCase):
             with patch.object(sys, "argv", ["install.sh", "--upgrade-status"]):
                 NS["main"]()
             NS["original_upgrade"].assert_called_once()
+            NS["select_release"].assert_not_called()
+
+    def test_resume_rejects_lan_flags_before_original_upgrade(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
+                "current_host_digest": Mock(return_value=OLD), "select_release": Mock(),
+                "original_upgrade": Mock(), "compatible_manifest": Mock(), "require_layout_v2": Mock()}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
+            NS["STATE_DIR"].mkdir()
+            (NS["STATE_DIR"] / "install-manifest.json").write_text("{}")
+            for argv in (
+                ["--upgrade-resume", "--project", "user-1001", "--confirm-host-sha256", OLD,
+                 "--upgrade-review-sha256", PREV, "--lan-uplink", "eth0"],
+                ["--upgrade-status", "--lan-protected", "10.1.0.0/16"],
+            ):
+                with self.subTest(argv=argv), patch.object(sys, "argv", ["install.sh", *argv]), self.assertRaisesRegex(
+                        ERR, "does not select a new candidate or fresh options"):
+                    NS["main"]()
+            NS["original_upgrade"].assert_not_called()
             NS["select_release"].assert_not_called()
 
 

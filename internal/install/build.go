@@ -10,7 +10,12 @@ import (
 	"strings"
 )
 
+// LANProtocol identifies the persisted boundary, guard and lifecycle contract.
+// Schema compatibility alone does not imply that a binary understands it.
+const LANProtocol = "scoped-lan-v1"
+
 type BuildIdentity struct {
+	LANProtocol          string `json:"lan_protocol,omitempty"`
 	FilesystemLayout     int    `json:"filesystem_layout,omitempty"`
 	Version              string `json:"version"`
 	Commit               string `json:"commit"`

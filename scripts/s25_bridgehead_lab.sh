@@ -165,6 +165,9 @@ printf 'source_commit=%s\ncandidate_binary_sha256=%s\nagent_binary_sha256=%s\nin
 printf 'simwan6_helper_sha256=%s\napt_helper_sha256=%s\n' "$simwan_sha" "$apt_helper_sha" >> "$proof/identity.txt"
 
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
+ # The disposable WAN veth must exist at approval. Do not open Host INPUT.
+ sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py start --stage-ipv4 --bridge "$net" --workdir "$work/private/simwan6"
+ trap 'sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py stop --workdir "$work/private/simwan6" || :' EXIT
  sudo env P1B_S25_SCOPED=1 BW_S25_SETUP_LAYER=outer GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted BW_S25_INSTALL_SHA="$install_sha" \
    sh scripts/pr191_s25_scoped_setup.sh install /usr/local/bin/boxweave-s25-candidate "$binary_sha" "$project" "$work/private"
  printf 'scoped_helper_sha256=%s\ninstaller_sha256=%s\n' "$setup_helper_sha" "$install_sha" >> "$proof/identity.txt"
@@ -442,12 +445,21 @@ gateway="$(sudo incus network get "$net" ipv4.address | cut -d/ -f1)"
 test -n "$gateway"
 port=18465
 proxy_port=18466
-python3 -m http.server "$port" --bind "$gateway" --directory "$work/staging" > "$work/private/stage-http.log" 2>&1 &
+if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
+ gateway=172.31.254.250
+ sudo ip netns exec s25simwan6 runuser -u "$(id -un)" -- python3 -m http.server "$port" --bind "$gateway" --directory "$work/staging" > "$work/private/stage-http.log" 2>&1 &
+else
+ python3 -m http.server "$port" --bind "$gateway" --directory "$work/staging" > "$work/private/stage-http.log" 2>&1 &
+fi
 stage_pid=$!
 # LAB-only bridge relay allows only explicitly listed public HTTPS hosts.
-python3 scripts/s25_package_proxy.py "$gateway" "$proxy_port" > "$work/private/proxy.log" 2>&1 &
+if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
+ sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_package_proxy.py "$gateway" "$proxy_port" > "$work/private/proxy.log" 2>&1 &
+else
+ python3 scripts/s25_package_proxy.py "$gateway" "$proxy_port" > "$work/private/proxy.log" 2>&1 &
+fi
 proxy_pid=$!
-trap 'if [ -f "$work/private/outer-checkpoint.json" ]; then cp "$work/private/outer-checkpoint.json" "$proof/outer-checkpoint.json" || :; fi; if [ -e "$work/private/simwan6/simwan6.json" ]; then sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py stop --workdir "$work/private/simwan6" || :; fi; kill "$stage_pid" "$proxy_pid" 2>/dev/null || :; wait "$stage_pid" "$proxy_pid" 2>/dev/null || :' EXIT
+trap 'if [ -f "$work/private/outer-checkpoint.json" ]; then cp "$work/private/outer-checkpoint.json" "$proof/outer-checkpoint.json" || :; fi; if [ -e "$work/private/simwan6/simwan6.json" ]; then sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py stop --workdir "$work/private/simwan6" || :; fi; kill "$stage_pid" "$proxy_pid" 2>/dev/null || sudo kill "$stage_pid" "$proxy_pid" 2>/dev/null || :; wait "$stage_pid" "$proxy_pid" 2>/dev/null || :' EXIT
 i=0
 while [ "$i" -lt 30 ]; do
  if curl -fsSI --connect-timeout 1 --max-time 2 "http://$gateway:$port/boxweave" >/dev/null 2>&1;then break;fi
@@ -466,7 +478,9 @@ if curl -fsS -I --proxy "http://$gateway:$proxy_port" --noproxy ''   --max-time 
 fi
 echo S25_LAB_SCOPED_PACKAGE_PROXY_HTTPS_AND_DENIAL=PASS
 
-sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py start --bridge "$net" --workdir "$work/private/simwan6"
+if [ "${P1B_S25_SCOPED:-0}" != 1 ]; then
+ sudo env BW_S25_SIMWAN_LAB=1 python3 scripts/s25_simwan6.py start --bridge "$net" --workdir "$work/private/simwan6"
+fi
 sudo cp "$work/private/simwan6/simwan6.crt" "$work/staging/s25_simwan6.crt"
 sudo chown "$(id -u):$(id -g)" "$work/staging/s25_simwan6.crt"
 chmod 0644 "$work/staging/s25_simwan6.crt"
@@ -602,7 +616,86 @@ sudo runuser -u boxweave -- env -u INCUS_CONF -u INCUS_CONFIG_DIR -u XDG_CONFIG_
 chmod 0600 "$work/private/peer.rotated"
 export BW_S25_PEER_FILE="$work/private/peer.rotated"
 "$work/staging/s25-lab-agent" rotated-peer
-"$work/staging/s25-lab-agent" bootstrap
+# On GitHub-hosted runners Docker can leave IPv4 FORWARD at DROP.
+# The host HEAD probe uses OUTPUT, so it cannot establish guest reachability.
+# Append after existing filters only for this L1 and these two lab listeners.
+# Keep the runner policy, Host INPUT and all BoxWeave rules unchanged.
+(
+ set -eu
+ test "$gateway" = 172.31.254.250
+ test "$port:$proxy_port" = 18465:18466
+ test "$net" = "incusbr-$(id -u boxweave)"
+ forward_listing=
+ if command -v iptables >/dev/null 2>&1; then
+  forward_listing="$(sudo iptables -w 5 -S FORWARD)"
+ fi
+ if printf '%s\n' "$forward_listing" | grep -Fxq -- '-P FORWARD DROP'; then
+  sudo iptables -w 5 -S DOCKER-USER >/dev/null
+  bridge_cidr="$(sudo incus network get "$net" ipv4.address)"
+  guest="$(sudo incus exec bw-s25-mcp-l1 --project "$project" -- ip -j -4 route get "$gateway" |
+    python3 -c 'import ipaddress,json,sys
+route, = json.load(sys.stdin)
+bridge = ipaddress.IPv4Interface(sys.argv[1])
+src = ipaddress.IPv4Address(route["prefsrc"])
+if (route["dev"] != "eth0" or route["gateway"] != str(bridge.ip) or
+    src not in bridge.network or src in (bridge.ip, bridge.network.network_address, bridge.network.broadcast_address)):
+    raise SystemExit("unverified L1 staging source")
+print(src)' "$bridge_cidr")"
+  test -n "$guest"
+  label="bw-s25-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+  stage_forward() {
+   sudo iptables -w 5 "$1" FORWARD -i "$net" -o s25s6host -s "$guest/32" -d "$gateway/32" \
+    -p tcp -m multiport --dports "$port,$proxy_port" -m conntrack --ctdir ORIGINAL --ctstate NEW,ESTABLISHED \
+    -m comment --comment "$label" -j ACCEPT
+  }
+  stage_reply() {
+   sudo iptables -w 5 "$1" FORWARD -i s25s6host -o "$net" -s "$gateway/32" -d "$guest/32" \
+    -p tcp -m multiport --sports "$port,$proxy_port" -m conntrack --ctdir REPLY --ctstate ESTABLISHED \
+    -m comment --comment "$label" -j ACCEPT
+  }
+  stage_absent() {
+   listing="$(sudo iptables -w 5 -S FORWARD)" || return 1
+   printf '%s\n' "$listing" | grep -Fxq -- '-P FORWARD DROP' || return 1
+   case "$listing" in *"$label"*) return 1 ;; esac
+  }
+  with_stage_path() (
+   # This subshell also runs in a conditional. Check each effect explicitly
+   # because errexit can be suppressed throughout a conditional function.
+   added_reply=0
+   added_forward=0
+   cleanup_stage_path() {
+    failed=0
+    if [ "$added_forward" = 1 ]; then stage_forward -D || failed=1; fi
+    if [ "$added_reply" = 1 ]; then stage_reply -D || failed=1; fi
+    stage_absent || failed=1
+    if [ "$failed" != 0 ]; then echo S25_STAGE_PATH_CLEANUP_FAILED >&2; exit 1; fi
+   }
+   stage_absent || exit 1
+   trap cleanup_stage_path EXIT
+   stage_reply -A || exit 1
+   added_reply=1
+   stage_forward -A || exit 1
+   added_forward=1
+   stage_reply -C || exit 1
+   stage_forward -C || exit 1
+   "$@"
+  )
+  # Exercise failure after both exact rules are present without invoking
+  # the real bootstrap twice. Only the deliberate child exit is expected.
+  rc=0
+  with_stage_path sh -c 'exit 73' || rc=$?
+  test "$rc" = 73
+  stage_absent
+  echo S25_DOCKER_STAGE_FAILURE_CLEANUP=PASS
+  echo S25_DISPOSABLE_DOCKER_FORWARD_STAGE_ONLY=1
+  with_stage_path "$work/staging/s25-lab-agent" bootstrap
+  stage_absent
+  echo S25_DOCKER_STAGE_SUCCESS_CLEANUP=PASS
+ else
+  echo S25_DOCKER_STAGE_CLEANUP=NOT_EXERCISED
+  "$work/staging/s25-lab-agent" bootstrap
+ fi
+)
 python3 scripts/s25_independent_verifier.py wan6inner
 # Evidence is captured *before* any original SDK cleanup. These outputs are
 # public test CA/packet metadata, exact native NIC and original IDs only.

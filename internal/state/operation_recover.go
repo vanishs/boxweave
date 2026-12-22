@@ -23,6 +23,7 @@ type RecoveryTarget struct {
 	ScopedPeer, ScopedLifecycle                                            bool
 	LifecycleBinding                                                       VerifiedCreateBinding
 	LifecyclePinStatus                                                     string
+	PowerForwardJSON                                                       string `json:"-"`
 	Environment                                                            EnvironmentRecoveryEvidence
 	Volume                                                                 VolumeRecoveryEvidence
 }
@@ -89,6 +90,18 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			return t, e
 		}
 	}
+	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_stop") {
+		all, err := boundPowerForwards(ctx, q, t.ID, t.Layer, t.UUID, t.Incarnation)
+		if err != nil || (len(all) != 0 && t.LifecyclePinStatus != "PINNED") {
+			t.LifecyclePinStatus = "CONFLICT"
+		} else if len(all) != 0 {
+			data, err := json.Marshal(all)
+			if err != nil {
+				return t, err
+			}
+			t.PowerForwardJSON = string(data)
+		}
+	}
 	if t.State == "UNKNOWN" && IsEnvironmentRecoveryAction(t.Action) {
 		t.Environment, e = readEnvironmentRecoveryEvidence(ctx, q, t)
 		if e != nil {
@@ -144,6 +157,7 @@ type RecoveryProof struct {
 	ScopedLifecycle                           ScopedLifecycleRecoveryProof
 	CreateBinding                             VerifiedCreateBinding
 	LifecycleBinding                          VerifiedCreateBinding
+	PowerForwardDigest                        string
 	Environment                               EnvironmentRecoveryEvidence
 	Volume                                    VolumeRecoveryEvidence
 	VolumeCreatedAt                           string
@@ -446,6 +460,9 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 			e = finishVerifiedExecTx(ctx, tx, t.ID, box, t.NativeID, p.StdoutPath, p.StderrPath, *p.Exit, "UNKNOWN", "RECOVERY_EXEC_TERMINAL_NO_REPLAY")
 		case "box_start", "box_restart", "box_stop", "box_update":
 			if (t.LifecyclePinStatus != "PINNED" && t.LifecyclePinStatus != "LEGACY_UNPINNED") || p.LifecycleBinding != t.LifecycleBinding {
+				return RecoveryRecord{}, ErrResourceLocked
+			}
+			if t.PowerForwardJSON != "" && p.PowerForwardDigest != digest(t.PowerForwardJSON) {
 				return RecoveryRecord{}, ErrResourceLocked
 			}
 			if parent != "" {

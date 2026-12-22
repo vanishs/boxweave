@@ -715,25 +715,44 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
 		a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
-		var dependent int
+		var peers, forwards int
+		peerSQL := "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' " +
+			"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))"
+		// Confirmed directional grants do not recycle native IPs. Keep start,
+		// restart, stop, internet and other Box updates usable while a grant is
+		// active; still fence those actions when a peer original is unresolved.
+		// Delete, rebuild and snapshot restore stay fenced by any live grant.
+		if a.Action == "box_update" || a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_stop" {
+			peerSQL = "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status NOT IN ('REVOKED','CONFIRMED') " +
+				"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))"
+		}
 		err = tx.QueryRowContext(ctx,
-			"SELECT "+
-				"(SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' "+
-				"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?)))+"+
-				"(SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND incarnation=? AND state!='REVOKED')",
+			"SELECT ("+peerSQL+"),"+
+				"(SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED')",
 			a.Layer, a.BoxUUID, a.Incarnation, a.BoxUUID, a.Incarnation,
-			a.Layer, a.BoxUUID, a.Incarnation).Scan(&dependent)
+			a.Layer, a.BoxUUID).Scan(&peers, &forwards)
 		if err != nil {
 			return Receipt{}, err
 		}
 		if !cascade {
 			// Exact RESERVED initial pins are retained across ordinary lifecycle.
 			// Incomplete, mismatched or quarantined bindings remain locked.
-			if _, e := verifyDeletePinned(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation); e != nil {
+			pinned, e := verifyDeletePinned(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation)
+			if e != nil {
 				return Receipt{}, ErrResourceLocked
 			}
-			if dependent != 0 {
+			if peers != 0 {
 				return Receipt{}, ErrDependencyReview
+			}
+			if forwards != 0 {
+				if !pinned || (a.Action != "box_start" && a.Action != "box_stop") {
+					return Receipt{}, ErrDependencyReview
+				}
+				all, key, err := powerForwardSet(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation)
+				if err != nil || len(all) != forwards || key == "" {
+					return Receipt{}, ErrDependencyReview
+				}
+				claims = append(claims, key)
 			}
 		}
 	}

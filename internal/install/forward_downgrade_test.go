@@ -5,6 +5,32 @@ import (
 	"testing"
 )
 
+func TestForwardLANAgreement(t *testing.T) {
+	r := testForwardReceipt().Review
+	r.Source.Build.LANProtocol = LANProtocol
+	r.Target.Build.LANProtocol = LANProtocol
+	r.LANSHA256 = strings.Repeat("a", 64)
+	for _, direction := range []string{"FORWARD", "DOWNGRADE", "EXACT_NOOP"} {
+		r.Transition = direction
+		if err := forwardLANMatches(r, r.LANSHA256); err != nil {
+			t.Fatal(direction, err)
+		}
+		before := forwardReviewDigest(r)
+		for _, change := range []func(*ForwardUpgradeReview){
+			func(x *ForwardUpgradeReview) { x.Source.Build.LANProtocol = "" },
+			func(x *ForwardUpgradeReview) { x.Target.Build.LANProtocol = "unknown" },
+			func(x *ForwardUpgradeReview) { x.LANSHA256 = strings.Repeat("b", 64) },
+			func(x *ForwardUpgradeReview) { x.LANSHA256 = "" },
+		} {
+			other := r
+			change(&other)
+			if forwardLANMatches(other, r.LANSHA256) == nil || forwardReviewDigest(other) == before {
+				t.Fatal("accepted incompatible LAN approval", direction)
+			}
+		}
+	}
+}
+
 func TestDowngradeOriginalReceiptAndCoordinator(t *testing.T) {
 	r := testForwardReceipt()
 	r.Review.Source.Build.Version = "1.8.0-rc.2"

@@ -64,7 +64,7 @@ if test "${PR287_UNKNOWN_LAB:-0}" = 1; then
   CGO_ENABLED=1 go build -tags boxweave_lab -trimpath -buildvcs=false \
     -ldflags "-X main.version=1.0.0-dev.unknown-lab -X main.commit=$commit -buildid=" \
     -o "$work/candidate-a" ./cmd/boxweave
-  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
+  "$work/candidate-a" build-info | python3 -c 'import json,sys;x=json.load(sys.stdin);assert x=={"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.0.0-dev.unknown-lab","commit":sys.argv[1],"forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":True,"unknown_lab_enabled":True}' "$commit"
   echo N2_CANDIDATE_BUILD_SOURCE=LOCAL
   echo PR287_P6_TAGGED_BUILD_ONLY=PASS
 elif test -n "$release_version"; then
@@ -206,7 +206,7 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
     echo P1B_SCOPED_LEGACY_FRESH_PLAN_REFUSED_NO_EFFECT=PASS
   fi
   phase_started="$(date +%s)"
-  sudo sh install.sh --plan --scoped-peer-fresh --local-binary "$work/candidate-a" --sha256 "$first" > "$work/scoped-plan.txt"
+  sudo sh install.sh --plan --scoped-peer-fresh --lan-uplink @default --local-binary "$work/candidate-a" --sha256 "$first" > "$work/scoped-plan.txt"
   grep -Eq '^scoped_fresh_review_sha256=[a-f0-9]{64}$' "$work/scoped-plan.txt"
   grep -Fxq "project=$project" "$work/scoped-plan.txt"
   test ! -e /var/lib/boxweave/scoped
@@ -215,7 +215,7 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
   host_review="$(sed -n 's/^host_machine_id_sha256=//p' "$work/scoped-plan.txt")"
   test -n "$host_review"
   stale_review="$(printf '%064d' 0)"
-  if sudo sh install.sh --apply --scoped-peer-fresh --project "$project" --local-binary "$work/candidate-a" --sha256 "$first" --confirm-host-sha256 "$host_review" --scoped-fresh-review-sha256 "$stale_review" > "$work/scoped-stale.log" 2>&1; then
+  if sudo sh install.sh --apply --scoped-peer-fresh --lan-uplink @default --project "$project" --local-binary "$work/candidate-a" --sha256 "$first" --confirm-host-sha256 "$host_review" --scoped-fresh-review-sha256 "$stale_review" > "$work/scoped-stale.log" 2>&1; then
     echo "stale scoped plan unexpectedly accepted" >&2
     exit 1
   fi
@@ -791,10 +791,10 @@ test ! -e /var/lib/boxweave/retired
 test ! -e /var/lib/boxweave/maintenance/boxweave-purge-v1.json
 echo RC14_LEGACY_PURGE=PASS
 incus_pid="$(sudo systemctl show incus.service -p MainPID --value)"
-sudo sh install.sh --plan --scoped-peer-fresh --local-binary "$work/candidate-a" --sha256 "$first" > "$work/scoped-reinstall-plan.txt"
+sudo sh install.sh --plan --scoped-peer-fresh --lan-uplink @default --local-binary "$work/candidate-a" --sha256 "$first" > "$work/scoped-reinstall-plan.txt"
 host="$(sed -n 's/^host_machine_id_sha256=//p' "$work/scoped-reinstall-plan.txt")"
 review="$(sed -n 's/^scoped_fresh_review_sha256=//p' "$work/scoped-reinstall-plan.txt")"
-sudo sh install.sh --apply --scoped-peer-fresh --project "$project" --local-binary "$work/candidate-a" --sha256 "$first" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$review"
+sudo sh install.sh --apply --scoped-peer-fresh --lan-uplink @default --project "$project" --local-binary "$work/candidate-a" --sha256 "$first" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$review"
 sudo "$installed" install-status -project "$project" > "$work/reinstall-status.json"
 sudo python3 - "$work/reinstall-status.json" <<'REINSTALL'
 import json, sqlite3, sys

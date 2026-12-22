@@ -41,8 +41,19 @@ def plan(project, action="--offline-plan"):
     return p, result
 
 
-def unchanged(before, *, volatile_shm=False):
-    assert u.cold_sqlite_files(u.STATE / "ledger.sqlite", volatile_shm=volatile_shm) == before
+def unchanged(before, *, volatile_shm=False, empty_preview=False):
+    after = u.cold_sqlite_files(u.STATE / "ledger.sqlite", volatile_shm=volatile_shm)
+    if empty_preview and before.get("-shm") and after.get("-shm"):
+        # Independently verify every field except volatile WAL-index bytes.
+        # No exemption for file creation, replacement, resize or mode changes.
+        if before["-shm"]["sha256"] != after["-shm"]["sha256"]:
+            print("N2_EMPTY_PREVIEW_SHM_READ_MARK_CHANGE=OBSERVED", flush=True)
+        def comparable(files):
+            return {**files, "-shm": {k: v for k, v in files["-shm"].items() if k != "sha256"}}
+
+        assert comparable(before) == comparable(after), "durable SQLite data or SHM identity changed"
+    else:
+        assert after == before, [k or "database" for k in before if before[k] != after.get(k)]
     assert not any(os.path.lexists(p) for p in (u.AUDIT, u.SCOPED_DRAIN, u.SCOPED_FENCE, u.RETIRED))
 
 
@@ -109,6 +120,39 @@ def cold_original(db, original):
                                   "WHERE operation_id=? ORDER BY layer,resource_key", (original,)).fetchall()
             all_ops = conn.execute("SELECT id,action,state,native_operation_id FROM operations ORDER BY id").fetchall()
             return row, claims, all_ops
+
+
+def lan_retirement_witness(project):
+    """Independent kernel/receipt checks around this disposable installed run."""
+    record = json.loads((u.SCOPED_JOURNAL / "lan-boundary.json").read_text())
+    boundary = record["Boundary"]
+    assert boundary["Project"] == project
+    owner = boundary["Owner"]
+    uplink, = boundary["Uplinks"]
+    assert (owner["Group"], uplink["Group"]) == (31415, 31416)
+    assert re.fullmatch(r"[0-9a-f]{64}", record["Digest"])
+    receipt = Path("/run/boxweave-lan-" + record["Digest"])
+    table = "bw_lan_" + hashlib.sha256((project + "\0" + owner["Name"]).encode()).hexdigest()[:16]
+
+    def check(active):
+        tables = json.loads(run("/usr/sbin/nft", "-j", "-a", "list", "tables", "inet"))["nftables"]
+        assert tables and "metainfo" in tables[0]
+        matches = [obj["table"]["handle"] for obj in tables[1:]
+                   if obj["table"]["family"] == "inet" and obj["table"]["name"] == table]
+        if active:
+            handle, = matches
+            assert handle > 0 and re.fullmatch(str(handle) + r" [a-f0-9]{64}\n", receipt.read_text())
+        else:
+            assert not matches and not os.path.lexists(receipt)
+        for link in (owner, uplink):
+            assert re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", link["Name"]) and link["Name"] not in (".", "..")
+            path = Path("/sys/class/net") / link["Name"]
+            assert int((path / "netdev_group").read_text()) == (link["Group"] if active else 0)
+        if not active:
+            print("P2_LAN_TABLE_RECEIPT_MARKERS_REMOVED=PASS", flush=True)
+
+    check(True)
+    return check
 
 
 def verify_complete(project, incus_pid):
@@ -182,7 +226,7 @@ def quiesce_shared_archive_reader(project):
     return True
 
 
-def exceptional(project, receipt, digest, work, box):
+def exceptional(project, receipt, digest, work, box, check_lan):
     original = stage_original(project, work / "p2-offline-original.test", box)
     shared = quiesce_shared_archive_reader(project)
     marker = None
@@ -266,6 +310,7 @@ def exceptional(project, receipt, digest, work, box):
     tty_run(["sh", "uninstall.sh", "--offline-resume", "--project", project],
             [(("Type " + prompt).encode(), prompt)])
     done, final_archive = verify_complete(project, incus_pid)
+    check_lan(False)
     assert archive == final_archive
     assert run("incus", "project", "show", "p2-r3-foreign") == foreign_project
     assert run("incus", "query", "/1.0/network-acls/p2-r3-foreign?project=default") == foreign
@@ -568,6 +613,7 @@ def missing_ack(project, receipt, digest):
 def main(project, receipt, digest, mode):
     work = exact_fixture(project, receipt, digest)
     assert mode in ("empty", "settled", "original")
+    check_lan = lan_retirement_witness(project)
     active_pid = pid(u.UNIT.name)
     denied, _ = plan(project)
     assert denied.returncode == 1 and "owned service not proven inactive: " + u.UNIT.name in denied.stderr
@@ -577,7 +623,7 @@ def main(project, receipt, digest, mode):
     box = seed(project, receipt) if mode != "empty" else None
     run("systemctl", "stop", u.UNIT.name)
     if mode == "original":
-        exceptional(project, receipt, digest, work, box)
+        exceptional(project, receipt, digest, work, box, check_lan)
         return
     # Settled offline drain keeps the Root lifecycle observer active.
     # Its query-only SQLite reads may rebuild SHM, not durable data.
@@ -587,12 +633,12 @@ def main(project, receipt, digest, mode):
     p, reviewed = plan(project)
     assert p.returncode == 0 and reviewed["ready"] and reviewed["offline_entry"] is True, (p.stderr, reviewed)
     assert reviewed["mode"] == (u.SCOPED_MODE if mode == "empty" else u.DRAIN_MODE)
-    unchanged(before, volatile_shm=volatile_shm)
+    unchanged(before, volatile_shm=volatile_shm, empty_preview=mode == "empty")
     approval = "REMOVE SCOPED OFFLINE " + project
     if mode == "empty":
         tty_run([sys.executable, __file__, "--decline", project, receipt, digest],
                 [(("Type " + approval).encode(), "DECLINE")])
-        unchanged(before)
+        unchanged(before, empty_preview=True)
         print("P2_R3_SCOPED_OFFLINE_DECLINED_NO_EFFECT=PASS", flush=True)
     else:
         assert [x["action"] for x in reviewed["steps"]] == ["box_stop", "box_delete"]
@@ -600,6 +646,7 @@ def main(project, receipt, digest, mode):
     tty_run(["sh", "uninstall.sh", "--offline-full", "--project", project],
             [(("Type " + approval).encode(), approval)])
     record, archive = verify_complete(project, incus_pid)
+    check_lan(False)
     if mode == "settled":
         drain = u.read_json(archive / "drain-receipt.json")
         assert drain["phase"] == "DRAINED" and drain["index"] == len(drain["steps"]) == 2

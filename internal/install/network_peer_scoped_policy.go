@@ -39,6 +39,13 @@ func NativePeerScopedACLFromPolicySnapshot(
 	target NativePrepareTarget, bridge *api.Network,
 	active, revoked []state.PeerGrantBinding, subject NativePeerACLSubject,
 ) (api.NetworkACLsPost, error) {
+	return nativeScopedBoundaryACL(nil, target, bridge, active, revoked, subject)
+}
+
+func nativeScopedBoundaryACL(lan *nativeLANBoundary,
+	target NativePrepareTarget, bridge *api.Network,
+	active, revoked []state.PeerGrantBinding, subject NativePeerACLSubject,
+) (api.NetworkACLsPost, error) {
 	var zero api.NetworkACLsPost
 	if !scopedPeerUUID.MatchString(subject.UUID) || target.ACL == "" || bridge == nil {
 		return zero, errors.New("scoped peer subject or network missing")
@@ -93,6 +100,9 @@ func NativePeerScopedACLFromPolicySnapshot(
 	}
 	if err := collect(allRevoked, &scopedRevoked); err != nil {
 		return zero, err
+	}
+	if lan != nil {
+		return lan.acl(target, bridge, scopedActive, scopedRevoked)
 	}
 	return nativeScopedACLWithDeniedPeers(target, bridge, scopedActive, scopedRevoked)
 }

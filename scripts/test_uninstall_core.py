@@ -1121,6 +1121,21 @@ class FakeHost(unittest.TestCase):
         self.assertEqual(u.OFFLINE_FENCE.read_bytes(), before)
         self.assertEqual(self.cmds, [])
 
+    def test_empty_advisory_binds_durable_data_and_shm_identity(self):
+        def preview(name, digest, inode=1):
+            files = [{"name": name, "info": {"sha256": digest, "inode": inode,
+                                              "device": 2, "mode": 0o600, "size": 32768}}]
+            u.scoped_offline_advisory_files(files)
+            return files
+
+        shm = "ledger.sqlite-shm"
+        self.assertEqual(preview(shm, "a"), preview(shm, "b"))
+        self.assertNotEqual(preview(shm, "a"), preview(shm, "a", 2))
+        self.assertEqual(set(preview(shm, "a")[0]["info"]), {"device", "inode", "mode", "size"})
+        for suffix in ("", "-wal", "-journal"):
+            name = "ledger.sqlite" + suffix
+            self.assertNotEqual(preview(name, "a"), preview(name, "b"))
+
     def test_offline_empty_preview_uses_cold_scoped_review(self):
         with mock.patch.object(u.os, "geteuid", return_value=0), \
                 mock.patch.object(u, "scoped_inactive") as inactive, \

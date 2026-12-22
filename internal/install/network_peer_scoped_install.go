@@ -64,6 +64,13 @@ func NativeScopedGuardBoot(ctx context.Context) error {
 		if err = nativePeerFreshQuarantineReceipt(r); err != nil {
 			return err
 		}
+		lan, err := nativeLANLoad(r.Project, r.Bridge)
+		if err != nil {
+			return err
+		}
+		if err = lan.bootstrap(ctx); err != nil {
+			return err
+		}
 		pre, err := scopedForwardPreimageRead(r)
 		if err != nil {
 			return err
@@ -131,19 +138,30 @@ func scopedFreshPrepare(p Plan, m Manifest, build BuildIdentity) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	r, err := NativeScopedFreshReview(ctx)
+	review, err := NativeLANFreshReview(ctx, p.LANUplink, p.LANProtected)
+	r := review.NativePeerFreshGuardReview
 	if err != nil {
 		return err
 	}
 	if r.Project != p.Project || r.ReviewSHA256 != p.ScopedFreshReviewSHA {
 		return errors.New("scoped fresh reviewed scope changed")
 	}
+	r.ReviewSHA256 = review.LAN.NativeReview
 	if _, err = nativePeerFreshGuardApply(ctx, r.ReviewSHA256, true, func(d *os.File, origin nativePeerFreshJournalRecord) error {
+		if err := review.LAN.save(d); err != nil {
+			return err
+		}
 		return writeFreshStageIntent(d, origin, r, m, build)
 	}); err != nil {
 		return err
 	}
-	return nativePeerFreshQuarantineSetup(ctx, r.SharesDefault)
+	if err = review.LAN.bootstrap(ctx); err != nil {
+		return err
+	}
+	if err = nativePeerFreshQuarantineSetup(ctx, r.SharesDefault); err != nil {
+		return err
+	}
+	return review.LAN.activate(ctx, true)
 }
 func scopedWriteExclusive(path, body string) error {
 	parent := filepath.Dir(path)
@@ -305,7 +323,7 @@ func activateScopedGuard() error {
 	}
 	return nil
 }
-func observeScopedInstalled(m Manifest) error {
+func observeScopedInstalledForBuild(m Manifest, legacy bool) error {
 	if m.ScopedPeerMode == "" {
 		return nil
 	}
@@ -323,6 +341,6 @@ func observeScopedInstalled(m Manifest) error {
 	if err != nil {
 		return err
 	}
-	_, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge)
+	_, _, err = readScopedGuard(ctx, nativePeerFreshJournalDir, r.Project, r.Bridge, !legacy || m.Version != "1.7.1" || m.BuildCommit != release171)
 	return err
 }

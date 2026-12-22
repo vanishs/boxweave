@@ -2039,6 +2039,15 @@ def scoped_offline_entry_check():
     scoped_incus_active()
 
 
+def scoped_offline_advisory_files(files):
+    # A query-only Root reader may update WAL-index read marks while the
+    # controller is inactive. Bind SHM presence, inode, size and mode here.
+    # scoped_archive recaptures every byte after BOTH services are stopped.
+    for item in files:
+        if item["name"] == "ledger.sqlite-shm":
+            item["info"].pop("sha256")
+
+
 def scoped_plan(project, offline=False, exceptional=False):
     if exceptional and not offline:
         raise UninstallError("exceptional retirement requires explicit offline entry")
@@ -2072,6 +2081,8 @@ def scoped_plan(project, offline=False, exceptional=False):
         if plan["service_state"] != "inactive":
             raise UninstallError("SCOPED_OFFLINE_CONTROLLER_NOT_INACTIVE")
         plan["offline_entry"] = True
+        if not exceptional and not plan["sqlite"]["boxes"] and not plan["incus_instances"]:
+            scoped_offline_advisory_files(plan["state_files"])
     if not exceptional and (plan["sqlite"]["boxes"] or plan["incus_instances"]):
         plan["blockers"].append("SCOPED_LIVE_BOXES: use the exact scoped normal drain coordinator")
     if not os.path.lexists(SCOPED_JOURNAL / "retirement-preimage.json"):
@@ -2835,8 +2846,17 @@ def scoped_main(args, offline=False):
             record = scoped_audit(project)
         else:
             with scoped_lock(MAINTENANCE_LOCK):
-                if scoped_plan(project, offline=offline, **({"exceptional": True} if exceptional else {})) != snapshot:
-                    raise UninstallError("scoped retirement evidence changed after approval")
+                current = scoped_plan(project, offline=offline, **({"exceptional": True} if exceptional else {}))
+                if current != snapshot:
+                    # Report only fixed category names. Never expose paths, identities,
+                    # snapshot values or digests, and never approve the changed plan.
+                    categories = ("state_files", "sqlite", "service_state", "scoped_native",
+                                  "scoped_journal", "scoped_units", "offline_archive",
+                                  "incus_instances", "blockers", "effective_unit")
+                    changed = [key for key in categories if (key in current) != (key in snapshot)
+                               or current.get(key) != snapshot.get(key)]
+                    raise UninstallError("scoped retirement evidence changed after approval (" +
+                                         ", ".join(changed or ["other"]) + ")")
                 audited_write({"status": "STARTED", "mode": SCOPED_MODE, "scope": "full",
                                "host_sha256": snapshot["host_machine_id_sha256"], "review_sha256": snapshot["review_sha256"],
                                "phase": "APPROVED", "scoped_plan": snapshot, "archive": ""})

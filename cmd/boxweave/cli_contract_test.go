@@ -36,6 +36,9 @@ func TestP3R1CommandContract(t *testing.T) {
 		{[]string{"not-a-boxweave-command", "--help"}, "unsupported command"},
 		{[]string{"upgrade", "--help"}, "legacy installation mutation unsupported"},
 		{[]string{"upgrade-plan", "-approve-local"}, "flag provided but not defined"},
+		{[]string{"upgrade-status", "-lan-uplink", "eth0"}, "flag provided but not defined"},
+		{[]string{"upgrade-resume", "-lan-uplink", "eth0"}, "flag provided but not defined"},
+		{[]string{"upgrade-resume", "-lan-protected", "10.1.0.0/16"}, "flag provided but not defined"},
 		{[]string{"shares-status", "-approve-local"}, "flag provided but not defined"},
 		{[]string{"shares-status", "-db", db}, "flag provided but not defined"},
 		{[]string{"shares-status", "-project", "default"}, "SHARES_LOCAL_ROOT_AND_EXACT_PROJECT_REQUIRED"},
@@ -109,6 +112,45 @@ func TestSchemaDowngradeFlagScope(t *testing.T) {
 		if allowed {
 			if err := f.Parse([]string{"-allow-schema-downgrade"}); err != nil || !*value {
 				t.Fatalf("%s: downgrade flag not bound: %v", command, err)
+			}
+		}
+	}
+}
+
+func TestLANMaintenanceFlagScope(t *testing.T) {
+	boolFlags := map[string]bool{
+		"allow-schema-downgrade": true, "scoped-peer-fresh": true, "approve-stage": true,
+		"approve-local": true, "retirement-cold": true, "approve-export": true, "generate": true,
+		"approve-native-bootstrap": true, "approve-native-migrate": true,
+		"acknowledge-native-downtime": true, "acknowledge-uncertain-native": true,
+	}
+	for command, spec := range cliCommands {
+		all := flag.NewFlagSet(command, flag.ContinueOnError)
+		for _, name := range strings.Fields(spec.flags) {
+			if boolFlags[name] {
+				all.Bool(name, false, "")
+				continue
+			}
+			all.String(name, "", "")
+		}
+		if all.Lookup("lan-uplink") == nil {
+			all.String("lan-uplink", "", "reviewed LAN exit")
+		}
+		if all.Lookup("lan-protected") == nil {
+			all.String("lan-protected", "", "protected prefixes")
+		}
+		f := commandFlagSet(all, spec)
+		allowed := command == "install-stage" || command == "native-scoped-fresh-plan" ||
+			command == "upgrade-plan" || command == "upgrade-apply"
+		if (f.Lookup("lan-uplink") != nil) != allowed || (f.Lookup("lan-protected") != nil) != allowed {
+			t.Fatalf("%s: wrong LAN flag scope", command)
+		}
+		if allowed {
+			if err := f.Parse([]string{"-lan-uplink", "eth0", "-lan-protected", "10.1.0.0/16"}); err != nil {
+				t.Fatalf("%s: LAN flags not bound: %v", command, err)
+			}
+			if f.Lookup("lan-uplink").Value.String() != "eth0" || f.Lookup("lan-protected").Value.String() != "10.1.0.0/16" {
+				t.Fatalf("%s: LAN flag values not bound", command)
 			}
 		}
 	}

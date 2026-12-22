@@ -58,6 +58,11 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	var reserved state.VerifiedCreateBinding
 	var ownedImage *native.OwnedImageIdentity
 	effect := func(ctx context.Context) (string, error) {
+		// Gate before even a clone publication or archive import. Nothing has
+		// been sent to Incus yet, so this refusal can safely release the claim.
+		if e := install.NativeLANPreflight(ctx, r.ID); e != nil {
+			return "", state.PreDispatchError{Class: "LAN_CREATE_PREFLIGHT_UNVERIFIED"}
+		}
 		if intent.CloneSourceID != "" || intent.ImportArtifactID != "" {
 			if e := s.Native.CheckCreateTuningProject(ctx, in.InstanceOptions); e != nil {
 				return "", preflightNative(e)
@@ -170,6 +175,9 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 			}
 		}
 		if start {
+			if e = install.NativeLANPreflight(ctx, r.ID); e != nil {
+				return unknown("VERIFY_CREATE_START_LAN_UNVERIFIED")
+			}
 			id, e := s.Native.SetPower(ctx, in.Name, receipt.UUID, "start")
 			if e != nil {
 				return unknown("VERIFY_CREATE_START_DISPATCH_UNVERIFIED")

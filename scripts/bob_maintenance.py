@@ -222,6 +222,8 @@ def plan(root, commit, directory, *, project, action, candidate=None, digest=Non
             argv=["sh","install.sh"]
             if action=="upgrade":
                 argv.append("--upgrade")
+            else:
+                argv.extend(["--lan-uplink", "@default"])
             argv += ["--plan","--project",project,"--local-binary",record["path"],"--sha256",digest]
     else:
         if candidate is not None or digest is not None:

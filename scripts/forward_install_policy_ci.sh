@@ -113,7 +113,7 @@ if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
     sudo incus query "/1.0/profiles/default?project=$project" | python3 -c 'import json,sys;x=json.load(sys.stdin);print(json.dumps({k:x[k] for k in ("config","description","devices")},sort_keys=True))'
   }
   native_preimage > "$work/native-before.jsonl"
-  sudo sh install.sh --plan --scoped-peer-fresh --local-binary "$work/candidate" --sha256 "$candidate_sha" > "$work/scoped-plan.txt"
+  sudo sh install.sh --plan --scoped-peer-fresh --lan-uplink @default --local-binary "$work/candidate" --sha256 "$candidate_sha" > "$work/scoped-plan.txt"
   grep -Fxq "project=$project" "$work/scoped-plan.txt"
   host_review="$(sed -n 's/^host_machine_id_sha256=//p' "$work/scoped-plan.txt")"
   review="$(sed -n 's/^scoped_fresh_review_sha256=//p' "$work/scoped-plan.txt")"
@@ -121,7 +121,7 @@ if [ "$FORWARD_INSTALL_MODE" = fresh ]; then
   printf '%s\n' "$review" | grep -Ex '[a-f0-9]{64}'
   test ! -e /var/lib/boxweave/scoped
   test ! -e "$installed"
-  if sudo sh install.sh --apply --scoped-peer-fresh --project "$project" --local-binary "$work/candidate" --sha256 "$candidate_sha" --confirm-host-sha256 "$host_review" --scoped-fresh-review-sha256 "$(printf '%064d' 0)" > "$work/stale.log" 2>&1; then
+  if sudo sh install.sh --apply --scoped-peer-fresh --lan-uplink @default --project "$project" --local-binary "$work/candidate" --sha256 "$candidate_sha" --confirm-host-sha256 "$host_review" --scoped-fresh-review-sha256 "$(printf '%064d' 0)" > "$work/stale.log" 2>&1; then
     exit 85
   fi
   grep -Fq 'scoped fresh review digest changed' "$work/stale.log"

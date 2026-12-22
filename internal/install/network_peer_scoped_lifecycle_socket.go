@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"os"
 	"os/user"
@@ -66,6 +67,13 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		return err
 	}
 	if err = nativePeerFreshQuarantineReceipt(r); err != nil {
+		return err
+	}
+	lan, err := nativeLANLoad(r.Project, r.Bridge)
+	if err != nil {
+		return err
+	}
+	if err = lan.activate(ctx, false); err != nil {
 		return err
 	}
 	if _, err = nativePeerFreshGuardCurrent(ctx, r.Project, r.Bridge); err != nil {
@@ -150,10 +158,49 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		defer func() { cancelWatch(); <-watchDone }()
 	}
 	return nativePeerRootServeListener(ctx, ln, uint32(uid), func(callCtx context.Context, req NativePeerRootRequest) (NativePeerRootResponse, error) {
+		trace := req.ReviewMode == lanPreflight && os.Getenv("BOXWEAVE_TRACE_LAN_PREFLIGHT") == "1"
+		var queued, acquired, checked time.Time
+		if trace {
+			queued = time.Now()
+		}
 		lifecycleSerial.Lock()
 		defer lifecycleSerial.Unlock()
+		if trace {
+			acquired = time.Now()
+		}
 		if err := refuseScopedRetirementInProgress(); err != nil {
 			return NativePeerRootResponse{}, err
+		}
+		if req.ReviewMode == lanDisableFlows {
+			if err := disableLANFlows(callCtx, db, req.OperationID, r.Project, r.Bridge); err != nil {
+				return NativePeerRootResponse{}, err
+			}
+			return NativePeerRootResponse{Status: "LAN_FLOWS_ABSENT"}, nil
+		}
+		if req.ReviewMode == lanPreflight {
+			orig, err := db.Get(callCtx, req.OperationID)
+			if err != nil || !lanPreflightOriginal(orig.Action, orig.State, orig.NativeOperationID) {
+				return NativePeerRootResponse{}, errors.New("invalid LAN preflight original")
+			}
+			var stages lanGuardTiming
+			_, boundary, err := observeScopedGuard(callCtx, nativePeerFreshJournalDir, r.Project, r.Bridge, true, &stages)
+			if err != nil {
+				return NativePeerRootResponse{}, err
+			}
+			if trace {
+				checked = time.Now()
+			}
+			if err = boundary.observeOwned(callCtx); err != nil {
+				return NativePeerRootResponse{}, err
+			}
+			if trace {
+				// Successful observations always perform two rounds of four
+				// explicit SDK reads. Transport retries are not counted here.
+				log.Printf("lan_preflight action=%s lock_us=%d original_guard_us=%d ownership_us=%d scope_reads=8 origin_us=%d history_us=%d lan_us=%d peer_us=%d history_records=%d",
+					orig.Action, acquired.Sub(queued).Microseconds(), checked.Sub(acquired).Microseconds(), time.Since(checked).Microseconds(),
+					stages.origin.Microseconds(), stages.history.Microseconds(), stages.lan.Microseconds(), stages.peer.Microseconds(), stages.records)
+			}
+			return NativePeerRootResponse{Status: "LAN_READY"}, nil
 		}
 		if req.ReviewMode == "project_repair_apply" {
 			return nativeScopedReviewedProjectApply(callCtx, db, r.Project, req, projectExecutor)
@@ -202,6 +249,32 @@ func NativeScopedLifecycleServe(ctx context.Context, discardExecutor ScopedRevie
 		}
 		return NativePeerRootResponse{Status: receipt.Status, ScopedLifecycle: &receipt}, nil
 	})
+}
+
+const lanPreflight = "lan_preflight"
+
+func lanPreflightOriginal(action, phase, nativeID string) bool {
+	if phase == "VERIFYING" {
+		return action == "box_create" && nativeID != ""
+	}
+	if phase != "DISPATCHING" || nativeID != "" {
+		return false
+	}
+	switch action {
+	case "box_create", "box_start", "box_restart", "box_update":
+		return true
+	}
+	return false
+}
+
+// NativeLANPreflight never dispatches Incus writes. The caller decides
+// whether earlier effects require UNKNOWN. No original is settled here.
+func NativeLANPreflight(ctx context.Context, original string) error {
+	reply, err := nativeScopedRootCall(ctx, NativePeerRootRequest{OperationID: original, ReviewMode: lanPreflight})
+	if err != nil || reply != (NativePeerRootResponse{Status: "LAN_READY"}) {
+		return errors.New("LAN preflight unavailable or refused")
+	}
+	return nil
 }
 
 func NativeScopedLifecycleCall(ctx context.Context, original, kind string) (ScopedLifecycleReceipt, error) {

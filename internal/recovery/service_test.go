@@ -66,6 +66,10 @@ func TestS5A2DomainProofMatrix(t *testing.T) {
 		{"native failure", func(t *state.RecoveryTarget, w *witness) { w.op.StatusCode = api.Failure }, "APPROVAL_REQUIRED", "NATIVE_TERMINAL_SUCCESS_UNPROVED"},
 		{"wrong native id", func(t *state.RecoveryTarget, w *witness) { w.op.ID = "different" }, "BLOCKED", "ORIGINAL_NATIVE_RECEIPT_UNVERIFIED"},
 		{"private NIC drift", func(t *state.RecoveryTarget, w *witness) { w.privateErr = errors.New("drift") }, "BLOCKED", "PRIVATE_NIC_UNVERIFIED"},
+		{"disable needs flow evidence", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_update"
+			t.SafeIntent = `{"box_id":"` + bu + `","changes":{"Internet":false}}`
+		}, "BLOCKED", "LAN_FLOW_COMPLETION_UNVERIFIED"},
 		{"update", func(t *state.RecoveryTarget, w *witness) {
 			t.Action = "box_update"
 			t.SafeIntent = "{\"box_id\":\"" + bu + "\",\"changes\":{\"CPU\":2}}"

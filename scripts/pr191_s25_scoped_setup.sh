@@ -66,14 +66,14 @@ CHECK
    wrapper="$work/s25-install.sh"
    test "$(sha256sum "$wrapper" | cut -d' ' -f1)" = "${BW_S25_INSTALL_SHA:?}"
    echo "P1B_S25_SCOPED_INSTALL_PHASE=${BW_S25_SETUP_LAYER}:review"
-   sh "$wrapper" --plan --scoped-peer-fresh --local-binary "$candidate" --sha256 "$digest" > "$work/s25-scoped-plan.txt"
+   sh "$wrapper" --plan --scoped-peer-fresh --lan-uplink s25s6host --local-binary "$candidate" --sha256 "$digest" > "$work/s25-scoped-plan.txt"
    grep -Fxq "project=$project" "$work/s25-scoped-plan.txt"
    host="$(sed -n 's/^host_machine_id_sha256=//p' "$work/s25-scoped-plan.txt")"
    review="$(sed -n 's/^scoped_fresh_review_sha256=//p' "$work/s25-scoped-plan.txt")"
    printf '%s\n' "$host" | grep -Ex '[0-9a-f]{64}' >/dev/null
    printf '%s\n' "$review" | grep -Ex '[0-9a-f]{64}' >/dev/null
    echo "P1B_S25_SCOPED_INSTALL_PHASE=${BW_S25_SETUP_LAYER}:stale-negative"
-   if sh "$wrapper" --apply --scoped-peer-fresh --project "$project" --local-binary "$candidate" --sha256 "$digest" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$(printf '%064d' 0)" > "$work/s25-scoped-stale.log" 2>&1; then
+   if sh "$wrapper" --apply --scoped-peer-fresh --lan-uplink s25s6host --project "$project" --local-binary "$candidate" --sha256 "$digest" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$(printf '%064d' 0)" > "$work/s25-scoped-stale.log" 2>&1; then
      echo S25_FAIL_STALE_SCOPED_INSTALL_ACCEPTED >&2; exit 89
    fi
    grep -Fq 'scoped fresh review digest changed' "$work/s25-scoped-stale.log" || {
@@ -84,7 +84,7 @@ CHECK
    test ! -e /var/lib/boxweave/scoped
    echo "P1B_S25_SCOPED_STALE_REVIEW_REFUSED=${BW_S25_SETUP_LAYER}:PASS"
    echo "P1B_S25_SCOPED_INSTALL_PHASE=${BW_S25_SETUP_LAYER}:apply"
-   sh "$wrapper" --apply --scoped-peer-fresh --project "$project" --local-binary "$candidate" --sha256 "$digest" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$review" > "$work/s25-scoped-install.log"
+   sh "$wrapper" --apply --scoped-peer-fresh --lan-uplink s25s6host --project "$project" --local-binary "$candidate" --sha256 "$digest" --confirm-host-sha256 "$host" --scoped-fresh-review-sha256 "$review" > "$work/s25-scoped-install.log"
    echo "P1B_S25_SCOPED_INSTALL_PHASE=${BW_S25_SETUP_LAYER}:postflight"
    test "$(sha256sum /usr/local/bin/boxweave | cut -d' ' -f1)" = "$digest"
    systemctl is-active --quiet boxweave.service boxweave-scoped-guard.service boxweave-scoped-lifecycle.service

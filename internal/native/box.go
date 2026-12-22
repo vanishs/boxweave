@@ -81,6 +81,7 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 }
 
 type BoxState struct {
+	HasProxy             bool               `json:"-"`
 	UserMetadata         *map[string]string `json:"user_metadata,omitempty"`
 	UserMetadataCoverage string             `json:"user_metadata_coverage,omitempty"`
 	GPUDevices           []GPUSelection     `json:"gpu_devices,omitempty"`
@@ -310,6 +311,7 @@ func (r Reader) GetExactBox(ctx context.Context, name, uuid string) (BoxState, s
 
 func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	out := BoxState{Project: project, Name: name, UUID: uuid, Description: inst.Description, Architecture: inst.Architecture, NativeStatusCode: int(inst.StatusCode), Type: string(inst.Type), Ephemeral: &inst.Ephemeral, Stateful: &inst.Stateful}
+	out.HasProxy = hasInstanceProxy(inst)
 	out.CreatedAt = optionalNativeTime(inst.CreatedAt)
 	out.LastUsedAt = optionalNativeTime(inst.LastUsedAt)
 	// Incus's instance_ready_state extension is a *guest-originated*
@@ -595,12 +597,19 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 }
 
 func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action string, timeout int) (string, error) {
+	return r.SetPowerWithForwards(ctx, name, uuid, action, timeout, nil, nil)
+}
+
+func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action string, timeout int, forwards []ForwardSpec, pin *PowerNIC) (string, error) {
 	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" && action != "restart" {
 		return "", ErrNativeUnsupported
 	}
 	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
 	if err != nil {
 		return "", err
+	}
+	if checkPowerInventory(inst, action, forwards) != nil {
+		return "", ErrNativeDependents
 	}
 	isRunning := inst.Status == "Running" || inst.Status == "Ready"
 	if (action == "start" && isRunning) || (action != "start" && !isRunning) {
@@ -619,7 +628,7 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 	if (action == "start" && runningNow) || (action != "start" && !runningNow) {
 		return "", ErrNativeUnsupported
 	}
-	if action != "stop" && !nicPrivate(fresh.ExpandedDevices) {
+	if action != "stop" && (!nicPrivate(fresh.ExpandedDevices) || !stablePowerNIC(pin, inst, fresh)) {
 		return "", ErrUnsafeNetwork
 	}
 	if action != "stop" {
@@ -629,6 +638,9 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 		if err := checkGPUStart(c, r.Project, fresh); err != nil {
 			return "", err
 		}
+	}
+	if checkPowerInventory(fresh, action, forwards) != nil {
+		return "", ErrNativeDependents
 	}
 	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
 	if err != nil {

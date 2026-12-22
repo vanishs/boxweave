@@ -147,11 +147,36 @@ SHA256 to its reviewed digest.
 
 For a published release, follow the [preview and installation commands](QUICK_START.md#2-preview-and-install).
 
-For a local candidate:
+For a fresh installation of this LAN candidate, review one non-bridge interface and its
+routes. Set UPLINK to that interface. Set PROTECTED to a comma-separated list
+of canonical IPv4 and IPv6 prefixes for **all** protected destinations behind
+that exit. Use an empty value only on a verified ordinary LAN with no such
+destinations. If you cannot distinguish protected traffic, stop before approval.
+Do not install over a historical network baseline.
+
+Use `--lan-uplink @default` only when the main IPv4 and IPv6 default routes
+select a single reviewed exit. A family with no default route is allowed.
+Multiple exits, unresolved nexthops and unavailable route evidence block this
+selection. The installer resolves it again before applying and binds the
+concrete link to the approved digest. This selection does not classify VPN,
+policy routing, or remote workloads. Review those paths separately.
+
+An explicitly selected test link can carry simulated traffic while public
+traffic still routes through another interface. Only the approved exit is
+eligible for Box internet traffic. A successful Host request does not prove
+a guest can use that route. Check the forwarded route for a real guest
+address and a resolved destination on the controller before diagnosing a
+timeout. Keep the protected ranges intact.
 
 ```sh
-sudo sh install.sh --plan --local-binary "$CANDIDATE" --sha256 "$SHA256"
-sudo sh install.sh --interactive --local-binary "$CANDIDATE" --sha256 "$SHA256"
+ip -4 route get "$DESTINATION_IP" from "$GUEST_IP" iif "$BRIDGE"
+```
+
+Use the same reviewed exit and protected ranges for plan and apply.
+
+```sh
+sudo sh install.sh --plan --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"
+sudo sh install.sh --interactive --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" --local-binary "$CANDIDATE" --sha256 "$SHA256"
 ```
 
 For an authorized automation session without a usable interactive terminal, use the documented explicit apply route instead. Run the same --plan with the same exact release or local candidate, inspect its output, and retain the actual Project and both digests. For example, for a reviewed local candidate:
@@ -160,7 +185,7 @@ For an authorized automation session without a usable interactive terminal, use 
 PROJECT="user-$(id -u boxweave)"
 HOST_REVIEW=REPLACE_WITH_REVIEWED_HOST_MACHINE_ID_SHA256
 NATIVE_REVIEW=REPLACE_WITH_REVIEWED_SCOPED_FRESH_REVIEW_SHA256
-sudo sh install.sh --apply --project "$PROJECT" \
+sudo sh install.sh --apply --project "$PROJECT" --lan-uplink "$UPLINK" --lan-protected "$PROTECTED" \
   --local-binary "$CANDIDATE" --sha256 "$SHA256" \
   --confirm-host-sha256 "$HOST_REVIEW" \
   --scoped-fresh-review-sha256 "$NATIVE_REVIEW"
@@ -424,10 +449,47 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**Schema 10 / Layout v2, `scoped-evolution-v1` (PR #301, not a publication claim):**
-the first release in this compatibility lineage requires a fresh
-installation. v1.7.0 and earlier are outside it even when their
-schema/layout numbers match. Schema 8/9 and pre-baseline filesystem
+**LAN maintenance in the source candidate.** Use the newer wrapper in both directions. Layout v2 and `scoped-evolution-v1`
+are required. Both builds normally declare `scoped-lan-v1`. The sole exception
+is v1.7.1 from commit `05448a92d4e7e9566dc49215b4142c944ef205e5` with schema 10
+paired with a newer schema 10 LAN build. Verify the release binary separately.
+
+For this exception, settle pending operations, disable autostart and stop
+every Box before planning. Keep them stopped throughout maintenance. On
+published v1.7.1, ordinary `box_stop` and autostart-off `box_update` refuse
+with `DEPENDENCY_REVIEW_REQUIRED` while a confirmed Peer grant or a live
+Forward exists. Settle those dependencies with the installed v1.7.1 tools
+before the ordinary stop. Revoking and creating a replacement changes
+the original identity. A retained confirmed Peer on an already stopped
+Box can also block ordinary start after downgrade to v1.7.1. Plan for
+that limitation before choosing to downgrade. Do not substitute an out-of-band Incus stop for
+that refusal. After the LAN candidate is installed, a confirmed Peer grant
+no longer blocks stop or autostart-off. On a pinned Box, ordinary stop and
+start can retain confirmed TCP/UDP Forwards between Host loopback and
+guest loopback. All live Forwards must qualify. Set autostart off before
+creating them. A live Forward still blocks changing that setting or
+requesting a restart. External, wildcard and Unix endpoints require
+dependency review. Do not expect a listener while the Box is stopped.
+A different Host process can occupy the port. Verify the application
+response after start. Keep a retained Box stopped on the historical leg
+and return to the newer candidate before starting it. Record which settings to
+restore after verification. Review existing internet-enabled
+Boxes for new access to the selected LAN. Include `--lan-uplink "$UPLINK"`
+and any `--lan-protected "$PROTECTED"` in both `--upgrade --plan` and
+the matching approval. Use `--downgrade --version v1.7.1` without LAN flags
+for the reverse operation. Downgrade restores the historical ACLs and removes
+the LAN guard and its configuration. A later upgrade requires fresh exit approval.
+Never use the older wrapper to coordinate the transition. For interruptions use
+the original status and resume procedure. Resume uses the original recorded
+review; do not pass LAN flags on `--upgrade-resume`. An interrupted LAN
+record publication leaves either no final `lan-boundary.json` or the
+complete approved record; resume republishes only from that original.
+Do not remove receipts or rules by hand.
+
+The plan prints `lan_review_sha256` for the original network configuration.
+Use the separate `upgrade_review_sha256` for approval. Changing the exit,
+protected prefixes or network contract is outside this operation. Preserve
+the original receipt if verification fails on resume. Schema 8/9 and pre-baseline filesystem
 upgrades and downgrades are not supported across this boundary. Preserve existing state and native resources; do not
 manually convert SQLite or delete an installation to force compatibility.
 Host Shares remains available by default for new Boxes in the new layout.
@@ -515,7 +577,7 @@ sudo sh install.sh --upgrade-resume --project "$PROJECT" \
   --confirm-host-sha256 "$HOST_REVIEW" --upgrade-review-sha256 "$UPGRADE_REVIEW"
 ```
 
-Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary on resume. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation. A host reboot
+Resume requires the exact original review and protected staged candidate (or the exact installed target in finalization). Do not pass a new version/local binary or LAN exit flags on resume; the original recorded review remains authoritative. For missing stage bytes, unavailable original executable or unresolved original evidence, use the [exact original CLI recovery procedure](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication). Never retry a new install or erase the original. The wrapper does not automate pre-activation cancellation. A host reboot
 during a committed but not yet activated schema change is not qualified for
 every phase: the strict Guard may refuse native startup. Preserve the
 original and seek local diagnosis; do not bypass the Guard, edit SQLite,
@@ -523,8 +585,22 @@ or activate a different candidate to make progress.
 
 #### Explicit reviewed downgrade
 
-The new compatibility baseline excludes v1.7.0 and earlier regardless of
-schema number. The newer executable coordinates both directions. A
+Use the newer wrapper for a candidate pair that shares the LAN baseline.
+For example, with a verified older candidate and its published digest,
+
+```sh
+sudo sh install.sh --downgrade --plan --project "$PROJECT" \
+  --local-binary "$OLDER_BINARY" --sha256 "$OLDER_SHA256"
+sudo sh install.sh --downgrade --interactive --project "$PROJECT" \
+  --local-binary "$OLDER_BINARY" --sha256 "$OLDER_SHA256"
+```
+
+For automation, replace `--interactive` with `--apply` and supply
+`--confirm-host-sha256` and `--upgrade-review-sha256` from that plan.
+If interrupted, inspect `--upgrade-status` before using `--upgrade-resume`
+with the original approvals. Do not select another target during resume.
+
+The newer executable coordinates both directions. A
 downgrade is an explicit reviewed conversion, not an automatic rollback.
 For a supported release pair use the matching newer wrapper with
 `--downgrade --plan` and `--downgrade --apply`, selecting the exact older
@@ -540,8 +616,10 @@ For an eligible existing controller, download the exact matching architecture bi
 
 ```sh
 sudo "$CANDIDATE" upgrade-plan -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256"
+# For the v1.7.1 LAN transition, also pass the reviewed -lan-uplink and optional -lan-protected on plan and apply.
 # Inspect the plan and all blockers; set REVIEW only from this exact reviewed plan.
 sudo "$CANDIDATE" upgrade-apply -project "$PROJECT" -source-binary "$CANDIDATE" -expect-sha256 "$SHA256" -upgrade-review-sha256 "$REVIEW" -approve-local
+# Resume uses the original recorded review. Do not pass -lan-uplink or -lan-protected.
 sudo "$CANDIDATE" upgrade-status -project "$PROJECT"
 /usr/local/bin/boxweave build-info
 sha256sum /usr/local/bin/boxweave

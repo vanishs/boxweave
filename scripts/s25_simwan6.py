@@ -50,7 +50,23 @@ def clean(work):
     metadata.unlink()
     print("S25_SIMWAN6_NAMESPACE_CLEAN=PASS")
 
-def start(work, bridge):
+LAN = ipaddress.ip_network("192.168.254.0/30")
+
+def ordinary_routes(guest4, routes):
+    require(guest4.version == 4 and not guest4.overlaps(LAN), "LAN overlaps guest")
+    for row in routes:
+        dst = row.get("dst", "default")
+        if dst not in ("default", "0.0.0.0/0"):
+            require(not LAN.overlaps(ipaddress.ip_network(dst, strict=False)),
+                    "ordinary LAN route collision: " + dst)
+    router, endpoint = map(str, LAN.hosts())
+    return [
+        ["ip", "-4", "addr", "add", f"{router}/30", "dev", HOST_IF],
+        ["ip", "-n", NS, "-4", "addr", "add", f"{endpoint}/30", "dev", PEER_IF],
+        ["ip", "-n", NS, "-4", "route", "add", str(guest4), "via", router],
+    ]
+
+def start(work, bridge, stage_ipv4, ordinary_lan=False):
     require(os.geteuid() == 0 and os.environ.get("BW_S25_SIMWAN_LAB") == "1",
             "explicit disposable root-only LAB flag required")
     require(bridge.startswith("incusbr-") and bridge[8:].isdigit(),
@@ -63,12 +79,16 @@ def start(work, bridge):
     guest_net = ipaddress.ip_interface(bridge_ip).network
     require(guest_net.version == 6 and guest_net.is_private, "unexpected guest bridge")
     require(not run("ip", "-6", "route", "show", "2001:db8:25:2026::/64"), "WAN route collision")
+    extra = []
+    if ordinary_lan:
+        guest4 = ipaddress.ip_interface(run("incus", "network", "get", bridge, "ipv4.address")).network
+        extra = ordinary_routes(guest4, json.loads(run("ip", "-j", "-4", "route", "show", "table", "all")))
     work.mkdir(mode=0o700, parents=True, exist_ok=True)
     cert, key = work / "simwan6.crt", work / "simwan6.key"
     require(not cert.exists() and not key.exists(), "pre-existing test certificate")
     run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
         "ec_paramgen_curve:P-256", "-nodes", "-days", "1",
-        "-subj", "/CN=s25simwan6.test", "-addext", f"subjectAltName=IP:{SERVER_IP}",
+        "-subj", "/CN=s25simwan6.test", "-addext", f"subjectAltName=IP:{SERVER_IP}" + (f",IP:{LAN[2]}" if ordinary_lan else ""),
         "-keyout", str(key), "-out", str(cert))
     key.chmod(0o600)
     commands = [
@@ -82,9 +102,26 @@ def start(work, bridge):
         ["ip", "-n", NS, "link", "set", PEER_IF, "up"],
         ["ip", "-n", NS, "-6", "route", "add", str(guest_net), "via", HOST_IP],
     ]
+    if stage_ipv4:
+        # The inner Host still needs the outer package relay, so never shadow
+        # its address by installing the staging subnet a second time.
+        guest4 = ipaddress.ip_interface(run("incus", "network", "get", bridge, "ipv4.address")).network
+        staging = ipaddress.ip_network("172.31.254.248/30")
+        require(guest4.version == 4 and not guest4.overlaps(staging), "staging network overlaps guest")
+        require(not run("ip", "-4", "route", "show", "exact", str(staging)), "staging route collision")
+        commands.extend([
+            ["ip", "-4", "addr", "add", "172.31.254.249/30", "dev", HOST_IF],
+            ["ip", "-n", NS, "-4", "addr", "add", "172.31.254.250/30", "dev", PEER_IF],
+            ["ip", "-n", NS, "-4", "route", "add", str(guest4), "via", "172.31.254.249"],
+        ])
     try:
-        for command in commands:
+        created_ns = created_pair = False
+        for command in commands + extra:
             run(*command)
+            if command[:3] == ["ip", "netns", "add"]:
+                created_ns = True
+            elif command[:3] == ["ip", "link", "add"]:
+                created_pair = True
         # IPv6 Duplicate Address Detection is asynchronous. Wait for the
         # independently namespaced address to be usable, never disable DAD.
         for _ in range(45):
@@ -123,8 +160,10 @@ def start(work, bridge):
         if (work / "simwan6.json").exists():
             clean(work)
         else:
-            subprocess.run(["ip", "link", "del", HOST_IF], capture_output=True)
-            subprocess.run(["ip", "netns", "del", NS], capture_output=True)
+            if created_pair:
+                subprocess.run(["ip", "link", "del", HOST_IF], capture_output=True)
+            if created_ns:
+                subprocess.run(["ip", "netns", "del", NS], capture_output=True)
         raise
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -160,6 +199,9 @@ def main():
         p.add_argument("--workdir", required=True)
         if action == "start":
             p.add_argument("--bridge", required=True)
+            p.add_argument("--ordinary-lan", action="store_true",
+                           help="route a separate private IPv4 HTTPS lab segment for A3")
+            p.add_argument("--stage-ipv4", action="store_true")
     p = sub.add_parser("serve")
     p.add_argument("--cert", required=True)
     p.add_argument("--key", required=True)
@@ -171,7 +213,7 @@ def main():
                 "disposable-root-only simulation")
         work = Path(args.workdir).resolve()
         if args.action == "start":
-            start(work, args.bridge)
+            start(work, args.bridge, args.stage_ipv4, args.ordinary_lan)
         else:
             clean(work)
 

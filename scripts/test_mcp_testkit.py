@@ -335,6 +335,15 @@ class LoopbackSuite(unittest.TestCase):
                 self.assertNotIn("sensitive-data", str(cm.exception))
         self.assertEqual(sum(x["name"] == "error_tool" for x in MockMCPHandler.calls), 2)
 
+    def test_power_dependency_refusal_is_typed_and_redacted(self):
+        expected = {"code": "DEPENDENCY_REVIEW_REQUIRED", "category": "RESOURCE_PRECONDITION",
+                    "admission": "NOT_ADMITTED"}
+        for data in (expected, dict(expected, admission="UNKNOWN")):
+            body = dict(data, message="sensitive-data")
+            wire = {"content": [{"type": "text", "text": json.dumps(body)}],
+                    "_meta": {"io.boxweave.error": body}}
+            self.assertEqual(_admission_diagnostic(wire), expected if data == expected else {})
+
     def test_unknown_refusal_preserves_only_exact_inspection_coordinates(self):
         body = {"code": "UNKNOWN_BLOCKER", "category": "EFFECT_UNVERIFIED",
                 "admission": "NOT_ADMITTED", "original_state": "UNKNOWN",

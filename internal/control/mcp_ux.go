@@ -58,10 +58,10 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 			s.Properties["image_id"].Description = "Owned Image ID; alternative to image or artifact_id."
 			s.Properties["artifact_id"].Description = "Sealed portable archive ID; alternative to image or image_id."
 			s.Properties["start"].Description = "Defaults to true."
-			s.Properties["internet"].Description = "Defaults to true for image creation, false for archive import."
+			s.Properties["internet"].Description = "Allows WAN and ordinary LAN access via the reviewed exit. Defaults to true for image creation, false for archive import."
 		}
 		if name == "box_update" {
-			s.Properties["internet"].Description = "Omit to preserve; explicit false disables Internet access."
+			s.Properties["internet"].Description = "Omit to preserve. Explicit false disables WAN and ordinary LAN access. A confirmed directional Peer grant does not block this update."
 		}
 	case "box_exec":
 		one, n, max := 1, native.MaxExecArgs, native.MaxExecArgBytes

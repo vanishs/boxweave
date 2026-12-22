@@ -11,8 +11,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -211,25 +213,75 @@ func scopedPeerBootJournal(dir string, uid uint32, p scopedPeerBootPolicy) error
 	base.PostimageSHA256 = ""
 	prior := ""
 	for i, s := range steps {
-		a, e := scopedPeerEffectRead(d, uid, scopedPeerEffectRecordName(i, false))
-		if e != nil || !nativePeerGuardSHA256Valid(a.PreimageSHA256) || i > 0 && a.PreimageSHA256 != prior || a != scopedPeerStageRecord(base, i, s, a.PreimageSHA256) {
+		intent := scopedPeerStageRecord(base, i, s, prior)
+		if !matchPeerStage(d, uid, i, false, &intent) {
 			return errors.New("boot policy stage intent mismatch")
 		}
-		b, e := scopedPeerEffectRead(d, uid, scopedPeerEffectRecordName(i, true))
-		if e != nil || !nativePeerGuardSHA256Valid(b.PostimageSHA256) {
-			return errors.New("boot policy stage readback missing")
-		}
-		a.Status = "STAGE_VERIFIED"
-		a.PostimageSHA256 = b.PostimageSHA256
-		if a != b {
+		intent.Status = "STAGE_VERIFIED"
+		if !matchPeerStage(d, uid, i, true, &intent) {
 			return errors.New("boot policy stage receipt mismatch")
 		}
-		prior = b.PostimageSHA256
+		prior = intent.PostimageSHA256
 	}
 	if prior != p.FinalSHA256 {
 		return errors.New("boot policy final postimage mismatch")
 	}
 	return nil
+}
+
+// Only the first preimage and each postimage are unknown. Extract a
+// candidate digest, then require every byte to equal the canonical record
+// reconstructed from the verified terminal and the previous step. Never
+// use a field match alone as evidence of a valid record.
+func matchPeerStage(d *os.File, uid uint32, index int, verified bool, want *scopedPeerEffectRecord) bool {
+	raw, err := scopedPeerEffectBytes(d, uid, scopedPeerEffectRecordName(index, verified))
+	if err != nil {
+		return false
+	}
+	if verified || index == 0 {
+		field, dst := `"PreimageSHA256":"`, &want.PreimageSHA256
+		if verified {
+			field, dst = `"PostimageSHA256":"`, &want.PostimageSHA256
+		}
+		_, tail, ok := bytes.Cut(raw, []byte(field))
+		if !ok || len(tail) < 64 {
+			return false
+		}
+		*dst = string(tail[:64])
+		if !nativePeerGuardSHA256Valid(*dst) {
+			return false
+		}
+	}
+	canonical, err := json.Marshal(want)
+	return err == nil && bytes.Equal(raw, append(canonical, '\n'))
+}
+
+// The caller holds the common lock. Only independent immutable journal
+// reads overlap. Join the complete bounded batch before advancing and
+// report failures in policy order, regardless of filesystem scheduling.
+func checkPeerJournals(ctx context.Context, batch []scopedPeerBootPolicy, check func(scopedPeerBootPolicy) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(batch) == 1 {
+		return check(batch[0])
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(batch))
+	for i := range batch {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = check(batch[i])
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 func scopedPeerBootCurrent(dir string, uid uint32, r nativePeerFreshJournalRecord, initial NativePeerGuardPlan, except string) (NativePeerGuardPlan, scopedPeerBootPolicy, error) {
@@ -272,6 +324,9 @@ func scopedPeerBootCurrentContext(ctx context.Context, dir string, uid uint32, r
 	current := initial
 	prev := initial.DigestSHA256
 	var cache scopedPeerBootCompileCache
+	var projections peerGuardGroupCache
+	limit := min(4, runtime.GOMAXPROCS(0), len(files))
+	batch := make([]scopedPeerBootPolicy, 0, limit)
 	for i, name := range files {
 		if e := ctx.Err(); e != nil {
 			return zero, scopedPeerBootPolicy{}, e
@@ -284,11 +339,18 @@ func scopedPeerBootCurrentContext(ctx context.Context, dir string, uid uint32, r
 			return zero, last, errors.New("boot policy lineage mismatch")
 		}
 		next, e := cache.compile(r, p)
-		if e != nil || next.DigestSHA256 != p.AfterSHA256 || nativePeerGuardValidateOneDirectionDelta(current, next) != nil || !scopedPeerBootDelta(last.Active, p) {
+		if e != nil || next.DigestSHA256 != p.AfterSHA256 || projections.validate(current, next) != nil || !scopedPeerBootDelta(last.Active, p) {
 			return zero, last, errors.New("untrusted boot policy direction delta")
 		}
-		if e = scopedPeerBootJournal(dir, uid, p); e != nil {
-			return zero, last, e
+		batch = append(batch, p)
+		if len(batch) == limit || i+1 == len(files) {
+			e = checkPeerJournals(ctx, batch, func(item scopedPeerBootPolicy) error {
+				return scopedPeerBootJournal(dir, uid, item)
+			})
+			if e != nil {
+				return zero, scopedPeerBootPolicy{}, e
+			}
+			batch = batch[:0]
 		}
 		delete(pending, p.OriginalID)
 		prev = digest

@@ -687,6 +687,16 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 				}
 				o.forwardRuntimeSHA256 = diagnosticHash(normalized)
 			}
+			if migration := lanConversion(ctx); migration != nil {
+				if err := migration.normalize(rawWitness.ACLs); err != nil {
+					return o, "", err
+				}
+				normalized, err := json.Marshal(rawWitness)
+				if err != nil {
+					return o, "", err
+				}
+				o.forwardRuntimeSHA256 = diagnosticHash(normalized)
+			}
 			// Preserve the existing complete observation. The separate reboot
 			// witness omits only enumerated runtime fields, never ownership,
 			// UUID generation, NIC, ACL, Forward, storage or policy config.

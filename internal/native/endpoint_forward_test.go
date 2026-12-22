@@ -226,3 +226,60 @@ func TestEndpointLifecycleObservationAndArchiveProxyRefusal(t *testing.T) {
 		t.Fatal("proxy metadata classification failed")
 	}
 }
+
+func TestPowerForwardExactInventory(t *testing.T) {
+	for _, kind := range []endpoint.Kind{endpoint.TCP, endpoint.UDP} {
+		f := endpointTestSpec(endpoint.Endpoint{Type: kind, Address: "127.0.0.1", Port: 2345},
+			endpoint.Endpoint{Type: kind, Address: "127.0.0.1", Port: 80}, false)
+		i := &api.Instance{}
+		i.Devices = api.DevicesMap{f.Device: f.nativeDevice()}
+		i.ExpandedDevices = api.DevicesMap{f.Device: f.nativeDevice()}
+		if err := exactPowerForwards(i, []ForwardSpec{f}); err != nil {
+			t.Fatal(err)
+		}
+		for _, devices := range []api.DevicesMap{i.Devices, i.ExpandedDevices} {
+			devices["foreign"] = api.ConfigMap{"type": "proxy"}
+			if exactPowerForwards(i, []ForwardSpec{f}) == nil {
+				t.Fatal("extra proxy accepted")
+			}
+			delete(devices, "foreign")
+			devices[f.Device]["nat"] = "true"
+			if exactPowerForwards(i, []ForwardSpec{f}) == nil {
+				t.Fatal("changed proxy accepted")
+			}
+			delete(devices[f.Device], "nat")
+		}
+		f.Endpoints.Listen.Address = "0.0.0.0"
+		f.ExternalAcknowledged = true
+		i.Devices[f.Device], i.ExpandedDevices[f.Device] = f.nativeDevice(), f.nativeDevice()
+		if exactPowerForwards(i, []ForwardSpec{f}) == nil {
+			t.Fatal("public listener authorized by power")
+		}
+	}
+}
+
+func TestPowerWithoutClaimsChecksBothProxyViews(t *testing.T) {
+	for _, action := range []string{"start", "restart", "stop"} {
+		inst := &api.Instance{}
+		if checkPowerInventory(inst, action, nil) != nil {
+			t.Fatal(action, "clean inventory rejected")
+		}
+		for _, expanded := range []bool{false, true} {
+			inst.Devices, inst.ExpandedDevices = nil, nil
+			devices := api.DevicesMap{"unexpected": api.ConfigMap{"type": "proxy"}}
+			if expanded {
+				inst.ExpandedDevices = devices
+			} else {
+				inst.Devices = devices
+			}
+			if !observedBoxState("lab", "owned", "uuid", inst).HasProxy {
+				t.Fatal("proxy missing from internal observation")
+			}
+			for _, empty := range [][]ForwardSpec{nil, {}} {
+				if (checkPowerInventory(inst, action, empty) == nil) != (action == "stop") {
+					t.Fatal(action, expanded, "unexpected unclaimed proxy decision")
+				}
+			}
+		}
+	}
+}

@@ -1,6 +1,80 @@
 # Native networking and directional Peer
 
-BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer access is denied by default; internet access is independently controlled. No arbitrary IP/CIDR/port ACL or host firewall editor. See [security](SECURITY.md), [MCP contracts](MCP_TOOL_CONTRACTS.md) and [installation modes](../getting-started/MANUAL_INSTALL.md).
+BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer access is denied by default; internet access is independently controlled, including while a confirmed directional Peer grant is active. No arbitrary IP/CIDR/port ACL or host firewall editor. See [security](SECURITY.md), [MCP contracts](MCP_TOOL_CONTRACTS.md) and [installation modes](../getting-started/MANUAL_INSTALL.md).
+
+## Fresh LAN boundary candidate
+
+Internet-enabled Boxes may initiate unicast traffic to ordinary private LAN
+services as well as the WAN over the reviewed exit. Disabling internet disables
+both. Peer grants remain directional. Bootstrap and authorized Forward use
+separate controls. Host input and routed traffic use a separate inet table.
+The pre-Incus fence denies traffic until the lifecycle service verifies the
+live bridge, exit and kernel policy. Doctor reports LAN_BOUNDARY_UNVERIFIED on
+missing evidence. Preserve the journal and inspect the interface names, markers,
+addresses, and nft rules before recovery. Never flush the Host ruleset.
+
+This candidate reserves interface groups 31415 and 31416 for the owner and
+one uplink respectively. It requires bridge netfilter passthrough off and
+both markers initially unassigned. A changed hardware address or a competing
+marker blocks activation. For unresolved cases and the installed acceptance
+matrix see the [implementation plan](../development/LAN_BOUNDARY_IMPLEMENTATION.md).
+
+## Revoking established Internet flows
+
+Changing the Incus NIC default action can leave established TCP and UDP
+traffic active. The installed update path first observes native completion,
+the requested NIC state and static binding. The lifecycle helper accepts
+only the operation ID. It independently verifies an owned VERIFYING
+box_update with explicit Internet false, native receipt, pinned addresses,
+incarnation and local and expanded reject actions.
+
+The helper enumerates both IP families by original source. It excludes
+the guest bridge (including Peer and gateway) and non-unicast targets.
+Before any deletion it checks managed network overlap, foreign NICs,
+owner inventory and host routes. It rechecks the original and NIC before
+each exact family/source/destination deletion. All protocols and ports
+for that external destination are in scope. There is no reverse purge,
+source-wide delete, global flush or caller-selected address. The helper
+requires complete readback of both families and a final identity check.
+An ambiguous inventory, more than 512 external destinations, failed effect
+or residual tuple prevents success. Do not replay an uncertain original.
+Recovery cannot infer the separate drain from a matching NIC. Preserve the
+original for review. A disabled NIC can already be in effect in this case.
+
+This is a point-in-time check. A conntrack readback cannot establish actual
+packet delivery, drain application buffers or prove exclusive control over
+other host administrators. Require the installed live-transfer controls.
+
+## Pinned NIC during activation
+
+For ordinary start and restart, the controller keeps an operation-local
+copy of the verified Box UUID, host port, volatile MAC and the local and
+expanded eth0 definitions. Both native reads before power dispatch must
+still match it. An added NIC, address, ACL, VLAN or route change refuses
+activation even when the resulting NIC would still pass the generic
+private-network check. Stop retains its existing checks. This comparison
+does not provide an atomic Incus transaction. Keep post-dispatch
+verification and UNKNOWN protection for uncertain effects.
+
+## Retained Forward during power changes
+
+For a pinned Box the candidate can keep confirmed loopback network
+Forwards across ordinary stop/start. Admission verifies each original
+successful creation and listener claim. It binds a digest of the ordered
+set to the power operation. Both native reads require exactly the local
+and expanded proxy devices. Completion and UNKNOWN recovery independently
+recheck the set and original pins. Device drift keeps recovery blocked.
+An empty ledger requires zero local and expanded proxy devices on start
+and restart. An unclaimed proxy blocks activation and recovery of an
+uncertain activation. Stop without claims remains available for containment.
+No power action creates, revokes, or republishes a Forward through the API.
+
+The Host listener disappears while the Box is stopped. The ledger still
+reserves its endpoint against other BoxWeave claims. An unrelated Host
+process could bind the port during that time. Check application identity
+after restart. External binds, Unix sockets, unverified originals and mixed
+sets containing those cases require separate dependency review. Restart,
+update, rebuild and snapshot restore retain their existing restrictions.
 
 ## Scoped Peer v2 (sole current v1 architecture)
 

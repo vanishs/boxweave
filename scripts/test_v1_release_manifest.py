@@ -237,7 +237,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("runs-on: ubuntu-24.04", s2)
         self.assertIn("runs-on: ubuntu-24.04", s25)
 
-    def exercise_guided_install(self, answer, drift=False, native_ready=True, missing_reader=False, reader_drift=False, plan_only=False, oauth_answer='n', oauth_origin='', oauth_error=False, explicit=False, status_override=None, doctor_override=None, existing_oauth=False):
+    def exercise_guided_install(self, answer, drift=False, native_ready=True, missing_reader=False, reader_drift=False, plan_only=False, oauth_answer='n', oauth_origin='', oauth_error=False, explicit=False, status_override=None, doctor_override=None, existing_oauth=False, lan_protocol="scoped-lan-v1"):
         # Use a fresh import for this fixture: it replaces module globals.
         core_spec = importlib.util.spec_from_file_location(
             "guided_install_fixture", ROOT / "scripts/install_core.py")
@@ -280,7 +280,7 @@ class ReleaseTests(unittest.TestCase):
             else:
                 action = argv[1] if argv[0] != "runuser" else argv[5]
             if action == "build-info":
-                return json.dumps({"filesystem_layout": 2})
+                return json.dumps({"filesystem_layout": 2, "lan_protocol": lan_protocol})
             calls.append(action)
             if action == "native-scoped-fresh-plan":
                 if missing_reader or (reader_drift and calls.count(action) > 1):
@@ -312,6 +312,7 @@ class ReleaseTests(unittest.TestCase):
             calls.append(action)
             if action == "install-stage":
                 self.assertIn(approval, argv)
+                self.assertEqual(argv[argv.index("-lan-uplink") + 1], "ens3")
                 if not native_ready:
                     raise subprocess.CalledProcessError(1, argv)
             if oauth_error and action == "oauth-set-origin":
@@ -346,7 +347,7 @@ class ReleaseTests(unittest.TestCase):
         with mock.patch.object(ns["os"], "geteuid", return_value=0), \
                 mock.patch.object(ns["os"].path, "lexists", return_value=False), \
                 mock.patch.object(ns["pwd"], "getpwnam", return_value=types.SimpleNamespace(pw_uid=1001)), \
-                mock.patch.object(ns["sys"], "argv", ["install.sh", "--version", "v1.0.0-rc.8"] + mode), \
+                mock.patch.object(ns["sys"], "argv", ["install.sh", "--version", "v1.0.0-rc.8", "--lan-uplink", "ens3"] + mode), \
                 mock.patch.object(ns["subprocess"], "check_output", side_effect=output), \
                 mock.patch.object(ns["subprocess"], "run", side_effect=run), \
                 mock.patch("builtins.open", side_effect=[io.StringIO(answer + "\n"), io.StringIO(),
@@ -388,6 +389,13 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn("INSTALL_PHASE_UNVERIFIED: CONTROLLER_DOCTOR", error)
                     self.assertEqual(calls[-1], "doctor")
                     self.assertNotIn("oauth-status", calls)
+
+    def test_unsupported_lan_candidate_never_plans_or_stages(self):
+        for mode in ({"plan_only": True}, {"explicit": True}, {}):
+            with self.subTest(mode=mode):
+                calls, error = self.exercise_guided_install("INSTALL SCOPED user-1001", lan_protocol="legacy", **mode)
+                self.assertEqual(error, "INSTALL_CANDIDATE_LAN_PROTOCOL_UNSUPPORTED")
+                self.assertEqual(calls, [])
 
     def test_guided_install_decline_and_changed_plan(self):
         calls, error = self.exercise_guided_install("NO")
@@ -447,7 +455,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('native plan changed after approval; review again', source)
         main = source.split("def main():", 1)[1]
         self.assertIn("legacy installation and upgrade unsupported", main)
-        self.assertIn("scoped_review(candidate, args.project) != scoped", main)
+        self.assertIn("approved_flags = recheck_lan_plan(candidate, args, host_digest, scoped)", main)
+        self.assertIn('"-scoped-fresh-review-sha256", scoped_sha, *approved_flags', main)
+        self.assertNotIn("lan_flags(args)", main.split("approved_flags = recheck_lan_plan", 1)[1])
         self.assertNotIn('"native-prepare-apply"', main)
         self.assertLess(main.index('install_phase("STAGE"'), main.index('install_phase("ACTIVATE"'))
 

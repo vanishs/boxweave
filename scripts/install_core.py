@@ -334,8 +334,63 @@ def retirement_reader_preflight(stat_path=os.stat):
     return True
 
 
-def scoped_review(candidate, project):
-    review = command_json([str(candidate), "native-scoped-fresh-plan"])
+def reviewed_default_uplink():
+    """Resolve an explicit @default request again at every review boundary."""
+    exits = set()
+    for family in ("-4", "-6"):
+        try:
+            raw = subprocess.check_output(
+                ["/usr/sbin/ip", "-j", family, "route", "show", "table", "main", "default"],
+                timeout=5, env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
+            routes = json.loads(raw)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED") from exc
+        if not isinstance(routes, list):
+            raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
+        for row in routes:
+            if (not isinstance(row, dict) or row.get("dst") != "default"
+                    or row.get("type", "unicast") != "unicast"
+                    or not isinstance(row.get("dev"), str) or not row["dev"]
+                    or "nexthops" in row or "nhid" in row or "encap" in row
+                    or row.get("flags", [])):
+                raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
+            exits.add(row["dev"])
+    if len(exits) != 1:
+        raise InstallError("LAN_DEFAULT_ROUTE_AMBIGUOUS: specify one reviewed --lan-uplink")
+    return exits.pop()
+
+
+def lan_flags(args):
+    flags = []
+    if args.lan_uplink:
+        flags.extend(["-lan-uplink", reviewed_default_uplink() if args.lan_uplink == "@default" else args.lan_uplink])
+    if args.lan_protected:
+        flags.extend(["-lan-protected", args.lan_protected])
+    return flags
+
+
+LAN_PROTOCOL = "scoped-lan-v1"
+
+
+def require_fresh_lan_candidate(candidate):
+    build = command_json([str(candidate), "build-info"])
+    if not isinstance(build, dict) or build.get("filesystem_layout") != 2:
+        raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
+    if build.get("lan_protocol") != LAN_PROTOCOL:
+        raise InstallError("INSTALL_CANDIDATE_LAN_PROTOCOL_UNSUPPORTED")
+
+
+def recheck_lan_plan(candidate, args, host_digest, approved):
+    # Resolve @default again after the prompt. Dispatch the exact flags we
+    # just verified, never a third selection made after the comparison.
+    flags = lan_flags(args)
+    if current_host_digest() != host_digest or scoped_review(candidate, args.project, flags) != approved:
+        raise InstallError("Host or scoped native plan changed after approval; review again")
+    return flags
+
+
+def scoped_review(candidate, project, flags=()):
+    review = command_json([str(candidate), "native-scoped-fresh-plan", *flags])
     machine = Path("/etc/machine-id").read_text(encoding="ascii").strip()
     native_host = digest(("boxweave-native-host-v1|" + machine).encode("ascii"))
     if (review.get("Mode") != "SCOPED_PEER_FRESH_V2" or review.get("Project") != project or
@@ -860,6 +915,7 @@ def verify_upgrade_review(review, args, manifest, sha, version, source, preparat
 def upgrade_postflight(args, receipt, review):
     if (receipt.get("phase") not in ("COMPLETE", "EXACT_NOOP")
             or receipt.get("review", {}).get("review_sha256") != review["review_sha256"]
+            or receipt.get("review", {}).get("lan_sha256") != review.get("lan_sha256")
             or receipt.get("review", {}).get("target") != review["target"]
             or receipt.get("review", {}).get("schema_route", []) != review.get("schema_route", [])
             or receipt.get("review", {}).get("project_evolution") != review.get("project_evolution")
@@ -991,6 +1047,26 @@ def run_historical_preparation(args, candidate, common, review, sha, version, so
     print("HISTORICAL_PREPARATION_MATCH: collect a fresh forward upgrade review", flush=True)
 
 
+def require_lan_maintenance(review):
+    # A historical coordinator can understand the same schema and layout
+    # without preserving the current network isolation contract.
+    if (not isinstance(review, dict) or not isinstance(review.get("lan_sha256"), str)
+            or not SHA_RE.fullmatch(review["lan_sha256"])):
+        raise InstallError("UPGRADE_LAN_PROTOCOL_UNSUPPORTED")
+    for side in ("source", "target"):
+        endpoint = review.get(side)
+        build = endpoint.get("build") if isinstance(endpoint, dict) else None
+        if (isinstance(build, dict) and build.get("version") == "1.7.1"
+                and build.get("commit") == "05448a92d4e7e9566dc49215b4142c944ef205e5"
+                and not build.get("lan_protocol") and build.get("state_schema") == 10
+                and isinstance(review.get("lan_migration"), dict)
+                and review["lan_migration"].get("Digest") == review["lan_sha256"]
+                and side == ("target" if review.get("transition") == "DOWNGRADE" else "source")):
+            continue
+        if not isinstance(build, dict) or build.get("lan_protocol") != LAN_PROTOCOL:
+            raise InstallError("UPGRADE_LAN_PROTOCOL_UNSUPPORTED")
+
+
 def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guided):
     down = getattr(args,"downgrade",False)
     print("operation=" + ("reviewed downgrade" if down else "forward upgrade"))
@@ -1004,13 +1080,21 @@ def run_upgrade(args, binary, version, source, sha, manifest, host_digest, guide
         # Execute the verified target coordinator, including support for
         # target-only recovery-aware reviews. Go independently probes bytes.
         common = ("-source-binary", str(candidate), "-expect-sha256", sha)
+        if getattr(args, "lan_uplink", None) or getattr(args, "lan_protected", None):
+            common += tuple(lan_flags(args))
         coordinator = INSTALLED_BINARY if down else candidate
         if down:
             common += ("-allow-schema-downgrade",)
             if root_binary_sha(coordinator) != manifest["binary_sha256"]:
                 raise InstallError("DOWNGRADE_EXACT_SOURCE_COORDINATOR_UNVERIFIED")
         review = upgrade_command(coordinator, args, "upgrade-plan", *common)
+        require_lan_maintenance(review)
         verify_upgrade_review(review, args, manifest, sha, version, source)
+        if review.get("lan_migration"):
+            print("lan_migration=" + json.dumps(review["lan_migration"]["Boundary"], sort_keys=True))
+            print("Restoring v1.7.1 network policy" if down else
+                  "Internet-enabled Boxes gain access to the reviewed LAN")
+        print("lan_review_sha256=" + review["lan_sha256"], flush=True)
         reviewed = review["review_sha256"]
         print("upgrade_review_sha256=" + reviewed, flush=True)
         if not guided and not args.apply:
@@ -1170,6 +1254,7 @@ def original_upgrade(args, host_digest):
     if (h is None or review.get("review_sha256") != args.upgrade_review_sha256
             or args.confirm_host_sha256 != host_digest or current_host_digest() != host_digest):
         raise InstallError("UPGRADE_EXACT_ORIGINAL_REVIEW_REQUIRED")
+    require_lan_maintenance(review)
     if path_present(FORWARD_STAGED):
         # The observer's own digest was checked above. Independently bind
         # the staged target for reverse transitions as well.
@@ -1201,6 +1286,8 @@ def main():
     intent.add_argument("--downgrade", action="store_true", help="explicit supported downgrade review; requires exact target")
     intent.add_argument("--fresh", action="store_true", help="require a clean host; never upgrade")
     parser.add_argument("--upgrade-review-sha256", help="exact reviewed upgrade digest for --apply or --upgrade-resume")
+    parser.add_argument("--lan-uplink", help="reviewed LAN exit name or @default for a unique main-table exit")
+    parser.add_argument("--lan-protected", help="additional protected IPv4/IPv6 prefixes, comma-separated")
     parser.add_argument("--project", help="pre-provisioned restricted native Incus Project")
     parser.add_argument("--pool", help=argparse.SUPPRESS)
     parser.add_argument("--network", help=argparse.SUPPRESS)
@@ -1222,7 +1309,8 @@ def main():
     if args.scoped_fresh_review_sha256 and args.upgrade_review_sha256:
         raise InstallError("fresh and upgrade review digests are mutually exclusive")
     if (args.upgrade_status or args.upgrade_resume) and any((args.version, args.local_binary, args.sha256,
-                args.fresh, args.upgrade, args.downgrade, args.scoped_peer_fresh, args.scoped_fresh_review_sha256, args.public_origin)):
+                args.fresh, args.upgrade, args.downgrade, args.scoped_peer_fresh, args.scoped_fresh_review_sha256,
+                args.public_origin, args.lan_uplink, args.lan_protected)):
         raise InstallError("original upgrade status/resume does not select a new candidate or fresh options")
     if args.downgrade and not (args.version or args.local_binary):
         raise InstallError("DOWNGRADE_EXACT_TARGET_REQUIRED")
@@ -1300,7 +1388,14 @@ def main():
             raise InstallError("upgrade resume requires exact host and original review digests")
         return original_upgrade(args, host_digest)
     operation = installation_mode(args, legacy=legacy)
+    if operation == "fresh" and guided and not args.lan_uplink:
+        with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+            out.write("Reviewed LAN exit interface (internet-enabled Boxes can reach its LAN): ")
+            out.flush()
+            args.lan_uplink = inp.readline().strip()
     if operation == "upgrade":
+        if args.downgrade and (args.lan_uplink or args.lan_protected):
+            raise InstallError("LAN_EXIT_CHANGE_UNSUPPORTED")
         if args.public_origin or args.scoped_peer_fresh or args.scoped_fresh_review_sha256:
             raise InstallError("fresh/OAuth options are not supported during upgrade")
         if args.apply and (not SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
@@ -1358,9 +1453,8 @@ def main():
             candidate = Path(folder) / "boxweave"
             candidate.write_bytes(binary)
             candidate.chmod(0o700)
-            if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
-                raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
-            review = scoped_review(candidate, args.project)
+            require_fresh_lan_candidate(candidate)
+            review = scoped_review(candidate, args.project, lan_flags(args))
             if current_host_digest() != host_digest:
                 raise InstallError("Host changed during scoped review")
             print_scoped_review(review)
@@ -1384,9 +1478,8 @@ def main():
         candidate = Path(folder) / "boxweave"
         candidate.write_bytes(binary)
         candidate.chmod(0o755)
-        if command_json([str(candidate), "build-info"]).get("filesystem_layout") != 2:
-            raise InstallError("INSTALL_CANDIDATE_LAYOUT_UNSUPPORTED")
-        scoped = scoped_review(candidate, args.project)
+        require_fresh_lan_candidate(candidate)
+        scoped = scoped_review(candidate, args.project, lan_flags(args))
         scoped_sha = scoped["ReviewSHA256"]
         print_scoped_review(scoped)
         if guided:
@@ -1397,8 +1490,7 @@ def main():
                     raise InstallError("OPERATOR_APPROVAL_REQUIRED: scoped installation not approved; no installation changes")
         elif scoped_sha != args.scoped_fresh_review_sha256:
             raise InstallError("scoped fresh review digest changed")
-        if current_host_digest() != host_digest or scoped_review(candidate, args.project) != scoped:
-            raise InstallError("Host or scoped native plan changed after approval; review again")
+        approved_flags = recheck_lan_plan(candidate, args, host_digest, scoped)
         command = [
             str(candidate), "install-stage",
             "-project", args.project,
@@ -1406,7 +1498,7 @@ def main():
             "-incus-socket", str(sock),
             "-source-binary", str(candidate),
             "-expect-sha256", sha,
-            "-approve-stage", "-scoped-fresh-review-sha256", scoped_sha,
+            "-approve-stage", "-scoped-fresh-review-sha256", scoped_sha, *approved_flags,
         ]
         install_phase("STAGE", command)
         install_phase("ACTIVATE", [str(candidate), "install-activate", "-project", args.project,

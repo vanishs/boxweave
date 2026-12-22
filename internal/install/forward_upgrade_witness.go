@@ -401,7 +401,11 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 	if err != nil || r.Project != p.Project || nativePeerFreshQuarantineReceiptAt(dir, r) != nil {
 		return zero, errors.New("UPGRADE_NATIVE_ROOT_SCOPE_UNVERIFIED")
 	}
-	if _, err = nativePeerFreshGuardCurrentAt(ctx, dir, r.Project, r.Bridge); err != nil {
+	migration := lanConversion(ctx)
+	if migration != nil {
+		migration.acls = make(map[string]lanACLChange)
+	}
+	if _, _, err = readScopedGuard(ctx, dir, r.Project, r.Bridge, migration == nil); err != nil {
 		return zero, errors.New("UPGRADE_NATIVE_GUARD_UNVERIFIED")
 	}
 	pre, err := scopedForwardPreimageReadAt(dir, r)
@@ -493,6 +497,9 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 	}
 	err = nativeScopedLifecycleInventoryAt(ctx, dir, c, db, r, nw, "", "", "")
 	ce := db.Close()
+	if err != nil && migration != nil {
+		return zero, fmt.Errorf("LAN_MIGRATION_INVENTORY: %w", err)
+	}
 	if err != nil || ce != nil {
 		return zero, errors.New("UPGRADE_NATIVE_LIFECYCLE_INVENTORY_UNVERIFIED")
 	}
@@ -525,7 +532,7 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 		return zero, errors.New("UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED")
 	}
 	runtimeSHA := n.Evidence.SHA256
-	if projectTarget != nil {
+	if projectTarget != nil || migration != nil {
 		if !validRetirementReviewSHA(n.forwardRuntimeSHA256) {
 			return zero, errors.New("UPGRADE_PROJECT_CONTINUITY_UNVERIFIED")
 		}
@@ -608,6 +615,12 @@ func forwardFilesAt(ctx context.Context, roots []forwardFileRoot) (string, error
 			rel, e := filepath.Rel(root.path, path)
 			if e != nil {
 				return e
+			}
+			if root.path == nativePeerFreshJournalDir && rel == lanRecordTmpName {
+				return lanJournalTmpSeal(ctx, root.path)
+			}
+			if lanConversion(ctx) != nil && root.path == nativePeerFreshJournalDir && rel == lanRecordName {
+				return nil // Independently bound by the migration review.
 			}
 			if root.state && (rel == "install-manifest.json" || rel == "ledger.sqlite-wal" ||
 				rel == "ledger.sqlite-shm" || rel == "ledger.sqlite.serve.lock") {

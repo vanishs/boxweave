@@ -33,6 +33,61 @@ type nativePeerGuardReplaceOutcome struct {
 	AfterPlanSHA   string
 }
 
+// Keep only the two most recent decoded projections within one scan.
+// The next transition's before image is the previous after image. Exact
+// plan equality also covers Replace, Install and table, not just the hash.
+type peerGuardGroups struct {
+	plan       NativePeerGuardPlan
+	directions map[string]bool
+	base       [][]any
+}
+
+type peerGuardGroupCache struct {
+	entries [2]peerGuardGroups
+	next    int
+}
+
+func (c *peerGuardGroupCache) groups(p NativePeerGuardPlan) (map[string]bool, [][]any, error) {
+	for i := range c.entries {
+		v := &c.entries[i]
+		if v.directions != nil && v.plan == p {
+			return v.directions, v.base, nil
+		}
+	}
+	var rules [][]any
+	if err := json.Unmarshal([]byte(p.ExpectedKernelJSON), &rules); err != nil ||
+		len(rules) < 4 || (len(rules)-4)%4 != 0 || len(rules) > 256 {
+		return nil, nil, errors.New("unverified guard direction groups")
+	}
+	lines := strings.Split(strings.TrimSuffix(p.Replace, "\n"), "\n")
+	if len(lines) != len(rules)+1 ||
+		lines[0] != "flush chain bridge "+p.Table+" protect" {
+		return nil, nil, errors.New("root nft batch is not one bounded exact chain replace")
+	}
+	for _, line := range lines[1:] {
+		if !strings.HasPrefix(line, "add rule bridge "+p.Table+" protect meta ibrname \"") ||
+			strings.ContainsAny(line, ";\r") || len(line) > 8192 {
+			return nil, nil, errors.New("root nft batch contains unbounded or foreign command")
+		}
+	}
+	groups := map[string]bool{}
+	for i := 0; i < len(rules)-4; i += 4 {
+		bytes, err := json.Marshal(rules[i : i+4])
+		if err != nil {
+			return nil, nil, err
+		}
+		key := string(bytes)
+		if groups[key] {
+			return nil, nil, errors.New("duplicate native guarded pair direction")
+		}
+		groups[key] = true
+	}
+	base := append([][]any(nil), rules[len(rules)-4:]...)
+	c.entries[c.next] = peerGuardGroups{p, groups, base}
+	c.next = (c.next + 1) % len(c.entries)
+	return groups, base, nil
+}
+
 // nativePeerGuardValidateOneDirectionDelta guarantees that one guarded
 // transaction can add OR delete exactly one pinned four-rule dual-stack
 // direction. All other C/D grants AND the four whole-bridge IPv4/IPv6/link-
@@ -40,6 +95,11 @@ type nativePeerGuardReplaceOutcome struct {
 // additional guard; only an independent root original/SQLite preflight can
 // prove the selected delta was actually authorized by the Actor.
 func nativePeerGuardValidateOneDirectionDelta(before, after NativePeerGuardPlan) error {
+	var cache peerGuardGroupCache
+	return cache.validate(before, after)
+}
+
+func (c *peerGuardGroupCache) validate(before, after NativePeerGuardPlan) error {
 	if !nativePeerGuardTablePattern.MatchString(before.Table) ||
 		before.Table != after.Table ||
 		nativePeerGuardDigest(before) != before.DigestSHA256 ||
@@ -47,42 +107,11 @@ func nativePeerGuardValidateOneDirectionDelta(before, after NativePeerGuardPlan)
 		before.ExpectedKernelJSON == after.ExpectedKernelJSON {
 		return errors.New("untrusted or unchanged exact bridge guard transition")
 	}
-	groups := func(p NativePeerGuardPlan) (map[string]bool, [][]any, error) {
-		var rules [][]any
-		if err := json.Unmarshal([]byte(p.ExpectedKernelJSON), &rules); err != nil ||
-			len(rules) < 4 || (len(rules)-4)%4 != 0 || len(rules) > 256 {
-			return nil, nil, errors.New("unverified guard direction groups")
-		}
-		lines := strings.Split(strings.TrimSuffix(p.Replace, "\n"), "\n")
-		if len(lines) != len(rules)+1 ||
-			lines[0] != "flush chain bridge "+p.Table+" protect" {
-			return nil, nil, errors.New("root nft batch is not one bounded exact chain replace")
-		}
-		for _, line := range lines[1:] {
-			if !strings.HasPrefix(line, "add rule bridge "+p.Table+" protect meta ibrname \"") ||
-				strings.ContainsAny(line, ";\r") || len(line) > 8192 {
-				return nil, nil, errors.New("root nft batch contains unbounded or foreign command")
-			}
-		}
-		groups := map[string]bool{}
-		for i := 0; i < len(rules)-4; i += 4 {
-			bytes, err := json.Marshal(rules[i : i+4])
-			if err != nil {
-				return nil, nil, err
-			}
-			key := string(bytes)
-			if groups[key] {
-				return nil, nil, errors.New("duplicate native guarded pair direction")
-			}
-			groups[key] = true
-		}
-		return groups, rules[len(rules)-4:], nil
-	}
-	left, baseLeft, err := groups(before)
+	left, baseLeft, err := c.groups(before)
 	if err != nil {
 		return err
 	}
-	right, baseRight, err := groups(after)
+	right, baseRight, err := c.groups(after)
 	if err != nil {
 		return err
 	}

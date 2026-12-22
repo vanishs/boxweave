@@ -100,8 +100,21 @@ def scoped_pin():
 
 # Independent readback oracle: exact current deny-only policy, subtracting
 # the single actual gateway host (never the whole bridge prefix).
-BLOCKED4 = "0.0.0.0/8,10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.0.0.0/24,192.0.2.0/24,192.168.0.0/16,198.18.0.0/15,198.51.100.0/24,203.0.113.0/24,224.0.0.0/4,240.0.0.0/4"
-BLOCKED6 = "fc00::/7,::1/128"
+SPECIAL4 = "0.0.0.0/8,127.0.0.0/8,169.254.0.0/16,192.0.2.0/24,198.51.100.0/24,203.0.113.0/24,224.0.0.0/4,240.0.0.0/4"
+SPECIAL6 = "::/128,::1/128"
+
+
+def exit_drop():
+    bridge = "incusbr-" + OWNED_PROJECT.removeprefix("user-")
+    table = "bw_lan_" + hashlib.sha256((OWNED_PROJECT+"\0"+bridge).encode()).hexdigest()[:16]
+    rows = json.loads(run("nft", "-j", "-a", "list", "table", "inet", table).stdout)["nftables"]
+    identity = rows[1]["table"]
+    assert identity["family"] == "inet" and identity["name"] == table
+    rule = [r["rule"] for r in rows if r.get("rule", {}).get("chain") == "from_owner"][-1]
+    assert rule["family"] == "inet" and rule["table"] == table and rule["chain"] == "from_owner"
+    count, verdict = rule["expr"]
+    assert verdict == {"drop": None} and set(count) == {"counter"}
+    return (identity["handle"], rule["handle"]), count["counter"]["packets"]
 
 
 def expected_denied_prefixes(blocked, gateway_address):
@@ -133,15 +146,24 @@ def acl_private_egress(foreign_v4,foreign_v6):
         assert len(matches)<=1,("overlapping ACL CIDRs",address,matches)
         return bool(matches)
     assert not denied(own_v4,reject_v4) and not denied(own_v6,reject_v6)
-    assert denied(foreign_v4,reject_v4) and denied(foreign_v6,reject_v6)
-    assert denied("10.223.5.2",reject_v4) and denied("fd42:abcd::2",reject_v6)
+    if SCOPED:
+        # This independent fixture adds the foreign bridge after installation.
+        # Its traffic must hit the actual exit drop, not a blanket private ACL.
+        assert not denied(foreign_v4,reject_v4) and not denied(foreign_v6,reject_v6)
+    else:
+        assert denied(foreign_v4,reject_v4) and denied(foreign_v6,reject_v6)
+        assert denied("10.223.5.2",reject_v4) and denied("fd42:abcd::2",reject_v6)
     assert not denied("1.1.1.1",reject_v4) and not denied("2001:db8:25:2026::2",reject_v6)
     assert not denied("fe80::1",reject_v6), "IPv6 RA/NDP would be blocked"
     assert len(acl["ingress"])==0
     references=acl["used_by"]
     if SCOPED:
-        assert sorted(reject_v4)==expected_denied_prefixes(BLOCKED4,own_v4)
-        assert sorted(reject_v6)==expected_denied_prefixes(BLOCKED6,own_v6)
+        bridge = "incusbr-" + OWNED_PROJECT.removeprefix("user-")
+        for key, gw, special, actual in (("ipv4.address",own_v4,SPECIAL4,reject_v4),
+                                         ("ipv6.address",own_v6,SPECIAL6,reject_v6)):
+            prefix = ipaddress.ip_interface(run("incus","network","get",bridge,key).stdout.strip())
+            assert str(prefix.ip) == gw
+            assert sorted(actual) == expected_denied_prefixes(special+","+str(prefix.network),gw)
         assert all(not r.get(k) for r in egress for k in
                    ("source","protocol","source_port","destination_port","icmp_type","icmp_code"))
         assert references==["/1.0/instances/"+OWNED+"?project="+OWNED_PROJECT],references
@@ -154,7 +176,8 @@ def acl_private_egress(foreign_v4,foreign_v6):
                    (ref.startswith("/1.0/instances/") and ref.endswith("?project="+OWNED_PROJECT))
                    for ref in references),references
     return {"ACL":name,"gateway_v4":own_v4,"gateway_v6":own_v6,
-            "private_ipv4_rejected":True,"private_ipv6_ula_rejected":True,
+            "private_ipv4_rejected":not SCOPED,"private_ipv6_ula_rejected":not SCOPED,
+            "foreign_exit_counter_verified":SCOPED,
             "scoped_pin":pin,"acl_sha256":hashlib.sha256(json.dumps(acl,sort_keys=True).encode()).hexdigest()}
 
 
@@ -190,8 +213,13 @@ def run_packets():
         (FOREIGN, FOREIGN_PROJECT, owned4, owned6),
     ):
         for addr, family in ((addr4, 4), (addr6, 6)):
+            if SCOPED and name == OWNED:
+                handle, before = exit_drop()
             neg = guest_ping(name, project, addr, family)
-            assert neg.returncode != 0, ("FORBIDDEN CROSS-PROJECT PACKET GOT THROUGH", name, family, addr, neg.stdout[:200])
+            if SCOPED and name == OWNED:
+                after_handle, after = exit_drop()
+                assert handle == after_handle and after >= before + 2, ("missing exit deny evidence",family)
+            assert neg.returncode == 1 and "2 packets transmitted" in neg.stdout, ("FORBIDDEN CROSS-PROJECT PACKET GOT THROUGH", name, family, addr, neg.stdout[:200])
     result = {"owned_uuid": run("incus", "config", "get", OWNED, "volatile.uuid", "--project", OWNED_PROJECT).stdout.strip(),
               "foreign_uuid": run("incus", "config", "get", FOREIGN, "volatile.uuid", "--project", FOREIGN_PROJECT).stdout.strip(),
               "owned_ipv4": owned4, "owned_ipv6": owned6, "foreign_ipv4": foreign4, "foreign_ipv6": foreign6,

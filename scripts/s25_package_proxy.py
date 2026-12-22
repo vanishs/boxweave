@@ -6,6 +6,7 @@ visible to the host, and no production/MCP runtime capability. It is used
 only when the CI guest's direct NAT is independently shown to be unavailable.
 Use of this relay does NOT satisfy BH-009 direct routed guest WAN acceptance.
 """
+import os
 import ipaddress
 import select
 import socket
@@ -116,5 +117,26 @@ if __name__ == "__main__":
     ip = ipaddress.ip_address(bind)
     if ip.version != 4 or not ip.is_private or not 1024 <= int(port_text) <= 65535:
         raise SystemExit("LAB package proxy must bind only to a private IPv4 bridge")
-    with SingleUseServer((bind, int(port_text)), PackageOnlyConnect) as server:
-        server.serve_forever()
+    if os.environ.get("BW_S25_SIMWAN_LAB") == "1":
+        # Create only the listening socket in the disposable WAN namespace.
+        # Outbound connections still use the runner's resolver and the existing
+        # package allowlist. Drop sudo identity before binding or serving.
+        uid, gid = int(os.environ["SUDO_UID"]), int(os.environ["SUDO_GID"])
+        if uid <= 0 or gid <= 0 or (bind, port_text) != ("172.31.254.250", "18466"):
+            raise SystemExit("invalid disposable package listener")
+        with open("/proc/self/ns/net", "rb") as original, open("/run/netns/s25simwan6", "rb") as lab:
+            os.setns(lab.fileno(), os.CLONE_NEWNET)
+            try:
+                server = SingleUseServer((bind, 18466), PackageOnlyConnect, bind_and_activate=False)
+            finally:
+                os.setns(original.fileno(), os.CLONE_NEWNET)
+        os.setgroups([])
+        os.setgid(gid)
+        os.setuid(uid)
+        with server:
+            server.server_bind()
+            server.server_activate()
+            server.serve_forever()
+    else:
+        with SingleUseServer((bind, int(port_text)), PackageOnlyConnect) as server:
+            server.serve_forever()

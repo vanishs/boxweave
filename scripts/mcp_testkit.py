@@ -83,6 +83,7 @@ def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
     if (body.get("code"), body.get("category"), body.get("admission")) in (
         ("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED"),
         ("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED"),
+        ("DEPENDENCY_REVIEW_REQUIRED", "RESOURCE_PRECONDITION", "NOT_ADMITTED"),
     ):
         return {k: body[k] for k in ("code", "category", "admission")}
     if body.get("code") == "UNKNOWN_BLOCKER":

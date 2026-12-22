@@ -169,3 +169,11 @@ func (p Pair) ListenerKey(id string) (string, error) {
 	// Exact legacy key encoding; bounded canonical IP and numeric port.
 	return "listener:" + string(p.Listen.Type) + ":" + p.Listen.Address + ":" + strconv.Itoa(p.Listen.Port), nil
 }
+
+// PowerRetainable narrows a validated pair to loopback network endpoints.
+// External publication and Unix socket identities require separate review.
+func (p Pair) PowerRetainable() bool {
+	return p.Listen.network() && p.Connect.network() &&
+		(p.Listen.Address == "127.0.0.1" || p.Listen.Address == "::1") &&
+		p.Connect.Address == "127.0.0.1"
+}
