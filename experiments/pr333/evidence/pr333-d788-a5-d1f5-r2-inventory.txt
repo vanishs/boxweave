@@ -1,0 +1,10 @@
+L0 28d655013c73164cb28fb79d1782585e guest exit 0
+stdout:
+pr333-d1f5-a2-a,RUNNING,10.136.199.147 (eth0)
+pr333-d1f5-a2-b,RUNNING,10.136.199.125 (eth0)
+---C---
+---inner op---
+INV_OK
+
+stderr:
+Error: Instance not found

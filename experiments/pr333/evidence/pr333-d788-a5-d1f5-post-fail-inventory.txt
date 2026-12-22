@@ -1,0 +1,6 @@
+L0 0d18166b1d891b0c67166ae9dbd6b5fa guest exit 0
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+pr333-d1f5-a2-a,RUNNING,10.136.199.147 (eth0)
+pr333-d1f5-a2-b,RUNNING,10.136.199.125 (eth0)
+INV_OK

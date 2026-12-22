@@ -1,0 +1,11 @@
+L0 ff689868d8a120c711eea1c3d63c4222 guest exit 0
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+308480fb2ea48cde48a928e3b38e924ddf6c1ca0ffb7a22cdda345104237cdb0  /root/pr333/a6.receipt
+540e57cfdd6f2f86f8594dbc13573db6a700ec09a02f3a8909709ef081bcd1cc  /root/pr333/pr333_d1f5_a5_matrix.py
+441aa8ba7c3610375aa90671944ecfeafd11e3fbb1a480f3f571a6466db19e8f  /root/pr333/pr333_d1f5_a5_matrix_r2.py
+c635de8f1475c7d27e47e5b3baffa4249f51d96635dbfaf64869e88c864223cb  /root/pr333/pr333_d1f5_a5_matrix_r3.py
+6c2750643537e35ef78f2831eaa0b7ea2bc85d3dc5249284a154a2acb008cd93  /root/pr333/pr333_d1f5_a5_concurrent_delete.py
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+pr333-d1f5-a2-a,RUNNING,10.136.199.147 (eth0)
+pr333-d1f5-a2-b,RUNNING,10.136.199.125 (eth0)
+INV_OK

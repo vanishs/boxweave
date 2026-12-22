@@ -1,0 +1,43 @@
+L0 9744b18f05ca9f9b19f09c07e042330f guest exit 0
+A5_PIN {"sha256": "95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65", "commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924"}
+box_create 77ca6b7e8b528278d78341ff31ac26b5 SUCCEEDED
+CREATED pr333-d1f5-a5d-a 77ca6b7e8b528278d78341ff31ac26b5 f8b6e9ba-ecc9-4350-9604-4ec95d0002fc
+box_wait_ready 6f4253e2b0c4902482154f0aee9772d2 SUCCEEDED
+box_create b3c0dfab9a871c4deaee82c21f870dc9 SUCCEEDED
+CREATED pr333-d1f5-a5d-b b3c0dfab9a871c4deaee82c21f870dc9 0c763e46-dbd3-493a-b065-6a87bd787baf
+box_wait_ready 9468b87d0cd10dbab487d7b3c340c019 SUCCEEDED
+PAIR f8b6e9ba-ecc9-4350-9604-4ec95d0002fc 0c763e46-dbd3-493a-b065-6a87bd787baf
+box_exec 85c1b5f86f934adef992d1bb449f10f1 SUCCEEDED
+GUEST 85c1b5f86f934adef992d1bb449f10f1 exit 0 
+box_exec 8b2de480566178bf6d10234d99abedbb SUCCEEDED
+GUEST 8b2de480566178bf6d10234d99abedbb exit 7 
+box_peer_set fc94450076fe06eccae5c15a90b531ae SUCCEEDED
+box_exec fc2e7d37cbcc26526d510b5538903b22 SUCCEEDED
+GUEST fc2e7d37cbcc26526d510b5538903b22 exit 0 
+box_create d3264d13b362feab0a5eb3b9243fc9d0 SUCCEEDED
+CREATED pr333-d1f5-a5d-c d3264d13b362feab0a5eb3b9243fc9d0 d44cc238-d43d-4102-b9a2-1da783ea8ebd
+box_wait_ready 967388c91ae324f6af5dad6efb1c0b43 SUCCEEDED
+box_peer_set 1abb077fe0ddd06d27e39f2d193ba07e SUCCEEDED
+box_start ADMITTED 0fe4ac651f370f4c275552741d191bca
+DELETE_REFUSED MCP tool box_delete reported isError=true (details redacted) {'code': 'RESOURCE_BUSY', 'category': 'NORMAL_WAIT', 'admission': 'NOT_ADMITTED', 'original_state': 'DISPATCHING', 'next_action': {'kind': 'READ_OPERATION', 'tool': 'operation_get', 'operation_id': '0fe4ac651f370f4c275552741d191bca', 'wait_ms': 1000}}
+C_STATE_AFTER_REFUSAL RUNNING
+restart-b-after-busy 0fe4ac651f370f4c275552741d191bca SUCCEEDED None
+RESOURCE_BUSY_DISTINCT_FROM_DELETE_REQUIRES_STOPPED
+box_delete ADMITTED 69986a95ef25be9fe54b288fc783b8e0
+restart-b 0fe4ac651f370f4c275552741d191bca SUCCEEDED None
+delete-c 69986a95ef25be9fe54b288fc783b8e0 SUCCEEDED None
+C_STATE_AFTER ABSENT
+box_wait_ready 5434f3b49a23357d360d35240736e3be SUCCEEDED
+box_exec 20ccf0a05a53f4390bdd108a37044958 SUCCEEDED
+GUEST 20ccf0a05a53f4390bdd108a37044958 exit 0 
+box_exec c69d9823a29708548ece1ba91dd3b4c8 SUCCEEDED
+GUEST c69d9823a29708548ece1ba91dd3b4c8 exit 0 
+PEERS f8b6e9ba-ecc9-4350-9604-4ec95d0002fc [{"desired": true, "operation_id": "", "source_box_id": "f8b6e9ba-ecc9-4350-9604-4ec95d0002fc", "state": "CONFIRMED", "target_box_id": "0c763e46-dbd3-493a-b065-6a87bd787baf"}]
+box_peer_set 028abaf94347666809ecc6dab3bf3ece SUCCEEDED
+box_stop 4887f7ac6b5658495613b7704339055f SUCCEEDED
+box_delete 7d245814879007710918676855cc4ddb SUCCEEDED
+box_stop d7418f53893a098f2a917bdba52b7209 SUCCEEDED
+box_delete e75c1cbb6d0d198056caeaa8de0c7b1c SUCCEEDED
+RETAINED pr333-d1f5-a2-b Running
+RETAINED pr333-d1f5-a2-a Running
+PR333_A5_CONCURRENT_DELETE=PASS

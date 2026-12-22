@@ -1,0 +1,100 @@
+L0 c01e266e76740a043b2514dda047b72d guest exit 0
+A5_PIN {"sha256": "95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65", "commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924", "version": "1.8.13"}
+box_create 4a2bb77ad3c2536aefa679b3eceff770 SUCCEEDED
+CREATED pr333-d1f5-a5r3-a 4a2bb77ad3c2536aefa679b3eceff770 4a874351-19c5-461c-aeb5-97aeb751aed7
+box_wait_ready 43ac9b102ecd87e41dc3c00552842b9b SUCCEEDED
+box_create a3fa0549577673057c86b494f7617ad3 SUCCEEDED
+CREATED pr333-d1f5-a5r3-b a3fa0549577673057c86b494f7617ad3 587312ac-9eaf-4d1b-9e4f-00f95d753ee8
+box_wait_ready 1d67e20985205321d3c7c00265a6f8db SUCCEEDED
+PAIR 4a874351-19c5-461c-aeb5-97aeb751aed7 10.136.199.110 587312ac-9eaf-4d1b-9e4f-00f95d753ee8 10.136.199.129
+box_exec 3b84480fba8c9cd297e53c68a99b3b2f SUCCEEDED
+GUEST 3b84480fba8c9cd297e53c68a99b3b2f exit 0 
+box_exec 4e98dd133b65066400a3c894c4536505 SUCCEEDED
+GUEST 4e98dd133b65066400a3c894c4536505 exit 0 
+box_exec cda1f131343dfb5d7977c218b32ec4b1 SUCCEEDED
+GUEST cda1f131343dfb5d7977c218b32ec4b1 exit 7 
+box_exec 4da7e8ebb3802b860852c41141190134 SUCCEEDED
+GUEST 4da7e8ebb3802b860852c41141190134 exit 7 
+box_peer_set 222531502eaba717e16b048e634dbf5f SUCCEEDED
+PEERS 4a874351-19c5-461c-aeb5-97aeb751aed7 {"coverage": "LEDGER_ONLY", "data": [{"desired": true, "operation_id": "", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "CONFIRMED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}], "observed_at": "2026-12-22T03:26:57.129307961Z", "source": "SQLITE_LEDGER_ONLY"}
+PEERS 587312ac-9eaf-4d1b-9e4f-00f95d753ee8 {"coverage": "LEDGER_ONLY", "data": [{"desired": true, "operation_id": "", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "CONFIRMED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}], "observed_at": "2026-12-22T03:26:57.205017039Z", "source": "SQLITE_LEDGER_ONLY"}
+box_exec 324d331ab25a02b2400540a458fa250a SUCCEEDED
+GUEST 324d331ab25a02b2400540a458fa250a exit 0 
+box_exec 7376f95e9bc0df5f5c57310c138ec4b2 SUCCEEDED
+GUEST 7376f95e9bc0df5f5c57310c138ec4b2 exit 0 
+box_exec fca7d27766da1e2d44bce26660e6bc7b SUCCEEDED
+GUEST fca7d27766da1e2d44bce26660e6bc7b exit 7 
+box_exec 010eecc2639d29e81ac2ed70d5949809 SUCCEEDED
+GUEST 010eecc2639d29e81ac2ed70d5949809 exit 0 HOLD_PID 342
+
+box_exec d5b6a1f66bdf39106df98de4b5b5fc9e SUCCEEDED
+GUEST d5b6a1f66bdf39106df98de4b5b5fc9e exit 0 UDP_HOLD_PID 345
+
+HOLD_STATUS /tmp/pr333-a5-hold.status OPEN rc 0
+HOLD_STATUS /tmp/pr333-a5-udp-hold.status OPEN rc 0
+box_peer_set 35aa6799cc8dc17c42da612f163d9dc6 SUCCEEDED
+HOLD_STATUS /tmp/pr333-a5-hold.status DROPPED rc 0
+HOLD_STATUS /tmp/pr333-a5-udp-hold.status DROPPED rc 0
+box_exec af4e015df1e857f90227686fbd0a30fb SUCCEEDED
+GUEST af4e015df1e857f90227686fbd0a30fb exit 7 
+box_exec f1bc796d76227c47a7093fa9a6a9df54 SUCCEEDED
+GUEST f1bc796d76227c47a7093fa9a6a9df54 exit 7 
+PEERS 4a874351-19c5-461c-aeb5-97aeb751aed7 {"coverage": "LEDGER_ONLY", "data": [{"desired": false, "operation_id": "35aa6799cc8dc17c42da612f163d9dc6", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}], "observed_at": "2026-12-22T03:27:20.215352563Z", "source": "SQLITE_LEDGER_ONLY"}
+REVOKED_ROWS_AFTER_LIVE [{"desired": false, "operation_id": "35aa6799cc8dc17c42da612f163d9dc6", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}]
+box_peer_set f85d5e2d8f1b729a8157a448800454e2 SUCCEEDED
+box_update bde9a7f06337cefeb691869a7549dad8 SUCCEEDED
+box_exec 195a05ff877c611765cc876ff6d569f4 SUCCEEDED
+GUEST 195a05ff877c611765cc876ff6d569f4 exit 7 
+WAN_OFF 195a05ff877c611765cc876ff6d569f4 7 
+box_exec faed316ac6f232c0edc33dccde633886 SUCCEEDED
+GUEST faed316ac6f232c0edc33dccde633886 exit 0 
+box_update 40f96911366b950f07f3170fee7ab92b SUCCEEDED
+box_exec 78895df6e2dd9d646cc950483812de49 SUCCEEDED
+GUEST 78895df6e2dd9d646cc950483812de49 exit 0 
+box_start ADMITTED f984e027e6507f94d59dbab121de7928
+box_update ADMITTED 0d2e24b7bc834b9a1f2ca6afd35d4838
+restart-b f984e027e6507f94d59dbab121de7928 SUCCEEDED {"code": null, "error_class": null}
+update-a 0d2e24b7bc834b9a1f2ca6afd35d4838 SUCCEEDED {"code": null, "error_class": null}
+box_wait_ready 8943b4eb8d5f0919222ab4024f1e8470 SUCCEEDED
+box_exec b4c8229a988111d3b225f5abb62369a6 SUCCEEDED
+GUEST b4c8229a988111d3b225f5abb62369a6 exit 0 
+box_exec eb81e586729ac2e175d8fb450c37cbfc SUCCEEDED
+GUEST eb81e586729ac2e175d8fb450c37cbfc exit 0 
+box_exec 89b6f30c40f5008657bc59d98ebbc7aa SUCCEEDED
+GUEST 89b6f30c40f5008657bc59d98ebbc7aa exit 0 
+box_exec 99d4c524bad09fc63d887e766ec21b49 SUCCEEDED
+GUEST 99d4c524bad09fc63d887e766ec21b49 exit 0 
+box_create 9069ae6c3d29aeae83e4a37336c8c4f0 SUCCEEDED
+CREATED pr333-d1f5-a5r3-c 9069ae6c3d29aeae83e4a37336c8c4f0 60003a48-d570-40a1-9b83-6c89ad51d664
+box_wait_ready 9351d14e6b62216ab69e0abc41a32edf SUCCEEDED
+box_peer_set 3e4de2c2aebd2851009a0fccf72716ab SUCCEEDED
+box_peer_set 55499d16bce6bdd7288e565c61a92f94 SUCCEEDED
+PEERS 4a874351-19c5-461c-aeb5-97aeb751aed7 {"coverage": "LEDGER_ONLY", "data": [{"desired": true, "operation_id": "", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "CONFIRMED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}, {"desired": false, "operation_id": "55499d16bce6bdd7288e565c61a92f94", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "60003a48-d570-40a1-9b83-6c89ad51d664"}], "observed_at": "2026-12-22T03:28:20.552116592Z", "source": "SQLITE_LEDGER_ONLY"}
+PEERS_AFTER_C_REVOKE [{"desired": true, "operation_id": "", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "CONFIRMED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}, {"desired": false, "operation_id": "55499d16bce6bdd7288e565c61a92f94", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "60003a48-d570-40a1-9b83-6c89ad51d664"}]
+box_delete ADMITTED 85920ca190b995d4d1ec0158164cf35b
+delete-c-running 85920ca190b995d4d1ec0158164cf35b FAILED {"code": null, "error_class": "DELETE_REQUIRES_STOPPED"}
+RUNNING_DELETE_ADMITTED {"action": "box_delete", "agent_ref": "pr333-owner", "box_uuid": "60003a48-d570-40a1-9b83-6c89ad51d664", "created_at": 1797910100643170800, "created_at_ns": "1797910100643170764", "error_class": "DELETE_REQUIRES_STOPPED", "incarnation": "60003a48-d570-40a1-9b83-6c89ad51d664", "next_action": {"kind": "NONE"}, "operation_id": "85920ca190b995d4d1ec0158164cf35b", "resources": [{"id": "60003a48-d570-40a1-9b83-6c89ad51d664", "role": "affected", "type": "box"}], "state": "FAILED", "tracking_id": "62f803c738e5cddcdbc09093ab804175", "updated_at": 1797910100855921000, "updated_at_ns": "1797910100855920937", "work_ref": "pr333-a5"}
+C_NATIVE_AFTER_RUNNING_DELETE ['Name: pr333-d1f5-a5r3-c', 'Description: ', 'Status: RUNNING', 'Type: container', 'Architecture: x86_64', 'PID: 32866', 'Created: 2026/12/22 03:28 UTC', 'Last Used: 2026/12/22 03:28 UTC']
+box_stop 45abbc94a33b642c183eb48d565aba4c SUCCEEDED
+C_NATIVE_AFTER_STOP ['Name: pr333-d1f5-a5r3-c', 'Description: ', 'Status: STOPPED', 'Type: container', 'Architecture: x86_64', 'Created: 2026/12/22 03:28 UTC', 'Last Used: 2026/12/22 03:28 UTC']
+box_delete 962f6b9bd2bf046340790fae4e43b4fc SUCCEEDED
+C_NATIVE_ABSENCE 1 Error: Instance not found
+
+PEERS 4a874351-19c5-461c-aeb5-97aeb751aed7 {"coverage": "LEDGER_ONLY", "data": [{"desired": true, "operation_id": "", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "CONFIRMED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}], "observed_at": "2026-12-22T03:28:27.389060819Z", "source": "SQLITE_LEDGER_ONLY"}
+PEERS_AFTER_C_DELETE [{"desired": true, "operation_id": "", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "CONFIRMED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}]
+box_peer_set e0d6ea7c70a195011c3f50b0418581ef SUCCEEDED
+box_exec df62ad9f12d430f67d95fbabbceb55de SUCCEEDED
+GUEST df62ad9f12d430f67d95fbabbceb55de exit 7 
+PEERS 4a874351-19c5-461c-aeb5-97aeb751aed7 {"coverage": "LEDGER_ONLY", "data": [{"desired": false, "operation_id": "e0d6ea7c70a195011c3f50b0418581ef", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}], "observed_at": "2026-12-22T03:28:34.648175369Z", "source": "SQLITE_LEDGER_ONLY"}
+FINAL_PEERS [{"desired": false, "operation_id": "e0d6ea7c70a195011c3f50b0418581ef", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}]
+PR333_A5_MATRIX=PASS
+PEERS 4a874351-19c5-461c-aeb5-97aeb751aed7 {"coverage": "LEDGER_ONLY", "data": [{"desired": false, "operation_id": "e0d6ea7c70a195011c3f50b0418581ef", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}], "observed_at": "2026-12-22T03:28:34.806287793Z", "source": "SQLITE_LEDGER_ONLY"}
+A5_GRANT_ALREADY_ABSENT pr333-d1f5-a5r3-a 587312ac-9eaf-4d1b-9e4f-00f95d753ee8 REVOKED False
+PEERS 587312ac-9eaf-4d1b-9e4f-00f95d753ee8 {"coverage": "LEDGER_ONLY", "data": [{"desired": false, "operation_id": "e0d6ea7c70a195011c3f50b0418581ef", "source_box_id": "4a874351-19c5-461c-aeb5-97aeb751aed7", "state": "REVOKED", "target_box_id": "587312ac-9eaf-4d1b-9e4f-00f95d753ee8"}], "observed_at": "2026-12-22T03:28:34.881164032Z", "source": "SQLITE_LEDGER_ONLY"}
+A5_GRANT_ALREADY_ABSENT pr333-d1f5-a5r3-b 587312ac-9eaf-4d1b-9e4f-00f95d753ee8 REVOKED False
+box_stop 1ab27375c6f2813506aab1babafd7da4 SUCCEEDED
+box_delete 81dfa52e1fb8baded615032b86cfd1f7 SUCCEEDED
+box_stop c91e34eea4b932d54c04a75824ef59b4 SUCCEEDED
+box_delete ce1c628558e42f83c4bfb0b621158f0e SUCCEEDED
+RETAINED pr333-d1f5-a2-a Running None
+RETAINED pr333-d1f5-a2-b Running None

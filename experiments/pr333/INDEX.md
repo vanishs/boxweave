@@ -3,7 +3,7 @@
 Archive branch: `experiment/pr333-acceptance-assets`.
 Product HEAD at first archive: `d1f5cb76c3268ced87fc08b10eb4992e11df0924` on `codex/lan-boundary-v1`.
 Current product helper SHA for this increment: `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`.
-This increment archives d1f5 installed A4 Host/Forward/hairpin and A11 Doctor/CLI-MCP helpers and evidence. This increment archive commit: `bced10e5a904e268dd085f3ca41f6429e1edb116`. Previous latest: `cdfccee8080a9a8c39a40e76677ea36923990b67`.
+This increment archives d1f5 installed A5 grant/live-revoke/stop-before-delete/concurrent-delete helpers and evidence. Cite the archive commit after push. Previous latest: `4259f5dfebb704816b5e7c17ec80c81980d01cb5`.
 This branch is an audit and reproduction archive. Do not merge it into PR #333 or `v1`.
 Codex decides which assets belong in the product repository.
 
@@ -32,7 +32,8 @@ A helper docstring that says `sanitized` means credentials are omitted from that
 | A2 isolation / IPv6 / reuse / stop-start / Incus restart | d1f5cb76 a9e | PASS | Isolation pair retained Running. First IPv6 helper FAIL retained; r2 PASS. |
 | A4 Host / extra address / IPv6 / metadata / loopback Forward / hairpin / alternate exit | d1f5cb76 a9e | PASS | Isolation pair retained. Leftover Host listeners stopped. Forward deleted. |
 | A11 healthy Doctor / drifted read-only Doctor / CLI-MCP | d1f5cb76 a9e | PASS | Five historical A6 failed operations only. LAN record restored after drift. |
-| A1/A5/A8/A10 | bb2f0294 | PASS recorded on previous HEAD | Not automatically transferred to d1f5. A10 public IPv4 already PASS on d1f5. |
+| A5 grant / live TCP-UDP revoke / internet toggle / concurrent / stop-before-delete | d1f5cb76 a9e | PASS | First two matrix helper FAILs retained. Isolation pair retained. Dedicated A5 Boxes deleted. |
+| A1/A8/A10 | bb2f0294 | PASS recorded on previous HEAD | Not automatically transferred to d1f5. A10 public IPv4 already PASS on d1f5. |
 | A12 | deferred | deferred | Owner excluded A12 from #333 merge criteria. |
 
 ## Layout
@@ -350,6 +351,10 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 | `scripts/pr333_d788_a7_preflight_r4.py` | A7 d788 preflight using guest ping/UDP as the allowed-route gate. Pushes the d788 observer into the guest. Runs `--preflight`. Restores deny. Never reboots. | Deliver to the owned nested lab as `/root/pr333/d788/pr333_d788_a7_preflight_r4.py`, verify hash/mode, then invoke separately with `box_exec`. | A7 | `d788c2e461c3901567138fafabc46fcab5601e9e` | L0 `74362ea554a5fe3eec0d89cf0dca1f3d` `PR333_A7_PREFLIGHT=BLOCKED_SHARED_RECEIVER`. Reboot skipped. |
 | `scripts/pr333_d788_a9_digest_recompute.py` | First LAN digest recompute helper. Hashes the recorded file with Digest zeroed. | Deliver to the owned nested lab as `/root/pr333/d788/pr333_d788_a9_digest_recompute.py`, verify hash/mode, then invoke separately with `box_exec`. | A9 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | MATCH True for stored digest. Nested Boundary fields were missed, so index-plus-one lines are not credited. |
 | `scripts/pr333_d788_a9_digest_recompute_r2.py` | Recompute the installed LAN digest from nested Boundary fields and live indexes. Read-only. | Deliver to the owned nested lab as `/root/pr333/d788/pr333_d788_a9_digest_recompute_r2.py`, verify hash/mode, then invoke separately with `box_exec`. | A9 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `eb75f7702f69a529dde297bf1b153d1f` MATCH True. INDEX_PLUS_ONE and EXTRA_PROTECTED changed the digest. |
+| `scripts/pr333_d1f5_a5_matrix.py` | First A5 matrix helper on d1f5cb76. Creates a dedicated pair, grants one direction, holds live TCP/UDP, then toggles internet. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a5_matrix.py`, verify hash/mode, then invoke separately with `box_exec`. | A5 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Helper FAIL L0 `36755581ef6954ed1ae4e7a1b40c2898`: WAN-off guest exit 124. Original was not replayed. |
+| `scripts/pr333_d1f5_a5_matrix_r2.py` | A5 matrix r2. Treats a non-zero WAN-off exit as denial. Still attempted running delete while C grant was CONFIRMED. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a5_matrix_r2.py`, verify hash/mode, then invoke separately with `box_exec`. | A5 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Helper FAIL L0 `8cbc35060c1242f5f1ced6dd57353c7c`: granted running delete `be6d0188f4a0c5c3fb9b17a853338c52` SUCCEEDED via cascade. Original was not replayed. |
+| `scripts/pr333_d1f5_a5_matrix_r3.py` | A5 matrix r3 on d1f5cb76. Directional grant, reverse denial, live TCP/UDP revoke, internet toggle, concurrent restart/update, then revoke C before requiring DELETE_REQUIRES_STOPPED and ordinary stop/delete. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a5_matrix_r3.py`, verify hash/mode, then invoke separately with `box_exec`. | A5 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `c01e266e76740a043b2514dda047b72d` `PR333_A5_MATRIX=PASS`. Running delete `85920ca190b995d4d1ec0158164cf35b` FAILED `DELETE_REQUIRES_STOPPED`. |
+| `scripts/pr333_d1f5_a5_concurrent_delete.py` | A5 concurrent delete while an unrelated restart is in flight on d1f5cb76. Overlapping delete must be RESOURCE_BUSY, distinct from DELETE_REQUIRES_STOPPED. Same delete key retried only after NOT_ADMITTED. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a5_concurrent_delete.py`, verify hash/mode, then invoke separately with `box_exec`. | A5 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `9744b18f05ca9f9b19f09c07e042330f` `PR333_A5_CONCURRENT_DELETE=PASS`. Restart `0fe4ac651f370f4c275552741d191bca`. Later delete `69986a95ef25be9fe54b288fc783b8e0`. |
 | `scripts/pr333_d1f5_a11_cli_mcp.py` | A11 CLI, MCP discovery and operator-doc comparison on d1f5cb76. Read-only. Records build-info, doctor, host_status, tools/list descriptions and required phrases. Does not repair, print tokens or change the LAN record. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a11_cli_mcp.py`, verify hash/mode, then invoke separately with `box_exec`. | A11 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `2b5f9c2472e01c8e865a1cbd5a79c167` `PR333_A11_CLI_MCP=PASS`. |
 | `scripts/pr333_d1f5_a4_forward.py` | A4 extra Host address, IPv6 listener, metadata and authorized loopback Forward on the retained d1f5 A2 pair. Dummy extra address is confined to the nested lab and removed. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a4_forward.py`, verify hash/mode, then invoke separately with `box_exec`. | A4 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `f2048d7f5d6ce45b7e4ebab13874cc7b` `PR333_A4_FORWARD=PASS`. Nested create `235130e378e251127541f22d41b42279`, delete `f1ea8385e34ddbc82d68fd90ba62bd9b`. |
 | `scripts/pr333_d1f5_a4_hairpin.py` | A4 hairpin, alternate-exit and permitted uplink-client Forward on the retained d1f5 A2 pair. Publishes guest TCP on nested uplink `10.249.1.9:18096`, proves the Host client, and requires both Boxes to fail hairpin access. | Deliver to the owned nested lab as `/root/pr333/pr333_d1f5_a4_hairpin.py`, verify hash/mode, then invoke separately with `box_exec`. | A4 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | L0 `eeb85ca38f1aa54751920d15868ad119` `PR333_A4_HAIRPIN=PASS`. Nested create `93726e2a83b593ae1e909318ceb94de3`, delete `e11147e31618a7ad97b1e23e0f281ca6`. |
@@ -477,12 +482,13 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 | `reports/pr333-d788-a7-preflight.md` | A7 d788c2e4 preflight on retained d1f5 ordinary-LAN lab | A7 | `d788c2e461c3901567138fafabc46fcab5601e9e` | BLOCKED shared receiver. Reboot skipped. |
 | `reports/pr333-d788-a6-coverage-map.md` | A6 refusal versus deterministic coverage map | A6 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Installed d1f5 mutations recorded. Between-read VLAN/route/UUID injection remains unobserved. |
 | `reports/pr333-d788-a6-d1f5-installed.md` | A6 installed reruns on d1f5cb76 empty lab a9e | A6 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Unexpected port, handoff, NIC drift and Peer retain r2 PASS. Route/UUID PREVENTED. |
+| `reports/pr333-d788-a5-d1f5-installed.md` | PR #333 A5 grant, live revoke, internet toggle, concurrent delete and stop-before-delete on d1f5cb76 | A5 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | Matrix r3 and concurrent delete PASS. First two helper FAILs retained. |
 | `reports/pr333-d788-a4-d1f5-installed.md` | A4 installed Host, Forward, hairpin and alternate-exit checks on d1f5cb76 | A4 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | PASS. Isolation pair retained. |
 | `reports/pr333-d788-a11-d1f5-installed.md` | A11 installed Doctor, drift and CLI/MCP checks on d1f5cb76 | A11 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | PASS. LAN record restored. |
 | `reports/pr333-d788-a2-d1f5-installed.md` | A2 installed isolation, IPv6, reuse, stop/start and Incus restart on d1f5cb76 | A2 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | PASS. Isolation pair retained. |
 | `reports/pr333-d788-a9-digest.md` | A9 LAN digest recomputation on d1f5cb76 a3w | A9 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | MATCH True on corrected helper. |
 | `reports/pr333-d788-a3-a10-ipv6.md` | A3/A10 public IPv6 upstream recheck | A3/A10 | `d1f5cb76c3268ced87fc08b10eb4992e11df0924` | OPEN. Routed IPv6 remains separate. |
-| `reports/pr333-d788-a1-a11-matrix.md` | A1–A11 matrix after d1f5 A2, A4, A6 and A11 installed reruns | setup/other | `d788c2e461c3901567138fafabc46fcab5601e9e` | HOLD. Public IPv6 OPEN. A7 BLOCKED. A2, A4, A6 and A11 installed PASS on d1f5. |
+| `reports/pr333-d788-a1-a11-matrix.md` | A1–A11 matrix after d1f5 A2, A4, A5, A6 and A11 installed reruns | setup/other | `d788c2e461c3901567138fafabc46fcab5601e9e` | HOLD. Public IPv6 OPEN. A7 BLOCKED. A2, A4, A5, A6 and A11 installed PASS on d1f5. |
 | `reports/pr333-d3d969da-a1-a11-hold.md` | PR #333 d3d969da A1–A11 continuation after owner comments 7906414081 / 7906660429 | A1 | `d3d969da` | Primary written evidence for this case. |
 | `reports/pr333-l0-recovery-acceptance.md` | PR #333 L0 恢复后的安装验收进展 | setup/other | `various / see reports` | Primary written evidence for this case. |
 | `reports/pr333-lab-cleanup-report.md` | PR #333 实验室导出与清理报告 | setup/other | `various / see reports` | Primary written evidence for this case. |
@@ -495,6 +501,15 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 
 | File | Purpose | Item | Notes |
 | --- | --- | --- | --- |
+| `evidence/pr333-d788-a5-d1f5-matrix-fail.txt` | First A5 matrix helper stdout/stderr. L0 `36755581ef6954ed1ae4e7a1b40c2898`. | A5 | Helper FAIL. Original not replayed. |
+| `evidence/pr333-d788-a5-d1f5-matrix-r2-fail.txt` | A5 matrix r2 stdout/stderr. L0 `8cbc35060c1242f5f1ced6dd57353c7c`. | A5 | Helper FAIL after granted cascade delete. Original not replayed. |
+| `evidence/pr333-d788-a5-d1f5-r2-inner-inspect.txt` | Inner inspect of r2 granted running delete. L0 `3acdbec5392bb2cd87e79bfd23cc9456`. | A5 | Nested delete original SUCCEEDED. |
+| `evidence/pr333-d788-a5-d1f5-matrix-r3.txt` | A5 matrix r3 stdout. L0 `c01e266e76740a043b2514dda047b72d`. | A5 | PASS. |
+| `evidence/pr333-d788-a5-d1f5-concurrent.txt` | A5 concurrent delete stdout. L0 `9744b18f05ca9f9b19f09c07e042330f`. | A5 | PASS. RESOURCE_BUSY distinct from DELETE_REQUIRES_STOPPED. |
+| `evidence/pr333-d788-a5-d1f5-hash.txt` | A5 helper hash verifies. L0 `fa1b0b31f700734f353142f5618f3a04`, `ed70b82c5bddd36e05cac168a7cb179d`, `2d0911d5aecebd2d519badd798704928`. | A5 | Hashes and mode matched. |
+| `evidence/pr333-d788-a5-d1f5-post-fail-inventory.txt` | Inventory after first matrix FAIL. L0 `0d18166b1d891b0c67166ae9dbd6b5fa`. | A5 | Isolation pair retained. |
+| `evidence/pr333-d788-a5-d1f5-r2-inventory.txt` | Inventory after r2 FAIL. L0 `28d655013c73164cb28fb79d1782585e`. | A5 | C absent. Isolation pair retained. |
+| `evidence/pr333-d788-a5-d1f5-inventory.txt` | Post-A5 inventory. L0 `ff689868d8a120c711eea1c3d63c4222`. | A5 | Isolation pair retained Running. Helper hashes matched. |
 | `evidence/pr333-d788-a4-d1f5-host.txt` | A4 Host isolation stdout. L0 `67f504039216514e9471a812ec005048`. | A4 | PASS. |
 | `evidence/pr333-d788-a4-d1f5-forward.txt` | A4 Forward, extra address, IPv6 and metadata stdout. L0 `f2048d7f5d6ce45b7e4ebab13874cc7b`. | A4 | PASS. |
 | `evidence/pr333-d788-a4-d1f5-forward-hash.txt` | A4 Forward helper hash verify. L0 `0fdb7027312c308974522bfd718084cf`. | A4 | Hash and mode matched. |
@@ -537,7 +552,7 @@ Default execution: copy a helper onto the exact owned nested Box, verify identit
 ## Known issues and next suggestions
 
 - Keep PR #333 draft/HOLD until remaining OPEN and BLOCKED rows have observed evidence.
-- Next installed work: A7 remains BLOCKED until a surviving authorized receiver exists outside the reboot domain. Public IPv6 remains OPEN. Remaining inherited A1/A5/A8 rows are not automatically transferred to d1f5. A2, A4, A6 and A11 installed PASS on d1f5.
+- Next installed work: A7 remains BLOCKED until a surviving authorized receiver exists outside the reboot domain. Public IPv6 remains OPEN. Remaining inherited A1/A8 rows are not automatically transferred to d1f5. A2, A4, A5, A6 and A11 installed PASS on d1f5.
 - Public IPv6 stays OPEN until an independent IPv6 path exists.
 - A7 cold-boot packet evidence stays BLOCKED without a surviving receiver outside a rebooting controller.
 - UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` remains parked.
