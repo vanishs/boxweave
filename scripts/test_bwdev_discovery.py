@@ -97,6 +97,36 @@ class DiscoveryTests(unittest.TestCase):
                       [a["id"] for a in query("transfer resume")[0]["assets"]])
         self.assertEqual(query("lab tools for another repository")[0]["assets"], [])
 
+    def test_lab_helper_query_navigation(self):
+        cases = (
+            ("transfer_progress", "tool.lab-delivery"),
+            ("transfer progress", "tool.lab-delivery"),
+            ("lab receipt", "tool.lab-delivery"),
+            ("传输进度", "tool.lab-delivery"),
+            ("box_activity_get", "tool.lab-activity"),
+            ("活动页", "tool.lab-activity"),
+            ("nft isolation", "tool.lab-harness"),
+            ("隔离判定", "tool.lab-harness"),
+            ("chmod then reverify", "tool.lab-identity"),
+            ("交付后权限", "tool.lab-identity"),
+            ("就绪证明", "tool.lab-ready"),
+            ("check census", "tool.ci-schedule"),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], expected)
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("transfer_progress for another repository")[0]["assets"], [])
+        self.assertEqual(query("nft")[0]["assets"], [])
+        self.assertEqual(query("chmod")[0]["assets"], [])
+        self.assertEqual(query("就绪")[0]["assets"], [])
+        self.assertEqual([a["id"] for a in query("Box 未就绪")[0]["assets"][:1]],
+                         ["skill.boxweave-diagnostics"])
+        self.assertEqual(query("peer isolation")[0]["assets"], [])
+        self.assertEqual(query("token receipt")[0]["assets"][0]["id"], "tool.inner-mcp")
+
     def test_independent_volume_navigation(self):
         for text in ("volume_list files", "volume_list mode=backups",
                      "volume_apply file_export", "volume_apply backup_create",
