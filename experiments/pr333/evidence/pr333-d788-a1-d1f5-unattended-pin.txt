@@ -1,0 +1,12 @@
+POST_INSTALL L0 57cf2709a0c652d1bb52f58e10f138d4
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+active
+active
+active
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+GATEWAY4 10.171.88.1/24
+PROTECTED ['10.249.1.0/24', 'fd42:13bd:c9f1:24a3::/64']
+DIGEST dd06e64ea26d55ab135cfcc7dfd735d62297abda57291ced5d2a41eaac1725fe

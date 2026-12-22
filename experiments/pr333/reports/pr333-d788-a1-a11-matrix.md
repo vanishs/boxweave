@@ -3,13 +3,13 @@ cursor:
   subagentId: "bc-114c4ef2-8175-586b-82ae-04752c3c76b3"
 ---
 
-# PR #333 A1–A11 matrix after d1f5 A2, A4, A5, A6 and A11 installed reruns
+# PR #333 A1–A11 matrix after d1f5 A1, A2, A4, A5, A6 and A11 installed reruns
 
 Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / nested binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`. d788c2e4 changed observer, checker and docs only. Completed A3/A9 installed rows were not rebuilt or replayed solely for this delta. PR #333 remains draft. A12 deferred. UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` parked. No merge, publication, AppArmor weakening, or retained-parent reboot.
 
 CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
 
-Experiment assets: branch `experiment/pr333-acceptance-assets` commit `3d923085a25a01d36cbc2561fc38cf486640bfac`. This increment paths: `scripts/pr333_d1f5_a5_matrix.py`, `scripts/pr333_d1f5_a5_matrix_r2.py`, `scripts/pr333_d1f5_a5_matrix_r3.py`, `scripts/pr333_d1f5_a5_concurrent_delete.py`, `experiments/pr333/reports/pr333-d788-a5-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
+Experiment assets: branch `experiment/pr333-acceptance-assets` previous commit `8e752ec8625dc4e255cf2b1c4637280e6bb8cbee`. This increment paths: `scripts/pr333_a1_fresh_apply.sh`, `scripts/pr333_a1_invalid_fresh.sh`, `scripts/pr333_nested_host_setup.sh`, `experiments/pr333/reports/pr333-d788-a1-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
 
 Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
 
@@ -18,7 +18,7 @@ Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377b
 | ID / case | Tested identity | Evidence | Inherited | Cleanup | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | CI | d788c2e4 | 58/50/8/0 | d1f5cb76 same counts | n/a | PASS hosted |
-| A1 unattended / interactive / invalid | bb2f0294 `e146e948…` | `internal/pr333-bb2f0294-a1-interactive.md`, `internal/pr333-bb2f0294-a1-invalid-unattended.md` | not transferred to d1f5 | labs retained | PASS inherited |
+| A1 unattended / interactive / invalid | d1f5cb76 a1i `3bb69c45-6b83-40a4-b45d-1101a9bdf2f5` / a1u `1bf0a2a6-140c-47e8-bead-3a3f5c630df2` / a1x `5665d22e-ef44-4514-8c8a-b2ef477ef298` `95fad942…` | `internal/pr333-d788-a1-d1f5-installed.md` | bb2f PASS retained as historical | a1i/a1u installed empty; a1x still empty; labs retained | PASS |
 | A2 isolation / reuse / IPv6 / power / Incus restart | d1f5cb76 a9e `0fbb0fda-a94b-4cb4-953f-9911b91402ea` `95fad942…` | `internal/pr333-d788-a2-d1f5-installed.md` | bb2f PASS retained as historical | isolation pair retained; reuse pair deleted | PASS |
 | A3 ordinary LAN IPv4 HTTPS / stream / remaining | d1f5cb76 a3w `962448d8-4ce4-49bf-bf08-e7ae7d64e77e` `95fad942…` | `internal/pr333-d1f5cb76-a3-stream.md`, `internal/pr333-d1f5cb76-a3-remaining.md` | bb2f stream FAIL historical | guests retained, internet restored False | PASS |
 | A3 routed IPv6 | d1f5cb76 a3w | `internal/pr333-d1f5cb76-a3-ipv6.md` documentation prefix | separate from public IPv6 | guests retained | PASS routed |
@@ -42,4 +42,4 @@ Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377b
 
 ## Recommendation
 
-**HOLD.** A7 remains BLOCKED and public IPv6 remains OPEN. A1/A8 are not yet transferred to d1f5. Keep draft. Do not merge or publish.
+**HOLD.** A7 remains BLOCKED and public IPv6 remains OPEN. A8 is not yet transferred to d1f5. Keep draft. Do not merge or publish.

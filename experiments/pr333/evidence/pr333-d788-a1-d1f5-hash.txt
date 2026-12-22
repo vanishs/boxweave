@@ -1,0 +1,45 @@
+A1I_HELPER_HASH L0 5f4d52c7f6916092d41ee68552c6ac76
+755 3574
+66de334d779a8a7adef60b2a9ccfb070d1793fdf11000ce0b30956901aa926b7  /root/pr333/pr333_a1_fresh_apply.sh
+
+A1I_CANDIDATE_PIN L0 aa9bd9603b27114508291a6e8fbbf648
+755 41892416 /root/pr333/candidate/boxweave
+755 88335 /root/pr333/candidate/install.sh
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /root/pr333/candidate/boxweave
+b64780bf54155a0d702e47c55b81f00f247c06074854bfa1d879ecba5c878a80  /root/pr333/candidate/install.sh
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+
+A1U_HELPER_HASH L0 fa3d6766e6b24c0468c9f58cfde6ed5c
+755 3574
+66de334d779a8a7adef60b2a9ccfb070d1793fdf11000ce0b30956901aa926b7  /root/pr333/pr333_a1_fresh_apply.sh
+
+A1U_CANDIDATE_PIN L0 04165af5fb48733e69fb4e422bc927f8
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /root/pr333/candidate/boxweave
+b64780bf54155a0d702e47c55b81f00f247c06074854bfa1d879ecba5c878a80  /root/pr333/candidate/install.sh
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+
+A1X_PREINSTALL_PIN L0 517f312b435906fa1f0911d0b611ff8a
+644 41892416
+644 88335
+644 41295200
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /root/pr333/candidate/boxweave
+b64780bf54155a0d702e47c55b81f00f247c06074854bfa1d879ecba5c878a80  /root/pr333/candidate/install.sh
+5c0a32e68454d382f594cc75b20d4f08b6ecef25f37c3d272057c6005dbadc8f  /root/pr333/v171/boxweave-v1.7.1-linux-amd64
+A1X_PREINSTALL_EMPTY=PASS
+PIN_STDERR /bin/sh: 1: /root/pr333/candidate/boxweave: Permission denied
+
+A1X_CHMOD L0 5eba8b9578444ac2331de5e963c7317f
+755 41892416 /root/pr333/candidate/boxweave
+755 88335 /root/pr333/candidate/install.sh
+755 41295200 /root/pr333/v171/boxweave-v1.7.1-linux-amd64
+
+A1X_HELPER_VERIFY L0 f15582b08d7ae3fa1736ae0f557d7839
+755 4326
+755 41892416
+755 88335
+755 41295200
+c65b3ec9c11bad64e7431ffa388a49388b7c2b71a3817521404c630c184df633  /root/pr333/pr333_a1_invalid_fresh.sh
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /root/pr333/candidate/boxweave
+b64780bf54155a0d702e47c55b81f00f247c06074854bfa1d879ecba5c878a80  /root/pr333/candidate/install.sh
+5c0a32e68454d382f594cc75b20d4f08b6ecef25f37c3d272057c6005dbadc8f  /root/pr333/v171/boxweave-v1.7.1-linux-amd64
+VERIFY_STDERR boxweave version is not a candidate command; usage printed; guest exit 0 because empty-state tests still passed.

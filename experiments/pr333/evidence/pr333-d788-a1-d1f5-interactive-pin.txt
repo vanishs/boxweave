@@ -1,0 +1,14 @@
+POST_INSTALL L0 f833d88f012ce076c31d1dd8002e7346
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+active
+active
+active
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+{"Boundary":{"Project":"user-1001","Owner":{"Name":"incusbr-1001","Index":3,"Group":31415},"Uplinks":[{"Name":"eth0","Index":247,"Group":31416}],"Gateway4":"10.77.80.1/24","Gateway6":"fd42:3f8a:9307:e7e0::1/64","Protected":["10.249.1.0/24","fd42:13bd:c9f1:24a3::/64"],"Host":null},"UplinkMAC":"b2:2e:7f:91:7f:6b","HostSHA256":"81012081aaaad21e0c1eb084cd2a2716516241809e22c53dfe59b7058fd3cdd1","NativeReview":"9fd2498c9807adedddd9b4b7697a4ccfaee1372265465ae3c6324b3001338869","Digest":"510d0458be5d554a6b242f8a818382744869e421ad9cb1fa8c86134918c5235e"}
+
+GATEWAY4 10.77.80.1/24
+PROTECTED ['10.249.1.0/24', 'fd42:13bd:c9f1:24a3::/64']
+DIGEST 510d0458be5d554a6b242f8a818382744869e421ad9cb1fa8c86134918c5235e

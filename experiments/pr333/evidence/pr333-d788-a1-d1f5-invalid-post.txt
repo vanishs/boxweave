@@ -1,0 +1,6 @@
+POST_INVALID L0 bde1f035df6ba95c7fa415d69b6494d6
+table inet incus
+DUMMY_ABSENT
+c65b3ec9c11bad64e7431ffa388a49388b7c2b71a3817521404c630c184df633  /root/pr333/pr333_a1_invalid_fresh.sh
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /root/pr333/candidate/boxweave
+A1X_POST_INVALID_EMPTY=PASS

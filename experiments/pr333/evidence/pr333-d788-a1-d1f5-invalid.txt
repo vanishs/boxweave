@@ -1,0 +1,148 @@
+BEFORE_TABLES
+table inet incus
+CASE=old-candidate rc=1
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=5c0a32e68454d382f594cc75b20d4f08b6ecef25f37c3d272057c6005dbadc8f
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+boxweave-v1 installer: INSTALL_CANDIDATE_LAN_PROTOCOL_UNSUPPORTED
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+PASS old-candidate refused
+CASE=stale-binary-digest rc=1
+boxweave-v1 installer: local candidate SHA256 mismatch
+PASS stale-binary-digest refused
+CASE=invalid-protected rc=1
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+boxweave: expected comma-separated canonical LAN protected prefixes
+boxweave-v1 installer: Command '['/tmp/boxweave-v1-scoped-review-yx1dxv_w/boxweave', 'native-scoped-fresh-plan', '-lan-uplink', 'eth0', '-lan-protected', 'not-a-prefix']' returned non-zero exit status 1.
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+PASS invalid-protected refused
+CASE=overlapping-owned-protected rc=1
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+boxweave: invalid or overlapping foreign workload prefix
+boxweave-v1 installer: Command '['/tmp/boxweave-v1-scoped-review-wl5ml4js/boxweave', 'native-scoped-fresh-plan', '-lan-uplink', 'eth0', '-lan-protected', '10.84.183.0/24']' returned non-zero exit status 1.
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+PASS overlapping-owned-protected refused
+CASE=missing-uplink rc=1
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+boxweave: specify one reviewed LAN exit with --lan-uplink
+boxweave-v1 installer: Command '['/tmp/boxweave-v1-scoped-review-yedeoit4/boxweave', 'native-scoped-fresh-plan', '-lan-protected', '10.249.1.0/24,fd42:13bd:c9f1:24a3::/64']' returned non-zero exit status 1.
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+PASS missing-uplink refused
+CASE=stale-review-apply rc=1
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+Reviewed scoped native preparation: {"Bridge": "incusbr-1001", "GuardSHA256": "ca8d0257254084b5b77caed3278fda53cda5c24001394f92e96f1402ed2211b4", "HostSHA256": "9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d", "IPv4CIDR": "10.84.183.1/24", "IPv6CIDR": "fd42:fd66:dabe:f76a::1/64", "IncusVersion": "7.8", "LAN": {"Boundary": {"Gateway4": "10.84.183.1/24", "Gateway6": "fd42:fd66:dabe:f76a::1/64", "Host": null, "Owner": {"Group": 31415, "Index": 3, "Name": "incusbr-1001"}, "Project": "user-1001", "Protected": ["10.249.1.0/24", "fd42:13bd:c9f1:24a3::/64"], "Uplinks": [{"Group": 31416, "Index": 251, "Name": "eth0"}]}, "Digest": "c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04", "HostSHA256": "9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d", "NativeReview": "a8b14b195d0c15e97ca84e12f354598b95909c887403016605ddc833b68ebbbd", "UplinkMAC": "ca:08:6a:e2:e6:e2"}, "Mode": "SCOPED_PEER_FRESH_V2", "NativeSHA256": "d4b7bfbb4fbda4361a61c6d19fb6392b42dc51c757dc474e33501c23fcfb564d", "Project": "user-1001", "ReviewSHA256": "c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04", "SharesDefault": "fixed-generation-readonly-v1", "StorageDriver": "dir", "StoragePool": "default"}
+Reviewed IPv4 capacity: 10.84.183.1/24; nominal identities=253; live Box ledger limit=1024; retired identities remain held.
+Reviewed existing Incus: 7.8; selected root pool=default; driver=dir; quota enforcement requires separate native evidence.
+Only the empty dedicated Project/bridge is prepared; unrelated Projects are retained.
+No implicit resize or address reuse. Larger exclusive sizing is fresh-bootstrap only.
+Boot availability: the scoped network Guard remains a required Incus boot dependency. Verified cold-boot no-grant fallback can keep unrelated Incus startup available while BoxWeave is fenced; unverified scope or kernel protection still blocks startup.
+scoped_fresh_review_sha256=c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04
+boxweave-v1 installer: scoped fresh review digest changed
+PASS stale-review-apply refused
+CASE=conflicting-defaults rc=1
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+boxweave-v1 installer: LAN_DEFAULT_ROUTE_AMBIGUOUS: specify one reviewed --lan-uplink
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+PASS conflicting-defaults refused
+CASE=changed-exit-after-review rc=1
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+boxweave: a bridge cannot be a LAN exit
+boxweave-v1 installer: Command '['/tmp/boxweave-v1-reviewed-5usddzqk/boxweave', 'native-scoped-fresh-plan', '-lan-uplink', 'incusbr0', '-lan-protected', '10.249.1.0/24,fd42:13bd:c9f1:24a3::/64']' returned non-zero exit status 1.
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+PASS changed-exit-after-review refused
+AFTER_TABLES
+table inet incus
+PR333_A1_INVALID_FRESH=PASS
