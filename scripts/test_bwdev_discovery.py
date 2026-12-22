@@ -165,6 +165,29 @@ class DiscoveryTests(unittest.TestCase):
                          ["knowledge.maintenance"])
         self.assertEqual(query("Box source transfer")[0]["assets"][0]["id"],
                          "skill.box-development")
+        deeper = (
+            ("exact-owned-lab", "tool.lab-install"),
+            ("upgrade reseal", "tool.lab-install"),
+            ("升级重封", "tool.lab-install"),
+            ("exact-installed-lab", "tool.inner-mcp"),
+            ("exact-nesting-host", "tool.nested-host"),
+            ("exact-nested-lab", "tool.nested-host"),
+            ("chmod_then_reverify", "tool.lab-delivery"),
+            ("就绪超时", "tool.lab-ready"),
+            ("活动游标", "tool.lab-activity"),
+            ("stacked base", "tool.ci-schedule"),
+            ("bob catalog", "tool.bob"),
+            ("guest_exit_code", "tool.lab-delivery"),
+            ("保留标准输出", "tool.inner-mcp"),
+            ("原操作等待", "tool.lab-delivery"),
+        )
+        for text, expected in deeper:
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], expected)
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("install plan")[0]["assets"], [])
 
     def test_independent_volume_navigation(self):
         for text in ("volume_list files", "volume_list mode=backups",

@@ -169,9 +169,7 @@ def main(argv=None):
         print(json.dumps({k: v for k, v in result.items() if k != "markdown"},
                          indent=2, sort_keys=True))
         print(result["markdown"], end="")
-        if args.claimed == "PASS" and result["verdict"] != "PASS":
-            return 1
-        return 0
+        return 0 if result["verdict"] == "PASS" else 1
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print("ERROR: " + str(exc), file=sys.stderr)
         return 2

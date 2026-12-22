@@ -85,6 +85,21 @@ class ReceiptTests(unittest.TestCase):
             "diagnostic": {"next_action": {"kind": "READ_OUTPUT"}, "guest_exit_code": 0},
         }, OID)
         self.assertEqual(succeeded["action"], "READ_OUTPUT")
+        failed_guest = classify_next({
+            "operation_id": OID,
+            "operation": {"operation_id": OID, "state": "SUCCEEDED", "action": "box_exec"},
+            "diagnostic": {"guest_exit_code": 7},
+        }, OID)
+        self.assertEqual(failed_guest["action"], "STOP_TERMINAL")
+        self.assertEqual(failed_guest["reason"], "GUEST_EXIT_NONZERO")
+        self.assertFalse(failed_guest["guest_success"])
+        read_failed = classify_next({
+            "operation_id": OID,
+            "operation": {"operation_id": OID, "state": "SUCCEEDED", "action": "box_exec"},
+            "diagnostic": {"next_action": {"kind": "READ_OUTPUT"}, "guest_exit_code": 7},
+        }, OID)
+        self.assertEqual(read_failed["action"], "READ_OUTPUT")
+        self.assertFalse(read_failed["guest_success"])
         page = classify_output({
             "operation_id": OID,
             "stream": "both",
@@ -115,6 +130,18 @@ class ReceiptTests(unittest.TestCase):
             "text": "",
         }, OID)
         self.assertEqual(empty_ended["action"], "READ_NEXT_PAGE")
+        complete_fail = classify_output({
+            "operation_id": OID,
+            "stream": "stdout",
+            "availability": "available",
+            "ended": True,
+            "truncated": False,
+            "next_offset": 4,
+            "text": "fail",
+            "exit_code": 7,
+        }, OID)
+        self.assertEqual(complete_fail["action"], "GUEST_EXIT_NONZERO")
+        self.assertFalse(complete_fail["guest_success"])
         blocked = classify_next({
             "code": "UNKNOWN_BLOCKER",
             "next_action": {"operation_id": OID},
@@ -279,6 +306,21 @@ class InventoryAndEvidenceTests(unittest.TestCase):
             claimed="PASS", installed_digest="e" * 64, hosted_digest="f" * 64)
         self.assertEqual(hosted["verdict"], "OPEN")
         self.assertIn("hosted_digest_used_as_lab", hosted["gaps"])
+        with tempfile.TemporaryDirectory() as tmp:
+            identity_path = Path(tmp) / "identity.json"
+            operation_path = Path(tmp) / "operation.json"
+            identity_path.write_text(json.dumps({"verdict": "MISMATCH"}))
+            operation_path.write_text(json.dumps({
+                "operation_id": OID, "state": "SUCCEEDED"}))
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/bob_lab_evidence.py"),
+                 "--item", "delivery", "--commit", "b" * 40, "--box-id", BOX,
+                 "--operation-id", OID, "--guest-exit", "0",
+                 "--identity", str(identity_path),
+                 "--operation", str(operation_path)],
+                cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn('"verdict": "OPEN"', proc.stdout)
 
     def test_build_commit_mismatch(self):
         report = {"binary": {"sha256": "c" * 64, "mode": "0755",

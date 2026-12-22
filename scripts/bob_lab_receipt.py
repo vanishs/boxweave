@@ -189,6 +189,9 @@ def classify_next(receipt, expect_id=None):
             "wait_ms": wait_ms if type(wait_ms) is int else 1000,
             "dispatch": False,
         }
+    guest_exit = diagnostic.get("guest_exit_code")
+    if guest_exit is None:
+        guest_exit = op.get("guest_exit_code")
     if state == "SUCCEEDED" and kind == "READ_OUTPUT":
         return {
             "scope": "LAB_RECEIPT_NEXT",
@@ -196,7 +199,19 @@ def classify_next(receipt, expect_id=None):
             "reason": "SUCCEEDED",
             "operation_id": oid,
             "state": state,
-            "guest_exit_code": diagnostic.get("guest_exit_code"),
+            "guest_exit_code": guest_exit,
+            "guest_success": guest_exit in (None, 0),
+            "dispatch": False,
+        }
+    if state == "SUCCEEDED" and type(guest_exit) is int and guest_exit != 0:
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "STOP_TERMINAL",
+            "reason": "GUEST_EXIT_NONZERO",
+            "operation_id": oid,
+            "state": state,
+            "guest_exit_code": guest_exit,
+            "guest_success": False,
             "dispatch": False,
         }
     if state == "SUCCEEDED":
@@ -206,6 +221,8 @@ def classify_next(receipt, expect_id=None):
             "reason": "SUCCEEDED",
             "operation_id": oid,
             "state": state,
+            "guest_exit_code": guest_exit,
+            "guest_success": guest_exit in (None, 0),
             "dispatch": False,
         }
     action_name = op.get("action") or receipt.get("action")
@@ -255,6 +272,9 @@ def classify_output(receipt, expect_id=None):
         raise ValueError("original operation ID missing")
     pages = []
     action = "COMPLETE"
+    guest_exit = receipt.get("exit_code")
+    if guest_exit is None:
+        guest_exit = receipt.get("guest_exit_code")
     for page in stream_pages(receipt):
         if not isinstance(page, dict):
             raise ValueError("output page required")
@@ -263,13 +283,18 @@ def classify_output(receipt, expect_id=None):
         ended = page.get("ended")
         truncated = page.get("truncated")
         next_offset = page.get("next_offset")
+        page_exit = page.get("exit_code", receipt.get("exit_code"))
+        if page_exit is None:
+            page_exit = page.get("guest_exit_code", receipt.get("guest_exit_code"))
+        if guest_exit is None:
+            guest_exit = page_exit
         row = {
             "stream": stream,
             "availability": availability,
             "ended": ended,
             "truncated": truncated,
             "next_offset": next_offset,
-            "exit_code": page.get("exit_code", receipt.get("exit_code")),
+            "exit_code": page_exit,
         }
         pages.append(row)
         if availability == "pending" or receipt.get("code") == "OUTPUT_PENDING":
@@ -293,11 +318,17 @@ def classify_output(receipt, expect_id=None):
             # that the first page was the whole stream.
             if action == "COMPLETE":
                 action = "READ_NEXT_PAGE"
+    guest_success = guest_exit in (None, 0)
+    if action == "COMPLETE" and type(guest_exit) is int and guest_exit != 0:
+        action = "GUEST_EXIT_NONZERO"
+        guest_success = False
     return {
         "scope": "LAB_OUTPUT_NEXT",
         "action": action,
         "operation_id": oid,
         "pages": pages,
+        "guest_exit_code": guest_exit,
+        "guest_success": guest_success,
         "dispatch": False,
     }
 
@@ -376,7 +407,8 @@ def main(argv=None):
         print(json.dumps(result, indent=2, sort_keys=True))
         if result["action"] in {"PARK_UNKNOWN", "STOP_TERMINAL", "STOP_ORIGINAL",
                                 "INSPECT_UNKNOWN", "INSPECT_ORIGINAL", "CHECK_EXEC",
-                                "OUTPUT_UNAVAILABLE", "OUTPUT_TRUNCATED"}:
+                                "OUTPUT_UNAVAILABLE", "OUTPUT_TRUNCATED",
+                                "GUEST_EXIT_NONZERO"}:
             return 1
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:
