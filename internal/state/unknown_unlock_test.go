@@ -46,6 +46,10 @@ func TestUnlockUnknownRetiresAnyProtection(t *testing.T) {
 	if err != nil || nav.ClaimProtection != "REVIEWED_RELEASED" {
 		t.Fatalf("navigation: %+v %v", nav, err)
 	}
+	target, err := s.ReadRecoveryTarget(ctx, box.Project, orig.ID)
+	if err != nil || !target.ProtectionReleased || target.Released || target.State != "UNKNOWN" {
+		t.Fatalf("protection flag: %+v %v", target, err)
+	}
 }
 
 func TestUnlockUnknownRejectsNonUnknownAndForeign(t *testing.T) {

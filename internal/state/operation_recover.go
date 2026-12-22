@@ -15,7 +15,8 @@ type RecoveryTarget struct {
 	ID, TrackingID, Action, State, NativeID, UUID, Incarnation, ErrorClass string
 	Layer, Resource, SafeIntent, Name, OwnedState                          string
 	UpdatedAt                                                              int64
-	Released, DependentDelete, CreatePinStaged, CreatePinRequired          bool
+	Released, ProtectionReleased, DependentDelete, CreatePinStaged         bool
+	CreatePinRequired                                                      bool
 	Forward                                                                ForwardClaim
 	ForwardReady                                                           bool
 	Peer                                                                   RecoveryPeerClaim
@@ -121,6 +122,10 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 				return t, e
 			}
 		}
+	}
+	t.ProtectionReleased, e = originalProtectionReleasedQuery(ctx, q, t.ID)
+	if e != nil {
+		return t, e
 	}
 	return t, nil
 }

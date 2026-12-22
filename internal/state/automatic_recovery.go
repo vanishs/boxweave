@@ -12,7 +12,7 @@ const automaticRecoveryActor = "controller:auto-reconcile"
 // lifecycle/peer witnesses. Never automatic adoption, discard, policy
 // repair, historical readiness, GC, or recovery-of-recovery.
 func AutomaticRecoveryEligible(t RecoveryTarget) bool {
-	if t.State != "UNKNOWN" || t.Released || t.DependentDelete || !SafeDiagnosticProject(t.Layer) {
+	if t.State != "UNKNOWN" || t.Released || t.ProtectionReleased || t.DependentDelete || !SafeDiagnosticProject(t.Layer) {
 		return false
 	}
 	if t.NativeID == "" && t.Action != "box_peer_set" {

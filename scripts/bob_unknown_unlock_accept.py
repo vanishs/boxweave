@@ -222,6 +222,14 @@ def main(argv=None):
         if diagnosis.get("claim_protection") != "REVIEWED_RELEASED" or diagnosis.get("disposition") != "UNKNOWN_UNLOCKED":
             refuse("unlock reply did not retire protection")
         report["unlock_operation_id"] = unlocked.get("operation_id")
+        inspect_after = call_ok(client, "operation_recover", {
+            "operation_id": original_op["operation_id"],
+            "mode": "inspect",
+        })
+        after_diag = inspect_after.get("diagnosis") or {}
+        if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
+            refuse("inspect after unlock still required recovery")
+        report["checks"]["inspect_after_unlock"] = "PASS"
         after = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
         after_op = after.get("operation") or {}
         if after_op.get("state") != "UNKNOWN":

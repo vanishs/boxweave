@@ -87,14 +87,18 @@ func readUnknownUnlockReplay(ctx context.Context, q credentialRowQuery, r Recove
 	return out, nil
 }
 
-func originalProtectionReleasedTx(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
-	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+func originalProtectionReleasedQuery(ctx context.Context, q credentialRowQuery, id string) (bool, error) {
+	released, err := effectiveClaimReleasedPredicate(ctx, q)
 	if err != nil {
 		return false, err
 	}
 	var ok bool
-	err = tx.QueryRowContext(ctx, "SELECT ("+released+") FROM operations o WHERE o.id=?", id).Scan(&ok)
+	err = q.QueryRowContext(ctx, "SELECT ("+released+") FROM operations o WHERE o.id=?", id).Scan(&ok)
 	return ok, err
+}
+
+func originalProtectionReleasedTx(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	return originalProtectionReleasedQuery(ctx, tx, id)
 }
 
 // UnlockUnknown retires protection for one UNKNOWN original. The original

@@ -121,6 +121,14 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 	if e != nil || g.State != "UNKNOWN" {
 		t.Fatalf("unlock settled original %+v %v", g, e)
 	}
+	after, ok := call(s, map[string]any{"operation_id": original.ID, "mode": "inspect"})
+	if !ok {
+		t.Fatal("inspect after unlock failed")
+	}
+	afterDiag := after["diagnosis"].(map[string]any)
+	if afterDiag["claim_protection"] != "REVIEWED_RELEASED" || afterDiag["disposition"] != "NOT_REQUIRED" || afterDiag["reason"] != "ORIGINAL_PROTECTION_RELEASED" || after["recovery"] != nil {
+		t.Fatalf("inspect after unlock still required recovery %+v", after)
+	}
 }
 
 func TestP1RecoveryWitnessModeExclusive(t *testing.T) {

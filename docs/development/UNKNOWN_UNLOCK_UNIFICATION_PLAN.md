@@ -104,6 +104,24 @@ failed closed on missing columns. Unlock skip now runs only when those
 witness columns exist. Older schemas still fail closed on unresolved
 UNKNOWN, and a Schema 10 unlock still retires protection.
 
+## Round 2: inspect, diagnosis and nested layers
+
+Admission and navigation already treat an unlock witness as released.
+Inspect, Doctor recover-plan and automatic recovery still keyed some
+views off the legacy `Released` audit flag. After unlock, inspect could
+keep asking for recovery even though later work was free.
+
+`RecoveryTarget.ProtectionReleased` now records the unified predicate.
+Inspect after any protection release reports `NOT_REQUIRED` /
+`ORIGINAL_PROTECTION_RELEASED`. Optional reconcile still uses observe
+proof and may later settle the original. Automatic recovery and Doctor
+recover-plan skip an already released original.
+
+Nested round-2 acceptance creates second-layer Boxes on the new
+controller, produces UNKNOWN by controller interrupt, records a forced
+guest stop, unlocks, then installs a third-layer controller and repeats
+the same checks there.
+
 ## Implementation sequence
 
 1. Add unlock write and the unified released predicate.

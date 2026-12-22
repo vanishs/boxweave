@@ -99,4 +99,9 @@ func TestPR211AutomaticRecoveryScope(t *testing.T) {
 	if AutomaticRecoveryEligible(base) {
 		t.Fatal("dependent delete child admitted")
 	}
+	base.DependentDelete = false
+	base.ProtectionReleased = true
+	if AutomaticRecoveryEligible(base) {
+		t.Fatal("unlocked UNKNOWN admitted for automatic recovery")
+	}
 }
