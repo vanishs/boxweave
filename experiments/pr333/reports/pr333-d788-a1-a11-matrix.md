@@ -1,0 +1,42 @@
+---
+cursor:
+  subagentId: "bc-114c4ef2-8175-586b-82ae-04752c3c76b3"
+---
+
+# PR #333 A1–A11 matrix after d788c2e4 evidence-tooling handoff
+
+Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / nested binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`. d788c2e4 changed observer, checker and docs only. Completed A3/A9 installed rows were not rebuilt or replayed solely for this delta. PR #333 remains draft. A12 deferred. UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` parked (`INSPECT_REQUIRED`, claim RETAINED). No merge, publication, AppArmor weakening, or retained-parent reboot.
+
+CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail. Workflows [50954258740](https://github.com/vanishs/boxweave/actions/runs/50954258740), [50954258644](https://github.com/vanishs/boxweave/actions/runs/50954258644), [50954258657](https://github.com/vanishs/boxweave/actions/runs/50954258657), [50954258689](https://github.com/vanishs/boxweave/actions/runs/50954258689). d1f5cb76 CI remains 58/50/8/0.
+
+Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
+
+## Current matrix
+
+| ID / case | Tested identity | Evidence | Inherited | Cleanup | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| CI | d788c2e4 | 58/50/8/0 | d1f5cb76 same counts | n/a | PASS hosted |
+| A1 unattended / interactive / invalid | bb2f0294 `e146e948…` | `internal/pr333-bb2f0294-a1-interactive.md`, `internal/pr333-bb2f0294-a1-invalid-unattended.md` | not transferred to d1f5 | labs retained | PASS inherited |
+| A2 isolation / reuse / IPv6 / power / Incus restart | bb2f0294 a1i | `internal/pr333-bb2f0294-a2-isolation.md` | not transferred to d1f5 | pair retained | PASS inherited |
+| A3 ordinary LAN IPv4 HTTPS / stream / remaining | d1f5cb76 a3w `962448d8-4ce4-49bf-bf08-e7ae7d64e77e` `95fad942…` | `internal/pr333-d1f5cb76-a3-stream.md`, `internal/pr333-d1f5cb76-a3-remaining.md` | bb2f stream FAIL historical | guests retained, internet restored False | PASS |
+| A3 routed IPv6 | d1f5cb76 a3w | `internal/pr333-d1f5cb76-a3-ipv6.md` documentation prefix | separate from public IPv6 | guests retained | PASS routed |
+| A3 public IPv4 WAN | d1f5cb76 a10x `4dca7da7-0444-480a-a4fa-4cb3c734b54d` | `internal/pr333-d1f5cb76-a3-public-wan.md` | bb2f IPv4 WAN historical | lab retained | PASS |
+| A3/A10 public IPv6 | d1f5cb76 a10x | `internal/pr333-d788-a3-a10-ipv6.md` recheck `b6e81ff7e4aed08ac411273e15d8dbae` curl -6 exit 7 | routed IPv6 not substituted | lab retained | OPEN |
+| A4 Host / Forward | bb2f0294 a1i | `internal/pr333-bb2f0294-a4-host-forward.md` | not transferred to d1f5 | Forward deleted | PASS inherited |
+| A5 stop-before-delete / concurrent / live revoke | bb2f0294 l1a | `internal/pr333-bb2f0294-a5-stop-delete.md`, `internal/pr333-bb2f0294-a5-concurrent-revoke.md` | not transferred to d1f5 | probes deleted | PASS inherited |
+| A6 Peer / NIC / unexpected port | bb2f0294 / 944d / 1c7f | `internal/pr333-d788-a6-coverage-map.md` | installed PASS not transferred to d1f5; between-read VLAN/route/incarnation unobserved | probes deleted | PASS inherited; injection gap recorded |
+| A7 extra-layer / cold boot | d1f5cb76 a3w helpers d788c2e4 | `internal/pr333-d788-a7-preflight.md` r4 `74362ea554a5fe3eec0d89cf0dca1f3d` `BLOCKED_SHARED_RECEIVER` | extra-layer 243 and recursion BLOCKED retained | deny restored; no reboot | BLOCKED |
+| A8 hosted / installed | bb2f0294 | `internal/pr333-bb2f0294-a8-installed.md` | not transferred to d1f5 | populated Boxes deleted with uninstall | PASS inherited |
+| A9 hops / refusals / interrupt / digest | d1f5cb76 a9g / a9e / a9mw / a3w | remaining interrupt PASS; digest r2 `eb75f7702f69a529dde297bf1b153d1f` MATCH True | two-ACL successes retained from bb2f | labs retained | PASS installed rows; digest recomputation observed |
+| A10 IPv4 WAN / churn / capture | bb2f0294 a10x plus d1f5 public IPv4 | `internal/pr333-bb2f0294-a10-public-wan.md`, d1f5 public WAN | IPv6 remains OPEN | labs retained | PASS IPv4 inherited/d1f5; IPv6 OPEN |
+| A11 Doctor / CLI-MCP | bb2f0294 a9e | `internal/pr333-bb2f0294-a11-doctor.md` | not transferred to d1f5 | LAN restored | PASS inherited |
+| A12 | deferred | owner exclusion | none | dedicated labs retained | deferred |
+
+## Missing fixtures
+
+- A7: surviving authorized receiver reachable from the guest, outside protected prefixes, and outside the reboot domain, plus a separate surviving control source. Same-controller `s25simwan6` is reachable and shares boot identity. L0 siblings on `10.249.1.0/24` are protected and unreachable from the allowed guest.
+- Public IPv6: nested L1 has no working public IPv6 upstream. Default IPv6 remains on protected `fd42:13bd:c9f1:24a3::/64`.
+
+## Recommendation
+
+**HOLD.** Required A1–A11 rows are not all PASS on the installed d1f5 identity with current d788 helpers. Keep draft. Do not merge or publish.

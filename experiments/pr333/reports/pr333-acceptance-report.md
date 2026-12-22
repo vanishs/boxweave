@@ -1,10 +1,21 @@
 # PR #333 installed acceptance report
 
-HEAD: `d1f5cb76c3268ced87fc08b10eb4992e11df0924` on `codex/lan-boundary-v1` against `v1`.
+HEAD: product `d788c2e461c3901567138fafabc46fcab5601e9e` on `codex/lan-boundary-v1` against `v1`. Installed lab identity remains `d1f5cb76c3268ced87fc08b10eb4992e11df0924` / nested binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`. d788c2e4 changed evidence tooling and docs only.
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
-Latest owner comments: `7931085642` (resume Cursor installed acceptance on `d1f5cb76`, A3 first) and `7932869464` (A7 recursion comparison and MCP guidance). Keep draft. Do not merge. Do not publish. A12 remains deferred.
+Latest owner comment: `7934415378` (continue installed acceptance on d788 helpers, A7 first). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `7bc8ff4fe2e56c7c58ca21f01f51a1ac82d03118`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets`. Previous archive commit `65e9043909c8b12b2f1edbdcb4545d1dfd93c7cf`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`.
+
+## d788c2e4 phase
+
+Details: `internal/pr333-d788-a7-preflight.md`, `internal/pr333-d788-a6-coverage-map.md`, `internal/pr333-d788-a3-a10-ipv6.md`, `internal/pr333-d788-a9-digest.md`, `internal/pr333-d788-a1-a11-matrix.md`.
+
+- A7 first: d788 observer/checker delivered and verified. r4 L0 `74362ea554a5fe3eec0d89cf0dca1f3d` matched 99 UDP packets on same-controller `s25simwan6`. `--preflight` returned `A7_INCOMPLETE ValueError receiver shares controller boot identity`. Reboot skipped. Deny restored. Missing fixture: surviving authorized receiver outside the reboot domain that the guest can reach.
+- A3/A10 public IPv6 recheck `b6e81ff7e4aed08ac411273e15d8dbae`: L1 curl -6 exit 7. OPEN. Routed IPv6 remains separate PASS.
+- A6 coverage map written from retained installed refusals and deterministic tests. Project policy was not relaxed.
+- A9 digest r2 `eb75f7702f69a529dde297bf1b153d1f`: stored digest MATCH; live indexes match; index+1 and extra Protected change the digest.
+
+CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
 
 ## d1f5cb76 A3 retest on a fresh ordinary-LAN fixture
 
@@ -107,12 +118,12 @@ Previous accepted SHA `1c7f3774e08fe9c367ffbad22b04327df3987cd1`. Nested 1.8.13 
 
 Details: `internal/pr333-bb2f0294-*.md`.
 
-## Remaining blockers on d1f5cb76
+## Remaining blockers
 
 - A3/A10 public IPv6 remain OPEN. Nested L1 public IPv6 HTTPS control still fails with curl 7.
-- A7 extra-layer child controller remains BLOCKED. Fresh 7.8 fixture created a managed bridge only after inner-daemon AppArmor disable, and grandchild start still failed. Parent was not rebooted. Independent positive receiver proof is not cold-boot proof.
+- A7 extra-layer child controller remains BLOCKED. d788 `--preflight` refused the same-controller receiver. Parent was not rebooted. Independent positive receiver proof is not cold-boot proof.
 - A6 true between-read VLAN/route/incarnation injection remains unobserved because project/native policy prevents the mutation.
-- A9 remaining empty interrupt sites and unsettled-operations refusal are PASS on d1f5cb76. Two-ACL successes remain retained from bb2f0294.
+- A9 remaining empty interrupt sites and unsettled-operations refusal are PASS on d1f5cb76. Digest recomputation on a3w MATCH True. Two-ACL successes remain retained from bb2f0294.
 - Other A1/A2/A4/A5/A6/A8/A10/A11 PASS rows remain recorded on bb2f0294 with explicit identity; they were not automatically transferred.
 - UNKNOWN originals remain locked.
 

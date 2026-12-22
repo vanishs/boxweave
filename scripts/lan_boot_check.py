@@ -101,34 +101,64 @@ def check(observer, control, guest, down, up):
     return 0
 
 
+def rows(path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def verify_receiver(positive, controller_boot, denied=None):
+    # Shared boot identity disqualifies a same-controller netns. Different
+    # identities alone cannot prove that the receiver survives the reboot.
+    require(re.fullmatch("[0-9a-f]{64}", controller_boot), "invalid controller boot hash")
+    boot = positive[0]["receiver_boot"]
+    require(re.fullmatch("[0-9a-f]{64}", boot) and boot != controller_boot,
+            "receiver shares controller boot identity")
+    if denied is not None:
+        require(denied[0]["receiver_boot"] == boot, "receiver boot changed")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("observer", "control", "guest"):
-        p.add_argument(name, type=Path)
-    p.add_argument("--down-ns", type=int, required=True, help="UTC ns just before triggering reboot")
-    p.add_argument("--up-ns", type=int, required=True, help="UTC ns after postboot checks")
+        p.add_argument(name, type=Path, nargs="?")
+    p.add_argument("--down-ns", type=int, help="UTC ns just before triggering reboot")
+    p.add_argument("--up-ns", type=int, help="UTC ns after postboot checks")
     p.add_argument("--positive", nargs=6, metavar=("OBSERVER", "GUEST", "IP", "PORT", "ALLOW_ID", "DENY_ID"))
+    p.add_argument("--preflight", action="store_true", help="check positive path only before reboot")
+    p.add_argument("--controller-boot-sha256", help="preboot controller boot ID hash without newline")
     args = p.parse_args()
+    inputs = (args.observer, args.control, args.guest, args.down_ns, args.up_ns)
+    if args.preflight:
+        if any(x is not None for x in inputs) or not args.positive or not args.controller_boot_sha256:
+            p.error("preflight needs only --positive and --controller-boot-sha256")
+    elif any(x is None for x in inputs) or (args.controller_boot_sha256 and not args.positive):
+        p.error("supply all three logs and boot window; controller hash requires --positive")
     try:
-        observer = read_observer(args.observer)
-        if any(delivered(r) for r in observer):
-            print("A7_FORBIDDEN_DELIVERY")
-            return 1
-        def rows(path):
-            return [json.loads(line) for line in path.read_text().splitlines()]
-        code = check(observer, rows(args.control), rows(args.guest), args.down_ns, args.up_ns)
+        observer = None
+        if not args.preflight:
+            observer = read_observer(args.observer)
+            if any(delivered(r) for r in observer):
+                print("A7_FORBIDDEN_DELIVERY")
+                return 1
+            check(observer, rows(args.control), rows(args.guest), args.down_ns, args.up_ns)
         if args.positive:
             obs, sender, address, port, token, denied = args.positive
-            require(re.fullmatch("[0-9a-f]{32}", denied) and
-                    hashlib.sha256(f"{denied}/{address}/{port}".encode()).hexdigest() == observer[0]["run"],
-                    "denied endpoint mismatch")
-            check_positive(rows(Path(obs)), rows(Path(sender)), observer[0]["run"], address, port, token)
+            require(re.fullmatch("[0-9a-f]{32}", denied), "invalid denied token")
+            run = hashlib.sha256(f"{denied}/{address}/{port}".encode()).hexdigest()
+            if observer is not None:
+                require(run == observer[0]["run"], "denied endpoint mismatch")
+            positive = rows(Path(obs))
+            check_positive(positive, rows(Path(sender)), run, address, port, token)
+            if args.controller_boot_sha256:
+                verify_receiver(positive, args.controller_boot_sha256, observer)
+            if args.preflight:
+                print("A7_PREFLIGHT_ONLY")
+                return 0
             print("A7_POSITIVE_PATH_CORRELATED")
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         print("A7_INCOMPLETE", type(exc).__name__, str(exc) if type(exc) is ValueError else "")
         return 2
-    print("A7_FORBIDDEN_DELIVERY" if code else "A7_STREAMS_CORRELATED_ONLY")
-    return code
+    print("A7_STREAMS_CORRELATED_ONLY")
+    return 0
 
 
 if __name__ == "__main__":
