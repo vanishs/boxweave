@@ -71,6 +71,10 @@ func TestUnlockUnknownRetiresAnyProtection(t *testing.T) {
 	if err != nil || !target.ProtectionReleased || target.Released || target.State != "UNKNOWN" {
 		t.Fatalf("protection flag: %+v %v", target, err)
 	}
+	released, err := s.OriginalProtectionReleased(ctx, orig.ID)
+	if err != nil || !released {
+		t.Fatalf("original protection released: %v %v", released, err)
+	}
 }
 
 func TestUnlockUnknownRejectsNonUnknownAndForeign(t *testing.T) {

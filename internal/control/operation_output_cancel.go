@@ -223,6 +223,11 @@ func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrin
 		if original.State == "UNKNOWN" {
 			code, category, msg = "OUTPUT_EFFECT_UNVERIFIED", "EFFECT_UNVERIFIED", "Original outcome is unknown; inspect recovery without replay."
 			next = state.NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: original.ID, Mode: "inspect"}
+			released, relErr := s.Store.OriginalProtectionReleased(ctx, original.ID)
+			if relErr == nil && released {
+				msg = "Original outcome is unknown and protection is already released; do not replay."
+				next = state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: original.ID}
+			}
 		}
 		return nil, operationOutputPage{}, failure(code, category, "NOT_APPLICABLE", msg, next)
 	}

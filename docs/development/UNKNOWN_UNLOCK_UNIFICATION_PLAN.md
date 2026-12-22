@@ -145,6 +145,12 @@ self-contained candidate wrapper when present, otherwise the checkout
 wrapper together with `install_core.py`. Nested layers also check
 `host_status` after unlock and unlock one SIGKILL original through CLI.
 
+After unlock, `operation_output_get` still reports an unverified Exec
+outcome when output metadata is missing, but its next action reads the
+original instead of requiring recovery inspection. Parent-stop
+acceptance stops the lab Box while an inner Exec is in flight, then
+unlocks any resulting UNKNOWN.
+
 ## Implementation sequence
 
 1. Add unlock write and the unified released predicate.

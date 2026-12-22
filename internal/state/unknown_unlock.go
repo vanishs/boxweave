@@ -111,6 +111,16 @@ func originalProtectionReleasedQuery(ctx context.Context, q credentialRowQuery, 
 	return ok, err
 }
 
+// OriginalProtectionReleased reports whether an UNKNOWN original already
+// has a valid protection-release witness. Unlock, local close and legacy
+// reviewed release all count. The original result may still be UNKNOWN.
+func (s *Store) OriginalProtectionReleased(ctx context.Context, id string) (bool, error) {
+	if s == nil || s.db == nil || !validHexID(id) {
+		return false, ErrInvalid
+	}
+	return originalProtectionReleasedQuery(ctx, s.db, id)
+}
+
 func originalProtectionReleasedTx(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
 	return originalProtectionReleasedQuery(ctx, tx, id)
 }
