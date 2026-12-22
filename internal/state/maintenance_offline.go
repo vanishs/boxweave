@@ -126,8 +126,8 @@ func checkOfflineLocalOriginals(ctx context.Context, tx *sql.Tx, project string,
 	retained := 0
 	for i := range l.Originals {
 		o := &l.Originals[i]
-		if o.ReviewedUpdateRetirementHistory() || o.ReviewedLocalRetirementHistory() {
-			continue // exact reviewed history is archived, not settled or replayed
+		if o.ReviewedUpdateRetirementHistory() || o.ReviewedLocalRetirementHistory() || o.UnlockedUnknownHistory() {
+			continue // exact reviewed or unlocked history is archived, not settled or replayed
 		}
 		if o.State != "UNKNOWN" ||
 			o.ClaimProtection != "RETAINED" || o.Claims != 1 || (!o.NativeReceipt && !v9) || o.BoxUUID == "" ||

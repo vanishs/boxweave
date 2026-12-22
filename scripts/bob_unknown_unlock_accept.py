@@ -104,6 +104,7 @@ def main(argv=None):
     parser.add_argument("--box-name", default="unlock-inner")
     parser.add_argument("--run-id", default="001")
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--uninstall-wrapper", type=Path, default=Path("/root/unknown-unlock-src/uninstall.sh"))
     args = parser.parse_args(argv)
     if os.geteuid() != 0:
         refuse("root required")
@@ -383,6 +384,21 @@ def main(argv=None):
         extra_deleted = wait_operation(client, extra_deleted["operation_id"], 120)
         require_succeeded(extra_deleted, "delete extra box after unlock")
         report["checks"]["cleanup_after_unlock"] = "PASS"
+
+    if not args.uninstall_wrapper.is_absolute() or not args.uninstall_wrapper.is_file():
+        refuse("matching uninstall wrapper missing")
+    plan = subprocess.run(
+        ["sh", str(args.uninstall_wrapper), "--scoped", "--plan", "--project", args.project, "--details"],
+        check=False, text=True, capture_output=True, timeout=120)
+    if plan.returncode != 0:
+        refuse("uninstall plan still blocked after unlock: " + (plan.stderr or plan.stdout)[:800])
+    plan_json = json.loads(plan.stdout)
+    if plan_json.get("ready") is not True:
+        refuse("uninstall plan not ready after unlock: " + json.dumps(plan_json.get("blockers") or []))
+    sqlite = plan_json.get("sqlite") or {}
+    if sqlite.get("unresolved_operations") not in (0, None):
+        refuse("uninstall still counted unlocked UNKNOWN as unresolved")
+    report["checks"]["uninstall_plan_after_unlock"] = "PASS"
 
     dumped = json.dumps(report, indent=2, sort_keys=True)
     if token in dumped:

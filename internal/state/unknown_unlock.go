@@ -34,7 +34,11 @@ func unlockedUnknownPeerSQL(released string) string {
 }
 
 func unlockedUnknownForwardSQL(released string) string {
-	return `forward_claims.state='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=forward_claims.operation_id AND (` + released + `))`
+	return unlockedUnknownForwardAliasSQL(released, "forward_claims")
+}
+
+func unlockedUnknownForwardAliasSQL(released, alias string) string {
+	return alias + `.state='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=` + alias + `.operation_id AND (` + released + `))`
 }
 
 func unknownUnlockAdmission(r RecoveryRequest) (Admission, error) {

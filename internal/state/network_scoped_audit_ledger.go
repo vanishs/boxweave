@@ -118,8 +118,8 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 		"SELECT count(*) FROM operations o WHERE layer!=? OR (state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') AND NOT (" + closed + "))",
 		"SELECT count(*) FROM network_bindings WHERE project!=? OR state!='RELEASED'",
 		"SELECT count(*) FROM network_address_fences WHERE project!=? OR state!='RELEASED'",
-		"SELECT count(*) FROM peer_grants WHERE project!=? OR status!='REVOKED'",
-		"SELECT count(*) FROM forward_claims WHERE project!=? OR state!='REVOKED'",
+		"SELECT count(*) FROM peer_grants WHERE project!=? OR (status!='REVOKED' AND NOT (" + unlockedUnknownPeerSQL(closed) + "))",
+		"SELECT count(*) FROM forward_claims WHERE project!=? OR (state!='REVOKED' AND NOT (" + unlockedUnknownForwardSQL(closed) + "))",
 		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE c.layer!=? OR o.id IS NULL OR o.layer!=c.layer OR (o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') AND NOT (" + closed + "))",
 	} {
 		var n int

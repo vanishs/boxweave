@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -130,5 +131,86 @@ func TestUnlockUnknownPeerGrantDoesNotKeepFence(t *testing.T) {
 	got, err := s.Get(ctx, orig.ID)
 	if err != nil || got.State != "UNKNOWN" {
 		t.Fatalf("peer original changed: %+v %v", got, err)
+	}
+}
+
+func TestUnlockUnknownDoesNotBlockDrainOrRetirement(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	raw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-retire-original-exec", RequestID: "unlock-retire", Action: "box_exec", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_RETIRE_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ReadScopedDrainWitness(ctx, box.Project); !errors.Is(err, ErrResourceLocked) {
+		t.Fatal("unreleased UNKNOWN permitted drain", err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-retire-release-key"}); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := s.ReadScopedDrainWitness(ctx, box.Project)
+	if err != nil || len(ledger.Originals) != 1 || !ledger.Originals[0].UnlockedUnknownHistory() || ledger.HasUnsettledRetirementOriginals() {
+		t.Fatalf("unlocked history still blocked drain: %+v %v", ledger.Originals, err)
+	}
+	n3DeleteOwned(t, s, box, token)
+	for i := 2; i <= 3; i++ {
+		peer, e := s.OwnedBox(ctx, box.Project, fmt.Sprintf("11111111-1111-4111-8111-%012d", i))
+		if e != nil {
+			t.Fatal(e)
+		}
+		n3DeleteOwned(t, s, peer, token)
+	}
+	s.auditReadOnly = true
+	retired, err := s.ReadScopedRetirementLedger(ctx, box.Project, "incusbr-1001")
+	if err != nil || len(retired.ReviewedUpdates) != 1 || !retired.ReviewedUpdates[0].UnlockedUnknownHistory() {
+		t.Fatalf("unlocked history still blocked retirement: %+v %v", retired, err)
+	}
+	got, err := s.Get(ctx, orig.ID)
+	if err != nil || got.State != "UNKNOWN" {
+		t.Fatalf("original changed: %+v %v", got, err)
+	}
+}
+
+func TestUnlockUnknownPeerGrantDoesNotBlockRetirement(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	peer, err := s.OwnedBox(ctx, box.Project, "11111111-1111-4111-8111-000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"source_box_id": box.UUID, "target_box_id": peer.UUID, "allow": true})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-peer-retire-original", RequestID: "unlock-peer-retire", Action: "box_peer_set", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw, ResourceKeys: []string{"box:" + box.Name, "box:" + peer.Name}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_PEER_RETIRE_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status,operation_id)
+ VALUES(?,?,?,?,?,1,'UNKNOWN',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-peer-retire-release"}); err != nil {
+		t.Fatal(err)
+	}
+	n3DeleteOwned(t, s, box, token)
+	n3DeleteOwned(t, s, peer, token)
+	third, err := s.OwnedBox(ctx, box.Project, "11111111-1111-4111-8111-000000000003")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n3DeleteOwned(t, s, third, token)
+	s.auditReadOnly = true
+	if _, err = s.ReadScopedRetirementLedger(ctx, box.Project, "incusbr-1001"); err != nil {
+		t.Fatal("unlocked UNKNOWN peer grant still blocked retirement", err)
 	}
 }

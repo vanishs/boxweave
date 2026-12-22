@@ -72,6 +72,20 @@ A running Box still returns `DELETE_REQUIRES_STOPPED`. That is the normal
 Delete contract, not an UNKNOWN lock. Acceptance now stops the Box after
 unlock, then deletes it.
 
+## Mid-plan correction: drain and uninstall still treated unlocked UNKNOWN as unsettled
+
+Unlock left the original UNKNOWN and did not rewrite leftover peer or
+forward rows. Drain, scoped retirement and offline archive still required
+the older contained-local or Update retirement proofs, so a generic unlock
+could free live work and still block maintenance. Those readers now skip
+an UNKNOWN original that has the unlock witness. Leftover UNKNOWN peer and
+forward rows are ignored only when that same original is released.
+
+Same-version different-build upgrade remains a product refusal. A nested
+lab that still runs the previous 1.8.0 build cannot retire through that
+old binary after unlock; a fresh disposable lab is required for the new
+candidate.
+
 ## Mid-plan correction: upgrade and repair still saw released history
 
 Admission already ignored a released UNKNOWN, but upgrade, Project repair
