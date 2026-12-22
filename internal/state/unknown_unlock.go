@@ -9,9 +9,11 @@ import (
 )
 
 const (
-	unknownUnlockDecision = "UNKNOWN_UNLOCKED"
-	unknownUnlockEvent    = "UNKNOWN_UNLOCKED_NO_REPLAY"
-	unknownUnlockReason   = "UNKNOWN_PROTECTION_UNLOCKED_NO_REPLAY"
+	unknownUnlockDecision     = "UNKNOWN_UNLOCKED"
+	unknownUnlockEvent        = "UNKNOWN_UNLOCKED_NO_REPLAY"
+	unknownUnlockReason       = "UNKNOWN_PROTECTION_UNLOCKED_NO_REPLAY"
+	unknownUnlockAlready      = "ORIGINAL_PROTECTION_ALREADY_RELEASED"
+	unknownUnlockAlreadyEvent = "UNKNOWN_UNLOCK_ALREADY_RELEASED"
 )
 
 // unknownUnlockSQL is true only for an UNKNOWN original that has a matching
@@ -30,7 +32,11 @@ func unknownUnlockSQL() string {
 // original already has a valid protection-release witness. Unlock does not
 // rewrite the grant row; later work must not treat that history as a lock.
 func unlockedUnknownPeerSQL(released string) string {
-	return `peer_grants.status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=peer_grants.operation_id AND (` + released + `))`
+	return unlockedUnknownPeerAliasSQL(released, "peer_grants")
+}
+
+func unlockedUnknownPeerAliasSQL(released, alias string) string {
+	return alias + `.status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=` + alias + `.operation_id AND (` + released + `))`
 }
 
 func unlockedUnknownForwardSQL(released string) string {
@@ -75,15 +81,23 @@ func readUnknownUnlockReplay(ctx context.Context, q credentialRowQuery, r Recove
 	if v.Action != a.Action || hash != admissionIntentDigest(a, nil) || (a.WorkRef != "" && a.WorkRef != v.WorkRef) || (a.AgentRef != "" && a.AgentRef != v.AgentRef) {
 		return RecoveryRecord{}, ErrConflict
 	}
-	if v.State != "SUCCEEDED" || detail != "UNKNOWN_UNLOCKED:"+unknownUnlockReason {
+	if v.State != "SUCCEEDED" {
+		return RecoveryRecord{}, ErrState
+	}
+	switch detail {
+	case "UNKNOWN_UNLOCKED:" + unknownUnlockReason:
+		out.Disposition = "UNKNOWN_UNLOCKED"
+		out.Reason = unknownUnlockReason
+	case unknownUnlockAlreadyEvent + ":" + unknownUnlockAlready:
+		out.Disposition = unknownUnlockAlready
+		out.Reason = unknownUnlockAlready
+	default:
 		return RecoveryRecord{}, ErrState
 	}
 	v.Duplicate = true
 	v.NextAction = nextAction(v.State, v.Action, v.ID)
 	decorateOperationResources(v, raw)
 	out.OriginalID = r.OriginalID
-	out.Disposition = "UNKNOWN_UNLOCKED"
-	out.Reason = unknownUnlockReason
 	return out, nil
 }
 
@@ -133,9 +147,6 @@ func (s *Store) UnlockUnknown(ctx context.Context, r RecoveryRequest) (RecoveryR
 	if err != nil {
 		return zero, err
 	}
-	if already {
-		return zero, ErrState
-	}
 	id, err := newID()
 	if err != nil {
 		return zero, err
@@ -145,6 +156,10 @@ func (s *Store) UnlockUnknown(ctx context.Context, r RecoveryRequest) (RecoveryR
 		return zero, err
 	}
 	now := time.Now().UnixNano()
+	disposition, reason, successDetail := "UNKNOWN_UNLOCKED", unknownUnlockReason, "UNKNOWN_UNLOCKED:"+unknownUnlockReason
+	if already {
+		disposition, reason, successDetail = unknownUnlockAlready, unknownUnlockAlready, unknownUnlockAlreadyEvent+":"+unknownUnlockAlready
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,work_ref,agent_ref,resource_key,box_uuid,incarnation,state,error_class,created_at,updated_at)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED','',?,?)`, id, tracking, id, a.Layer, a.ActorID, a.TokenID, digest(a.Key), a.Action, admissionIntentDigest(a, nil), a.SafeIntent, a.WorkRef, a.AgentRef, "unlock:"+t.ID, t.UUID, t.Incarnation, now, now)
 	if err != nil {
@@ -153,20 +168,22 @@ func (s *Store) UnlockUnknown(ctx context.Context, r RecoveryRequest) (RecoveryR
 	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'ADMITTED','UNKNOWN_UNLOCK_LEDGER_ONLY')", id, now); err != nil {
 		return zero, err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED',?)", id, now, "UNKNOWN_UNLOCKED:"+unknownUnlockReason); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'SUCCEEDED',?)", id, now, successDetail); err != nil {
 		return zero, err
 	}
-	evidence, _ := json.Marshal([]any{id, t.ID, t.UpdatedAt, t.Action, t.ErrorClass, unknownUnlockReason})
-	if _, err = tx.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,?,?,?,?)", t.ID, now, a.ActorID, unknownUnlockDecision, digest(string(evidence))); err != nil {
-		return zero, err
-	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'UNKNOWN',?)", t.ID, now, unknownUnlockEvent); err != nil {
-		return zero, err
+	if !already {
+		evidence, _ := json.Marshal([]any{id, t.ID, t.UpdatedAt, t.Action, t.ErrorClass, unknownUnlockReason})
+		if _, err = tx.ExecContext(ctx, "INSERT INTO recovery_audit(operation_id,at,reviewer,decision,evidence_digest) VALUES(?,?,?,?,?)", t.ID, now, a.ActorID, unknownUnlockDecision, digest(string(evidence))); err != nil {
+			return zero, err
+		}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO operation_events(operation_id,at,state,safe_detail) VALUES(?,?,'UNKNOWN',?)", t.ID, now, unknownUnlockEvent); err != nil {
+			return zero, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return zero, err
 	}
-	record := RecoveryRecord{Receipt: Receipt{ID: id, TrackingID: tracking, State: "SUCCEEDED", Action: a.Action, BoxUUID: t.UUID, Incarnation: t.Incarnation, WorkRef: a.WorkRef, AgentRef: a.AgentRef, CreatedAt: now, UpdatedAt: now, NextAction: nextAction("SUCCEEDED", a.Action, id)}, OriginalID: t.ID, Disposition: "UNKNOWN_UNLOCKED", Reason: unknownUnlockReason}
+	record := RecoveryRecord{Receipt: Receipt{ID: id, TrackingID: tracking, State: "SUCCEEDED", Action: a.Action, BoxUUID: t.UUID, Incarnation: t.Incarnation, WorkRef: a.WorkRef, AgentRef: a.AgentRef, CreatedAt: now, UpdatedAt: now, NextAction: nextAction("SUCCEEDED", a.Action, id)}, OriginalID: t.ID, Disposition: disposition, Reason: reason}
 	decorateOperationResources(&record.Receipt, a.SafeIntent)
 	return record, nil
 }

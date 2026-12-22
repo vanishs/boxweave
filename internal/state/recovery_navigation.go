@@ -54,6 +54,7 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 	}
 	var in struct {
 		Original      string `json:"original_operation_id"`
+		Mode          string `json:"mode,omitempty"`
 		Stream        string `json:"stream,omitempty"`
 		Review        string `json:"review_sha256,omitempty"`
 		DiscardReview string `json:"discard_create_review_sha256,omitempty"`
@@ -63,7 +64,28 @@ func scanRecoveryLink(row interface{ Scan(...any) error }) (RecoveryLink, bool, 
 		return v, false, nil
 	}
 	canonical, _ := json.Marshal(in)
-	if intent != string(canonical) || (resource != "" && resource != "recovery:"+in.Original) || (in.Review != "" && !scopedPeerSHA(in.Review)) || (in.DiscardReview != "" && (!scopedPeerSHA(in.DiscardReview) || in.Review != "" || in.Stream != "")) {
+	if intent != string(canonical) {
+		return v, false, nil
+	}
+	if in.Mode == "unlock" {
+		if resource != "unlock:"+in.Original || in.Stream != "" || in.Review != "" || in.DiscardReview != "" || in.GCReview != "" || v.State != "SUCCEEDED" {
+			return v, false, nil
+		}
+		d, r, ok := strings.Cut(detail, ":")
+		if !ok {
+			return v, false, nil
+		}
+		switch {
+		case d == "UNKNOWN_UNLOCKED" && r == unknownUnlockReason:
+			v.OriginalID, v.Disposition, v.Reason = in.Original, "UNKNOWN_UNLOCKED", unknownUnlockReason
+		case d == unknownUnlockAlreadyEvent && r == unknownUnlockAlready:
+			v.OriginalID, v.Disposition, v.Reason = in.Original, unknownUnlockAlready, unknownUnlockAlready
+		default:
+			return v, false, nil
+		}
+		return v, true, nil
+	}
+	if in.Mode != "" || (resource != "" && resource != "recovery:"+in.Original) || (in.Review != "" && !scopedPeerSHA(in.Review)) || (in.DiscardReview != "" && (!scopedPeerSHA(in.DiscardReview) || in.Review != "" || in.Stream != "")) {
 		return v, false, nil
 	}
 	if in.GCReview != "" && (!scopedPeerSHA(in.GCReview) || in.Stream == "" || in.Review != "" || in.DiscardReview != "") {
@@ -246,7 +268,7 @@ func readRecoveryNavigation(ctx context.Context, tx *sql.Tx, layer, id string) (
 	// Current receipts use an existing indexed diagnostic resource reference.
 	// Historical schema-5 receipts have no indexable original reference. Scan
 	// at most 128 recent same-layer rows; explicitly report partial coverage.
-	rows, e := tx.QueryContext(ctx, "SELECT "+recoveryLinkColumns+" FROM operations o WHERE o.layer=? AND o.resource_key=? AND o.action='operation_recover' ORDER BY o.created_at DESC,o.id DESC LIMIT ?", layer, "recovery:"+id, recoveryLinkLimit+1)
+	rows, e := tx.QueryContext(ctx, "SELECT "+recoveryLinkColumns+" FROM operations o WHERE o.layer=? AND o.action='operation_recover' AND (o.resource_key=? OR o.resource_key=?) ORDER BY o.created_at DESC,o.id DESC LIMIT ?", layer, "recovery:"+id, "unlock:"+id, recoveryLinkLimit+1)
 	if e != nil {
 		return v, e
 	}

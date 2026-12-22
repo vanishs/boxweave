@@ -76,6 +76,24 @@ done
 systemctl is-active --quiet incus.service
 test -S /var/lib/incus/unix.socket
 test -z "$(incus list --all-projects --format csv -c n)"
+# An enforce guest cannot administer a new AppArmor policy namespace.
+# Disable Incus AppArmor integration only for this inner daemon. The
+# ancestor label must stay enforce; never fall back to unconfined.
+AA=$(cat /proc/1/attr/current)
+case "$AA" in
+  *"(enforce)")
+    mkdir -p /etc/systemd/system/incus.service.d
+    printf '%s\n' '[Service]' 'Environment=INCUS_SECURITY_APPARMOR=false' \
+      > /etc/systemd/system/incus.service.d/90-lab-inherited-enforce.conf
+    systemctl daemon-reload
+    systemctl restart incus.service
+    incus admin waitready --timeout=60
+    AFTER=$(cat /proc/1/attr/current)
+    [ "$AFTER" = "$AA" ] || refuse "ancestor AppArmor changed"
+    ENV=$(systemctl show incus.service -p Environment --value)
+    echo "$ENV" | grep -F 'INCUS_SECURITY_APPARMOR=false' >/dev/null
+    ;;
+esac
 incus admin init --auto --storage-backend=dir
 test -S /var/lib/incus/unix.socket
 incus version

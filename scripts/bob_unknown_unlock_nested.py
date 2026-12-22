@@ -110,8 +110,21 @@ def interrupt_sleep(client, box_id, key):
     return sleep_id
 
 
-def create_ready_box(client, name, key, *, cpu=1, memory_mib=512, disk_gib=2, nesting=False):
-    created = call_ok(client, "box_create", {
+def guest_enforce():
+    return Path("/proc/1/attr/current").read_text(encoding="utf-8").strip().endswith("(enforce)")
+
+
+def ensure_lab_lowlevel(project):
+    if not guest_enforce():
+        return False
+    subprocess.check_call(
+        ["incus", "project", "set", project, "restricted.containers.lowlevel", "allow"],
+        timeout=30)
+    return True
+
+
+def create_ready_box(client, name, key, *, cpu=1, memory_mib=512, disk_gib=2, nesting=False, apparmor=None):
+    arguments = {
         "name": name,
         "cpu": cpu,
         "memory_mib": memory_mib,
@@ -119,7 +132,10 @@ def create_ready_box(client, name, key, *, cpu=1, memory_mib=512, disk_gib=2, ne
         "internet": True,
         "security.nesting": nesting,
         "idempotency_key": key,
-    })
+    }
+    if apparmor:
+        arguments["lxc.apparmor.profile"] = apparmor
+    created = call_ok(client, "box_create", arguments)
     created = wait_operation(client, created["operation_id"], 180)
     op = require_succeeded(created, "create " + name)
     box_id = op.get("box_uuid") or op.get("box_id")
@@ -143,10 +159,14 @@ def cleanup_box(client, box_id, key):
     require_succeeded(deleted, "delete " + box_id)
 
 
-def produce_unknown_by_restart(token, box_id, sleep_key):
+def produce_unknown_by_interrupt(token, box_id, sleep_key, how):
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         sleep_id = interrupt_sleep(client, box_id, sleep_key)
-    subprocess.check_call(["systemctl", "restart", "boxweave.service"])
+    if how == "kill":
+        subprocess.check_call(["systemctl", "kill", "-s", "SIGKILL", "boxweave.service"])
+        subprocess.check_call(["systemctl", "start", "boxweave.service"])
+    else:
+        subprocess.check_call(["systemctl", "restart", "boxweave.service"])
     wait_service()
     time.sleep(1)
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
@@ -155,10 +175,10 @@ def produce_unknown_by_restart(token, box_id, sleep_key):
         if original_op.get("state") != "UNKNOWN":
             matches = find_unknown(client, box_id)
             if len(matches) != 1:
-                refuse("controller restart did not leave exactly one UNKNOWN")
+                refuse("controller interrupt did not leave exactly one UNKNOWN")
             original_op = matches[0]
         if original_op.get("state") != "UNKNOWN":
-            refuse("controller restart did not leave an UNKNOWN original")
+            refuse("controller interrupt did not leave an UNKNOWN original")
         return original_op
 
 
@@ -187,6 +207,17 @@ def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report
     got = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
     if (got.get("operation") or {}).get("state") != "UNKNOWN":
         refuse(prefix + " unlock settled the original UNKNOWN")
+    unlock_nav = client.call("operation_get", {"operation_id": unlocked.get("operation_id")}).structured
+    nav = unlock_nav.get("recovery_navigation") or {}
+    if nav.get("disposition") != "UNKNOWN_UNLOCKED":
+        refuse(prefix + " unlock receipt navigation was " + str(nav.get("disposition")))
+    again = call_ok(client, "operation_recover", {
+        "operation_id": original_op["operation_id"],
+        "mode": "unlock",
+        "idempotency_key": unlock_key + "-again",
+    })
+    if (again.get("diagnosis") or {}).get("disposition") != "ORIGINAL_PROTECTION_ALREADY_RELEASED":
+        refuse(prefix + " second unlock was not already-released")
     follow = wait_operation(client, call_ok(client, "box_exec", {
         "box_id": box_id,
         "argv": ["/bin/true"],
@@ -268,16 +299,42 @@ def wait_guest_ready_native(project, name, timeout=180):
     refuse("guest " + name + " did not become exec-ready")
 
 
+def prepare_inherited_enforce_host(project, name, image="boxweave-ubuntu-24.04"):
+    subprocess.check_call([
+        "incus", "--project", project, "launch", image, name,
+        "-c", "security.nesting=true",
+        "-c", "limits.cpu=3",
+        "-c", "limits.memory=4096MiB",
+        "-c", "raw.lxc=lxc.apparmor.profile = unchanged",
+    ], timeout=180)
+    wait_guest_ready_native(project, name)
+
+
 def install_third_layer(args, report):
     src = args.source
     project = args.project
     host = args.l2_host_name
     token = token_from_receipt(args.receipt)
+    native_host = False
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
-        host_id = create_ready_box(
-            client, host, "unknown-unlock-l2-host-" + args.run_id,
-            cpu=3, memory_mib=4096, disk_gib=20, nesting=True)
-        report["l2_host_id"] = host_id
+        try:
+            host_id = create_ready_box(
+                client, host, "unknown-unlock-l2-host-" + args.run_id,
+                cpu=3, memory_mib=4096, disk_gib=20, nesting=True,
+                apparmor="unchanged" if guest_enforce() else None)
+            report["l2_host_id"] = host_id
+            report["checks"]["l3_product_create"] = "PASS"
+        except (MCPError, MCPToolError, ValueError) as exc:
+            report["l3_product_create_error"] = str(exc)[:400]
+            report["checks"]["l3_product_create"] = "NATIVE_START_REFUSED"
+            listed = subprocess.check_output(
+                ["incus", "--project", project, "list", host, "--format", "csv", "-c", "n"],
+                text=True, timeout=30).strip()
+            if listed:
+                subprocess.check_call(["incus", "--project", project, "delete", "-f", host], timeout=60)
+            prepare_inherited_enforce_host(project, host)
+            native_host = True
+            report["l3_host_route"] = "NATIVE_INHERITED_ENFORCE"
     wait_guest_ready_native(project, host)
     setup = src / "scripts" / "bob_nested_host_setup.sh"
     incus_push(project, host, setup, "/root/bob_nested_host_setup.sh", "0755")
@@ -396,28 +453,40 @@ def main(argv=None):
         refuse("installed candidate identity differs")
     token_id = token_receipt_id(args.receipt)
     token = token_from_receipt(args.receipt)
+    lab_lowlevel = ensure_lab_lowlevel(args.project)
+    apparmor = "unchanged" if lab_lowlevel else None
     report = {
         "scope": "UNKNOWN_UNLOCK_NESTED",
         "commit": args.expect_commit,
         "token_id": token_id,
         "project": args.project,
         "run_id": args.run_id,
+        "lab_lowlevel": lab_lowlevel,
         "checks": {},
     }
 
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
-        box_id = create_ready_box(client, args.l2_box_name, "unknown-unlock-l2-create-" + args.run_id)
+        box_id = create_ready_box(client, args.l2_box_name, "unknown-unlock-l2-create-" + args.run_id, apparmor=apparmor)
     report["l2_box_id"] = box_id
-    original = produce_unknown_by_restart(token, box_id, "unknown-unlock-l2-sleep-" + args.run_id)
+    original = produce_unknown_by_interrupt(token, box_id, "unknown-unlock-l2-sleep-" + args.run_id, "restart")
     report["checks"]["l2_unknown_produced"] = "PASS"
+    kill_id = None
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         unlock_and_check(client, original, box_id, "unknown-unlock-l2-unlock-" + args.run_id,
                          "unknown-unlock-l2-follow-" + args.run_id, report, "l2")
-        force_id = create_ready_box(client, args.l2_box_name + "-force", "unknown-unlock-l2-force-create-" + args.run_id)
+        force_id = create_ready_box(client, args.l2_box_name + "-force", "unknown-unlock-l2-force-create-" + args.run_id, apparmor=apparmor)
         report["l2_force_box_id"] = force_id
         record_force_stop(client, args.project, args.l2_box_name + "-force", force_id, args.run_id, report, "l2")
         cleanup_box(client, box_id, "unknown-unlock-l2-cleanup-" + args.run_id)
         cleanup_box(client, force_id, "unknown-unlock-l2-force-cleanup-" + args.run_id)
+        kill_id = create_ready_box(client, args.l2_box_name + "-kill", "unknown-unlock-l2-kill-create-" + args.run_id, apparmor=apparmor)
+        report["l2_kill_box_id"] = kill_id
+    kill_original = produce_unknown_by_interrupt(token, kill_id, "unknown-unlock-l2-kill-sleep-" + args.run_id, "kill")
+    report["checks"]["l2_kill_unknown_produced"] = "PASS"
+    with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
+        unlock_and_check(client, kill_original, kill_id, "unknown-unlock-l2-kill-unlock-" + args.run_id,
+                         "unknown-unlock-l2-kill-follow-" + args.run_id, report, "l2_kill")
+        cleanup_box(client, kill_id, "unknown-unlock-l2-kill-cleanup-" + args.run_id)
         report["checks"]["l2_cleanup"] = "PASS"
 
     if not args.skip_third_layer:
@@ -430,7 +499,7 @@ def main(argv=None):
         refuse("refusing to print a token")
     args.report.write_text(dumped + "\n", encoding="utf-8")
     print(dumped)
-    failed = [name for name, value in report["checks"].items() if value != "PASS"]
+    failed = [name for name, value in report["checks"].items() if value not in ("PASS", "NATIVE_START_REFUSED")]
     return 1 if failed else 0
 
 

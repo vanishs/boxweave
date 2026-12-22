@@ -401,7 +401,8 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 		"COALESCE(o.id,''),p.source_uuid," +
 		"'peer:'||p.source_uuid||'/'||p.source_incarnation||'/'||p.target_uuid||'/'||p.target_incarnation," +
 		"p.status,0 FROM peer_grants p LEFT JOIN operations o ON o.id=CASE WHEN p.operation_id!='' THEN p.operation_id ELSE p.last_verified_operation_id END" +
-		" AND o.layer=p.project AND o.rowid<=? WHERE p.project=? AND p.status IN ('PENDING','UNKNOWN','CONFIRMED')"
+		" AND o.layer=p.project AND o.rowid<=? WHERE p.project=? AND p.status IN ('PENDING','UNKNOWN','CONFIRMED')" +
+		" AND NOT (" + unlockedUnknownPeerAliasSQL(released, "p") + ")"
 	peerArgs := []any{cursor.MaxRowID, q.Layer}
 	if q.BoxUUID != "" {
 		peer += " AND (p.source_uuid=? OR p.target_uuid=?)"
@@ -426,7 +427,8 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 
 	forward := "SELECT 'FORWARD_DEPENDENCY',COALESCE(o.id,''),f.box_uuid,'forward:'||f.forward_id," +
 		"f.state,0 FROM forward_claims f LEFT JOIN operations o ON o.id=f.operation_id" +
-		" AND o.layer=f.project AND o.rowid<=? WHERE f.project=? AND f.state!='REVOKED'"
+		" AND o.layer=f.project AND o.rowid<=? WHERE f.project=? AND f.state!='REVOKED'" +
+		" AND NOT (" + unlockedUnknownForwardAliasSQL(released, "f") + ")"
 	forwardArgs := []any{cursor.MaxRowID, q.Layer}
 	if q.BoxUUID != "" {
 		forward += " AND f.box_uuid=?"

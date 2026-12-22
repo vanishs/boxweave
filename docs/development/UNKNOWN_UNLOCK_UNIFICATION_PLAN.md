@@ -118,9 +118,25 @@ proof and may later settle the original. Automatic recovery and Doctor
 recover-plan skip an already released original.
 
 Nested round-2 acceptance creates second-layer Boxes on the new
-controller, produces UNKNOWN by controller interrupt, records a forced
-guest stop, unlocks, then installs a third-layer controller and repeats
-the same checks there.
+controller, produces UNKNOWN by controller restart and by SIGKILL,
+records a forced guest stop, unlocks, then installs a third-layer
+controller and repeats the same checks there.
+
+A later nested pass found three remaining mismatches. Unlock receipts
+used `unlock:` resource keys and a `mode=unlock` intent, so
+`operation_get` reported `RECOVERY_LINK_UNVERIFIED`. Activity still
+listed unlocked UNKNOWN Peer/Forward leftovers as live issues. A second
+unlock with a new key failed even though protection was already gone.
+Unlock of an already released original now records
+`ORIGINAL_PROTECTION_ALREADY_RELEASED` without rewriting the original.
+Unlock receipts navigate to the original. Activity skips those released
+network leftovers.
+
+Third-layer Boxes created by an enforce nested controller still need
+the documented inherited-enforce lab path: inner-daemon-only
+`INCUS_SECURITY_APPARMOR=false`, ancestor label unchanged, and
+`lxc.apparmor.profile=unchanged` for deeper native starts. That is not
+a product default and not an unconfined fallback.
 
 ## Implementation sequence
 

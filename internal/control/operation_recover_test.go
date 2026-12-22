@@ -129,6 +129,19 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 	if afterDiag["claim_protection"] != "REVIEWED_RELEASED" || afterDiag["disposition"] != "NOT_REQUIRED" || afterDiag["reason"] != "ORIGINAL_PROTECTION_RELEASED" || after["recovery"] != nil {
 		t.Fatalf("inspect after unlock still required recovery %+v", after)
 	}
+	unlockID, _ := unlocked["operation_id"].(string)
+	gotUnlock, e := s.CallTool(ctx, &mcp.CallToolParams{Name: "operation_get", Arguments: map[string]any{"operation_id": unlockID}})
+	if e != nil || gotUnlock == nil || gotUnlock.IsError {
+		t.Fatal("unlock receipt get failed")
+	}
+	unlockNav := b4MCPData(t, gotUnlock, e)["recovery_navigation"].(map[string]any)
+	if unlockNav["disposition"] != "UNKNOWN_UNLOCKED" {
+		t.Fatalf("unlock receipt navigation %+v", unlockNav)
+	}
+	again, ok = call(s, map[string]any{"operation_id": original.ID, "mode": "unlock", "idempotency_key": "unlock-http-already-released-key"})
+	if !ok || again["diagnosis"].(map[string]any)["disposition"] != "ORIGINAL_PROTECTION_ALREADY_RELEASED" {
+		t.Fatalf("already released unlock %+v", again)
+	}
 }
 
 func TestP1RecoveryWitnessModeExclusive(t *testing.T) {

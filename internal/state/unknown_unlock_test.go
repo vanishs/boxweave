@@ -46,6 +46,27 @@ func TestUnlockUnknownRetiresAnyProtection(t *testing.T) {
 	if err != nil || nav.ClaimProtection != "REVIEWED_RELEASED" {
 		t.Fatalf("navigation: %+v %v", nav, err)
 	}
+	foundUnlock := false
+	for _, link := range nav.Recent {
+		if link.OperationID == rec.Receipt.ID && link.Disposition == "UNKNOWN_UNLOCKED" && link.OriginalID == orig.ID {
+			foundUnlock = true
+		}
+	}
+	if !foundUnlock {
+		t.Fatalf("original navigation missed unlock receipt: %+v", nav.Recent)
+	}
+	unlockNav, err := s.ReadRecoveryNavigation(ctx, box.Project, rec.Receipt.ID)
+	if err != nil || unlockNav.Disposition != "UNKNOWN_UNLOCKED" || unlockNav.Original == nil || unlockNav.Original.OriginalID != orig.ID {
+		t.Fatalf("unlock receipt navigation: %+v %v", unlockNav, err)
+	}
+	again, err := s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-already-released-key"})
+	if err != nil || again.Disposition != "ORIGINAL_PROTECTION_ALREADY_RELEASED" || again.Receipt.ID == rec.Receipt.ID {
+		t.Fatalf("already released unlock: %+v %v", again, err)
+	}
+	replayAgain, err := s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-already-released-key"})
+	if err != nil || !replayAgain.Receipt.Duplicate || replayAgain.Receipt.ID != again.Receipt.ID || replayAgain.Disposition != "ORIGINAL_PROTECTION_ALREADY_RELEASED" {
+		t.Fatalf("already released replay: %+v %v", replayAgain, err)
+	}
 	target, err := s.ReadRecoveryTarget(ctx, box.Project, orig.ID)
 	if err != nil || !target.ProtectionReleased || target.Released || target.State != "UNKNOWN" {
 		t.Fatalf("protection flag: %+v %v", target, err)
@@ -131,6 +152,15 @@ func TestUnlockUnknownPeerGrantDoesNotKeepFence(t *testing.T) {
 	}
 	if _, err = s.AdmitScoped(ctx, stop); err != nil {
 		t.Fatalf("unlocked UNKNOWN peer grant still fenced stop: %v", err)
+	}
+	view, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "issues", Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, issue := range view.Issues {
+		if issue.Reason == "PEER_LEDGER_UNRESOLVED" && issue.OperationID == orig.ID {
+			t.Fatalf("unlocked UNKNOWN peer grant still listed as a blocker: %+v", view.Issues)
+		}
 	}
 	got, err := s.Get(ctx, orig.ID)
 	if err != nil || got.State != "UNKNOWN" {
