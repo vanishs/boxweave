@@ -9,7 +9,7 @@ Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e
 
 CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
 
-Experiment assets: branch `experiment/pr333-acceptance-assets` previous commit `8e752ec8625dc4e255cf2b1c4637280e6bb8cbee`. This increment paths: `scripts/pr333_a1_fresh_apply.sh`, `scripts/pr333_a1_invalid_fresh.sh`, `scripts/pr333_nested_host_setup.sh`, `experiments/pr333/reports/pr333-d788-a1-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
+Experiment assets: branch `experiment/pr333-acceptance-assets` commit `3ff012c0f98ac02b9ed145c2e6c501a24d91310a`. This increment paths: `scripts/pr333_a1_fresh_apply.sh`, `scripts/pr333_a1_invalid_fresh.sh`, `scripts/pr333_nested_host_setup.sh`, `experiments/pr333/reports/pr333-d788-a1-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
 
 Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
 
