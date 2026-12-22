@@ -355,7 +355,7 @@ def record_force_stop(client, project, name, box_id, run, report, prefix):
     report["checks"][prefix + "_ready_after_force_stop"] = "PASS"
 
 
-def record_product_stop(client, box_id, run, report, prefix):
+def record_product_stop(client, project, name, box_id, run, report, prefix):
     started = call_ok(client, "box_exec", {
         "box_id": box_id,
         "argv": ["/bin/sleep", "90"],
@@ -371,24 +371,35 @@ def record_product_stop(client, box_id, run, report, prefix):
         if sleep_state in ("SUCCEEDED", "FAILED", "UNKNOWN"):
             refuse("product-stop sleep finished before box_stop")
         time.sleep(0.3)
-    stop = call_ok(client, "box_stop", {
-        "box_id": box_id,
-        "timeout_seconds": 1,
-        "idempotency_key": "unknown-unlock-product-stop-" + prefix + "-" + run,
-    })
-    stop = wait_operation(client, stop["operation_id"], 120)
-    stop_op = (stop or {}).get("operation") or stop or {}
-    report[prefix + "_product_stop_state"] = stop_op.get("state")
-    report[prefix + "_product_stop_operation_id"] = stop_op.get("operation_id") or stop.get("operation_id")
+    busy = False
+    try:
+        stop = call_ok(client, "box_stop", {
+            "box_id": box_id,
+            "timeout_seconds": 1,
+            "idempotency_key": "unknown-unlock-product-stop-" + prefix + "-" + run,
+        })
+    except MCPToolError as exc:
+        code = (exc.diagnostic or {}).get("code")
+        if code != "RESOURCE_BUSY":
+            raise
+        busy = True
+        report[prefix + "_product_stop_busy"] = "PASS"
+        report[prefix + "_product_stop_note"] = "product box_stop refused RESOURCE_BUSY while Exec was in flight"
+        force_stop_guest(project, name)
+        time.sleep(2)
+        stop = None
+    if not busy:
+        stop = wait_operation(client, stop["operation_id"], 120)
+        stop_op = (stop or {}).get("operation") or stop or {}
+        report[prefix + "_product_stop_state"] = stop_op.get("state")
+        report[prefix + "_product_stop_operation_id"] = stop_op.get("operation_id") or stop.get("operation_id")
     observed = wait_operation(client, sleep_id, 60)
     sleep_final = (observed.get("operation") or {}).get("state")
     report[prefix + "_product_stop_exec_state"] = sleep_final
     report[prefix + "_product_stop_exec_operation_id"] = sleep_id
     unlocked_any = False
-    box = call_ok(client, "box_get", {"box_id": box_id})
-    native = ((box.get("box") or {}).get("native_state") or "")
-    if stop_op.get("state") == "UNKNOWN":
-        inspect_and_unlock(client, stop_op, box_id,
+    if not busy and ((stop or {}).get("operation") or {}).get("state") == "UNKNOWN":
+        inspect_and_unlock(client, (stop or {}).get("operation") or stop, box_id,
                            "unknown-unlock-product-stop-unlock-" + prefix + "-" + run,
                            report, prefix + "_product_stop")
         unlocked_any = True
@@ -400,9 +411,17 @@ def record_product_stop(client, box_id, run, report, prefix):
         unlocked_any = True
     if not unlocked_any:
         report["checks"][prefix + "_product_stop_recorded"] = "PASS"
-        report[prefix + "_product_stop_note"] = (
-            "product box_stop left stop=%s exec=%s rather than UNKNOWN" % (stop_op.get("state"), sleep_final)
-        )
+        if busy:
+            report[prefix + "_product_stop_note"] = (
+                "product box_stop was RESOURCE_BUSY; native force-stop left exec=%s" % sleep_final
+            )
+        else:
+            report[prefix + "_product_stop_note"] = (
+                "product box_stop left stop=%s exec=%s rather than UNKNOWN" % (
+                    ((stop or {}).get("operation") or {}).get("state"), sleep_final)
+            )
+    box = call_ok(client, "box_get", {"box_id": box_id})
+    native = ((box.get("box") or {}).get("native_state") or "")
     if native != "Running":
         started_box = wait_operation(client, call_ok(client, "box_start", {
             "box_id": box_id,
@@ -421,6 +440,40 @@ def record_product_stop(client, box_id, run, report, prefix):
     })["operation_id"], 180)
     require_succeeded(ready, "ready after product stop")
     report["checks"][prefix + "_ready_after_product_stop"] = "PASS"
+
+
+def record_idle_product_stop(client, box_id, run, report, prefix):
+    stop = call_ok(client, "box_stop", {
+        "box_id": box_id,
+        "timeout_seconds": 1,
+        "idempotency_key": "unknown-unlock-idle-stop-" + prefix + "-" + run,
+    })
+    stop = wait_operation(client, stop["operation_id"], 120)
+    stop_op = (stop or {}).get("operation") or stop or {}
+    report[prefix + "_idle_stop_state"] = stop_op.get("state")
+    report[prefix + "_idle_stop_operation_id"] = stop_op.get("operation_id") or stop.get("operation_id")
+    if stop_op.get("state") == "UNKNOWN":
+        inspect_and_unlock(client, stop_op, box_id,
+                           "unknown-unlock-idle-stop-unlock-" + prefix + "-" + run,
+                           report, prefix + "_idle_stop")
+    else:
+        report["checks"][prefix + "_idle_stop_recorded"] = "PASS"
+        report[prefix + "_idle_stop_note"] = "idle product box_stop left %s rather than UNKNOWN" % stop_op.get("state")
+    box = call_ok(client, "box_get", {"box_id": box_id})
+    native = ((box.get("box") or {}).get("native_state") or "")
+    if native != "Running":
+        started_box = wait_operation(client, call_ok(client, "box_start", {
+            "box_id": box_id,
+            "idempotency_key": "unknown-unlock-idle-stop-start-" + prefix + "-" + run,
+        })["operation_id"], 120)
+        require_succeeded(started_box, "start after idle product stop")
+    follow = wait_operation(client, call_ok(client, "box_exec", {
+        "box_id": box_id,
+        "argv": ["/bin/true"],
+        "idempotency_key": "unknown-unlock-idle-stop-follow-" + prefix + "-" + run,
+    })["operation_id"], 60)
+    require_succeeded(follow, prefix + " follow-up after idle product stop")
+    report["checks"][prefix + "_ready_after_idle_stop"] = "PASS"
 
 
 def incus_exec(project, name, argv, timeout=300):
@@ -643,9 +696,13 @@ def main(argv=None):
             record_force_stop(client, args.project, args.l2_box_name + "-force", force_id, args.run_id, report, "l2")
             stop_id = create_ready_box(client, args.l2_box_name + "-stop", "unknown-unlock-l2-stop-create-" + args.run_id, apparmor=apparmor)
             report["l2_stop_box_id"] = stop_id
-            record_product_stop(client, stop_id, args.run_id, report, "l2")
+            record_product_stop(client, args.project, args.l2_box_name + "-stop", stop_id, args.run_id, report, "l2")
+            idle_id = create_ready_box(client, args.l2_box_name + "-idle", "unknown-unlock-l2-idle-create-" + args.run_id, apparmor=apparmor)
+            report["l2_idle_box_id"] = idle_id
+            record_idle_product_stop(client, idle_id, args.run_id, report, "l2")
             cleanup_box(client, box_id, "unknown-unlock-l2-cleanup-" + args.run_id)
             cleanup_box(client, stop_id, "unknown-unlock-l2-stop-cleanup-" + args.run_id)
+            cleanup_box(client, idle_id, "unknown-unlock-l2-idle-cleanup-" + args.run_id)
             cleanup_box(client, force_id, "unknown-unlock-l2-force-cleanup-" + args.run_id)
             kill_id = create_ready_box(client, args.l2_box_name + "-kill", "unknown-unlock-l2-kill-create-" + args.run_id, apparmor=apparmor)
             report["l2_kill_box_id"] = kill_id
