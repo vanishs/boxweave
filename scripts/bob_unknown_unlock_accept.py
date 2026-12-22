@@ -111,6 +111,24 @@ def require_released_history(client, operation_id, label, replay=None):
             refuse(label + " same-key replay did not return the original UNKNOWN")
         if (replay_op.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
             refuse(label + " same-key replay still asked for host-local review")
+    overview = client.call("box_activity_get", {"view": "overview", "limit": 50}).structured
+    activity = overview.get("activity") or overview
+    found = None
+    for item in activity.get("operations") or []:
+        if item.get("operation_id") == operation_id:
+            found = item
+            break
+    if found is None:
+        refuse(label + " unlocked original missing from activity overview")
+    if (found.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(label + " activity overview still asked for host-local review")
+    evidence = client.call("box_activity_get", {"view": "evidence", "operation_id": operation_id}).structured
+    ev = ((evidence.get("activity") or evidence).get("evidence") or {})
+    original = ev.get("original") or {}
+    if (original.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(label + " activity evidence still asked for host-local review")
+    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []):
+        refuse(label + " activity evidence still marked host-local review")
 
 
 def find_unknown(client, box_id):

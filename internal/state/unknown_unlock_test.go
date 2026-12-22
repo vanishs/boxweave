@@ -276,3 +276,67 @@ func TestUnlockUnknownPeerGrantDoesNotBlockRetirement(t *testing.T) {
 		t.Fatal("unlocked UNKNOWN peer grant still blocked retirement", err)
 	}
 }
+
+func TestUnlockUnknownRewritesActivityReaders(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	raw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-activity-original", RequestID: "unlock-activity", Action: "box_exec", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_ACTIVITY_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "overview", Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range before.Operations {
+		if item.ID == orig.ID {
+			found = true
+			if item.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+				t.Fatalf("unreleased overview next action: %+v", item.NextAction)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("unreleased UNKNOWN missing from activity overview")
+	}
+	evidence, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "evidence", OperationID: orig.ID, Limit: 20})
+	if err != nil || evidence.Evidence == nil || evidence.Evidence.Original.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+		t.Fatalf("unreleased evidence: %+v %v", evidence.Evidence, err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-activity-release-key"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "overview", Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found = false
+	for _, item := range after.Operations {
+		if item.ID == orig.ID {
+			found = true
+			if item.NextAction.Kind == "HOST_LOCAL_REVIEW" {
+				t.Fatalf("unlocked overview still demanded host-local review: %+v", item.NextAction)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("unlocked UNKNOWN missing from activity overview")
+	}
+	evidence, err = s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "evidence", OperationID: orig.ID, Limit: 20})
+	if err != nil || evidence.Evidence == nil || evidence.Evidence.Original.NextAction.Kind == "HOST_LOCAL_REVIEW" {
+		t.Fatalf("unlocked evidence next action: %+v %v", evidence.Evidence, err)
+	}
+	for _, limitation := range evidence.Evidence.Limitations {
+		if limitation == "HOST_LOCAL_REVIEW_NO_REPLAY" {
+			t.Fatalf("unlocked evidence still asked for host-local review: %+v", evidence.Evidence.Limitations)
+		}
+	}
+}

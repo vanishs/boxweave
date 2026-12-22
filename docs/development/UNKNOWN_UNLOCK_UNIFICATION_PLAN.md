@@ -220,6 +220,36 @@ unlock `65f650de3546407b5521c53105069e54`; SIGKILL UNKNOWN
 restart UNKNOWN `f405fc6ee3bb9493b014af06688db69b` and SIGKILL UNKNOWN
 `60db5c2584a407c947fda220c09b0e5c`. L2 cleanup passed.
 
+## Round 4: remaining reader and resource-history gaps
+
+Owner decision: after unlock, an unproved Artifact or file transfer is
+history. It must not keep occupying live capacity, blocking upgrade, or
+leaving the object stuck with no cleanup path.
+
+1. Read interfaces. `box_activity_get` overview and evidence, plus
+   diagnostic next actions, use the same released-protection reader as
+   `operation_get`, `operation_list` and original replay. An unreleased
+   UNKNOWN still asks for host-local review. Unlocked evidence no longer
+   adds `HOST_LOCAL_REVIEW_NO_REPLAY`.
+2. Shared reader. Receipt next actions stay centralized in
+   `receiptNextAction`. Activity scans rewrite after closing rows because
+   SQLite allows one connection.
+3. Artifact and transfer history. Unlock still does not settle, replay,
+   continue or rewrite the original UNKNOWN. After that original is
+   released:
+   - live Artifact and transfer reservations skip the historical UNKNOWN
+   - upgrade skips unlocked UNKNOWN transfer rows and their pending ranges
+   - continuing chunk/commit on that unverified object stays refused
+   - abort, and Artifact delete, become the cleanup path for the leftover
+4. Tests. Focused Go tests cover the readers and the Artifact/transfer
+   history path. Nested acceptance checks activity readers after unlock.
+   Remaining installed nested proof uses a fresh lab because same-version
+   different-build upgrade is refused.
+5. Usage edges, no product expansion. Unlock stays one original at a time.
+   Unlock does not adopt a leftover Create instance. Same-version
+   different-build upgrade stays refused. Published outer L0 cannot unlock
+   its own UNKNOWN until that controller is upgraded.
+
 ## Implementation sequence
 
 1. Add unlock write and the unified released predicate.

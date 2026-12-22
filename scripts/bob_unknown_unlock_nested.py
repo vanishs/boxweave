@@ -218,6 +218,22 @@ def inspect_and_unlock(client, original_op, box_id, unlock_key, report, prefix):
         refuse(prefix + " unlocked original missing from operation_list")
     if (listed.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
         refuse(prefix + " operation_list still asked for host-local review after unlock")
+    overview = call_ok(client, "box_activity_get", {"view": "overview", "limit": 50})
+    found = None
+    for item in ((overview.get("activity") or overview).get("operations") or []):
+        if item.get("operation_id") == original_op["operation_id"]:
+            found = item
+            break
+    if found is None:
+        refuse(prefix + " unlocked original missing from activity overview")
+    if (found.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(prefix + " activity overview still asked for host-local review after unlock")
+    evidence = call_ok(client, "box_activity_get", {"view": "evidence", "operation_id": original_op["operation_id"]})
+    ev = ((evidence.get("activity") or evidence).get("evidence") or {})
+    if ((ev.get("original") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(prefix + " activity evidence still asked for host-local review after unlock")
+    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []):
+        refuse(prefix + " activity evidence still marked host-local review after unlock")
     report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
     report[prefix + "_unlock_operation_id"] = unlocked.get("operation_id")
     report["checks"][prefix + "_unlock"] = "PASS"
@@ -265,6 +281,22 @@ def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report
         refuse(prefix + " unlocked original missing from operation_list")
     if (listed.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
         refuse(prefix + " operation_list still asked for host-local review after unlock")
+    overview = call_ok(client, "box_activity_get", {"view": "overview", "limit": 50})
+    found = None
+    for item in ((overview.get("activity") or overview).get("operations") or []):
+        if item.get("operation_id") == original_op["operation_id"]:
+            found = item
+            break
+    if found is None:
+        refuse(prefix + " unlocked original missing from activity overview")
+    if (found.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(prefix + " activity overview still asked for host-local review after unlock")
+    evidence = call_ok(client, "box_activity_get", {"view": "evidence", "operation_id": original_op["operation_id"]})
+    ev = ((evidence.get("activity") or evidence).get("evidence") or {})
+    if ((ev.get("original") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(prefix + " activity evidence still asked for host-local review after unlock")
+    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []):
+        refuse(prefix + " activity evidence still marked host-local review after unlock")
     status = call_ok(client, "host_status", {})
     for item in ((status.get("attention") or {}).get("items") or []):
         if item.get("operation_id") == original_op["operation_id"]:

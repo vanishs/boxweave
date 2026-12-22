@@ -127,6 +127,60 @@ func receiptNextAction(ctx context.Context, q credentialRowQuery, status, action
 	return releasedUnknownNextAction(id)
 }
 
+func rewriteReceiptNextActions(ctx context.Context, q credentialRowQuery, recs []Receipt) {
+	for i := range recs {
+		recs[i].NextAction = receiptNextAction(ctx, q, recs[i].State, recs[i].Action, recs[i].ID)
+	}
+}
+
+// artifactHasReleasedUnknown is true when this Artifact still has an UNKNOWN
+// original whose protection is already released. Unlock does not reopen the
+// object for more chunks; it only makes the leftover history, not a live lock.
+func artifactHasReleasedUnknown(ctx context.Context, q credentialRowQuery, layer, id string) (bool, error) {
+	if layer == "" || !validHexID(id) {
+		return false, ErrInvalid
+	}
+	released, err := effectiveClaimReleasedPredicate(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	var ok bool
+	err = q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM operations o WHERE o.layer=? AND (o.id=? OR o.resource_key=?) AND ("+released+"))", layer, id, artifactClaim(id)).Scan(&ok)
+	return ok, err
+}
+
+// transferHasReleasedUnknown is true when a leftover UNKNOWN transfer belongs
+// to an original whose protection is already released.
+func transferHasReleasedUnknown(ctx context.Context, q credentialRowQuery, id string) (bool, error) {
+	if !validHexID(id) {
+		return false, ErrInvalid
+	}
+	released, err := effectiveClaimReleasedPredicate(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	var ok bool
+	err = q.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM operations o
+ WHERE (o.id=? OR o.id IN (SELECT operation_id FROM file_transfer_ranges WHERE begin_operation_id=?)
+    OR o.id=(SELECT COALESCE(final_operation_id,'') FROM file_transfers WHERE begin_operation_id=?))
+ AND (`+released+`))`, id, id, id).Scan(&ok)
+	return ok, err
+}
+
+func unlockedUnknownTransferSQL(released string) string {
+	return `t.state='UNKNOWN' AND EXISTS(
+ SELECT 1 FROM operations o
+ WHERE (o.id=t.begin_operation_id
+    OR o.id IN (SELECT operation_id FROM file_transfer_ranges r WHERE r.begin_operation_id=t.begin_operation_id)
+    OR o.id=COALESCE(t.final_operation_id,''))
+ AND (` + released + `))`
+}
+
+func unlockedUnknownArtifactSQL(released string) string {
+	return `EXISTS(SELECT 1 FROM operations o WHERE o.layer=b.layer AND (o.id=b.id OR o.resource_key='artifact:'||b.id) AND (` + released + `))`
+}
+
 // OriginalProtectionReleased reports whether an UNKNOWN original already
 // has a valid protection-release witness. Unlock, local close and legacy
 // reviewed release all count. The original result may still be UNKNOWN.

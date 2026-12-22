@@ -57,8 +57,8 @@ func forwardPersistentBlockersForRetained(ctx context.Context, tx *sql.Tx, retai
 	}{
 		{"operations", "SELECT count(*) FROM operations o WHERE o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED') AND NOT (o.action='box_wait_ready' AND o.state='TIMED_OUT')" + exclude + " AND NOT (" + released + ")", args},
 		{"claim_lineage", "SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE o.id IS NULL OR c.layer!=o.layer", nil},
-		{"file_transfers", "SELECT count(*) FROM file_transfers WHERE state IN ('RESERVED','FINALIZING','UNKNOWN')", nil},
-		{"file_transfer_ranges", "SELECT count(*) FROM file_transfer_ranges WHERE state='PENDING'", nil},
+		{"file_transfers", "SELECT count(*) FROM file_transfers t WHERE t.state IN ('RESERVED','FINALIZING') OR (t.state='UNKNOWN' AND NOT (" + unlockedUnknownTransferSQL(released) + "))", nil},
+		{"file_transfer_ranges", "SELECT count(*) FROM file_transfer_ranges r JOIN operations o ON o.id=r.operation_id WHERE r.state='PENDING' AND NOT (" + released + ")", nil},
 		{"exec_output_gc", "SELECT count(*) FROM exec_output_gc WHERE state='DELETE_SENT'", nil},
 	} {
 		var n int

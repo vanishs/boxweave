@@ -121,6 +121,10 @@ capacity, readiness, Delete, Doctor, upgrade and uninstall treat that
 original as history. CLI `boxweave recover --action unlock` uses the same
 ledger transaction. Contained-local close and reconcile remain optional
 settlement or historical leaves; they are not required to unlock.
+Unlocked UNKNOWN Artifact and file-transfer objects also become history:
+they no longer occupy live stage reservations or block upgrade. The
+unverified object cannot continue chunk or commit. Abort, and Artifact
+delete, remain the cleanup path and do not rewrite the original UNKNOWN.
 
 UNKNOWN records outcome uncertainty, not a resource state. Conflict protection
 comes from the actual claims and supported independence proofs. Read-only

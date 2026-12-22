@@ -158,7 +158,11 @@ func observeStageFilesystem(path string, c *StageCapacity) {
 }
 func readTransferReservation(ctx context.Context, q credentialRowQuery) (int64, int64, error) {
 	var n, reserved int64
-	e := q.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(total_bytes),0) FROM file_transfers WHERE stage_released=0").Scan(&n, &reserved)
+	released, err := effectiveClaimReleasedPredicate(ctx, q)
+	if err != nil {
+		return 0, 0, err
+	}
+	e := q.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(total_bytes),0) FROM file_transfers t WHERE t.stage_released=0 AND NOT ("+unlockedUnknownTransferSQL(released)+")").Scan(&n, &reserved)
 	if e == nil && (n < 0 || reserved < 0) {
 		e = ErrState
 	}

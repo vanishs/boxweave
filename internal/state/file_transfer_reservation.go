@@ -105,14 +105,21 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 	if e != nil {
 		return e
 	}
-	if t.Original.Destination != i.Destination || t.State != "OPEN" || t.BeginState != "SUCCEEDED" || t.Released || time.Now().UnixNano() >= t.Expires {
+	historyAbort := false
+	if r.Mode == "abort" && t.State == "UNKNOWN" && t.Original.Destination == i.Destination && t.BeginState == "SUCCEEDED" && !t.Released {
+		historyAbort, e = transferHasReleasedUnknown(ctx, tx, t.ID)
+		if e != nil {
+			return e
+		}
+	}
+	if t.Original.Destination != i.Destination || t.BeginState != "SUCCEEDED" || t.Released || (!historyAbort && (t.State != "OPEN" || time.Now().UnixNano() >= t.Expires)) {
 		return ErrState
 	}
 	progress, e := transferPrefix(ctx, tx, t)
 	if e != nil {
 		return e
 	}
-	if progress.Pending != nil {
+	if progress.Pending != nil && !historyAbort {
 		return ErrResourceLocked
 	}
 	switch r.Mode {
@@ -125,7 +132,11 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 		if r.Mode == "commit" && progress.Prefix != t.Total {
 			return ErrState
 		}
-		_, e = tx.ExecContext(ctx, `UPDATE file_transfers SET state='FINALIZING',final_operation_id=?,final_kind=? WHERE begin_operation_id=? AND state='OPEN'`, id, r.Mode, t.ID)
+		from := "OPEN"
+		if historyAbort {
+			from = "UNKNOWN"
+		}
+		_, e = tx.ExecContext(ctx, `UPDATE file_transfers SET state='FINALIZING',final_operation_id=?,final_kind=? WHERE begin_operation_id=? AND state=?`, id, r.Mode, t.ID, from)
 	default:
 		return ErrInvalid
 	}

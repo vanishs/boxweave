@@ -329,6 +329,7 @@ func readActivityOverview(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	if err != nil {
 		return err
 	}
+	rewriteReceiptNextActions(ctx, tx, out.Operations)
 	if out.Truncated {
 		last := out.Operations[len(out.Operations)-1]
 		cursor.AtNS, cursor.OriginalID = last.CreatedAt, last.ID
@@ -643,6 +644,7 @@ func readActivityEvidence(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	if err != nil {
 		return err
 	}
+	rec.NextAction = receiptNextAction(ctx, tx, rec.State, rec.Action, rec.ID)
 	ev := &ActivityEvidence{
 		Original: rec, Events: []ActivityEvent{}, Reviews: []ActivityReview{},
 		ResourceKeys: []string{}, GC: []ActivityGC{}, Peers: []ActivityPeer{},
@@ -804,7 +806,15 @@ func readActivityEvidence(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 		ev.Limitations = append(ev.Limitations, "PEER_LINK_NOT_RECORDED_OR_SUPERSEDED")
 	}
 	if rec.State == "UNKNOWN" {
-		ev.Limitations = append(ev.Limitations, "HOST_LOCAL_REVIEW_NO_REPLAY")
+		released, relErr := originalProtectionReleasedQuery(ctx, tx, rec.ID)
+		if relErr != nil {
+			return relErr
+		}
+		if released {
+			ev.Limitations = append(ev.Limitations, "CLAIM_RELEASED_OUTCOME_UNKNOWN")
+		} else {
+			ev.Limitations = append(ev.Limitations, "HOST_LOCAL_REVIEW_NO_REPLAY")
+		}
 	}
 	return nil
 }

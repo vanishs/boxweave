@@ -40,6 +40,9 @@ func buildOperationDiagnostic(r state.Receipt, waited bool) operationDiagnostic 
 	if r.State == "UNKNOWN" {
 		d.StatusClass = "EFFECT_UNVERIFIED"
 		d.NextAction = state.NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: r.ID, Mode: "inspect"}
+		if r.NextAction.Kind == "READ_EVIDENCE" {
+			d.NextAction = r.NextAction
+		}
 	} else if operationTerminal(r.State) {
 		d.StatusClass = "TERMINAL"
 		d.NextAction = r.NextAction
