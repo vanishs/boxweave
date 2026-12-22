@@ -27,8 +27,9 @@ to the exact owned Box, confirm complete bytes and mode, then separately
 invoke that file. `scripts/bob_lab_delivery.py` plans the exclusive apply,
 transfer or copy route; `scripts/bob_lab_identity.py` can record that digest and
 mode check. After `INVALID_INPUT`, stop that original; a later copy or
-transfer is a new logical mutation. Record the original transfer and guest
-exit evidence.
+transfer is a new logical mutation. If verify reports matching bytes and a
+mode mismatch, chmod the guest file and re-verify; do not re-upload. Record
+the original transfer and guest exit evidence.
 Reuse a reviewed script across native lab and CI checks. Do not transform
 a denied effect into an uploaded or indirectly invoked script.
 
@@ -36,7 +37,7 @@ a denied effect into an uploaded or indirectly invoked script.
 
 1. Bind the expected whole byte length and SHA-256, exact owned destination and new logical mutation key. Select chunk_bytes and max_range_attempts according to observed controller/client capacity, not a fixed historical size. Larger permitted chunks reduce operations but must fit the actual client and server byte budgets, and leave an appropriate attempt budget.
 2. Begin once. Observe the admitted original and retain its transfer_id. Read transfer_progress from the original; use its next_range offset/length, not a guessed offset. A supported batch read can group already known independent operation IDs; it does not create a new effect.
-3. Submit only the next verified range with canonical base64, chunk SHA-256 and a distinct logical key. Observe the actual chunk result and the original's prefix before continuing. After interruption, read the original transfer and exact previous receipts; never create another begin or replay a guessed request. Loopback resume is `mcp_lab.py transfer-resume` from `transfer_progress.next_range`. Correct ordinary invalid inputs only within authority; respect actual refusals and UNKNOWN.
+3. Submit only the next verified range with canonical base64, chunk SHA-256 and a distinct logical key. Observe the actual chunk result and the original's prefix before continuing. After interruption, read the original transfer and exact previous receipts; never create another begin or replay a guessed request. Classify saved `transfer_progress` with `scripts/bob_lab_receipt.py transfer`, then resume that original from `next_range` with `mcp_lab.py transfer-resume`. Correct ordinary invalid inputs only within authority; respect actual refusals and UNKNOWN.
 4. Commit once when the entire prefix is verified and the original reports readiness for commit. Observe the commit and original final state/stage release. Verify the destination's complete bytes/digest and required mode under an appropriate consistent observation (for isolated stable fixture, independent guest read is useful). A matching chunk hash alone is not full destination evidence. Report open/unknown effects and retain original IDs; do not automatically abort someone else's pending work.
 
 For exact retries of the same logical request, keep the original key and intent; observed duplicate responses must identify the same original. A new key is a new effect, not a retry. No implicit overwrite, re-dispatch or transport/encoding workaround for a refused request.

@@ -1,4 +1,4 @@
-# Nested lab setup, identity and candidate pin
+# Nested lab tools
 
 Use the [lab tools guide](../../../../docs/development/LAB_TOOLS.md) for the current commands. Confirm the owned Box UUID, guest readiness, nesting and that the target is the inner host, not the outer controller.
 

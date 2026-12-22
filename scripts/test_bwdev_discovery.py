@@ -82,6 +82,21 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(query("Box source transfer")[0]["assets"][0]["id"],
                          "skill.box-development")
 
+    def test_lab_tools_navigation(self):
+        for text in ("lab tools", "LAB_TOOLS", "nested lab tools", "实验室工具",
+                     "嵌套实验工具"):
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], "tool.lab-identity")
+                self.assertIn("docs/development/LAB_TOOLS.md", result["assets"][0]["paths"])
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("checkout-status")[0]["assets"][0]["id"], "tool.lab-identity")
+        self.assertEqual(query("wait_ready")[0]["assets"][0]["id"], "tool.lab-ready")
+        self.assertIn("tool.native-transfer",
+                      [a["id"] for a in query("transfer resume")[0]["assets"]])
+        self.assertEqual(query("lab tools for another repository")[0]["assets"], [])
+
     def test_independent_volume_navigation(self):
         for text in ("volume_list files", "volume_list mode=backups",
                      "volume_apply file_export", "volume_apply backup_create",
