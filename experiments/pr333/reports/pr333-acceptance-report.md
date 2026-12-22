@@ -4,7 +4,7 @@ HEAD: `d1f5cb76c3268ced87fc08b10eb4992e11df0924` on `codex/lan-boundary-v1` agai
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
 Latest owner comments: `7931085642` (resume Cursor installed acceptance on `d1f5cb76`, A3 first) and `7932869464` (A7 recursion comparison and MCP guidance). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `3cdc234766336973b8e34f22eaf681623edf652e`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Index `experiments/pr333/INDEX.md`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `cf5d870ec702a27964c740e8b69582b5bfcf5404`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`.
 
 ## d1f5cb76 A3 retest on a fresh ordinary-LAN fixture
 
