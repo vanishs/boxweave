@@ -41,6 +41,8 @@ class BobTests(unittest.TestCase):
                             ("mcp-workflow", "scripts/mcp_workflow.py"),
                             ("native-preflight", "scripts/ci_native_preflight.py"),
                             ("lab-identity", "scripts/bob_lab_identity.py"),
+                            ("lab-delivery", "scripts/bob_lab_delivery.py"),
+                            ("lab-receipt", "scripts/bob_lab_receipt.py"),
                             ("nested-host", "scripts/bob_nested_host_setup.sh")):
             self.assertEqual(routes[name]["entry"], entry)
             self.assertTrue(routes[name]["present"])

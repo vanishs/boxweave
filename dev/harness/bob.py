@@ -11,6 +11,8 @@ from .common import observe, repo_path
 ROUTES = (
     ("local-composition", "scripts/bob_local.py", "dev/README.md"),
     ("lab-identity", "scripts/bob_lab_identity.py", "docs/development/LAB_TOOLS.md"),
+    ("lab-delivery", "scripts/bob_lab_delivery.py", "docs/development/LAB_TOOLS.md"),
+    ("lab-receipt", "scripts/bob_lab_receipt.py", "docs/development/LAB_TOOLS.md"),
     ("nested-host", "scripts/bob_nested_host_setup.sh", "docs/development/LAB_TOOLS.md"),
     ("lab-build", "scripts/bob_lab_build.sh", "docs/development/LAB_TOOLS.md"),
     ("mcp-workflow", "scripts/mcp_workflow.py", "tests/mcp/README.md"),

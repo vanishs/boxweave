@@ -104,7 +104,7 @@ def observe(*, checkout=None, binary=None, files=()):
 
 
 def check(report, *, expect_commit=None, expect_sha256=None, expect_mode=None,
-          require_clean=False):
+          expect_build_commit=None, require_clean=False):
     mismatches = []
     if expect_commit is not None:
         if not SHA.fullmatch(expect_commit):
@@ -114,6 +114,13 @@ def check(report, *, expect_commit=None, expect_sha256=None, expect_mode=None,
             mismatches.append("commit")
         if require_clean and (report.get("checkout") or {}).get("dirty"):
             mismatches.append("dirty")
+    if expect_build_commit is not None:
+        if not SHA.fullmatch(expect_build_commit):
+            raise ValueError("expected build commit must be a 40-character SHA")
+        info = (report.get("binary") or {}).get("build_info")
+        actual = info.get("commit") if isinstance(info, dict) else None
+        if actual != expect_build_commit:
+            mismatches.append("build_commit")
     records = []
     if "binary" in report:
         records.append(report["binary"])
@@ -142,16 +149,21 @@ def main(argv=None):
     parser.add_argument("--expect-commit")
     parser.add_argument("--expect-sha256")
     parser.add_argument("--expect-mode")
+    parser.add_argument("--expect-build-commit")
     parser.add_argument("--require-clean", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.expect_build_commit and args.binary is None:
+            raise ValueError("expected build commit requires --binary")
         if not (args.checkout or args.binary or args.file):
             report = observe()
         else:
             report = observe(checkout=args.checkout, binary=args.binary, files=args.file)
-        if args.expect_commit or args.expect_sha256 or args.expect_mode or args.require_clean:
+        if (args.expect_commit or args.expect_sha256 or args.expect_mode
+                or args.expect_build_commit or args.require_clean):
             report = check(report, expect_commit=args.expect_commit,
                            expect_sha256=args.expect_sha256, expect_mode=args.expect_mode,
+                           expect_build_commit=args.expect_build_commit,
                            require_clean=args.require_clean)
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0 if report.get("verdict", "MATCH") == "MATCH" else 1

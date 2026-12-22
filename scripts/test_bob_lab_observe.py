@@ -1,0 +1,129 @@
+"""Offline regressions for delivery, receipt, inventory and evidence helpers."""
+from pathlib import Path
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from bob_lab_delivery import plan_delivery, verify_delivery
+from bob_lab_evidence import pack
+from bob_lab_identity import check, observe
+from bob_lab_inventory import classify
+from bob_lab_receipt import classify_next, classify_output
+
+ROOT = Path(__file__).resolve().parents[1]
+OID = "a" * 32
+BOX = "5f23a78d-1586-4156-b5d9-14ab01a413fb"
+
+
+class DeliveryTests(unittest.TestCase):
+    def test_plan_chooses_apply_or_transfer_and_verifies_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            small = base / "helper.sh"
+            small.write_bytes(b"#!/bin/sh\necho ok\n")
+            small.chmod(0o755)
+            plan = plan_delivery(small.resolve(), Path("/root/lab/helper.sh"), "0755")
+            self.assertEqual(plan["route"], "APPLY")
+            identity = observe(files=[small.resolve()])
+            identity["files"][0]["path"] = "/root/lab/helper.sh"
+            matched = verify_delivery(plan, identity)
+            self.assertEqual(matched["verdict"], "MATCH")
+            identity["files"][0]["mode"] = "0644"
+            mismatched = verify_delivery(plan, identity)
+            self.assertEqual(mismatched["verdict"], "MISMATCH")
+            self.assertIn("mode", mismatched["mismatches"])
+            large = base / "candidate.bin"
+            large.write_bytes(b"x" * 65537)
+            transfer = plan_delivery(large.resolve(), Path("/root/lab/candidate.bin"), "0755")
+            self.assertEqual(transfer["route"], "TRANSFER")
+            digest = verify_delivery(plan, {
+                "path": "/root/lab/helper.sh",
+                "sha256": plan["source"]["sha256"],
+                "size": plan["source"]["size"],
+                "mode": "digest",
+                "complete": True,
+            })
+            self.assertEqual(digest["verdict"], "MISMATCH")
+            self.assertEqual(digest["mismatches"], ["mode"])
+
+
+class ReceiptTests(unittest.TestCase):
+    def test_busy_unknown_and_output_pagination(self):
+        busy = classify_next({
+            "code": "RESOURCE_BUSY",
+            "next_action": {"kind": "READ_OPERATION", "operation_id": OID, "wait_ms": 1000},
+        })
+        self.assertEqual(busy["action"], "POLL_ORIGINAL")
+        self.assertFalse(busy["dispatch"])
+        unknown = classify_next({
+            "operation_id": OID,
+            "operation": {"operation_id": OID, "state": "UNKNOWN"},
+        }, OID)
+        self.assertEqual(unknown["action"], "PARK_UNKNOWN")
+        succeeded = classify_next({
+            "operation_id": OID,
+            "operation": {"operation_id": OID, "state": "SUCCEEDED"},
+            "diagnostic": {"next_action": {"kind": "READ_OUTPUT"}, "guest_exit_code": 0},
+        }, OID)
+        self.assertEqual(succeeded["action"], "READ_OUTPUT")
+        page = classify_output({
+            "operation_id": OID,
+            "stream": "both",
+            "streams": [{
+                "stream": "stdout", "availability": "available",
+                "ended": False, "truncated": False, "next_offset": 16,
+            }],
+        }, OID)
+        self.assertEqual(page["action"], "READ_NEXT_PAGE")
+
+
+class InventoryAndEvidenceTests(unittest.TestCase):
+    def test_inventory_parks_unknown_and_keeps_cursor(self):
+        report = classify(
+            {"boxes": [
+                {"box_id": BOX, "name": "bob-lab-tools-9247", "native_state": "Running",
+                 "nesting": True},
+                {"box_id": "012e2395-8768-4916-b3f2-c8d985d3ff11", "name": "other",
+                 "native_state": "Stopped", "nesting": False},
+            ], "next_cursor": "more"},
+            {"page": {"operations": [
+                {"operation_id": OID, "state": "UNKNOWN", "action": "box_create",
+                 "box_id": BOX, "work_ref": "lab-tools"},
+            ]}},
+            "bob-lab-")
+        self.assertEqual(len(report["owned"]), 1)
+        self.assertEqual(report["unknown"][0]["operation_id"], OID)
+        self.assertEqual(report["verdict"], "INCOMPLETE")
+        self.assertFalse(report["recover"])
+
+    def test_evidence_refuses_unsupported_pass(self):
+        identity = check(observe(), expect_sha256=None)
+        identity["verdict"] = "MISMATCH"
+        result = pack(
+            item="delivery", commit="b" * 40, box_id=BOX, operation_id=OID,
+            guest_exit=0, identity=identity,
+            operation={"operation_id": OID, "state": "SUCCEEDED"},
+            claimed="PASS")
+        self.assertEqual(result["verdict"], "OPEN")
+        self.assertIn("claimed_pass", result["gaps"])
+
+    def test_build_commit_mismatch(self):
+        report = {"binary": {"sha256": "c" * 64, "mode": "0755",
+                             "build_info": {"commit": "d" * 40}}}
+        checked = check(report, expect_build_commit="e" * 40)
+        self.assertEqual(checked["verdict"], "MISMATCH")
+        self.assertEqual(checked["mismatches"], ["build_commit"])
+
+    def test_cli_rejects_relative_receipt(self):
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/bob_lab_receipt.py"),
+             "next", "--receipt", "relative.json"],
+            cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("canonical absolute receipt path required", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
