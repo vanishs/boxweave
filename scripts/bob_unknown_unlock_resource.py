@@ -2,9 +2,10 @@
 """Installed UNKNOWN unlock checks for Artifact and file-transfer history.
 
 Produces UNKNOWN by interrupting an in-flight Artifact chunk and an in-flight
-file-transfer chunk, then checks that unlock treats those objects as history.
-Never prints a token, never continues the unverified object, and never
-rewrites the original UNKNOWN.
+file-transfer chunk, then leaving the private stage bytes unverified so
+startup recovery cannot settle the original. Unlock then treats those
+objects as history. Never prints a token, never continues the unverified
+object, and never rewrites the original UNKNOWN.
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -29,6 +32,11 @@ from bob_unknown_unlock_nested import (
     wait_service,
 )
 from mcp_testkit import LoopbackMCP, MCPError, MCPToolError, token_from_receipt, token_receipt_id
+
+STATE = Path("/var/lib/boxweave/state")
+LEDGER = STATE / "ledger.sqlite"
+ARTIFACT_STAGE = STATE / "ledger.sqlite.artifact-stage"
+FILE_STAGE = STATE / "ledger.sqlite.file-stage"
 
 
 def digest(data):
@@ -54,11 +62,63 @@ def expect_refused(client, name, arguments, label):
     refuse(label + " was admitted")
 
 
+def controller_pid():
+    pid = subprocess.check_output(
+        ["systemctl", "show", "-p", "MainPID", "--value", "boxweave.service"],
+        timeout=10,
+        text=True,
+    ).strip()
+    if not pid.isdigit() or int(pid) <= 1:
+        refuse("BoxWeave MainPID unavailable")
+    return int(pid)
+
+
+def freeze_controller():
+    os.kill(controller_pid(), signal.SIGSTOP)
+    time.sleep(0.2)
+
+
 def interrupt_controller():
     subprocess.check_call(["systemctl", "kill", "-s", "SIGKILL", "boxweave.service"])
     subprocess.check_call(["systemctl", "start", "boxweave.service"])
     wait_service()
     time.sleep(1)
+
+
+def leave_unverified_range(path, offset, size):
+    stage = Path(path)
+    if not stage.is_file():
+        refuse("private stage missing")
+    target = offset + size
+    with stage.open("r+b") as handle:
+        handle.seek(0, os.SEEK_END)
+        current = handle.tell()
+        if current < target:
+            handle.truncate(target)
+        handle.seek(offset)
+        handle.write(b"\xff" * size)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def transfer_stage_path(transfer_id):
+    connection = sqlite3.connect("file:%s?mode=ro" % LEDGER, uri=True, timeout=5)
+    try:
+        row = connection.execute(
+            "SELECT stage_id FROM file_transfers WHERE begin_operation_id=?",
+            (transfer_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+    if not row or not row[0]:
+        refuse("transfer stage id missing")
+    return FILE_STAGE / row[0]
+
+
+def interrupt_unverified_range(path, offset, size):
+    freeze_controller()
+    leave_unverified_range(path, offset, size)
+    interrupt_controller()
 
 
 def wait_inflight(client, operation_id, label):
@@ -71,7 +131,7 @@ def wait_inflight(client, operation_id, label):
             return state
         if state in ("SUCCEEDED", "FAILED", "UNKNOWN"):
             refuse(label + " finished before controller interrupt as " + str(state))
-        time.sleep(0.2)
+        time.sleep(0.05)
     refuse(label + " never reached an in-flight state")
 
 
@@ -140,7 +200,7 @@ def produce_artifact_unknown(token, run):
         })
         pending_id = pending["operation_id"]
         wait_inflight(client, pending_id, "artifact tail chunk")
-    interrupt_controller()
+    interrupt_unverified_range(ARTIFACT_STAGE / artifact_id, chunk, chunk)
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = unknown_original(client, pending_id, "artifact tail chunk")
         return artifact_id, original, tail, chunk
@@ -180,6 +240,8 @@ def produce_transfer_unknown(token, box_id, run):
         })
         pending_id = pending["operation_id"]
         wait_inflight(client, pending_id, "transfer tail chunk")
+    freeze_controller()
+    leave_unverified_range(transfer_stage_path(transfer_id), chunk, len(tail))
     interrupt_controller()
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = unknown_original(client, pending_id, "transfer tail chunk")
@@ -327,7 +389,7 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (MCPError, OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError) as exc:
+    except (MCPError, OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError, sqlite3.Error) as exc:
         message = str(exc)
         print("ERROR: UNKNOWN unlock resource acceptance failed", file=sys.stderr)
         if "token" not in message.lower():
