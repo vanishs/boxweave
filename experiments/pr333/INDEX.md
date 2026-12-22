@@ -8,9 +8,10 @@ Codex decides which assets belong in the product repository.
 See [HANDOFF.md](HANDOFF.md) for the standing handoff rules.
 See [MANIFEST.sha256](MANIFEST.sha256) for file hashes.
 
-Ordinary lab IPs, Box IDs and Operation IDs are retained. Credentials and private keys are excluded.
+Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted, including the original workspace files. Credentials and private keys are excluded.
 UDP probe `TOKEN` values in older helpers are packet-correlation markers, not credentials.
 Helpers that need MCP access read a local receipt created on the lab; they do not embed live tokens.
+A helper docstring that says `sanitized` means credentials are omitted from that helper's printed evidence. Lab identifiers stay in the reports.
 
 ## Current product verdicts
 
@@ -29,7 +30,8 @@ Helpers that need MCP access read a local receipt created on the lab; they do no
 
 ## Layout
 
-- `scripts/`: lab helpers originally authored as untracked `scripts/pr333_*`.
+- repository `scripts/pr333_*`: original workspace lab helpers at their working paths.
+- `experiments/pr333/scripts/`: archive copies of those helpers.
 - `reports/`: acceptance reports and investigation notes.
 - `evidence/`: exported inventories and A7 cold-boot capture leftovers.
 - `tmp-snapshots/`: unique leftover helpers or logs that were not already in `scripts/`.
