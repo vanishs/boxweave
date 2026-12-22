@@ -63,7 +63,7 @@ Choose the row matching the requested change. Start from the relevant source or 
 | Product boundary | [Scope](product/SCOPE.md), [requirements](product/REQUIREMENTS.md), [boundary](decisions/PRODUCT_BOUNDARY.md), [defaults](decisions/DEFAULTS.md), [operational policies](decisions/P0_OPERATIONAL_POLICIES.md) |
 | Runtime | [Architecture](design/ARCHITECTURE.md), [Incus integration](design/INCUS_INTEGRATION.md), [technology](design/TECH_STACK.md), [guest management](design/GUEST_MANAGEMENT.md), [security](design/SECURITY.md), [nesting](design/NESTING.md) |
 | Network | [Network design](design/NETWORK.md) |
-| Durable work | [Operations](design/OPERATIONS.md), [tracking](design/TRACKING_CONTEXT.md), [continuity](design/AGENT_OPERATION_CONTINUITY.md), [development loop](product/DEVELOPMENT_LOOP.md) |
+| Durable work | [Operations](design/OPERATIONS.md), [UNKNOWN and unlock](design/UNKNOWN_UNLOCK.md), [tracking](design/TRACKING_CONTEXT.md), [continuity](design/AGENT_OPERATION_CONTINUITY.md), [development loop](product/DEVELOPMENT_LOOP.md) |
 | Maintenance | [Dependency lifecycle](process/DEPENDENCY_LIFECYCLE.md) |
 
 
