@@ -80,6 +80,39 @@ def expect_blocker(client, name, arguments):
     refuse("conflicting work was admitted before unlock")
 
 
+def listed_unknown(client, operation_id):
+    cursor = ""
+    while True:
+        args = {"state": "UNKNOWN", "limit": 50}
+        if cursor:
+            args["cursor"] = cursor
+        page = client.call("operation_list", args).structured.get("page") or {}
+        for item in page.get("operations") or []:
+            if item.get("operation_id") == operation_id:
+                return item
+        cursor = page.get("next_cursor") or ""
+        if not cursor:
+            refuse("UNKNOWN original missing from operation_list")
+
+
+def require_released_history(client, operation_id, label, replay=None):
+    got = client.call("operation_get", {"operation_id": operation_id}).structured
+    got_op = got.get("operation") or {}
+    if got_op.get("state") != "UNKNOWN":
+        refuse(label + " original left UNKNOWN")
+    if (got_op.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(label + " operation_get still asked for host-local review")
+    listed = listed_unknown(client, operation_id)
+    if (listed.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+        refuse(label + " operation_list still asked for host-local review")
+    if replay is not None:
+        replay_op = replay.get("operation") or replay
+        if replay_op.get("operation_id") != operation_id or replay_op.get("state") != "UNKNOWN":
+            refuse(label + " same-key replay did not return the original UNKNOWN")
+        if (replay_op.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
+            refuse(label + " same-key replay still asked for host-local review")
+
+
 def find_unknown(client, box_id):
     page = client.call("operation_list", {"state": "UNKNOWN", "limit": 50}).structured.get("page") or {}
     items = page.get("operations") or []
@@ -197,6 +230,9 @@ def main(argv=None):
         report["unknown_operation_id"] = original_op["operation_id"]
         report["unknown_error_class"] = original_op.get("error_class")
         report["checks"]["unknown_produced"] = "PASS"
+        if (original_op.get("next_action") or {}).get("kind") != "HOST_LOCAL_REVIEW":
+            refuse("unreleased UNKNOWN did not ask for host-local review")
+        report["checks"]["unreleased_host_local_review"] = "PASS"
 
         inspect = call_ok(client, "operation_recover", {
             "operation_id": original_op["operation_id"],
@@ -235,6 +271,8 @@ def main(argv=None):
         if after_op.get("state") != "UNKNOWN":
             refuse("unlock settled the original UNKNOWN")
         report["checks"]["original_stays_unknown"] = "PASS"
+        require_released_history(client, original_op["operation_id"], "MCP unlock")
+        report["checks"]["mcp_list_get_released"] = "PASS"
 
         follow = call_ok(client, "box_exec", {
             "box_id": box_id,
@@ -254,6 +292,7 @@ def main(argv=None):
         replay_op = replay.get("operation") or replay
         if replay_op.get("operation_id") != original_op["operation_id"] or replay_op.get("state") != "UNKNOWN":
             refuse("same-key replay did not return the original UNKNOWN")
+        require_released_history(client, original_op["operation_id"], "MCP replay", replay=replay)
         report["checks"]["same_key_replay"] = "PASS"
 
         after_native = native_box(args.box_name, args.project)
@@ -330,6 +369,8 @@ def main(argv=None):
         if (after_cli.get("operation") or {}).get("state") != "UNKNOWN":
             refuse("CLI unlock settled the original UNKNOWN")
         report["checks"]["cli_original_stays_unknown"] = "PASS"
+        require_released_history(client, cli_op["operation_id"], "CLI unlock")
+        report["checks"]["cli_list_get_released"] = "PASS"
         follow = call_ok(client, "box_exec", {
             "box_id": box_id,
             "argv": ["/bin/true"],
