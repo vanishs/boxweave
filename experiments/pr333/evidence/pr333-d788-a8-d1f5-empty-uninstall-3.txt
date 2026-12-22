@@ -1,0 +1,213 @@
+A8_EMPTY_PLAN_READY True
+host_machine_id_sha256 c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+review_sha256 f830338f1f270e0f15da270b5d1757f1e9c505e620ea501ad14b851d0dbbba45
+snapshot_sha256 11ed570f640c557c3cd65e1683597214813aea42e8ee74b85dfc53317c421ba0
+{
+  "actions": [
+    "fence controller and Root lifecycle, then stop only these services",
+    "archive original controller, Root journal and exact units",
+    "restore exact original Project/Profile; remove detached quarantine ACL",
+    "remove exact Incus guard drop-in and reload systemd without restarting Incus",
+    "stop owned guard; remove only verified scoped guard table",
+    "archive original Root journal and remove exact owned controller files"
+  ],
+  "allowlist": [],
+  "binary": {
+    "device": 5242979,
+    "inode": 34511,
+    "mode": 493,
+    "sha256": "95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65",
+    "size": 41892416
+  },
+  "blockers": [],
+  "effective_unit": "/etc/systemd/system/boxweave.service",
+  "endpoint_directory": {
+    "device": 5242979,
+    "entries": 0,
+    "gid": 990,
+    "inode": 34509,
+    "state": "OBSERVED",
+    "uid": 1001
+  },
+  "exec_archive": null,
+  "format": 1,
+  "guided": true,
+  "host_machine_id_sha256": "c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca",
+  "incus_instances": [],
+  "installer_backup": null,
+  "mode": "SCOPED_PEER_FRESH_V2",
+  "native_approval": "",
+  "native_prepare": {
+    "review_sha256": null,
+    "sha256": null,
+    "status": "ABSENT"
+  },
+  "native_retirement_precheck": null,
+  "project": "user-1001",
+  "ready": true,
+  "retained": [
+    "Incus, original Project/Profile/bridge, all other native resources and workloads",
+    "private controller and Root audit archive, dedicated OS identity, external tunnel",
+    "independent Host artifact delivery directory and delivered files"
+  ],
+  "retirement_verifier": null,
+  "review_sha256": "f830338f1f270e0f15da270b5d1757f1e9c505e620ea501ad14b851d0dbbba45",
+  "scope": "full",
+  "scoped_effective_reviews": {
+    "boxweave-scoped-guard.service": {
+      "kind": "EXACT_LXC255_SCOPED_RETIREMENT",
+      "mode": 420,
+      "path": "/run/systemd/system/service.d/zzz-lxc-service.conf",
+      "sha256": "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+    },
+    "boxweave-scoped-lifecycle.service": {
+      "kind": "EXACT_LXC255_SCOPED_RETIREMENT",
+      "mode": 420,
+      "path": "/run/systemd/system/service.d/zzz-lxc-service.conf",
+      "sha256": "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+    },
+    "boxweave.service": {
+      "kind": "EXACT_LXC255_SCOPED_RETIREMENT",
+      "mode": 420,
+      "path": "/run/systemd/system/service.d/zzz-lxc-service.conf",
+      "sha256": "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+    }
+  },
+  "scoped_journal": {
+    "bytes": 7104,
+    "files": 7,
+    "sha256": "83b0c8b673f4851193b7782d36733fbc12d9f3801767099d53e599eab8860de9"
+  },
+  "scoped_native": {
+    "guard_present": true,
+    "phase": "INSTALLED",
+    "project": "user-1001",
+    "retired": 0,
+    "review_sha256": "48a476cad36277e1ff3f17e83dcbd97e1e3ed68e6aed0168375d5d7d1b2f3284",
+    "table": "bw_pg_06fe7546881abc2d"
+  },
+  "scoped_units": {
+    "/etc/systemd/system/boxweave-scoped-guard.service": {
+      "device": 5242979,
+      "inode": 34512,
+      "mode": 420,
+      "sha256": "6036fadf6fa1a5170693af90e0ddbd802def7a9d0647690530ca2e39feacc8d7",
+      "size": 253
+    },
+    "/etc/systemd/system/boxweave-scoped-lifecycle.service": {
+      "device": 5242979,
+      "inode": 34513,
+      "mode": 420,
+      "sha256": "b99b7b4ae99457320b3f794363e973262823f3b35a25ecdee0b0fc3b47fc8c98",
+      "size": 293
+    },
+    "/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf": {
+      "device": 5242979,
+      "inode": 34522,
+      "mode": 420,
+      "sha256": "ab16a12719b97254eca8e06beac61b97306be48120e379520c39061890cf80ba",
+      "size": 93
+    },
+    "/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf": {
+      "device": 5242979,
+      "inode": 34514,
+      "mode": 420,
+      "sha256": "fda723f81abba9ad59a318e5716a8d2c0834c6233a67a2b4c275431a06859ca8",
+      "size": 82
+    }
+  },
+  "scriptlet_present": false,
+  "service_state": "active",
+  "service_user_uid": 1001,
+  "snapshot_action": "full",
+  "snapshot_sha256": "11ed570f640c557c3cd65e1683597214813aea42e8ee74b85dfc53317c421ba0",
+  "sqlite": {
+    "blockers": [],
+    "boxes": [],
+    "historical_released_exec": [],
+    "historical_released_other": [],
+    "operations": 0,
+    "operations_sha256": "503b0ff70ef5243ae30b4d5de702421936b465aad1fe06ff7bf324c1b140a985",
+    "unresolved_operations": 0,
+    "version": 10
+  },
+  "state_files": [
+    {
+      "info": {
+        "device": 5242979,
+        "inode": 34531,
+        "mode": 384,
+        "sha256": "c85686cd815b1900c7742770336c254b4bf33c6f5880bcd81c05c8d42cd39be5",
+        "size": 647
+      },
+      "name": "install-manifest.json"
+    },
+    {
+      "info": {
+        "device": 5242979,
+        "inode": 34517,
+        "mode": 384,
+        "sha256": "784971471f545e6a9453d80b1d17f906fc23da76f17a93e13f9f9890d7ba8e1e",
+        "size": 348160
+      },
+      "name": "ledger.sqlite"
+    },
+    {
+      "info": {
+        "device": 5242979,
+        "inode": 34524,
+        "mode": 384,
+        "sha256": "fd4c9fda9cd3f9ae7c962b0ddf37232294d55580e1aa165aa06129b8549389eb",
+        "size": 32768
+      },
+      "name": "ledger.sqlite-shm"
+    },
+    {
+      "info": {
+        "device": 5242979,
+        "inode": 34523,
+        "mode": 384,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "name": "ledger.sqlite-wal"
+    },
+    {
+      "info": {
+        "device": 5242979,
+        "inode": 34530,
+        "mode": 384,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      "name": "ledger.sqlite.serve.lock"
+    }
+  ],
+  "uninstall_audit": {
+    "sha256": "bd1f39255ab4efbdbdca31e0bb8bdddba89a62209455f4a380a1d5f8bfe30180",
+    "status": "COMPLETE"
+  },
+  "unit": {
+    "device": 5242979,
+    "inode": 34516,
+    "mode": 420,
+    "sha256": "2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d",
+    "size": 738
+  }
+}
+Retirement archive: /var/lib/boxweave/retired/retired-16azleaw
+{
+  "approved_review_sha256": "f830338f1f270e0f15da270b5d1757f1e9c505e620ea501ad14b851d0dbbba45",
+  "host_machine_id_sha256": "c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca",
+  "mode": "SCOPED_PEER_FRESH_V2",
+  "outcome": "COMPLETE",
+  "retained": [
+    "Incus, original Project/Profile/bridge, all other native resources and workloads",
+    "private controller and Root audit archive, dedicated OS identity, external tunnel",
+    "independent Host artifact delivery directory and delivered files"
+  ],
+  "retirement_archive": "/var/lib/boxweave/retired/retired-16azleaw",
+  "scope": "full"
+}
+table inet incus
+PR333_A8_EMPTY_UNINSTALL=PASS

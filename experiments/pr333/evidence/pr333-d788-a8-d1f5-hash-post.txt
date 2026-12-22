@@ -1,0 +1,74 @@
+PIN_A1X_EMPTY_AFTER_UNINSTALL L0 2113c27512729dc6218fb95cfbdb20ba
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /root/pr333/candidate/boxweave
+b64780bf54155a0d702e47c55b81f00f247c06074854bfa1d879ecba5c878a80  /root/pr333/candidate/install.sh
+c60fe28aeb98b0de444779a05b783f5fd77569c19895b3b453c8e6c13ddac282  /root/pr333/pr333_a8_interrupt_install.py
+755 9702 /root/pr333/pr333_a8_interrupt_install.py
+A1X_EMPTY_READY=PASS
+
+PIN_A1U_INSTALLED_AFTER_DECLINE L0 7fd513269498710c8df2a689f6c8a968
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+0bcde9b8e9e1fe13ba41903ee8334284fca49ccedc7cbfa1dd6bbc4e595c3b4f  /root/pr333/pr333_a8_uninstall_reinstall.sh
+1a424a4ec1db37de8c76fed38b3e4320559822649e4e6b7d91e635bf78c8c087  /root/pr333/pr333_a8_decline.sh
+4edd0934de77e532018f937c56600698d715d3e81a1edf319970537fa9cd156b  /root/pr333/src/uninstall.sh
+5c8455517a5be238c5426dc9a3a7c7c11ae0df1c20bc7c7acb17a54540f0d966  /root/pr333/src/scripts/uninstall_core.py
+A1U_EMPTY_CONTROLLER=PASS
+
+PIN_A1U_REINSTALL_HELPER L0 776482514dabbe042d6aa5c581d0e9db
+0bcde9b8e9e1fe13ba41903ee8334284fca49ccedc7cbfa1dd6bbc4e595c3b4f  /root/pr333/pr333_a8_uninstall_reinstall.sh
+755 3310
+
+PIN_A1U_INTERRUPT_UNINSTALL_HELPER L0 8f032d4701abc5aac57b6f0c0a1e4c1c
+b2fbf5af7a0bdf7fad71470139867a5c1ebfe1138aee5ac399f3e9f702858cd6  /root/pr333/pr333_a8_interrupt_uninstall.py
+755 5414
+
+PIN_A1X_AFTER_ACTIVATE_UNINSTALL L0 6a2b94f82f79b3d978c13734b72c5eef
+c60fe28aeb98b0de444779a05b783f5fd77569c19895b3b453c8e6c13ddac282  /root/pr333/pr333_a8_interrupt_install.py
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /root/pr333/candidate/boxweave
+A1X_EMPTY_AFTER_ACTIVATE=PASS
+
+PIN_A1X_AFTER_STATUS_UNINSTALL L0 366f5de69141897778a0758c8b2bb459
+A1X_EMPTY_AFTER_STATUS=PASS
+
+PIN_A1I_PREP L0 4277915ff29bea167e43ab16275e96d8
+4edd0934de77e532018f937c56600698d715d3e81a1edf319970537fa9cd156b  /root/pr333/src/uninstall.sh
+5c8455517a5be238c5426dc9a3a7c7c11ae0df1c20bc7c7acb17a54540f0d966  /root/pr333/src/scripts/uninstall_core.py
+3b00a57d075fb08590a3e174bc8a374ccdd0bb38ff235144e188c05560409ba1  /root/pr333/mcp_testkit.py
+1f7affa19fde3bb4e633b459fcdd85b7f56f395546c1d5edec69cffa940f8c67  /root/pr333/pr333_inner_token.sh
+157e556df74aa5eb5c3360391dffa0699ca682dde106388d66b5fbf22fde3b59  /root/pr333/pr333_import_default_image.sh
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+A1I_PREP_PARTIAL=PASS
+
+PIN_A1I_IMAGE_AND_POPULATED L0 096bd7cbdd5c04ad46ccb27697f61789
+a2c3c9fa9747468e0edeaacb2e4b8261f4262815fba98e1d2069211306ca9789  /root/pr333/pr333_d1f5_a8_populated_teardown.py
+755 7435
+Fingerprint: 637f32184878c59cd7f8f0066aa12c23793266389f206c30115ea1db837e37f3
+PR333_DEFAULT_IMAGE=PASS
+
+A1I_TOKEN L0 11b106982e10b1cf8694f588a1f07908
+PR333_INNER_TOKEN=PASS receipt=/root/pr333/a8.receipt
+
+A1X_POST L0 78cff29eebfaef60a87b8fa76b5ad2a1
+commit d1f5cb76c3268ced87fc08b10eb4992e11df0924 version 1.8.13
+boxweave.service active
+tables inet incus / bridge bw_pg_06fe7546881abc2d / inet bw_lan_06fe7546881abc2d
+A1X_POST=PASS
+
+A1U_POST L0 a60f5694d24dbb760e479c11a74a815c
+controller absent
+table inet incus
+retired-j_5s_bsn
+retired-u5o59vwa
+A1U_POST=PASS
+
+A1I_POST L0 f5c4fc651381fa1054f629b874504f36
+controller absent
+owned Boxes empty
+tables inet incus / bridge incus / netdev incus
+retired-23vir4f3
+A1I_POST=PASS
+
+A9E_POST L0 fe6274bf57bc8d2ada84c3dfac693684
+commit d1f5cb76c3268ced87fc08b10eb4992e11df0924
+pr333-d1f5-a2-a RUNNING 10.136.199.147
+pr333-d1f5-a2-b RUNNING 10.136.199.125
+A9E_POST=PASS

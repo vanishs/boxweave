@@ -1,0 +1,52 @@
+INVENTORY_BEFORE
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+
+UNINSTALL_PLAN_READY 210e1c6e254177d373438606a1e1db43c4e713435ed2cf9ba41c33b77a5eef3b
+AUDIT_AFTER_INTERRUPT {"review": "210e1c6e254177d373438606a1e1db43c4e713435ed2cf9ba41c33b77a5eef3b", "status": "STARTED"}
+RESUME_PLAN_RC 0
+{
+  "archive": "",
+  "audit_sha256": "b148433e719d2bb9666c1ea6f182d13f31cff472458397f4947f39e0545a1dea",
+  "host_machine_id_sha256": "ac74ccfc0bf4cc698c4c47d3db8b4bec539b67fc07a801a42a79695208093323",
+  "mode": "SCOPED_PEER_FRESH_V2",
+  "native_observation": null,
+  "phase": "APPROVED",
+  "project": "user-1001",
+  "ready": true,
+  "review_sha256": "210e1c6e254177d373438606a1e1db43c4e713435ed2cf9ba41c33b77a5eef3b",
+  "snapshot_action": "resume",
+  "snapshot_sha256": "1cedae34747cf0a46b7989d3bd591d641dd331dfecfcd79384d6af0aae1591f4",
+  "status": "STARTED"
+}
+ 
+RESUME_RC 0
+{
+  "archive": "",
+  "audit_sha256": "b148433e719d2bb9666c1ea6f182d13f31cff472458397f4947f39e0545a1dea",
+  "host_machine_id_sha256": "ac74ccfc0bf4cc698c4c47d3db8b4bec539b67fc07a801a42a79695208093323",
+  "mode": "SCOPED_PEER_FRESH_V2",
+  "native_observation": null,
+  "phase": "APPROVED",
+  "project": "user-1001",
+  "ready": true,
+  "review_sha256": "210e1c6e254177d373438606a1e1db43c4e713435ed2cf9ba41c33b77a5eef3b",
+  "snapshot_action": "resume",
+  "snapshot_sha256": "1cedae34747cf0a46b7989d3bd591d641dd331dfecfcd79384d6af0aae1591f4",
+  "status": "STARTED"
+}
+Retirement archive: /var/lib/boxweave/retired/retired-u5o59vwa
+{
+  "approved_review_sha256": "210e1c6e254177d373438606a1e1db43c4e713435ed2cf9ba41c33b77a5eef3b",
+  "host_machine_id_sha256": "ac74ccfc0bf4cc698c4c47d3db8b4bec539b67fc07a801a42a79695208093323",
+  "mode": "SCOPED_PEER_FRESH_V2",
+  "outcome": "COMPLETE",
+  "retained": [
+    "Incus, original Project/Profile/bridge, all other native resources and workloads",
+    "private controller and Root audit archive, dedicated OS identity, external tunnel",
+    "independent Host artifact delivery directory and delivered files"
+  ],
+  "retirement_archive": "/var/lib/boxweave/retired/retired-u5o59vwa",
+  "scope": "full"
+}
+ 
+PR333_A8_INTERRUPT_UNINSTALL=PASS

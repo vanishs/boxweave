@@ -1,0 +1,492 @@
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+Reviewed scoped native preparation: {"Bridge": "incusbr-1001", "GuardSHA256": "ca8d0257254084b5b77caed3278fda53cda5c24001394f92e96f1402ed2211b4", "HostSHA256": "9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d", "IPv4CIDR": "10.84.183.1/24", "IPv6CIDR": "fd42:fd66:dabe:f76a::1/64", "IncusVersion": "7.8", "LAN": {"Boundary": {"Gateway4": "10.84.183.1/24", "Gateway6": "fd42:fd66:dabe:f76a::1/64", "Host": null, "Owner": {"Group": 31415, "Index": 3, "Name": "incusbr-1001"}, "Project": "user-1001", "Protected": ["10.249.1.0/24", "fd42:13bd:c9f1:24a3::/64"], "Uplinks": [{"Group": 31416, "Index": 251, "Name": "eth0"}]}, "Digest": "c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04", "HostSHA256": "9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d", "NativeReview": "a8b14b195d0c15e97ca84e12f354598b95909c887403016605ddc833b68ebbbd", "UplinkMAC": "ca:08:6a:e2:e6:e2"}, "Mode": "SCOPED_PEER_FRESH_V2", "NativeSHA256": "d4b7bfbb4fbda4361a61c6d19fb6392b42dc51c757dc474e33501c23fcfb564d", "Project": "user-1001", "ReviewSHA256": "c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04", "SharesDefault": "fixed-generation-readonly-v1", "StorageDriver": "dir", "StoragePool": "default"}
+Reviewed IPv4 capacity: 10.84.183.1/24; nominal identities=253; live Box ledger limit=1024; retired identities remain held.
+Reviewed existing Incus: 7.8; selected root pool=default; driver=dir; quota enforcement requires separate native evidence.
+Only the empty dedicated Project/bridge is prepared; unrelated Projects are retained.
+No implicit resize or address reuse. Larger exclusive sizing is fresh-bootstrap only.
+Boot availability: the scoped network Guard remains a required Incus boot dependency. Verified cold-boot no-grant fallback can keep unrelated Incus startup available while BoxWeave is fenced; unverified scope or kernel protection still blocks startup.
+scoped_fresh_review_sha256=c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04
+PLAN_ONLY: no persistent host changes (review exact candidate and native digest; use --interactive or explicit --apply with --project, --confirm-host-sha256 and --scoped-fresh-review-sha256)
+
+BoxWeave v1 external distribution plan
+host_machine_id_sha256=c6c20146b56d73f3775f64499c8196f34e519b0e9adb1b5b7b5598aaaf34e7ca
+arch=linux-amd64
+candidate_version=(local exact binary; verify build-info on apply)
+source_commit=(read from binary build-info during apply)
+binary_sha256=95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65
+project=user-1001
+socket=/var/lib/incus/unix.socket.user
+service_user=boxweave
+operation=fresh install
+changes=fresh controller only: exact scoped guard, quarantine ACL/profile, fixed systemd units, binary and SQLite; no Incus resize, legacy upgrade or tunnel
+known_risk=Incus storage quotas and remote Guest image downloads require operator review; instance preparation is independent of service installation
+maintenance_preflight=KNOWN_LXC255_POLICY_BYTES_REVIEW_REQUIRED
+Maintenance: recognized LXC service.d policy bytes. This Scoped retirement profile has a reviewed compatibility route; installed effective units, mapped container identity, original scope and policy still require verification. This is not a runtime-hardening or uninstall approval. Do not remove inherited policy.
+forward_policy=current fresh installer defaults to all
+forward_risk=explicit external Forward may expose guest services on public and future Host interfaces; default bind stays loopback
+Reviewed scoped native preparation: {"Bridge": "incusbr-1001", "GuardSHA256": "ca8d0257254084b5b77caed3278fda53cda5c24001394f92e96f1402ed2211b4", "HostSHA256": "9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d", "IPv4CIDR": "10.84.183.1/24", "IPv6CIDR": "fd42:fd66:dabe:f76a::1/64", "IncusVersion": "7.8", "LAN": {"Boundary": {"Gateway4": "10.84.183.1/24", "Gateway6": "fd42:fd66:dabe:f76a::1/64", "Host": null, "Owner": {"Group": 31415, "Index": 3, "Name": "incusbr-1001"}, "Project": "user-1001", "Protected": ["10.249.1.0/24", "fd42:13bd:c9f1:24a3::/64"], "Uplinks": [{"Group": 31416, "Index": 251, "Name": "eth0"}]}, "Digest": "c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04", "HostSHA256": "9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d", "NativeReview": "a8b14b195d0c15e97ca84e12f354598b95909c887403016605ddc833b68ebbbd", "UplinkMAC": "ca:08:6a:e2:e6:e2"}, "Mode": "SCOPED_PEER_FRESH_V2", "NativeSHA256": "d4b7bfbb4fbda4361a61c6d19fb6392b42dc51c757dc474e33501c23fcfb564d", "Project": "user-1001", "ReviewSHA256": "c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04", "SharesDefault": "fixed-generation-readonly-v1", "StorageDriver": "dir", "StoragePool": "default"}
+Reviewed IPv4 capacity: 10.84.183.1/24; nominal identities=253; live Box ledger limit=1024; retired identities remain held.
+Reviewed existing Incus: 7.8; selected root pool=default; driver=dir; quota enforcement requires separate native evidence.
+Only the empty dedicated Project/bridge is prepared; unrelated Projects are retained.
+No implicit resize or address reuse. Larger exclusive sizing is fresh-bootstrap only.
+Boot availability: the scoped network Guard remains a required Incus boot dependency. Verified cold-boot no-grant fallback can keep unrelated Incus startup available while BoxWeave is fenced; unverified scope or kernel protection still blocks startup.
+scoped_fresh_review_sha256=c845eb545bf567c204cd275ae4774897b5b5c564f3b87d197e00bef017215f04
+INSTALL_PHASE=STAGE
+STATUS_AFTER_INTERRUPT
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=0 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"02d2bfa38ff45882062216a653252759fbb861ee880e8a3d0ad6d1044c850ac2","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"4390ceb29375fb22ac5454f9a2979544c56073d6c2d17d7565a30b4039413a5c","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_GUARD_INTENT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_guard_intent","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=0 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"d5fcd50aeeccac8a7fe49051818b7431e4fa6ca89e7f5c236ad7f4698ff01d22","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"e3a842e3fb6a98d7b68e3a55fb7cc51fc5cc39f7bc4d587ef0b22a2dab015517","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_GUARD","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_guard","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=1 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"d5fcd50aeeccac8a7fe49051818b7431e4fa6ca89e7f5c236ad7f4698ff01d22","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"e3a842e3fb6a98d7b68e3a55fb7cc51fc5cc39f7bc4d587ef0b22a2dab015517","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_GUARD","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_guard","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=1 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"c00d6a5dc8c6242a8f550652ad515d2c33e8c582f94c59cb1d108d92bee095be","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"55c5d0a39b9fbc37e18455ea6ceefcba1f217bb0867bf351ca20a52360a63cac","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_GUARD_RECEIPT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["guard_receipt","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=2 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"c00d6a5dc8c6242a8f550652ad515d2c33e8c582f94c59cb1d108d92bee095be","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"55c5d0a39b9fbc37e18455ea6ceefcba1f217bb0867bf351ca20a52360a63cac","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_GUARD_RECEIPT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["guard_receipt","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=2 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"f2b70242ee396cab2976a148bacb3200ffc1aebe4e16b668d10d0dc263240803","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"4d7644273764db65bc10ac494964e4b7c5f28b531f2eadbe84b6c9518dff2a82","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_LAN_FENCE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["lan_fence","native_quarantine_intent","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=3 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"f2b70242ee396cab2976a148bacb3200ffc1aebe4e16b668d10d0dc263240803","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"4d7644273764db65bc10ac494964e4b7c5f28b531f2eadbe84b6c9518dff2a82","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_LAN_FENCE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["lan_fence","native_quarantine_intent","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=3 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"e0136446562533a4a7ac11304f38e43fd86d32c9831fd5c6abc211057fd31c35","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"4d7644273764db65bc10ac494964e4b7c5f28b531f2eadbe84b6c9518dff2a82","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_QUARANTINE_INTENT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_quarantine_intent","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=4 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"e0136446562533a4a7ac11304f38e43fd86d32c9831fd5c6abc211057fd31c35","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"4d7644273764db65bc10ac494964e4b7c5f28b531f2eadbe84b6c9518dff2a82","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_QUARANTINE_INTENT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_quarantine_intent","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=4 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"8687cd7614cdf97ea4eaef5c4e28687a9f6c73ba940ca8b3c724d05ee5c3c256","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"34e50f522ba47ed699d1c9cd7043f1d18603a364f7361db9413ec9ccfea1660d","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_QUARANTINE_PREIMAGE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_quarantine_preimage","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=5 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"8687cd7614cdf97ea4eaef5c4e28687a9f6c73ba940ca8b3c724d05ee5c3c256","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"34e50f522ba47ed699d1c9cd7043f1d18603a364f7361db9413ec9ccfea1660d","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_QUARANTINE_PREIMAGE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_quarantine_preimage","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=5 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"16d16916daeae91e7afc0dfa57fb8d9dc4e403d0b111aca9872fbcb49857d645","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"59ff90322e207c34c59d6d31fa66692244523a9cf0d6a34ab62dde433ea6f899","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_QUARANTINE_ACL","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_quarantine_acl","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=6 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"16d16916daeae91e7afc0dfa57fb8d9dc4e403d0b111aca9872fbcb49857d645","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"59ff90322e207c34c59d6d31fa66692244523a9cf0d6a34ab62dde433ea6f899","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_QUARANTINE_ACL","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_quarantine_acl","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=6 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"86f615bb74b42ea159630d616a67ea1509205f575d2ff7358d51439a5f705065","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"205b1877df02cac91501b854ad46605e51a7dff97d4ee5aed2725cf9e6dc14d0","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_PROJECT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_project","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=7 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"86f615bb74b42ea159630d616a67ea1509205f575d2ff7358d51439a5f705065","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"205b1877df02cac91501b854ad46605e51a7dff97d4ee5aed2725cf9e6dc14d0","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_PROJECT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_project","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=7 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"077e2fea19f21d73d6f979e94bdf5b93d75710d085adfe031641d865915506ee","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"6a4a78a1abb9cd3c65506060cbf9bd0ddf25d965ab511d59fe84173fe2ef65ef","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_PROFILE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_profile","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=8 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"077e2fea19f21d73d6f979e94bdf5b93d75710d085adfe031641d865915506ee","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"6a4a78a1abb9cd3c65506060cbf9bd0ddf25d965ab511d59fe84173fe2ef65ef","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_NATIVE_PROFILE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["native_profile","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=8 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"f57233f31f8d5cd4ba4f7cf318f192276f418d338dd8e154c621d2e9ec2a6de9","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"bf7564e8f61aeb55b27f027d9bd595b4a352e2c9c198af9c87fdc86b3bef741b","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["quarantine_receipt","lan_activation","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=9 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"f57233f31f8d5cd4ba4f7cf318f192276f418d338dd8e154c621d2e9ec2a6de9","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"bf7564e8f61aeb55b27f027d9bd595b4a352e2c9c198af9c87fdc86b3bef741b","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"SETTLE_VERIFIED_NATIVE_QUARANTINE_RECEIPT","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["quarantine_receipt","lan_activation","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=9 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"d22f0a1e9d00faff8ee6448cb3e140e02230b49448c74fa85f18e18fa390d3c5","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"5623f46e2a1d5037b9dcdea7f0e99a10ba89738983a6e4d011c1f6d200c91382","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_LAN_ACTIVATION","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["lan_activation","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=10 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"d22f0a1e9d00faff8ee6448cb3e140e02230b49448c74fa85f18e18fa390d3c5","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"5623f46e2a1d5037b9dcdea7f0e99a10ba89738983a6e4d011c1f6d200c91382","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESUME_LAN_ACTIVATION","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["lan_activation","endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=10 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"dab024359dd7f2bb60f64a7cb2c567c66cfa247747f950bde73a1f906fa72173","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"5623f46e2a1d5037b9dcdea7f0e99a10ba89738983a6e4d011c1f6d200c91382","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESTORE_EXACT_MISSING_STAGE_PREFIX","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+INSTALL_STATUS_RC 1
+ boxweave: lstat /var/lib/boxweave/state/install-manifest.json: no such file or directory
+
+RECOVER_PLAN_RC step=11 0
+{"project":"user-1001","state":"REVIEW_READY","review_sha256":"dab024359dd7f2bb60f64a7cb2c567c66cfa247747f950bde73a1f906fa72173","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"5623f46e2a1d5037b9dcdea7f0e99a10ba89738983a6e4d011c1f6d200c91382","files_sha256":"e5f12a3e5ef2a7aea354a2f00ad1631828813aa273b5a3a6aec2f6323648fd5b","next_action":"RESTORE_EXACT_MISSING_STAGE_PREFIX","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78","missing_artifacts":["endpoint_directory","state_directory","binary","guard_unit","lifecycle_unit","incus_drop_in","manifest","controller_unit"]}
+ 
+RECOVER_APPLY_RC step=11 0
+{"project":"user-1001","state":"STAGED","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"5623f46e2a1d5037b9dcdea7f0e99a10ba89738983a6e4d011c1f6d200c91382","files_sha256":"66964b6e395bca0e5f782c66e6e35a313a28c8f262b29273f1ff18cc1dc96cb8","next_action":"INSTALL_ACTIVATE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78"}
+ 
+INSTALL_STATUS_RC 0
+{"scoped_peer_mode":"SCOPED_PEER_FRESH_V2","forward_baseline":"scoped-evolution-v1","state_schema":10,"schema":2,"version":"1.8.13","build_commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","service_active":false,"binary_path":"/usr/local/bin/boxweave","state_dir":"/var/lib/boxweave/state","service_user":"boxweave","native_project":"user-1001","native_socket":"/var/lib/incus/unix.socket.user","restart_required":true}
+ 
+RECOVER_PLAN_RC step=12 0
+{"project":"user-1001","state":"STAGED","host_sha256":"9d9a7de374ecfb600c74c78b34ec0d3cd4ccf31299cc3c55e4cc9676827f4e3d","manifest_sha256":"6ff6c0658c43e70b17f217fdc1ce66adb492553e00b3204fa1b7bf2d0efb864b","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","native_sha256":"5623f46e2a1d5037b9dcdea7f0e99a10ba89738983a6e4d011c1f6d200c91382","files_sha256":"66964b6e395bca0e5f782c66e6e35a313a28c8f262b29273f1ff18cc1dc96cb8","next_action":"INSTALL_ACTIVATE","intent_sha256":"c70232471069f9ef74f3a66e92c6be86ecd76dd7317974ff921ca7c2255acb78"}
+ 
+ACTIVATE_RC 0
+{"scoped_peer_mode":"SCOPED_PEER_FRESH_V2","forward_baseline":"scoped-evolution-v1","state_schema":10,"schema":2,"version":"1.8.13","build_commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","binary_sha256":"95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65","unit_sha256":"2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d","service_active":true,"binary_path":"/usr/local/bin/boxweave","state_dir":"/var/lib/boxweave/state","service_user":"boxweave","native_project":"user-1001","native_socket":"/var/lib/incus/unix.socket.user","restart_required":false}
+ 
+DOCTOR_RC 0
+{
+  "stage_capacity_status": "",
+  "tracking_id": "",
+  "version": "1.8.13",
+  "commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924",
+  "go_version": "go1.26.10",
+  "schema_version": 10,
+  "mcp_ready": true,
+  "native": {
+    "ready": true,
+    "service_ready": true,
+    "incus_version": "7.8",
+    "project": "user-1001",
+    "default_profile_ready": true,
+    "selected_storage_pool_ready": true,
+    "selected_storage_driver": "dir",
+    "selected_storage_space_checked": false,
+    "selected_storage_separate_mount": false,
+    "selected_storage_quota_verified": false,
+    "warnings": [
+      "STORAGE_QUOTA_UNVERIFIED: no current host-root native qgroup enforcement witness; run the restricted read-only host quota attestation after an actual disposable Box reaches its quota.",
+      "DEFAULT_IMAGE_ON_DEMAND: no operator default alias selected; an admitted Box Create may reuse the Incus cache or obtain the recommended Ubuntu image on demand. Catalog listing does not download images."
+    ],
+    "default_nic_configured": true,
+    "default_image_local_ready": false,
+    "project_permissions": {
+      "restricted.backups": "allow",
+      "restricted.containers.interception": "allow",
+      "restricted.containers.lowlevel": "unset",
+      "restricted.containers.nesting": "allow",
+      "restricted.containers.privilege": "unset",
+      "restricted.devices.disk": "allow",
+      "restricted.devices.gpu": "allow",
+      "restricted.devices.nic": "unset",
+      "restricted.devices.proxy": "allow",
+      "restricted.snapshots": "allow"
+    },
+    "external_forward_policy": "all",
+    "required_extensions": {
+      "container_exec_recording": true,
+      "projects": true,
+      "projects_restrictions": true
+    },
+    "optional_extensions": {
+      "container_backup": true,
+      "image_compression_algorithm": true,
+      "instance_get_full": true,
+      "instances_state_os_info": true,
+      "snapshot_disk_usage": true,
+      "snapshot_expiry_creation": true,
+      "storage_volume_full": true,
+      "storage_volume_state": true,
+      "storage_volume_state_total": true
+    },
+    "project_tuning": {
+      "backups.compression_algorithm": {
+        "configured": "zstd",
+        "effective": "zstd",
+        "source": "project"
+      },
+      "images.auto_update_cached": {
+        "configured": "inherit",
+        "source": "unobserved"
+      },
+      "images.compression_algorithm": {
+        "configured": "zstd",
+        "effective": "zstd",
+        "source": "project"
+      },
+      "images.remote_cache_expiry": {
+        "configured": "inherit",
+        "source": "unobserved"
+      }
+    }
+  },
+  "ready": true,
+  "project_capacity": {
+    "limit": 1024,
+    "owned": 0,
+    "pending_creates": 0,
+    "remaining": 1024,
+    "level": "AVAILABLE"
+  },
+  "address_capacity": {
+    "ipv4_prefix": "10.84.183.1/24",
+    "nominal_ipv4": 253,
+    "blocked_ipv4": 0,
+    "remaining_ipv4_upper_bound": 253,
+    "durable_held_ipv4": 0,
+    "native_only_blocked_ipv4": 0,
+    "level": "AVAILABLE"
+  },
+  "address_capacity_status": "OBSERVED",
+  "scoped_identity_capacity": {
+    "limit": 8192,
+    "retired": 0,
+    "owned": 0,
+    "pending_creates": 0,
+    "remaining_new_identities": 8192,
+    "level": "AVAILABLE"
+  },
+  "scoped_peer_capacity": {
+    "retained_directions": 0,
+    "active_directions": 0,
+    "pending_or_unknown": 0,
+    "direction_limit": 32,
+    "completed_ledger_events": 0,
+    "history_limit": 8192,
+    "new_grant_history_available": true,
+    "new_direction_available": true,
+    "revoked_directions": 0,
+    "remaining_directions": 32,
+    "direction_level": "AVAILABLE",
+    "reserved_revoke_events": 0,
+    "remaining_grant_events_upper_bound": 4096,
+    "grant_history_level": "AVAILABLE",
+    "ledger_coverage": "SQLITE_ONLY_NOT_ROOT_PROOF"
+  },
+  "readiness_class": "",
+  "peer_mode": "",
+  "next_action": {
+    "kind": ""
+  },
+  "address_retirement_policy": "SCOPED_RETAIN_IDENTITIES",
+  "diagnostic": {
+    "version": 1,
+    "as_of_ns": 1797911562559344286,
+    "scope": "user-1001",
+    "coverage": "PARTIAL_D2_DIAGNOSIS",
+    "cross_source_atomic": false,
+    "database": {
+      "state": "OBSERVED",
+      "reason": "SQLITE_WAL_LOCKED_COPY",
+      "epoch_ns": 1797911562782865681
+    },
+    "native": {
+      "state": "OBSERVED",
+      "reason": "RESTRICTED_NATIVE_PREFLIGHT",
+      "epoch_ns": 1797911563045888471
+    },
+    "mcp": {
+      "state": "OBSERVED",
+      "reason": "LOCAL_HTTP_401_ONLY_AUTHENTICATED_MCP_NOT_CHECKED",
+      "epoch_ns": 1797911563033207563
+    },
+    "installation": {
+      "mode": "UNVERIFIED",
+      "candidate": "SCOPED_V2",
+      "coverage": "PARTIAL",
+      "manifest": "VERIFIED",
+      "installed_identity": "VERIFIED",
+      "identity_sha256": "f7e9b726c13c73858c7b99a08c05b0a42edc850d610022df2b62055f9f5e08a6",
+      "runtime": "VERIFIED",
+      "root_journal": "PRESENT",
+      "root_proof": "ROOT_AUTHORITY_REQUIRED",
+      "scoped_artifacts": "PRESENT",
+      "static_contract": "UNVERIFIED",
+      "dependencies": "OBSERVED",
+      "guard_unit": "ACTIVE",
+      "lifecycle_unit": "ACTIVE",
+      "service_unit": "ACTIVE",
+      "reason": "MODE_EVIDENCE_INCOMPLETE"
+    },
+    "scoped_ledger": {
+      "owned": 0,
+      "retired": 0
+    },
+    "ledger": {
+      "active_operations": [],
+      "active_truncated": false,
+      "active_count": 0,
+      "historical_failures": 0,
+      "historical_recovery_attempts": 0,
+      "guest_exec_nonzero_count": 0,
+      "guest_exec_nonzero_sample": [],
+      "history_sample": [],
+      "history_truncated": false,
+      "released_unknown": 0,
+      "recovered": 0,
+      "oauth": {
+        "origin_configured": false,
+        "password_configured": false,
+        "enabled": false
+      },
+      "peer_capacity": {
+        "retained_directions": 0,
+        "active_directions": 0,
+        "pending_or_unknown": 0,
+        "direction_limit": 32,
+        "completed_ledger_events": 0,
+        "history_limit": 8192,
+        "new_grant_history_available": true,
+        "new_direction_available": true,
+        "revoked_directions": 0,
+        "remaining_directions": 32,
+        "direction_level": "AVAILABLE",
+        "reserved_revoke_events": 0,
+        "remaining_grant_events_upper_bound": 4096,
+        "grant_history_level": "AVAILABLE",
+        "ledger_coverage": "SQLITE_ONLY_NOT_ROOT_PROOF"
+      },
+      "retired_identities": 0,
+      "retired_limit": 8192,
+      "scoped_identity_capacity": {
+        "limit": 8192,
+        "retired": 0,
+        "owned": 0,
+        "pending_creates": 0,
+        "remaining_new_identities": 8192,
+        "level": "AVAILABLE"
+      },
+      "forward_confirmed": 0,
+      "forward_unresolved": 0,
+      "forward_truncated": false,
+      "network_observed": true,
+      "holds_observed": true,
+      "held_ipv4": 0,
+      "held_ipv6": 0,
+      "held_mac": 0
+    },
+    "activity_coverage": {
+      "state": "OBSERVED",
+      "reason": "BOUNDED_LOCAL_SQLITE_ACTIVITY",
+      "epoch_ns": 1797911562782865681
+    },
+    "native_inventory": {
+      "state": "OBSERVED",
+      "reason": "RESTRICTED_NIC_AND_LEASE_COMPARISON",
+      "epoch_ns": 1797911562782865681
+    },
+    "native_inventory_info": {
+      "owned": 0,
+      "native": 0,
+      "unowned_native": 0,
+      "orphan_bindings": 0,
+      "orphan_fences": 0,
+      "unsettled_operations": 0,
+      "entire_project_inventory_scanned": true,
+      "cross_source_atomic": false
+    },
+    "forward_devices": {
+      "state": "OBSERVED",
+      "reason": "CONFIRMED_FORWARD_DEVICE_ONLY",
+      "epoch_ns": 1797911562782865681
+    },
+    "forward_verified": 0,
+    "forward_policy": {
+      "state": "OBSERVED",
+      "reason": "all",
+      "epoch_ns": 1797911563045887957
+    },
+    "address_capacity": {
+      "state": "OBSERVED",
+      "reason": "IPV4_UPPER_BOUND_NOT_ALLOCATION_PROOF",
+      "epoch_ns": 1797911562782865681
+    },
+    "root_policy": {
+      "state": "ROOT_AUTHORITY_REQUIRED",
+      "kernel_guard": "NOT_CHECKED",
+      "history_limit": 8192,
+      "conntrack_executable": "PRESENT"
+    },
+    "shares_observation": {
+      "state": "NOT_CHECKED",
+      "reason": "LOCAL_ROOT_OBSERVATION_REQUIRED"
+    },
+    "oauth": {
+      "state": "OBSERVED",
+      "reason": "CONFIG_ONLY_AUTHENTICATED_FLOW_NOT_CHECKED"
+    },
+    "storage_quota": {
+      "state": "UNVERIFIED",
+      "reason": "NO_CURRENT_INDEPENDENT_QUOTA_WITNESS"
+    },
+    "tunnel": {
+      "state": "NOT_CHECKED",
+      "reason": "EXTERNAL_REACHABILITY_NOT_PROBED"
+    },
+    "packet_reachability": {
+      "state": "NOT_CHECKED",
+      "reason": "CONFIGURATION_IS_NOT_PACKET_PROOF"
+    },
+    "operator_summary": {
+      "status": "UNVERIFIED",
+      "authority": "RESTRICTED_OBSERVER",
+      "confirmed_issues": 0,
+      "unverified_issues": 0,
+      "pending_issues": 0,
+      "coverage_limits": 1,
+      "maintenance_readiness": "SEPARATE_REVIEW_REQUIRED",
+      "next_actions": [
+        "Run sudo boxweave doctor --summary for root-only coverage; missing authority is not a fault.",
+        "Inspect current issue IDs; use boxweave recover --plan --issue ID or local root --guided for supported originals. Preserve UNKNOWN.",
+        "OAuth is not configured; this can be intentional for local Bearer clients. Remote OAuth readiness has not been checked.",
+        "For lifecycle readiness use sudo boxweave doctor --maintenance --summary, then the exact uninstall.sh plan or install-status. Purge needs its own verified plan."
+      ]
+    },
+    "issues": [
+      {
+        "id": "d1-015f4d0717f0126ea6931174ff6b4cbdc2ff736e57553b0142468695db17a43b",
+        "domain": "installation",
+        "code": "MODE_EVIDENCE_INCOMPLETE",
+        "resource": "installation",
+        "classification": "COVERAGE_LIMIT",
+        "repairability": "LOCAL_ROOT_OBSERVATION"
+      }
+    ]
+  }
+}
+ Doctor user-1001: UNVERIFIED; installation=UNVERIFIED; runtime=VERIFIED; evidence=PARTIAL_D2_DIAGNOSIS
+Owned Boxes=0; retained identities=0
+IPv4 10.84.183.1/24: held=0; remaining upper bound=253; AVAILABLE
+IPv4 durable held=0; native-only blocked=0
+Live Box slots: owned=0 pending=0 remaining=1024; AVAILABLE
+Scoped identities: retired=0 owned=0 pending=0 new remaining=8192; AVAILABLE
+Peer directions: active=0 revoked=0 pending/unknown=0 remaining=32; AVAILABLE; grant-history upper bound=4096 reserved revokes=0; AVAILABLE
+Run sudo boxweave doctor --summary for root-only coverage; missing authority is not a fault.
+Inspect current issue IDs; use boxweave recover --plan --issue ID or local root --guided for supported originals. Preserve UNKNOWN.
+OAuth is not configured; this can be intentional for local Bearer clients. Remote OAuth readiness has not been checked.
+For lifecycle readiness use sudo boxweave doctor --maintenance --summary, then the exact uninstall.sh plan or install-status. Purge needs its own verified plan.
+
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+
+PR333_A8_INTERRUPT_INSTALL=PASS phase=STAGE

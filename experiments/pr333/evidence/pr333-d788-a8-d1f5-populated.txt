@@ -1,0 +1,978 @@
+A8P_BUILD {"artifact_host_delivery": true, "commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924", "filesystem_layout": 2, "forward_baseline": "scoped-evolution-v1", "lan_protocol": "scoped-lan-v1", "state_schema": 10, "version": "1.8.13"}
+box_create 2afd47790f8b55b4620c73892504c006 SUCCEEDED
+A8P_CREATED pr333-a8p-a 6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d
+box_wait_ready 75a7085338c212cb111fa90c8d58ab59 SUCCEEDED
+box_update ad8461ee683ee3a83d78d822d71d9af2 SUCCEEDED
+box_stop e1d369371a98824ecd2d00adc2465499 SUCCEEDED
+A8P_SETTLED pr333-a8p-a 6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d
+box_create 5ccf60710512658bbf2919487c85e06d SUCCEEDED
+A8P_CREATED pr333-a8p-b 822d3e94-5c25-4ada-9b54-f7435e78e3d3
+box_wait_ready 4ee3a8c4418028dbade92f96abfbb0d3 SUCCEEDED
+box_update c127c1f9c6066ee86a06fba7136f3791 SUCCEEDED
+box_stop 68a700c64032380d46bba42fd5b3aa3f SUCCEEDED
+A8P_SETTLED pr333-a8p-b 822d3e94-5c25-4ada-9b54-f7435e78e3d3
+A8P_IDENTITIES {"pr333-a8p-a": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d", "pr333-a8p-b": "822d3e94-5c25-4ada-9b54-f7435e78e3d3"}
+INVENTORY_BEFORE
+pr333-a8p-a,STOPPED,6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d
+pr333-a8p-b,STOPPED,822d3e94-5c25-4ada-9b54-f7435e78e3d3
+
+A8P_PLAN_READY True blockers []
+UNINSTALL_RC 0
+{
+  "actions": [
+    "fence public controller admission; stop only exact Controller",
+    "revoke exact confirmed Peer directions, remove exact Forward proxies",
+    "stop and delete exact owned Boxes via durable business Operations",
+    "archive original receipts; restore native preimage and retire owned services",
+    "keep Incus, shared bridge/pool, dedicated account and unrelated resources"
+  ],
+  "blockers": [],
+  "capture": {
+    "blockers": [],
+    "immutable": {
+      "audit": {
+        "state": "ABSENT"
+      },
+      "exec_archive": null,
+      "host": "94ff2deeeb79104a20417b4a34fbcb87bb23148a6205b806369dad28e6789b8b",
+      "incus_pid": {
+        "ActiveState": "active",
+        "MainPID": "3757"
+      },
+      "installed": "95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65",
+      "manifest": "c85686cd815b1900c7742770336c254b4bf33c6f5880bcd81c05c8d42cd39be5",
+      "preimage": "1dc0dc824b4b426f80799bb3032c148f84be32c8598c1f4d444e6cc09a4021af",
+      "project": "user-1001",
+      "scoped_effective_reviews": {
+        "boxweave-scoped-guard.service": {
+          "kind": "EXACT_LXC255_SCOPED_RETIREMENT",
+          "mode": 420,
+          "path": "/run/systemd/system/service.d/zzz-lxc-service.conf",
+          "sha256": "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+        },
+        "boxweave-scoped-lifecycle.service": {
+          "kind": "EXACT_LXC255_SCOPED_RETIREMENT",
+          "mode": 420,
+          "path": "/run/systemd/system/service.d/zzz-lxc-service.conf",
+          "sha256": "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+        },
+        "boxweave.service": {
+          "kind": "EXACT_LXC255_SCOPED_RETIREMENT",
+          "mode": 420,
+          "path": "/run/systemd/system/service.d/zzz-lxc-service.conf",
+          "sha256": "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+        }
+      },
+      "state_ids": {
+        "install-manifest.json": [
+          5242955,
+          34074,
+          1001,
+          990,
+          33152,
+          1
+        ],
+        "ledger.sqlite": [
+          5242955,
+          34060,
+          1001,
+          990,
+          33152,
+          1
+        ],
+        "ledger.sqlite.serve.lock": [
+          5242955,
+          34073,
+          1001,
+          990,
+          33152,
+          1
+        ]
+      },
+      "unit": "2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d",
+      "units": {
+        "/etc/systemd/system/boxweave-scoped-guard.service": {
+          "device": 5242955,
+          "inode": 34053,
+          "mode": 420,
+          "sha256": "6036fadf6fa1a5170693af90e0ddbd802def7a9d0647690530ca2e39feacc8d7",
+          "size": 253
+        },
+        "/etc/systemd/system/boxweave-scoped-lifecycle.service": {
+          "device": 5242955,
+          "inode": 34054,
+          "mode": 420,
+          "sha256": "b99b7b4ae99457320b3f794363e973262823f3b35a25ecdee0b0fc3b47fc8c98",
+          "size": 293
+        },
+        "/etc/systemd/system/boxweave.service.d/zzzz-boxweave-protection.conf": {
+          "device": 5242955,
+          "inode": 34065,
+          "mode": 420,
+          "sha256": "ab16a12719b97254eca8e06beac61b97306be48120e379520c39061890cf80ba",
+          "size": 93
+        },
+        "/etc/systemd/system/incus.service.d/50-boxweave-scoped-guard.conf": {
+          "device": 5242955,
+          "inode": 34056,
+          "mode": 420,
+          "sha256": "fda723f81abba9ad59a318e5716a8d2c0834c6233a67a2b4c275431a06859ca8",
+          "size": 82
+        }
+      }
+    },
+    "observation": {
+      "apply_available": false,
+      "blockers": [
+        {
+          "code": "LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+          "next_action": "Use exact scoped uninstall plan; verify inherited policy and approved original scope; no runtime hardening approval",
+          "resource": "boxweave-scoped-guard.service",
+          "severity": "REVIEW"
+        },
+        {
+          "code": "LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+          "next_action": "Use exact scoped uninstall plan; verify inherited policy and approved original scope; no runtime hardening approval",
+          "resource": "boxweave-scoped-lifecycle.service",
+          "severity": "REVIEW"
+        },
+        {
+          "code": "LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+          "next_action": "Use exact scoped uninstall plan; verify inherited policy and approved original scope; no runtime hardening approval",
+          "resource": "boxweave.service",
+          "severity": "REVIEW"
+        }
+      ],
+      "classification": "NORMAL_REVIEW",
+      "cross_source_atomic": false,
+      "effect_set_complete": false,
+      "effects_are_unordered_preview": true,
+      "host_machine_id_sha256": "94ff2deeeb79104a20417b4a34fbcb87bb23148a6205b806369dad28e6789b8b",
+      "local_inventory": {
+        "audit": {
+          "state": "ABSENT"
+        },
+        "backup": {
+          "state": "ABSENT"
+        },
+        "closed_journals": {
+          "count": 0,
+          "names_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "state": "ABSENT"
+        },
+        "drain_fence": {
+          "state": "ABSENT"
+        },
+        "endpoints": {
+          "device": 5242955,
+          "entries": 0,
+          "gid": 990,
+          "inode": 34050,
+          "state": "OBSERVED",
+          "uid": 1001
+        },
+        "legacy_root_operations": {
+          "state": "ABSENT"
+        },
+        "mounted_artifacts": [],
+        "offline_fence": {
+          "state": "ABSENT"
+        },
+        "purge_fence": {
+          "state": "ABSENT"
+        },
+        "retired": {
+          "state": "ABSENT"
+        },
+        "scoped_fence": {
+          "state": "ABSENT"
+        },
+        "scoped_journal": {
+          "state": "OBSERVED",
+          "tree": {
+            "bytes": 11553,
+            "files": 13,
+            "sha256": "198a09a054e5164b60b91321d5c28096f76239c676d71a99a085cb42d8f13b06"
+          }
+        },
+        "scriptlet": {
+          "state": "ABSENT"
+        },
+        "state": {
+          "files": [
+            {
+              "identity": [
+                5242955,
+                34074,
+                1001,
+                990,
+                33152,
+                1
+              ],
+              "name": "install-manifest.json",
+              "safe": true
+            },
+            {
+              "identity": [
+                5242955,
+                34060,
+                1001,
+                990,
+                33152,
+                1
+              ],
+              "name": "ledger.sqlite",
+              "safe": true
+            },
+            {
+              "identity": [
+                5242955,
+                34067,
+                1001,
+                990,
+                33152,
+                1
+              ],
+              "name": "ledger.sqlite-shm",
+              "safe": true
+            },
+            {
+              "identity": [
+                5242955,
+                34066,
+                1001,
+                990,
+                33152,
+                1
+              ],
+              "name": "ledger.sqlite-wal",
+              "safe": true
+            },
+            {
+              "identity": [
+                5242955,
+                34073,
+                1001,
+                990,
+                33152,
+                1
+              ],
+              "name": "ledger.sqlite.serve.lock",
+              "safe": true
+            }
+          ],
+          "state": "OBSERVED",
+          "unknown_entries": 0
+        }
+      },
+      "next_action": "Review proposed scope; H2 must verify complete effects under maintenance fence",
+      "observation": {
+        "coverage": "BOUNDED_SOURCES_OBSERVED",
+        "cross_source_atomic": false,
+        "database": {
+          "reason": "SQLITE_WAL_LOCKED_COPY",
+          "state": "OBSERVED"
+        },
+        "installation": {
+          "adapter": "EXACT_RUNNING_OBSERVER_BINARY",
+          "artifacts": [
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "state": "PRESENT"
+              },
+              "id": "controller_binary"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "sha256": "2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d",
+                "state": "PRESENT"
+              },
+              "id": "controller_unit"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "state": "PRESENT"
+              },
+              "id": "state_directory"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "state": "PRESENT"
+              },
+              "id": "manifest"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "state": "PRESENT"
+              },
+              "id": "ledger"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_preparation"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_root_unit"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_retirement_unit"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_root_socket"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_retirement_socket"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_root_operations"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_root_lock"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_root_journal"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "state": "PRESENT"
+              },
+              "id": "scoped_root_journal"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "sha256": "6036fadf6fa1a5170693af90e0ddbd802def7a9d0647690530ca2e39feacc8d7",
+                "state": "PRESENT"
+              },
+              "id": "scoped_guard_unit"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "sha256": "b99b7b4ae99457320b3f794363e973262823f3b35a25ecdee0b0fc3b47fc8c98",
+                "state": "PRESENT"
+              },
+              "id": "scoped_lifecycle_unit"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "sha256": "fda723f81abba9ad59a318e5716a8d2c0834c6233a67a2b4c275431a06859ca8",
+                "state": "PRESENT"
+              },
+              "id": "scoped_incus_dropin"
+            },
+            {
+              "evidence": {
+                "reason": "METADATA_ONLY_NOT_OWNERSHIP",
+                "state": "PRESENT"
+              },
+              "id": "scoped_lifecycle_socket"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "retirement_fence"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "purge_fence"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "retirement_archive_root"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "retirement_audit"
+            },
+            {
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "installer_backup"
+            }
+          ],
+          "directories": [
+            {
+              "entries": 0,
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "legacy_root_operations"
+            },
+            {
+              "entries": 9,
+              "evidence": {
+                "reason": "ENTRY_NAMES_AND_TYPES_ONLY_NOT_OWNERSHIP",
+                "sha256": "dbe1fa555d55dd246f6fef11719066cddac9279c0851ad4899d99c951bbf798b",
+                "state": "OBSERVED"
+              },
+              "id": "scoped_root_journal"
+            },
+            {
+              "entries": 0,
+              "evidence": {
+                "state": "ABSENT"
+              },
+              "id": "retirement_archive_root"
+            },
+            {
+              "entries": 0,
+              "evidence": {
+                "reason": "ENTRY_NAMES_AND_TYPES_ONLY_NOT_OWNERSHIP",
+                "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                "state": "OBSERVED"
+              },
+              "id": "legacy_closed_journals"
+            }
+          ],
+          "identity": {
+            "candidate": "SCOPED_V2",
+            "coverage": "MODE_PROVEN",
+            "dependencies": "OBSERVED",
+            "guard_unit": "ACTIVE",
+            "identity_sha256": "955ef331e5d68c83deb795772a7ea1f6431575895629a5dc91c7d61956caea6e",
+            "installed_identity": "VERIFIED",
+            "lifecycle_unit": "ACTIVE",
+            "manifest": "VERIFIED",
+            "mode": "SCOPED_V2",
+            "root_journal": "PRESENT",
+            "root_proof": "VERIFIED",
+            "runtime": "VERIFIED",
+            "scoped_artifacts": "PRESENT",
+            "service_unit": "ACTIVE",
+            "static_contract": "VERIFIED"
+          },
+          "installed_commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924",
+          "installed_sha256": "95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65",
+          "installed_version": "1.8.13",
+          "manifest_sha256": "c85686cd815b1900c7742770336c254b4bf33c6f5880bcd81c05c8d42cd39be5",
+          "mode": "SCOPED_V2",
+          "preimage": {
+            "reason": "RECORDED_SCOPED_PREIMAGE",
+            "sha256": "1dc0dc824b4b426f80799bb3032c148f84be32c8598c1f4d444e6cc09a4021af",
+            "state": "OBSERVED"
+          },
+          "preparation": {
+            "reason": "SCOPED_FRESH_AND_QUARANTINE_RECEIPTS_VERIFIED",
+            "state": "OBSERVED"
+          },
+          "root_policy": {
+            "active_directions": 0,
+            "conntrack_executable": "PRESENT",
+            "grant_history_level": "AVAILABLE",
+            "history_limit": 8192,
+            "kernel_guard": "OBSERVED",
+            "new_grant_history_available": true,
+            "remaining_grant_events_upper_bound": 4096,
+            "sequence": 0,
+            "state": "OBSERVED"
+          },
+          "unit_sha256": "2f872141707235547231a5862ff16036570de287883340e7b04881107e9f4e6d",
+          "units": [
+            {
+              "drop_ins": "KNOWN_LXC255_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+              "effective_file": {
+                "reason": "EXACT_FRAGMENT_PATH_ONLY",
+                "state": "OBSERVED"
+              },
+              "name": "boxweave.service",
+              "state": "ACTIVE"
+            },
+            {
+              "drop_ins": "ABSENT",
+              "effective_file": {
+                "state": "ABSENT"
+              },
+              "name": "boxweave-native-peer-root.service",
+              "state": "ABSENT"
+            },
+            {
+              "drop_ins": "ABSENT",
+              "effective_file": {
+                "state": "ABSENT"
+              },
+              "name": "boxweave-ipv4-retirement.service",
+              "state": "ABSENT"
+            },
+            {
+              "drop_ins": "KNOWN_LXC255_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+              "effective_file": {
+                "reason": "EXACT_FRAGMENT_PATH_ONLY",
+                "state": "OBSERVED"
+              },
+              "name": "boxweave-scoped-guard.service",
+              "state": "ACTIVE"
+            },
+            {
+              "drop_ins": "KNOWN_LXC255_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+              "effective_file": {
+                "reason": "EXACT_FRAGMENT_PATH_ONLY",
+                "state": "OBSERVED"
+              },
+              "name": "boxweave-scoped-lifecycle.service",
+              "state": "ACTIVE"
+            }
+          ]
+        },
+        "ledger": {
+          "boxes": [
+            {
+              "acl": "bw-peer-01b2d5b5fe5f85a1aa4f7cc99fc8ba6285e1dfde10218b1f",
+              "binding_state": "PINNED",
+              "create_original": "2afd47790f8b55b4620c73892504c006",
+              "create_proof": true,
+              "incarnation": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d",
+              "name": "pr333-a8p-a",
+              "uuid": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d"
+            },
+            {
+              "acl": "bw-peer-5933bf19f9a3c4b92788fde7a305b2134c01417f1d79f11e",
+              "binding_state": "PINNED",
+              "create_original": "5ccf60710512658bbf2919487c85e06d",
+              "create_proof": true,
+              "incarnation": "822d3e94-5c25-4ada-9b54-f7435e78e3d3",
+              "name": "pr333-a8p-b",
+              "uuid": "822d3e94-5c25-4ada-9b54-f7435e78e3d3"
+            }
+          ],
+          "foreign_scope_rows": 0,
+          "forwards": [],
+          "history_sha256": "6d03e3d54d2b95a8ee38eb5cbbc7a17ce51e919ddfb87e1c4e9ce4bec297c1e1",
+          "legacy_compactions": [],
+          "legacy_pending_retirements": [],
+          "nonterminal_or_unknown_originals": [],
+          "nonterminal_recorded_claims": 0,
+          "orphan_bindings": 0,
+          "orphan_fences": 0,
+          "peer_capacity": {
+            "active_directions": 0,
+            "completed_ledger_events": 0,
+            "direction_level": "AVAILABLE",
+            "direction_limit": 32,
+            "grant_history_level": "AVAILABLE",
+            "history_limit": 8192,
+            "ledger_coverage": "SQLITE_ONLY_NOT_ROOT_PROOF",
+            "new_direction_available": true,
+            "new_grant_history_available": true,
+            "pending_or_unknown": 0,
+            "remaining_directions": 32,
+            "remaining_grant_events_upper_bound": 4096,
+            "reserved_revoke_events": 0,
+            "retained_directions": 0,
+            "revoked_directions": 0
+          },
+          "peers": [],
+          "project": "user-1001",
+          "recorded_claims": 14,
+          "retired": 0,
+          "retired_boxes": []
+        },
+        "ledger_observation_sha256": "dba8bff89869c22449e29b0c70f605be1622027df98131595054cf63007b7e8f",
+        "maintenance_readiness": {
+          "apply_available": false,
+          "effect_set_complete": false,
+          "installation": "RUNTIME_OBSERVED",
+          "observation_blockers": [
+            {
+              "code": "LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+              "next_action": "Use exact scoped uninstall plan; verify inherited policy and approved original scope; no runtime hardening approval",
+              "resource": "boxweave-scoped-guard.service",
+              "severity": "REVIEW"
+            },
+            {
+              "code": "LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+              "next_action": "Use exact scoped uninstall plan; verify inherited policy and approved original scope; no runtime hardening approval",
+              "resource": "boxweave-scoped-lifecycle.service",
+              "severity": "REVIEW"
+            },
+            {
+              "code": "LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED",
+              "next_action": "Use exact scoped uninstall plan; verify inherited policy and approved original scope; no runtime hardening approval",
+              "resource": "boxweave.service",
+              "severity": "REVIEW"
+            }
+          ],
+          "purge": "SEPARATE_COMPLETED_RETIREMENT_REVIEW",
+          "retirement": "REVIEW_ONLY",
+          "route": "NORMAL_CLEANUP_REVIEW"
+        },
+        "native": {
+          "active_operations": 0,
+          "base_acl_config": "RECORDED_PREIMAGE_MATCH",
+          "base_acl_consumers": "OWNED_REFERENCES_ONLY",
+          "box_acl_references": "OBSERVED",
+          "bridge_config": "RECORDED_PREIMAGE_MATCH",
+          "bridge_consumers": "OWNED_REFERENCES_ONLY",
+          "evidence": {
+            "reason": "BOUNDED_DOUBLE_READ_NOT_MUTATION_PROOF",
+            "sha256": "09173cc16b9b3d894b2e719a8f924172f66b25e4b1bb88182374f844e3cf4708",
+            "state": "OBSERVED"
+          },
+          "forward_references": "OBSERVED",
+          "native_count": 2,
+          "other_projects": 0,
+          "owned_matched": [
+            "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d",
+            "822d3e94-5c25-4ada-9b54-f7435e78e3d3"
+          ],
+          "owned_power": {
+            "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d": "Stopped",
+            "822d3e94-5c25-4ada-9b54-f7435e78e3d3": "Stopped"
+          },
+          "owned_unverified": [],
+          "ownership_comparison": "OBSERVED",
+          "profile_config": "AFTER",
+          "project_config": "AFTER",
+          "unowned_or_mismatched": 0
+        },
+        "observer_commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924",
+        "observer_sha256": "95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65",
+        "observer_version": "1.8.13",
+        "project_policy": {
+          "project": "user-1001",
+          "repairable": false,
+          "settings": [
+            {
+              "actual": "zstd",
+              "expected": "zstd",
+              "key": "backups.compression_algorithm",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "false",
+              "expected": "false",
+              "key": "features.networks",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "zstd",
+              "expected": "zstd",
+              "key": "images.compression_algorithm",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "true",
+              "expected": "true",
+              "key": "restricted",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "allow",
+              "expected": "allow",
+              "key": "restricted.backups",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "allow",
+              "expected": "allow",
+              "key": "restricted.containers.interception",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "allow",
+              "expected": "allow",
+              "key": "restricted.containers.nesting",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "allow",
+              "expected": "allow",
+              "key": "restricted.devices.disk",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "/var/lib/boxweave/shares/views",
+              "expected": "/var/lib/boxweave/shares/views",
+              "key": "restricted.devices.disk.paths",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "allow",
+              "expected": "allow",
+              "key": "restricted.devices.gpu",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "allow",
+              "expected": "allow",
+              "key": "restricted.devices.proxy",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "incusbr-1001",
+              "expected": "incusbr-1001",
+              "key": "restricted.networks.access",
+              "present": true,
+              "repairable": false
+            },
+            {
+              "actual": "allow",
+              "expected": "allow",
+              "key": "restricted.snapshots",
+              "present": true,
+              "repairable": false
+            }
+          ],
+          "state": "MATCH"
+        },
+        "root_ledger_comparison": "MATCH",
+        "scope": "user-1001",
+        "version": 1
+      },
+      "planner_sha256": null,
+      "preserve": [
+        "Incus daemon",
+        "service account",
+        "storage pool",
+        "bridge",
+        "unrelated Projects",
+        "unrelated Host services"
+      ],
+      "preview_sha256": "5473051a9fa909d7131d0f6c476f4db59d57eda7739b5ad673d09c8d8468b37b",
+      "project": "user-1001",
+      "proposed_effects": [
+        {
+          "coverage": "IDENTITY_OBSERVED",
+          "kind": "STOP_DELETE_BOX",
+          "target": {
+            "acl": "bw-peer-01b2d5b5fe5f85a1aa4f7cc99fc8ba6285e1dfde10218b1f",
+            "binding_state": "PINNED",
+            "create_original": "2afd47790f8b55b4620c73892504c006",
+            "create_proof": true,
+            "incarnation": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d",
+            "name": "pr333-a8p-a",
+            "uuid": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d"
+          }
+        },
+        {
+          "coverage": "IDENTITY_OBSERVED",
+          "kind": "STOP_DELETE_BOX",
+          "target": {
+            "acl": "bw-peer-5933bf19f9a3c4b92788fde7a305b2134c01417f1d79f11e",
+            "binding_state": "PINNED",
+            "create_original": "5ccf60710512658bbf2919487c85e06d",
+            "create_proof": true,
+            "incarnation": "822d3e94-5c25-4ada-9b54-f7435e78e3d3",
+            "name": "pr333-a8p-b",
+            "uuid": "822d3e94-5c25-4ada-9b54-f7435e78e3d3"
+          }
+        },
+        {
+          "coverage": "POST_FENCE_PROOF_REQUIRED",
+          "kind": "ARCHIVE_ORIGINAL_EVIDENCE",
+          "target": {
+            "retention": "retain"
+          }
+        },
+        {
+          "coverage": "FRAGMENT_OBSERVED_NOT_OWNERSHIP",
+          "kind": "RETIRE_UNIT",
+          "target": "boxweave-scoped-guard.service"
+        },
+        {
+          "coverage": "FRAGMENT_OBSERVED_NOT_OWNERSHIP",
+          "kind": "RETIRE_UNIT",
+          "target": "boxweave-scoped-lifecycle.service"
+        },
+        {
+          "coverage": "FRAGMENT_OBSERVED_NOT_OWNERSHIP",
+          "kind": "RETIRE_UNIT",
+          "target": "boxweave.service"
+        },
+        {
+          "coverage": "OBSERVED",
+          "kind": "RESTORE_RECORDED_NATIVE_PREIMAGE",
+          "target": "user-1001"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "controller_binary"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "controller_unit"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "ledger"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "manifest"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "scoped_guard_unit"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "scoped_incus_dropin"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "scoped_lifecycle_socket"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "scoped_lifecycle_unit"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "scoped_root_journal"
+        },
+        {
+          "coverage": "METADATA_ONLY",
+          "kind": "REVIEW_OWNED_ARTIFACT",
+          "target": "state_directory"
+        }
+      ],
+      "ready": false,
+      "retention": "retain",
+      "route": "NORMAL_CLEANUP_REVIEW",
+      "schema": 1,
+      "scope": "full",
+      "status": "REVIEW_ONLY"
+    },
+    "scope": {
+      "boxes": [
+        {
+          "acl": "bw-peer-01b2d5b5fe5f85a1aa4f7cc99fc8ba6285e1dfde10218b1f",
+          "binding_state": "PINNED",
+          "create_original": "2afd47790f8b55b4620c73892504c006",
+          "create_proof": true,
+          "incarnation": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d",
+          "name": "pr333-a8p-a",
+          "uuid": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d"
+        },
+        {
+          "acl": "bw-peer-5933bf19f9a3c4b92788fde7a305b2134c01417f1d79f11e",
+          "binding_state": "PINNED",
+          "create_original": "5ccf60710512658bbf2919487c85e06d",
+          "create_proof": true,
+          "incarnation": "822d3e94-5c25-4ada-9b54-f7435e78e3d3",
+          "name": "pr333-a8p-b",
+          "uuid": "822d3e94-5c25-4ada-9b54-f7435e78e3d3"
+        }
+      ],
+      "forwards": [],
+      "peers": [],
+      "power": {
+        "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d": "Stopped",
+        "822d3e94-5c25-4ada-9b54-f7435e78e3d3": "Stopped"
+      },
+      "retired": []
+    },
+    "witness": {
+      "journal": {
+        "bytes": 11553,
+        "files": 13,
+        "sha256": "198a09a054e5164b60b91321d5c28096f76239c676d71a99a085cb42d8f13b06"
+      },
+      "ledger": "dba8bff89869c22449e29b0c70f605be1622027df98131595054cf63007b7e8f",
+      "native": "09173cc16b9b3d894b2e719a8f924172f66b25e4b1bb88182374f844e3cf4708",
+      "operations": 8
+    }
+  },
+  "host_machine_id_sha256": "94ff2deeeb79104a20417b4a34fbcb87bb23148a6205b806369dad28e6789b8b",
+  "mode": "SCOPED_V2_NORMAL_DRAIN",
+  "project": "user-1001",
+  "ready": true,
+  "retention": "retain",
+  "review_sha256": "b45fb2549e1883d6d241cd8c83854aed2915f67c63dec8826e73ab5c4bd88d17",
+  "schema": 1,
+  "scope": "full",
+  "snapshot_action": "full",
+  "snapshot_sha256": "7ddc031d690fce92028252f82bb42f730c7a1a834294e182a5406aa0aab3a770",
+  "steps": [
+    {
+      "action": "box_stop",
+      "box": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d"
+    },
+    {
+      "action": "box_delete",
+      "box": "6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d"
+    },
+    {
+      "action": "box_stop",
+      "box": "822d3e94-5c25-4ada-9b54-f7435e78e3d3"
+    },
+    {
+      "action": "box_delete",
+      "box": "822d3e94-5c25-4ada-9b54-f7435e78e3d3"
+    }
+  ]
+}
+Retirement archive: /var/lib/boxweave/retired/retired-23vir4f3
+{
+  "approved_review_sha256": "076723a6dd53a635c9f2fb5295bd7526951c3c37777483672c76a617b4d5e566",
+  "host_machine_id_sha256": "94ff2deeeb79104a20417b4a34fbcb87bb23148a6205b806369dad28e6789b8b",
+  "mode": "SCOPED_PEER_FRESH_V2",
+  "outcome": "COMPLETE",
+  "retained": [
+    "Incus, original Project/Profile/bridge, all other native resources and workloads",
+    "private controller and Root audit archive, dedicated OS identity, external tunnel",
+    "independent Host artifact delivery directory and delivered files"
+  ],
+  "retirement_archive": "/var/lib/boxweave/retired/retired-23vir4f3",
+  "scope": "full"
+}
+ 
+PR333_A8_POPULATED_TEARDOWN=PASS

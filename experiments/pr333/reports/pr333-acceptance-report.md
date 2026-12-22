@@ -80,6 +80,17 @@ Details: `internal/pr333-d788-a1-d1f5-installed.md`.
 
 A1 installed PASS on d1f5. HOLD.
 
+## d1f5cb76 A8 installed interrupt and teardown
+
+Details: `internal/pr333-d788-a8-d1f5-installed.md`. Disposable A1 labs were reused. a9e was not uninstalled.
+
+- STAGE L0 `e4c8a13ff995983d0a5b311ff62016c6` PASS on a1x. ACTIVATE L0 `39f9a42c3be965a1f21996a75517cc6a` PASS. INSTALLED_STATUS L0 `5554ce9e26d3a095895bfa1692f7a4e1` PASS. CONTROLLER_DOCTOR L0 `9d5cf1acb9781fa5aeaa3a0bc9dbcf94` PASS; recover plan BLOCKED `STAGE_UNEXPECTED_LOCAL_ARTIFACT` after install already active.
+- Decline L0 `7ffaac2e8a9873901e05f46a8db060c3` PASS on a1u. Empty uninstall/reinstall L0 `246317e4bf51e7a0f961bbdbbb229804` PASS. Interrupt uninstall+resume L0 `d1822d3018690679724b55dfd28d806a` PASS archive `retired-u5o59vwa`.
+- Populated teardown L0 `8064fb177670412cbcb7e3e73d5e0a9f` PASS on a1i. Boxes `6bf2d933-2b4d-4ee2-bf3d-c73a88e23c9d` / `822d3e94-5c25-4ada-9b54-f7435e78e3d3`. Archive `retired-23vir4f3`.
+- d788c2e4 hosted offline-empty/settled/original and S2.5 lifecycle jobs succeeded. Nested S2.5 isolated-runner jobs skipped.
+
+A8 installed PASS on d1f5. HOLD.
+
 ## d1f5cb76 A3 retest on a fresh ordinary-LAN fixture
 
 Fresh nested lab `pr333-d1f5-a3w` UUID `962448d8-4ce4-49bf-bf08-e7ae7d64e77e`. Nested 1.8.13 binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`, commit `d1f5cb76c3268ced87fc08b10eb4992e11df0924`. Hosted CI candidate digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not this nested binary. Previous bb2f binary `e146e948…` is not credited as d1f5 proof.
@@ -187,9 +198,9 @@ Details: `internal/pr333-bb2f0294-*.md`.
 - A7 extra-layer child controller remains BLOCKED. d788 `--preflight` refused the same-controller receiver. Parent was not rebooted. Independent positive receiver proof is not cold-boot proof.
 - A6 true between-read VLAN/route/incarnation injection remains unobserved because project/native policy prevents the mutation.
 - A9 remaining empty interrupt sites and unsettled-operations refusal are PASS on d1f5cb76. Digest recomputation on a3w MATCH True. Two-ACL successes remain retained from bb2f0294.
-- A1, A2, A4, A5, A6 and A11 installed PASS on d1f5cb76. A8 PASS rows remain recorded on bb2f0294 with explicit identity; they were not automatically transferred.
+- A1, A2, A4, A5, A6, A8 and A11 installed PASS on d1f5cb76. A8 exceptional UNKNOWN teardown remains hosted-only.
 - UNKNOWN originals remain locked.
 
 ## Recommendation
 
-**HOLD.** Required A1–A11 rows are not all PASS on `d1f5cb76`. Keep the PR in draft. No merge or publication. A7 remains BLOCKED without a surviving receiver outside a rebooting controller. Public IPv6 stays OPEN until an independent IPv6 path exists. A8 remains inherited until rebound. Do not weaken protected prefixes.
+**HOLD.** Required A1–A11 rows are not all PASS on `d1f5cb76`. Keep the PR in draft. No merge or publication. A7 remains BLOCKED without a surviving receiver outside a rebooting controller. Public IPv6 stays OPEN until an independent IPv6 path exists. A8 is now PASS on d1f5. Do not weaken protected prefixes.
