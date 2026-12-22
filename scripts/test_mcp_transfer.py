@@ -9,7 +9,7 @@ from unittest.mock import patch
 import uuid
 
 from mcp_transfer import (copy_case, upload_case, execute, status, read_source, target,
-                          inspect_source, stream_upload, MAX_UPLOAD)
+                          inspect_source, stream_upload, stream_resume, MAX_UPLOAD)
 
 A, B = str(uuid.UUID(int=1)), str(uuid.UUID(int=2))
 SOURCE, DEST = target(A, "/tmp/source"), target(B, "/tmp/dest")
@@ -148,3 +148,43 @@ class TransferTests(unittest.TestCase):
             self.assertEqual(report["verdict"], "PASS")
             self.assertEqual(report["source"]["size"], len(payload))
             self.assertEqual(client.prefix, len(payload))
+
+    def test_stream_resume_follows_original_next_range(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "payload"
+            source.write_bytes(DATA)
+            client = Client()
+            client.begin = f"{1:032x}"
+            client.originals[client.begin] = {
+                "operation_id": client.begin, "state": "SUCCEEDED",
+                "action": "box_file_transfer"}
+            client.total, client.chunk, client.prefix = len(DATA), 5, 5
+            report = stream_resume(client, source, DEST, client.begin,
+                                   Path(tmp) / "resume.jsonl", "resume-transfer-run-01")
+            self.assertEqual(report["verdict"], "PASS")
+            self.assertTrue(report["resumed"])
+            self.assertEqual(client.prefix, len(DATA))
+            modes = [a["mode"] for t, a in client.calls if t == "box_file_transfer"]
+            self.assertNotIn("begin", modes)
+            self.assertEqual(modes[-1], "commit")
+            offsets = [a["offset"] for t, a in client.calls
+                       if t == "box_file_transfer" and a["mode"] == "chunk"]
+            self.assertEqual(offsets[0], 5)
+
+    def test_transfer_cli_runs_without_artifact_modules(self):
+        import shutil
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            for name in ("mcp_lab.py", "mcp_transfer.py", "mcp_testkit.py",
+                         "mcp_operation.py", "mcp_suite.py", "mcp_suite_batch.py"):
+                shutil.copy(Path(__file__).resolve().parent / name, dest / name)
+            proc = subprocess.run(
+                [sys.executable, str(dest / "mcp_lab.py"), "--token-file",
+                 str(dest / "missing.token"), "transfer-status", "a" * 32],
+                cwd=dest, capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertNotIn("mcp_artifact", proc.stderr)
+            self.assertNotIn("HandoffError", proc.stderr)
+            self.assertIn("ERROR:", proc.stderr)

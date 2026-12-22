@@ -32,9 +32,13 @@ With the existing authorized local client configuration, use the read-only
 original without dispatching any mutation. Add `--exec-output --expected-exit 0`
 to verify the recorded guest exit and digest the available stdout/stderr bytes.
 The optional `--max-stream-bytes` bounds each stream (default 1 MiB).
-A bounded prefix is not a complete digest. The result does not include raw
-guest output, and never authorizes replay, cancellation or recovery. Non-Exec
+`RESOURCE_BUSY` polls the original. Pagination follows `next_offset` until each
+stream ends. A bounded prefix is not a complete digest. By default the result
+does not include raw guest output; add `--keep-output` when that stdout is the
+evidence. Observation never authorizes replay, cancellation or recovery. Non-Exec
 success describes the original receipt, not an independent resource postcondition.
+`--token-receipt` consumes an owner-only token-create receipt and never prints
+the token.
 
 ## Focused transfer tools
 
@@ -48,9 +52,10 @@ begin/chunk/commit. Both paths check the durable next range before each
 chunk, the final commit identity and destination digest. These helper
 bounds are not server limits. Negotiate `--chunk-bytes` from the actual
 client and controller budgets (`1..1048576`). Use `transfer-status BEGIN_ID`
-to inspect the original without mutation. If any prerequisite or observed
-result disagrees, stop and retain the journal; no implicit retries,
-overwrite, abort or resume.
+to inspect the original without mutation. After interruption, continue that
+original with `transfer-resume BEGIN_ID` from `next_range`; do not begin again.
+If any prerequisite or observed result disagrees, stop and retain the journal;
+no implicit retries, overwrite or abort.
 
 ## Focused Artifact tools
 

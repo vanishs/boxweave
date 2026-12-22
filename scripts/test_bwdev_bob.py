@@ -43,7 +43,9 @@ class BobTests(unittest.TestCase):
                             ("lab-identity", "scripts/bob_lab_identity.py"),
                             ("lab-delivery", "scripts/bob_lab_delivery.py"),
                             ("lab-receipt", "scripts/bob_lab_receipt.py"),
-                            ("nested-host", "scripts/bob_nested_host_setup.sh")):
+                            ("nested-host", "scripts/bob_nested_host_setup.sh"),
+                            ("lab-install", "scripts/bob_lab_install.py"),
+                            ("inner-mcp", "scripts/bob_inner_mcp.py")):
             self.assertEqual(routes[name]["entry"], entry)
             self.assertTrue(routes[name]["present"])
         self.assertFalse(data["installed_acceptance"])

@@ -1,6 +1,6 @@
 # Nested lab development tools
 
-Optional helpers for BoxWeave-on-BoxWeave work. They record identity and prepare a disposable nested host. They do not install a controller, grant authority, or turn a local observation into native acceptance. Prefer an existing tracked tool over a one-off lab script. See [script-first testing](AGENT_WORKFLOW.md#script-first-bob-testing) and [nesting](../design/NESTING.md).
+Optional helpers for BoxWeave-on-BoxWeave work. They record identity, prepare a disposable nested host, and wrap the reviewed installer. They do not auto-apply install, grant authority, or turn a local observation into native acceptance. Prefer an existing tracked tool over a one-off lab script. See [script-first testing](AGENT_WORKFLOW.md#script-first-bob-testing) and [nesting](../design/NESTING.md).
 
 Deliver each reviewed file to the exact owned Box, verify digest and mode with `scripts/bob_lab_identity.py`, then invoke it separately. Keep original Operation IDs. Do not hardcode one lab's Box UUID, address or binary digest into these tools.
 
@@ -50,15 +50,40 @@ sh scripts/bob_lab_build.sh /absolute/src "$SOURCE" /absolute/dest
 
 Host setup installs a signed Incus package and initializes an empty daemon. It refuses a populated Incus or BoxWeave tree. Image import reuses an existing `boxweave-ubuntu-24.04` alias in `default` or a `user-UID` Project. Candidate build requires the checkout Go pin and CGO already available; it does not download a compiler or install the binary.
 
+## Reviewed install reseal
+
+`scripts/bob_lab_install.py` requires a MATCH pin, refuses `build-info.commit=unverified`, and refuses a copied `/usr/local/bin/boxweave`. Plan is the default. Apply needs the reviewed Project and both review digests from that plan. After apply or a later `--action observe`, the helper re-runs installed identity and service checks. Do not treat `cp` as install, and do not auto-answer installer approval.
+
+```sh
+python3 scripts/bob_lab_install.py --exact-owned-lab --pin /absolute/pin.json --expect-commit "$SOURCE" --action plan --mode fresh --lan-uplink "$UPLINK"
+python3 scripts/bob_lab_install.py --exact-owned-lab --pin /absolute/pin.json --expect-commit "$SOURCE" --action apply --mode fresh --project "$PROJECT" --confirm-host-sha256 "$HOST_REVIEW" --review-sha256 "$NATIVE_REVIEW" --lan-uplink "$UPLINK"
+```
+
+Use `--mode upgrade` to reseal an existing controller with the reviewed upgrade digests.
+
+## Inner token and loopback MCP
+
 After a reviewed fresh install, an owner-only loopback token receipt can be created without printing the token:
 
 ```sh
 sh scripts/bob_inner_token.sh --exact-installed-lab PROJECT /absolute/token.receipt
+python3 scripts/bob_inner_mcp.py --exact-installed-lab --receipt /absolute/token.receipt host-status
+python3 scripts/mcp_lab.py --token-receipt /absolute/token.receipt operation "$OPERATION" --exec-output --keep-output
 ```
 
-## Larger candidate upload
+`scripts/bob_inner_mcp.py` consumes the token-create receipt, reports only the token ID, and stays read-only. `mcp_lab.py --token-receipt` uses the same receipt parser. Never print or commit the token.
 
-`scripts/mcp_lab.py transfer-upload` still uses the compact scenario path for files up to 1 MiB. Larger reviewed files, up to the installed transfer limit, use the streaming begin/chunk/commit path with the same disposable-fixture opt-in, exclusive destination and digest check. Negotiate `--chunk-bytes` from the actual client and controller budgets. After interruption, read the original transfer; do not begin again.
+## Larger candidate upload and original wait
+
+`scripts/mcp_lab.py transfer-upload` still uses the compact scenario path for files up to 1 MiB. Larger reviewed files, up to the installed transfer limit, use the streaming begin/chunk/commit path with the same disposable-fixture opt-in, exclusive destination and digest check. Negotiate `--chunk-bytes` from the actual client and controller budgets. After interruption, read the original transfer with `transfer-status`, then continue that original from `next_range`:
+
+```sh
+python3 scripts/mcp_lab.py --allow-mutations --ack-disposable transfer-resume "$TRANSFER" --source /absolute/candidate --destination-box "$BOX" --destination-path /absolute/dest --run-id "$RUN" --journal /absolute/resume.jsonl
+```
+
+Resume never begins again and never overwrites. `RESOURCE_BUSY` polls the original, then exact-retries the same key.
+
+`mcp_lab.py operation` waits the original, treats `RESOURCE_BUSY` as poll-original, and paginates Exec output until each stream ends. Add `--exec-output --keep-output` when the guest stdout itself is the evidence.
 
 ## Related existing tools
 

@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Reviewed local-candidate install or reseal. A copied binary is not an install."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from bob_candidate_pin import check_pin, load_pin
+from bob_lab_identity import SHA, check, observe
+
+DIGEST = re.compile(r"[0-9a-f]{64}")
+PROJECT = re.compile(r"user-[0-9]+")
+INSTALLED = Path("/usr/local/bin/boxweave")
+PLAN_KEYS = (
+    "host_machine_id_sha256",
+    "scoped_fresh_review_sha256",
+    "upgrade_review_sha256",
+    "project",
+)
+
+
+def service_active(name):
+    return subprocess.run(["systemctl", "is-active", "--quiet", name],
+                          check=False).returncode == 0
+
+
+def build_commit(binary):
+    info = (observe(binary=binary).get("binary") or {}).get("build_info")
+    return info.get("commit") if isinstance(info, dict) else None
+
+
+def refuse_unverified(binary, expect_commit):
+    commit = build_commit(binary)
+    if commit in (None, "", "unverified"):
+        raise ValueError("candidate commit=unverified")
+    if commit != expect_commit:
+        raise ValueError("candidate build commit mismatch")
+    return commit
+
+
+def copied_binary(pin, expect_commit):
+    if not INSTALLED.is_file():
+        return False
+    identity = check(observe(binary=INSTALLED), expect_sha256=pin["binary"]["sha256"],
+                     expect_build_commit=expect_commit)
+    commit = build_commit(INSTALLED)
+    if commit in (None, "", "unverified"):
+        return True
+    if identity["verdict"] != "MATCH" or not service_active("boxweave.service"):
+        return True
+    return False
+
+
+def parse_plan(text):
+    fields = {}
+    for line in text.splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key in PLAN_KEYS:
+            fields[key] = value.strip()
+    return fields
+
+
+def wrapper_argv(wrapper, args, pin, *, apply):
+    argv = ["sh", str(wrapper), "--local-binary", pin["binary"]["path"],
+            "--sha256", pin["binary"]["sha256"]]
+    argv.append("--upgrade" if args.mode == "upgrade" else "--fresh")
+    argv.append("--apply" if apply else "--plan")
+    if args.project:
+        argv.extend(("--project", args.project))
+    if args.lan_uplink:
+        argv.extend(("--lan-uplink", args.lan_uplink))
+    for prefix in args.lan_protected:
+        argv.extend(("--lan-protected", prefix))
+    if apply:
+        argv.extend(("--confirm-host-sha256", args.confirm_host_sha256))
+        if args.mode == "upgrade":
+            argv.extend(("--upgrade-review-sha256", args.review_sha256))
+        else:
+            argv.extend(("--scoped-fresh-review-sha256", args.review_sha256))
+    return argv
+
+
+def run_wrapper(argv):
+    proc = subprocess.run(argv, check=False, text=True, capture_output=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def observe_installed(expect_commit, expect_sha256):
+    if not INSTALLED.is_file():
+        raise ValueError("installed BoxWeave binary missing")
+    identity = check(observe(binary=INSTALLED), expect_sha256=expect_sha256,
+                     expect_build_commit=expect_commit, expect_mode="0755")
+    commit = build_commit(INSTALLED)
+    if commit in (None, "", "unverified"):
+        identity["mismatches"] = list(identity.get("mismatches") or []) + ["unverified"]
+        identity["verdict"] = "MISMATCH"
+    services = {"boxweave.service": service_active("boxweave.service")}
+    if Path("/etc/systemd/system/boxweave-scoped-lifecycle.service").exists() or Path(
+            "/lib/systemd/system/boxweave-scoped-lifecycle.service").exists():
+        services["boxweave-scoped-lifecycle.service"] = service_active(
+            "boxweave-scoped-lifecycle.service")
+    if not all(services.values()):
+        identity["mismatches"] = list(identity.get("mismatches") or []) + ["service"]
+        identity["verdict"] = "MISMATCH"
+    identity["services"] = services
+    identity["scope"] = "INSTALLED_LAB_IDENTITY"
+    return identity
+
+
+def prepare(args):
+    if os.geteuid() != 0:
+        raise ValueError("root required")
+    pin_report = check_pin(args.pin, expect_commit=args.expect_commit)
+    if pin_report["verdict"] != "MATCH":
+        raise ValueError("candidate pin mismatch")
+    pin, _ = load_pin(args.pin)
+    refuse_unverified(Path(pin["binary"]["path"]), args.expect_commit)
+    if copied_binary(pin, args.expect_commit):
+        raise ValueError("copied binary is not an installed controller")
+    return pin
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exact-owned-lab", action="store_true", required=True)
+    parser.add_argument("--pin", type=Path, required=True)
+    parser.add_argument("--expect-commit", required=True)
+    parser.add_argument("--action", choices=("plan", "apply", "observe"), default="plan")
+    parser.add_argument("--mode", choices=("fresh", "upgrade"), default="fresh")
+    parser.add_argument("--project")
+    parser.add_argument("--lan-uplink")
+    parser.add_argument("--lan-protected", action="append", default=[])
+    parser.add_argument("--confirm-host-sha256")
+    parser.add_argument("--review-sha256")
+    args = parser.parse_args(argv)
+    try:
+        if not args.pin.is_absolute() or not SHA.fullmatch(args.expect_commit):
+            raise ValueError("canonical pin path and exact source commit required")
+        if args.project is not None and not PROJECT.fullmatch(args.project):
+            raise ValueError("user-UID project required")
+        pin = prepare(args)
+        wrapper = Path(pin["wrapper"]["path"])
+        if args.action == "observe":
+            identity = observe_installed(args.expect_commit, pin["binary"]["sha256"])
+            print(json.dumps(identity, indent=2, sort_keys=True))
+            return 0 if identity["verdict"] == "MATCH" else 1
+        if args.action == "apply":
+            if not args.project or not DIGEST.fullmatch(args.confirm_host_sha256 or "") or not DIGEST.fullmatch(
+                    args.review_sha256 or ""):
+                raise ValueError("apply requires reviewed project and both review digests")
+        code, stdout, stderr = run_wrapper(wrapper_argv(wrapper, args, pin, apply=args.action == "apply"))
+        report = {
+            "scope": "REVIEWED_LAB_INSTALL",
+            "action": args.action,
+            "mode": args.mode,
+            "commit": args.expect_commit,
+            "binary_sha256": pin["binary"]["sha256"],
+            "wrapper_exit": code,
+            "plan": parse_plan(stdout),
+        }
+        if code != 0:
+            report["verdict"] = "REFUSED"
+            if stderr.strip():
+                report["installer_stderr"] = stderr.strip()[:4096]
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 1
+        if args.action == "plan":
+            report["verdict"] = "PLAN_ONLY"
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+        identity = observe_installed(args.expect_commit, pin["binary"]["sha256"])
+        report["identity"] = identity
+        report["verdict"] = "MATCH" if identity["verdict"] == "MATCH" else "MISMATCH"
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0 if report["verdict"] == "MATCH" else 1
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("ERROR: " + str(exc), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
