@@ -8,10 +8,10 @@ import unittest
 from unittest.mock import Mock
 
 if __package__:
-    from .lan_boot_check import check, check_positive, read_observer
+    from .lan_boot_check import check, check_positive, main, read_observer, verify_receiver
     from .lan_boot_observer import observe, summary
 else:
-    from lan_boot_check import check, check_positive, read_observer
+    from lan_boot_check import check, check_positive, main, read_observer, verify_receiver
     from lan_boot_observer import observe, summary
 
 
@@ -101,6 +101,32 @@ class BootStreams(unittest.TestCase):
             hit = dict(self.obs[2], role="forbidden")
             log.write_text('bad line\n' + json.dumps(hit) + '\n{"kind":')
             self.assertEqual(check(read_observer(log), [], [], 0, 0), 1)
+
+    def test_preflight_and_receiver_continuity(self):
+        from unittest.mock import patch
+        allow, deny = "b" * 32, "c" * 32
+        endpoint = ["192.168.254.2", "19252"]
+        run = hashlib.sha256("/".join([allow, *endpoint]).encode()).hexdigest()
+        sent = dict(self.guest[0], run=run)
+        positive = [dict(self.obs[0], run=run, receiver_boot="d" * 64),
+                    dict(sent, kind="received"),
+                    dict(self.obs[-1], run=run, kind="FORBIDDEN_DELIVERY", forbidden=1)]
+        with tempfile.TemporaryDirectory() as tmp:
+            obs, guest = Path(tmp) / "obs", Path(tmp) / "guest"
+            obs.write_text("".join(json.dumps(r) + "\n" for r in positive))
+            guest.write_text(json.dumps(sent) + "\n")
+            for controller, expected in [("d" * 64, 2), ("e" * 64, 0)]:
+                argv = ["check", "--preflight", "--positive", str(obs), str(guest),
+                        *endpoint, allow, deny, "--controller-boot-sha256", controller]
+                with patch("sys.argv", argv), contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(main(), expected)
+                    if not expected:
+                        self.assertEqual(out.getvalue().strip(), "A7_PREFLIGHT_ONLY")
+        self.obs[0]["receiver_boot"] = "d" * 64
+        verify_receiver(positive, "e" * 64, self.obs)
+        self.obs[0]["receiver_boot"] = "f" * 64
+        with self.assertRaises(ValueError):
+            verify_receiver(positive, "e" * 64, self.obs)
 
     def test_incomplete_evidence(self):
         for stream, index, key, value in [

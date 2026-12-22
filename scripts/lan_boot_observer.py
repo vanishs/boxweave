@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import ipaddress
 import json
+from pathlib import Path
 import re
 import socket
 import time
@@ -22,8 +23,11 @@ def summary(start, end, controls, forbidden, gap):
 
 
 def observe(sock, token, duration, gap, *, run=None, control_source=None):
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    event("observer-start", run=run, control_source=control_source, duration=duration,
+          receiver_boot=hashlib.sha256(boot.encode()).hexdigest())
+    # Measure the full requested window after publishing the start event.
     start = time.monotonic()
-    event("observer-start", run=run, control_source=control_source, duration=duration)
     controls = []
     forbidden = 0
     last = -1

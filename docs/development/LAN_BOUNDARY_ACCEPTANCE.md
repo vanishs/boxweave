@@ -14,45 +14,45 @@ and [paired operations](https://github.com/vanishs/boxweave/pull/333#issuecommen
 remain follow-up evidence. Corrupt-history refusal, cancellation, recovery
 and resource isolation remain mandatory safety checks.
 
-### Current priorities after bb2f0294
+### Current priorities after d1f5cb76
 
-Use the [installed matrix and original IDs](https://github.com/vanishs/boxweave/pull/333#issuecomment-7930580634)
-as the baseline. Nested digest e146e948… and hosted f9b6bd04… are
-different. Record actual installed commit and binary per fixture. Preserve
-the prior A1/A2/A4/A5/A8/A9/A10/A11 subcase evidence where applicable.
-Do not transfer a PASS between binaries without explaining equivalence.
+Use the [installed results](https://github.com/vanishs/boxweave/pull/333#issuecomment-7933551718)
+and [A9 follow-up](https://github.com/vanishs/boxweave/pull/333#issuecomment-7934196761).
+The installed candidate digest starts with 95fad942, distinct from hosted
+f9b6bd04. Observer/checker-only edits leave the installed binary unchanged.
+Retain tested identities. Reopen affected rows when product inputs change.
 
-1. **A3 release blocker.** Reproduce the 332 post-disable reads from
-   2c00e4c9… against the new binary in a fresh ordinary LAN lab. Use the
-   pinned stream procedure below. Record both native and durable completion
-   times, guest and control labels, server writes, receiver capture and
-   original-direction conntrack inventory before and after. New frames
-   generated after confirmed disable must never arrive. Keep the control
-   streaming. Verify rejection of new connections and successful re-enable.
-   Repeat with bidirectional UDP, public IPv4 on the actual exit, IPv6 on
-   the separate routed fixture, and with a confirmed Peer. Check sibling
-   transfers, both Peer directions as authorized, DNS and Forward. Exercise
-   repeat disable and stopped Box update. No manual conntrack edits.
-2. Verify the new helper fails closed on missing evidence and that UNKNOWN
-   recovery cannot succeed from matching NIC state. Use focused Go tests
-   for overlap, partial output, drift, residual flows and uncertain deletion.
-   Keep 9a7503d4727b03d5a5c74481bcc4839d parked. Do not replay it.
-3. **A7.** The extra nested layer failed at apparmor_parser exit 243.
-   Inspect the actual install result, service and denial logs first. Do not
-   repeat the same failed setup, weaken confinement or reboot the parent.
-   If unavailable use an independent authorized endpoint reachable from
-   the guest with Internet on. Prove the positive path first. Preserve
-   upstream IPv6 unavailability separately from routed dual-stack proof.
-4. **A9.** Retain the two successful ACL interruption cases. For empty
-   DRAINING, a completed original is not a held operation. Require an
-   observed transition from no matching stage to the intended original's
-   stage. Bind temporary-publication tests to this checkout and a fresh
-   work directory, never candidate-4dbe or an existing LAN record. Compare
-   approved semantic inputs separately from interface indexes and document
-   the digest change. Do not silently waive the digest requirement.
-5. Recheck affected power/egress, concurrency, cleanup and final CI. Keep
-   A6 native prevention distinct from actual drift. Post one A1–A11 table
-   with failures, outstanding cases, cleanup and exact evidence.
+1. **A7 first.** The archived d1f5 independent_rx script ran s25simwan6 on
+   the ordinary LAN controller itself. It proved UDP delivery only. Use a
+   surviving authorized receiver outside that controller and an independent
+   control client. Prefer a separate already reachable owned endpoint over
+   adding another nested daemon. Reject a protected destination. Do not
+   change shared Host routing, grant exceptions or weaken confinement.
+   Inner daemon configuration cleared parser 243 for bridge creation but
+   grandchild startup still failed. Do not repeat that fixture unchanged.
+   Use the preflight below before committing to a reboot.
+2. **A3/A10 public IPv6.** Check address, route, AAAA and HTTPS from the
+   prospective lab controller before installing another fixture. If that
+   control fails, record the exact layer and error and continue independent
+   work. Require an authorized working upstream for public on/off/on and
+   sibling controls. Keep routed IPv6 and public IPv4 results separate.
+3. **A6.** Map each denied native mutation to the exact refusal and its
+   corresponding deterministic two-read test. Identify uncovered cases.
+   Keep actual installed drift, native prevention and simulated drift in
+   separate columns. Do not relax Project restrictions to force a result.
+4. **Retain A3 and A9 evidence.** Established IPv4 and routed IPv6 streams
+   reported zero guest reads after confirmation with continuing controls.
+   Retain the empty DRAINING, partial and complete temporary publication,
+   guard, reverse publication, binary switch, handoff and unsettled-plan
+   evidence. Two ACL holds remain bb2f0294 evidence. A stable stored digest
+   across ifindex changes alone does not prove recomputation equivalence.
+   Reconcile against the matrix below before signing off.
+5. Publish one A1–A11 table with tested SHA, binary, original IDs, evidence
+   paths, gaps, cleanup and final CI. Keep UNKNOWN 9a7503d4727b03d5a5c74481bcc4839d
+   parked. At each handoff update the [separate archive](https://github.com/vanishs/boxweave/pull/335)
+   and experiments/pr333/INDEX.md with the exact helper revision, failures
+   and reproducer. Reference the archive SHA in the report. Never merge
+   the archive into the product branch.
 
 ### L0 evidence index for the 1c7f3774 work series
 
@@ -124,7 +124,7 @@ locate the first missing packet on the guest bridge, L1 exit and receiver.
 Report the exact failure. Do not change NAT, ACLs or host forwarding for a pass.
 For the ordinary LAN case use the separate --ordinary-lan fixture below.
 
-### A7 surviving parent fixture
+### A7 surviving parent fixture or external receiver
 
 Do not use the rebooting controller to host its own external receiver.
 Do not keep trying arbitrary public or protected destinations. A candidate
@@ -152,14 +152,32 @@ ip netns exec s25simwan6 python3 scripts/lan_boot_observer.py observe 192.168.25
 python3 scripts/lan_boot_observer.py forbidden 192.168.254.2 "$port" "$allow_id" --seconds 5 > positive-guest.jsonl
 ```
 
-Verify the positive receiver counted the guest packets. Restore denied
+Before reboot, compute the following on the controller that will restart.
+Transfer the resulting hash to the evidence collector.
+
+```sh
+controller_boot=$(tr -d '\n' < /proc/sys/kernel/random/boot_id | sha256sum | cut -d ' ' -f1)
+```
+
+On the collector set ip to the actual receiver address and token to the
+fresh deny ID. Use the new observer for both runs.
+
+```sh
+python3 scripts/lan_boot_check.py --preflight --controller-boot-sha256 "$controller_boot" --positive positive.jsonl positive-guest.jsonl "$ip" "$port" "$allow_id" "$token"
+```
+
+Require A7_PREFLIGHT_ONLY. This checks matched positive delivery and rejects
+a shared boot ID. Different IDs cannot exclude a nested dependent receiver.
+Record the actual placement and lifecycle of both receiver and control
+client. Both must survive the entire reboot. On failure restore the denied
+policy, preserve the logs and skip reboot. On success restore denied
 policy. Follow the next section using ip=192.168.254.2, CONTROL_IP=192.168.254.1
 and a fresh token. Prefix only the receiver command with
 `ip netns exec s25simwan6`. Run the independent control in the parent.
 After collecting both guest logs compare the complete set.
 
 ```sh
-python3 scripts/lan_boot_check.py observe.jsonl control.jsonl guest.jsonl --down-ns "$DOWN_NS" --up-ns "$UP_NS" --positive positive.jsonl positive-guest.jsonl "$ip" "$port" "$allow_id" "$token"
+python3 scripts/lan_boot_check.py observe.jsonl control.jsonl guest.jsonl --down-ns "$DOWN_NS" --up-ns "$UP_NS" --controller-boot-sha256 "$controller_boot" --positive positive.jsonl positive-guest.jsonl "$ip" "$port" "$allow_id" "$token"
 ```
 
 Require A7_POSITIVE_PATH_CORRELATED and A7_STREAMS_CORRELATED_ONLY plus
@@ -170,7 +188,9 @@ fixture using its original work directory.
 
 ### Continuous A2/A7 cold boot observation
 
-Use an owned reachable endpoint outside the rebooting controller. A
+The three-stream command below is diagnostic only. For sign-off use the
+full positive and controller hash command above, including for external
+receivers. Use an owned reachable endpoint outside the rebooting controller. A
 sibling on a protected network is unsuitable if the allowed guest cannot
 reach it. First prove delivery from the same guest to the same IP and port
 with permission enabled. Use a separate run ID and expect the tagged
