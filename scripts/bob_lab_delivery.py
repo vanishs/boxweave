@@ -132,14 +132,28 @@ def verify_delivery(plan, receipt):
         mismatches.append("complete")
     if record.get("mode") is None and "mode" not in mismatches:
         mismatches.append("mode")
+    bytes_match = "sha256" not in mismatches and "size" not in mismatches and "complete" not in mismatches
+    if not mismatches:
+        next_action = "DONE"
+    elif bytes_match and mismatches == ["mode"]:
+        next_action = "CHMOD_THEN_REVERIFY"
+    else:
+        next_action = "STOP_MISMATCH"
     return {
         "scope": "LAB_DELIVERY_CHECK",
         "destination": destination,
         "route": plan["route"],
         "expected_sha256": plan["source"]["sha256"],
+        "expected_mode": plan["mode"],
         "guest": record,
         "mismatches": mismatches,
         "verdict": "MATCH" if not mismatches else "MISMATCH",
+        "next_action": next_action,
+        "reupload": False,
+        "chmod": (
+            ["chmod", plan["mode"][1:], plan["destination"]]
+            if next_action == "CHMOD_THEN_REVERIFY" else None
+        ),
     }
 
 

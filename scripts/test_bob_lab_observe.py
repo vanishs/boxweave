@@ -34,6 +34,9 @@ class DeliveryTests(unittest.TestCase):
             mismatched = verify_delivery(plan, identity)
             self.assertEqual(mismatched["verdict"], "MISMATCH")
             self.assertIn("mode", mismatched["mismatches"])
+            self.assertEqual(mismatched["next_action"], "CHMOD_THEN_REVERIFY")
+            self.assertFalse(mismatched["reupload"])
+            self.assertEqual(mismatched["chmod"], ["chmod", "755", "/root/lab/helper.sh"])
             large = base / "candidate.bin"
             large.write_bytes(b"x" * 65537)
             transfer = plan_delivery(large.resolve(), Path("/root/lab/candidate.bin"), "0755")
@@ -115,6 +118,29 @@ class ReceiptTests(unittest.TestCase):
             "next_action": {"operation_id": OID},
         })
         self.assertEqual(blocked["action"], "INSPECT_UNKNOWN")
+        pending = classify_next({
+            "code": "OUTPUT_PENDING",
+            "operation_id": OID,
+        }, OID)
+        self.assertEqual(pending["action"], "READ_OUTPUT")
+        native = classify_next({
+            "code": "CONTROLLER_OR_NATIVE_UNVERIFIED",
+            "operation_id": OID,
+        }, OID)
+        self.assertEqual(native["action"], "STOP_ORIGINAL")
+        self.assertFalse(native["retry"])
+        readiness = classify_next({
+            "operation_id": OID,
+            "operation": {
+                "operation_id": OID,
+                "action": "box_wait_ready",
+                "state": "TIMED_OUT",
+            },
+            "diagnostic": {"reason": "READINESS_DEADLINE_ELAPSED"},
+        }, OID)
+        self.assertEqual(readiness["action"], "CHECK_EXEC")
+        self.assertFalse(readiness["unreadiness_proven"])
+        self.assertFalse(readiness["replace_lab"])
 
 
 class InventoryAndEvidenceTests(unittest.TestCase):
@@ -138,6 +164,9 @@ class InventoryAndEvidenceTests(unittest.TestCase):
         empty = classify({"boxes": [], "next_cursor": "more"}, None, "bob-lab-")
         self.assertEqual(empty["verdict"], "INCOMPLETE")
         self.assertEqual(empty["box_next_cursor"], "more")
+        files = classify(files={"entries": [], "next_cursor": "more-files"})
+        self.assertEqual(files["verdict"], "INCOMPLETE")
+        self.assertEqual(files["file_next_cursor"], "more-files")
 
     def test_evidence_refuses_unsupported_pass(self):
         identity = check(observe(), expect_sha256=None)

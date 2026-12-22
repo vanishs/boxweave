@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classify owned Boxes and parked UNKNOWN originals from saved list receipts."""
+"""Classify owned Boxes, files and parked UNKNOWN originals from saved list receipts."""
 from __future__ import annotations
 
 import argparse
@@ -23,7 +23,14 @@ def load_json(path):
     return value
 
 
-def classify(boxes=None, operations=None, prefix=None):
+def page_cursor(receipt):
+    if not isinstance(receipt, dict):
+        return None
+    page = receipt.get("page") if isinstance(receipt.get("page"), dict) else receipt
+    return receipt.get("next_cursor") or page.get("next_cursor")
+
+
+def classify(boxes=None, operations=None, prefix=None, files=None):
     if prefix is not None and not PREFIX.fullmatch(prefix):
         raise ValueError("owned name prefix required")
     owned, other = [], []
@@ -32,7 +39,7 @@ def classify(boxes=None, operations=None, prefix=None):
         rows = boxes.get("boxes")
         if not isinstance(rows, list):
             raise ValueError("box_list receipt required")
-        box_cursor = boxes.get("next_cursor") or (boxes.get("page") or {}).get("next_cursor")
+        box_cursor = page_cursor(boxes)
         for row in rows:
             if not isinstance(row, dict):
                 raise ValueError("box record required")
@@ -57,7 +64,7 @@ def classify(boxes=None, operations=None, prefix=None):
         rows = page.get("operations")
         if not isinstance(rows, list):
             raise ValueError("operation_list receipt required")
-        op_cursor = page.get("next_cursor")
+        op_cursor = page_cursor(operations)
         for row in rows:
             if not isinstance(row, dict):
                 raise ValueError("operation record required")
@@ -71,15 +78,39 @@ def classify(boxes=None, operations=None, prefix=None):
                     "box_id": row.get("box_id") or row.get("box_uuid"),
                     "work_ref": row.get("work_ref"),
                 })
-    incomplete = bool(box_cursor or op_cursor)
+    listed = []
+    file_cursor = None
+    if files is not None:
+        page = files.get("page") if isinstance(files.get("page"), dict) else files
+        rows = files.get("entries")
+        if rows is None:
+            rows = files.get("files")
+        if rows is None:
+            rows = page.get("entries") if isinstance(page, dict) else None
+        if rows is None:
+            rows = page.get("files") if isinstance(page, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("box_file_list receipt required")
+        file_cursor = page_cursor(files)
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("file record required")
+            listed.append({
+                "path": row.get("path") or row.get("name"),
+                "mode": row.get("mode"),
+                "size": row.get("size"),
+            })
+    incomplete = bool(box_cursor or op_cursor or file_cursor)
     return {
         "scope": "LAB_INVENTORY",
         "prefix": prefix,
         "owned": owned,
         "other": other,
         "unknown": unknown,
+        "files": listed,
         "box_next_cursor": box_cursor,
         "operation_next_cursor": op_cursor,
+        "file_next_cursor": file_cursor,
         "verdict": "INCOMPLETE" if incomplete else "COMPLETE",
         "recover": False,
     }
@@ -89,15 +120,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--boxes", type=Path)
     parser.add_argument("--operations", type=Path)
+    parser.add_argument("--files", type=Path)
     parser.add_argument("--prefix")
     args = parser.parse_args(argv)
     try:
-        if args.boxes is None and args.operations is None:
-            raise ValueError("saved box_list or operation_list receipt required")
+        if args.boxes is None and args.operations is None and args.files is None:
+            raise ValueError("saved box_list, operation_list or box_file_list receipt required")
         result = classify(
             load_json(args.boxes) if args.boxes else None,
             load_json(args.operations) if args.operations else None,
-            args.prefix)
+            args.prefix,
+            load_json(args.files) if args.files else None)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if result["verdict"] == "COMPLETE" else 1
     except (OSError, ValueError, json.JSONDecodeError) as exc:

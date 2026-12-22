@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from bob_candidate_pin import check_pin, write_pin
-from bob_lab_identity import check, file_digest, observe
+from bob_lab_identity import check, checkout_status, file_digest, observe
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +27,33 @@ class LabIdentityTests(unittest.TestCase):
             mismatched = check(report, expect_sha256="0" * 64, expect_mode="0644")
             self.assertEqual(mismatched["verdict"], "MISMATCH")
             self.assertEqual(mismatched["mismatches"], ["sha256", "mode"])
+
+    def test_checkout_status_missing_dirty_and_wrong_commit(self):
+        missing = checkout_status(Path("/no/such/lab-checkout"), "a" * 40)
+        self.assertEqual(missing["status"], "MISSING")
+        self.assertFalse(missing["build_ready"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "lab@example.test"],
+                           cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "lab"],
+                           cwd=root, check=True, capture_output=True)
+            (root / "VERSION").write_text("1.8.0\n", encoding="utf-8")
+            subprocess.run(["git", "add", "VERSION"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=root, check=True,
+                           capture_output=True)
+            head = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            matched = checkout_status(root, head)
+            self.assertEqual(matched["status"], "MATCH")
+            self.assertTrue(matched["build_ready"])
+            wrong = checkout_status(root, "b" * 40)
+            self.assertEqual(wrong["status"], "WRONG_COMMIT")
+            (root / "dirty").write_text("x\n", encoding="utf-8")
+            dirty = checkout_status(root, head)
+            self.assertEqual(dirty["status"], "DIRTY")
+            self.assertFalse(dirty["build_ready"])
 
     def test_cli_rejects_relative_file(self):
         proc = subprocess.run(

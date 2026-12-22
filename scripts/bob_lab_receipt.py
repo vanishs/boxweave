@@ -54,7 +54,9 @@ def classify_next(receipt, expect_id=None):
     code = receipt.get("code") or receipt.get("error_class")
     if receipt.get("isError") is True and code not in {
             "RESOURCE_BUSY", "UNKNOWN_BLOCKER", "IDEMPOTENCY_CONFLICT",
-            "INVALID_INPUT", "NOT_ADMITTED"}:
+            "INVALID_INPUT", "NOT_ADMITTED", "OUTPUT_PENDING",
+            "CONTROLLER_OR_NATIVE_UNVERIFIED",
+            "READINESS_DEADLINE_ELAPSED"}:
         return {
             "scope": "LAB_RECEIPT_NEXT",
             "action": "STOP_ORIGINAL",
@@ -64,7 +66,8 @@ def classify_next(receipt, expect_id=None):
             "retry": False,
             "change_transport": False,
         }
-    if code in {"INVALID_INPUT", "NOT_ADMITTED"}:
+    if code in {"INVALID_INPUT", "NOT_ADMITTED",
+                "CONTROLLER_OR_NATIVE_UNVERIFIED"}:
         return {
             "scope": "LAB_RECEIPT_NEXT",
             "action": "STOP_ORIGINAL",
@@ -73,6 +76,16 @@ def classify_next(receipt, expect_id=None):
             "dispatch": False,
             "retry": False,
             "change_transport": False,
+        }
+    if code == "OUTPUT_PENDING":
+        if oid is None:
+            raise ValueError("OUTPUT_PENDING receipt missing original ID")
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "READ_OUTPUT",
+            "reason": "OUTPUT_PENDING",
+            "operation_id": oid,
+            "dispatch": False,
         }
     if code == "UNKNOWN_BLOCKER":
         if oid is None:
@@ -153,6 +166,24 @@ def classify_next(receipt, expect_id=None):
             "state": state,
             "dispatch": False,
         }
+    action_name = op.get("action") or receipt.get("action")
+    reason = (diagnostic.get("reason") or receipt.get("reason")
+              or op.get("reason") or code)
+    if state == "TIMED_OUT" and (
+            action_name == "box_wait_ready"
+            or reason == "READINESS_DEADLINE_ELAPSED"
+            or code == "READINESS_DEADLINE_ELAPSED"):
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "CHECK_EXEC",
+            "reason": "READINESS_TIMEOUT",
+            "operation_id": oid,
+            "state": state,
+            "ready": False,
+            "unreadiness_proven": False,
+            "replace_lab": False,
+            "dispatch": False,
+        }
     if state in FINAL:
         return {
             "scope": "LAB_RECEIPT_NEXT",
@@ -199,7 +230,10 @@ def classify_output(receipt, expect_id=None):
             "exit_code": page.get("exit_code", receipt.get("exit_code")),
         }
         pages.append(row)
-        if availability not in (None, "available", "per_stream"):
+        if availability == "pending" or receipt.get("code") == "OUTPUT_PENDING":
+            if action == "COMPLETE":
+                action = "READ_OUTPUT"
+        elif availability not in (None, "available", "per_stream"):
             action = "OUTPUT_UNAVAILABLE"
         elif truncated is True:
             action = "OUTPUT_TRUNCATED"
@@ -241,8 +275,8 @@ def main(argv=None):
             result = classify_output(receipt, args.expect_id)
         print(json.dumps(result, indent=2, sort_keys=True))
         if result["action"] in {"PARK_UNKNOWN", "STOP_TERMINAL", "STOP_ORIGINAL",
-                                "INSPECT_UNKNOWN", "OUTPUT_UNAVAILABLE",
-                                "OUTPUT_TRUNCATED"}:
+                                "INSPECT_UNKNOWN", "CHECK_EXEC",
+                                "OUTPUT_UNAVAILABLE", "OUTPUT_TRUNCATED"}:
             return 1
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:

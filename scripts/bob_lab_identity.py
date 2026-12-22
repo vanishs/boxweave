@@ -103,6 +103,40 @@ def observe(*, checkout=None, binary=None, files=()):
     return report
 
 
+def checkout_status(root, expect_commit=None):
+    root = Path(root)
+    if not root.is_absolute() or ".." in root.parts:
+        raise ValueError("canonical absolute checkout required")
+    if expect_commit is not None and not SHA.fullmatch(expect_commit):
+        raise ValueError("expected commit must be a 40-character SHA")
+    result = {
+        "scope": "LAB_CHECKOUT_STATUS",
+        "path": str(root),
+        "expect_commit": expect_commit,
+        "build_ready": False,
+        "dispatch": False,
+    }
+    git_dir = root / ".git"
+    if not root.exists() or not git_dir.exists():
+        result["status"] = "MISSING"
+        return result
+    try:
+        identity = git_identity(root.resolve())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        result["status"] = "MISSING"
+        return result
+    result["checkout"] = identity
+    if identity.get("dirty"):
+        result["status"] = "DIRTY"
+        return result
+    if expect_commit is not None and identity.get("commit") != expect_commit:
+        result["status"] = "WRONG_COMMIT"
+        return result
+    result["status"] = "MATCH"
+    result["build_ready"] = expect_commit is not None
+    return result
+
+
 def check(report, *, expect_commit=None, expect_sha256=None, expect_mode=None,
           expect_build_commit=None, require_clean=False):
     mismatches = []
@@ -151,8 +185,16 @@ def main(argv=None):
     parser.add_argument("--expect-mode")
     parser.add_argument("--expect-build-commit")
     parser.add_argument("--require-clean", action="store_true")
+    parser.add_argument("--checkout-status", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.checkout_status:
+            if args.checkout is None:
+                raise ValueError("--checkout-status requires --checkout")
+            report = checkout_status(args.checkout, args.expect_commit)
+            print(json.dumps(report, indent=2, sort_keys=True))
+            return 0 if report["status"] == "MATCH" and (
+                args.expect_commit is None or report["build_ready"]) else 1
         if args.expect_build_commit and args.binary is None:
             raise ValueError("expected build commit requires --binary")
         if not (args.checkout or args.binary or args.file):

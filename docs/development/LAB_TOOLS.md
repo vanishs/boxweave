@@ -8,13 +8,14 @@ Deliver each reviewed file to the exact owned Box, verify digest and mode with `
 
 ```sh
 python3 scripts/bob_lab_identity.py --checkout /absolute/src --expect-commit "$SOURCE" --require-clean
+python3 scripts/bob_lab_identity.py --checkout-status --checkout /absolute/src --expect-commit "$SOURCE"
 python3 scripts/bob_lab_identity.py --file /absolute/scripts/example.py --expect-sha256 "$SHA256" --expect-mode 0755
 python3 scripts/bob_lab_identity.py --binary /absolute/boxweave --expect-sha256 "$SHA256" --expect-build-commit "$SOURCE"
 python3 scripts/bob_candidate_pin.py write --binary /absolute/boxweave --wrapper /absolute/install.sh --commit "$SOURCE" --output /absolute/pin.json
 python3 scripts/bob_candidate_pin.py check --receipt /absolute/pin.json --expect-commit "$SOURCE"
 ```
 
-A matching pin or identity report is byte evidence, not install approval. `--expect-build-commit` compares the binary `build-info` commit after a HEAD rebind. Compare installed `build-info` separately after activation.
+A matching pin or identity report is byte evidence, not install approval. `--expect-build-commit` compares the binary `build-info` commit after a HEAD rebind. Compare installed `build-info` separately after activation. `--checkout-status` reports `MISSING`, `DIRTY`, `WRONG_COMMIT` or `MATCH` before `bob_lab_build.sh`. A missing checkout is not a candidate rebuild.
 
 ## Delivery, original receipts and evidence
 
@@ -27,18 +28,18 @@ python3 scripts/bob_lab_delivery.py verify --plan /absolute/delivery.json --rece
 python3 scripts/bob_lab_delivery.py followup --plan /absolute/delivery.json --receipt /absolute/refusal.json
 ```
 
-Files up to 65,536 bytes use exclusive `box_file_apply`. Larger files use native transfer. A verified file already present on another owned Box can use native copy. Record the local mode separately from the required guest mode. After `INVALID_INPUT` or `NOT_ADMITTED`, stop that original. A later copy or transfer is a new logical mutation; do not change the refused request's transport.
+Files up to 65,536 bytes use exclusive `box_file_apply`. Larger files use native transfer. A verified file already present on another owned Box can use native copy. Record the local mode separately from the required guest mode. After `INVALID_INPUT` or `NOT_ADMITTED`, stop that original. A later copy or transfer is a new logical mutation; do not change the refused request's transport. If verify reports matching bytes and a mode mismatch, chmod the guest file and re-verify; do not re-upload.
 
 Cloud or connector sessions that already hold an L0 receipt can classify the next read without dispatching:
 
 ```sh
 python3 scripts/bob_lab_receipt.py next --receipt /absolute/operation.json --expect-id "$OPERATION"
 python3 scripts/bob_lab_receipt.py output --receipt /absolute/output.json --expect-id "$OPERATION"
-python3 scripts/bob_lab_inventory.py --boxes /absolute/box_list.json --operations /absolute/operation_list.json --prefix owned-
+python3 scripts/bob_lab_inventory.py --boxes /absolute/box_list.json --operations /absolute/operation_list.json --files /absolute/box_file_list.json --prefix owned-
 python3 scripts/bob_lab_evidence.py --item delivery --commit "$SOURCE" --box-id "$BOX" --operation-id "$OPERATION" --guest-exit 0 --identity /absolute/identity.json --operation /absolute/operation.json
 ```
 
-`RESOURCE_BUSY` and in-flight states poll the original. `INVALID_INPUT`, `NOT_ADMITTED` and other MCP tool errors stop that original. `UNKNOWN` stays parked. `UNKNOWN_BLOCKER` stays inspect-only. Output pages follow `next_offset` until each stream has ended. An ended empty page with a later offset is still incomplete. List pages follow `next_cursor` even when the page is empty. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. When product HEAD moved by documentation only, keep the installed commit and binary digest distinct from the product HEAD and from any hosted CI digest. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
+`RESOURCE_BUSY` and in-flight states poll the original. `INVALID_INPUT`, `NOT_ADMITTED`, `CONTROLLER_OR_NATIVE_UNVERIFIED` and other MCP tool errors stop that original. `OUTPUT_PENDING` reads the original output. `box_wait_ready` `TIMED_OUT` / `READINESS_DEADLINE_ELAPSED` is not proof that the guest is unready and is not a reason to replace the lab; Exec may still work, especially while a parked UNKNOWN fences readiness. `UNKNOWN` stays parked. `UNKNOWN_BLOCKER` stays inspect-only. Output pages follow `next_offset` until each stream has ended. An ended empty page with a later offset is still incomplete. List pages, including `box_file_list`, follow `next_cursor` even when the page is empty. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. When product HEAD moved by documentation only, keep the installed commit and binary digest distinct from the product HEAD and from any hosted CI digest. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
 
 Classify a saved matrix fail-closed before crediting a harness PASS:
 
