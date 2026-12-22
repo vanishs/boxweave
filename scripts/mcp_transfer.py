@@ -9,12 +9,14 @@ import re
 import stat
 import uuid
 
-from mcp_operation import OID
+from mcp_operation import OID, observations
 from mcp_suite import Journal, run, validate
 from mcp_testkit import MCPProtocolError
 
 MAX_UPLOAD = 1024 * 1024
 MAX_CHUNKS = 64
+MAX_STREAM_UPLOAD = 128 * 1024 * 1024
+MAX_CHUNK_BYTES = 1024 * 1024
 SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -35,19 +37,36 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read_source(path):
-    """Read an explicitly selected bounded regular source; no symlink/device input."""
+def inspect_source(path, *, limit=MAX_STREAM_UPLOAD):
+    """Measure an explicitly selected regular source; no symlink/device input."""
     fd = os.open(Path(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode) or not 1 <= before.st_size <= MAX_UPLOAD:
-            raise ValueError("upload source must be a regular nonempty file <= 1 MiB")
-        data = stream.read(MAX_UPLOAD + 1)
+        if not stat.S_ISREG(before.st_mode) or not 1 <= before.st_size <= limit:
+            raise ValueError("upload source must be a regular nonempty file within the size limit")
+        whole = hashlib.sha256()
+        count = 0
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            count += len(block)
+            if count > limit:
+                raise ValueError("upload source exceeds the size limit")
+            whole.update(block)
         after = os.fstat(stream.fileno())
-        if (len(data) != before.st_size or before.st_size != after.st_size
+        if (count != before.st_size or before.st_size != after.st_size
                 or before.st_mtime_ns != after.st_mtime_ns
                 or before.st_ctime_ns != after.st_ctime_ns):
             raise ValueError("source changed while reading")
+    return {"path": str(Path(path)), "size": count, "sha256": whole.hexdigest()}
+
+
+def read_source(path):
+    """Read an explicitly selected bounded regular source; no symlink/device input."""
+    record = inspect_source(path, limit=MAX_UPLOAD)
+    fd = os.open(Path(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        data = stream.read(MAX_UPLOAD + 1)
+    if len(data) != record["size"] or sha256(data) != record["sha256"]:
+        raise ValueError("source changed while reading")
     return data
 
 
@@ -153,6 +172,100 @@ def execute(client, case, journal_path, run_id, *, evidence_kind="AUTHORIZED_LOC
         report = run(case, client, inputs={}, run_id=run_id, journal=journal,
                      evidence_kind=evidence_kind)
     return report
+
+
+def mutation_operation(reply):
+    if not isinstance(reply, dict):
+        raise MCPProtocolError("invalid mutation receipt")
+    op = reply.get("operation") if isinstance(reply.get("operation"), dict) else reply
+    operation_id = op.get("operation_id")
+    if not isinstance(operation_id, str) or not OID.fullmatch(operation_id):
+        raise MCPProtocolError("original operation ID missing")
+    return op
+
+
+def wait_original(client, operation_id, *, seconds=60):
+    last = None
+    for reply in observations(client, operation_id, seconds=seconds, interval=0.2):
+        last = reply
+        state = reply["operation"].get("state")
+        if state in {"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN"}:
+            return reply
+    if last is None:
+        raise MCPProtocolError("original operation was not observed")
+    return last
+
+
+def stream_upload(client, source, destination, journal_path, run_id, *, chunk_bytes=65536):
+    """Upload a reviewed regular file with negotiated chunks; never resume or overwrite."""
+    destination = target(**destination)
+    if type(chunk_bytes) is not int or not 1 <= chunk_bytes <= MAX_CHUNK_BYTES:
+        raise ValueError("invalid chunk size")
+    if not isinstance(run_id, str) or not 16 <= len(run_id.encode("utf-8")) <= 128:
+        raise ValueError("run identity required")
+    record = inspect_source(source)
+    total = record["size"]
+    digest = record["sha256"]
+    ranges = (total + chunk_bytes - 1) // chunk_bytes
+    if ranges > 4096:
+        raise ValueError("chunk count exceeds the transfer attempt budget")
+    steps = []
+    with Journal(journal_path) as journal:
+        journal.append({"event": "start", "run_id": run_id, "source": record,
+                        "destination": destination, "chunk_bytes": chunk_bytes})
+        begin = client.call("box_file_transfer", {
+            "mode": "begin", "destination": destination, "size": total, "sha256": digest,
+            "chunk_bytes": chunk_bytes, "max_range_attempts": ranges,
+            "work_ref": run_id, "idempotency_key": run_id + "-begin"}).structured
+        transfer_id = mutation_operation(begin)["operation_id"]
+        journal.append({"event": "begin", "receipt": begin})
+        observed = wait_original(client, transfer_id)
+        journal.append({"event": "begin-observed", "receipt": observed})
+        if observed["operation"].get("state") != "SUCCEEDED":
+            raise MCPProtocolError("begin did not succeed")
+        with open(source, "rb") as stream:
+            offset = 0
+            while offset < total:
+                progress = client.call("operation_get", {"operation_id": transfer_id}).structured
+                nxt = ((progress.get("transfer_progress") or {}).get("next_range") or {})
+                length = min(chunk_bytes, total - offset)
+                if nxt.get("offset") != offset or nxt.get("length") != length:
+                    raise MCPProtocolError("unexpected next transfer range")
+                raw = stream.read(length)
+                if len(raw) != length:
+                    raise ValueError("source changed while reading")
+                chunk = client.call("box_file_transfer", {
+                    "mode": "chunk", "transfer_id": transfer_id, "offset": offset,
+                    "content_base64": base64.b64encode(raw).decode("ascii"),
+                    "sha256": sha256(raw), "work_ref": run_id,
+                    "idempotency_key": f"{run_id}-chunk-{offset}"}).structured
+                chunk_id = mutation_operation(chunk)["operation_id"]
+                observed = wait_original(client, chunk_id)
+                journal.append({"event": "chunk", "offset": offset, "receipt": observed})
+                if observed["operation"].get("state") != "SUCCEEDED":
+                    raise MCPProtocolError("chunk did not succeed")
+                offset += length
+                steps.append(offset)
+        commit = client.call("box_file_transfer", {
+            "mode": "commit", "transfer_id": transfer_id, "work_ref": run_id,
+            "idempotency_key": run_id + "-commit"}).structured
+        commit_id = mutation_operation(commit)["operation_id"]
+        observed = wait_original(client, commit_id)
+        journal.append({"event": "commit", "receipt": observed})
+        if observed["operation"].get("state") != "SUCCEEDED":
+            raise MCPProtocolError("commit did not succeed")
+        digest_reply = client.call("box_file_read", {
+            "mode": "digest", "box_id": destination["box_id"],
+            "path": destination["path"]}).structured
+        journal.append({"event": "digest", "receipt": digest_reply})
+        verdict = ("PASS" if digest_reply.get("complete") is True
+                   and digest_reply.get("sha256") == digest else "FAIL")
+        report = {"scope": "AUTHORIZED_LOCAL_WORKFLOW", "verdict": verdict,
+                  "run_id": run_id, "transfer_id": transfer_id, "source": record,
+                  "destination": destination, "verified_prefix_bytes": total,
+                  "destination_sha256": digest_reply.get("sha256")}
+        journal.append({"event": "finish", "report": report})
+        return report
 
 
 def status(client, transfer_id):

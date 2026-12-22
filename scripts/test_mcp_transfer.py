@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from mcp_transfer import copy_case, upload_case, execute, status, read_source, target
+from mcp_transfer import (copy_case, upload_case, execute, status, read_source, target,
+                          inspect_source, stream_upload, MAX_UPLOAD)
 
 A, B = str(uuid.UUID(int=1)), str(uuid.UUID(int=2))
 SOURCE, DEST = target(A, "/tmp/source"), target(B, "/tmp/dest")
@@ -123,3 +124,27 @@ class TransferTests(unittest.TestCase):
             link.symlink_to(path)
             with self.assertRaises(OSError):
                 read_source(link)
+
+    def test_stream_upload_accepts_payload_above_scenario_limit(self):
+        payload = b"x" * (MAX_UPLOAD + 3)
+        digest = hashlib.sha256(payload).hexdigest()
+
+        class StreamClient(Client):
+            def call(self, tool, args):
+                reply = super().call(tool, args)
+                if tool == "box_file_read":
+                    reply.structured["sha256"] = digest
+                return reply
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "candidate"
+            source.write_bytes(payload)
+            self.assertEqual(inspect_source(source)["sha256"], digest)
+            with self.assertRaises(ValueError):
+                read_source(source)
+            client = StreamClient()
+            report = stream_upload(client, source, DEST, Path(tmp) / "stream.jsonl",
+                                   "stream-upload-run-01", chunk_bytes=65536)
+            self.assertEqual(report["verdict"], "PASS")
+            self.assertEqual(report["source"]["size"], len(payload))
+            self.assertEqual(client.prefix, len(payload))

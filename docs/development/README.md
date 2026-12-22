@@ -55,7 +55,7 @@ Select only relevant checks; these examples are not a required sequence. See [qu
 
 If a working BoxWeave controller is available, connect using the [shared connection guide](../getting-started/CONNECT_MCP.md). Ask the authorized client to create or reuse a suitable development Box, fetch the requested source revision, install build tools, edit, build and test. [Ordinary Box usage](../getting-started/USE_BOXWEAVE.md) applies unchanged.
 
-For installed-candidate tests, choose a disposable or retained authorized lab Box with nesting enabled where needed. Inside it, prepare an independent Incus using [host preparation](../getting-started/MANUAL_INSTALL.md#1-prepare-the-host). The containing Box is the target controller's host; the outer controller remains unchanged. See [BoxWeave-on-BoxWeave](../design/NESTING.md) for capabilities and independent layer ownership. If nested prerequisites fail, investigate the real error or use another suitable native host rather than abandoning unrelated source work.
+For installed-candidate tests, choose a disposable or retained authorized lab Box with nesting enabled where needed. Inside it, prepare an independent Incus using [host preparation](../getting-started/MANUAL_INSTALL.md#1-prepare-the-host) or the tracked [nested lab tools](LAB_TOOLS.md). The containing Box is the target controller's host; the outer controller remains unchanged. See [BoxWeave-on-BoxWeave](../design/NESTING.md) for capabilities and independent layer ownership. If nested prerequisites fail, investigate the real error or use another suitable native host rather than abandoning unrelated source work.
 
 For a local candidate built from a reviewed clean source revision:
 
@@ -69,7 +69,7 @@ SHA256="$(sha256sum "$CANDIDATE" | cut -d' ' -f1)"
 
 Do not label a dirty build as the exact committed source; record its changes and digest separately. This is a local test binary, not a verified published release. On a fresh target, use the matching source wrapper and [local candidate install procedure](../getting-started/MANUAL_INSTALL.md#3-reviewed-fresh-installation). If building elsewhere, transfer the matching binary and wrapper and verify the digest on the target. Existing installations use the reviewed [maintenance procedure](../getting-started/MANUAL_INSTALL.md#existing-installations), not the fresh installer. If remote MCP tests are useful, choose a connection in the common guide; local tests do not need a tunnel or OAuth.
 
-For multi-step BOB tests, follow the [script-first workflow](AGENT_WORKFLOW.md#script-first-bob-testing): reuse or create the reviewed tool, deliver and verify its bytes in the test Box, then invoke it separately. This applies across development phases and native/CI checks.
+For multi-step BOB tests, follow the [script-first workflow](AGENT_WORKFLOW.md#script-first-bob-testing): reuse or create the reviewed tool, deliver and verify its bytes in the test Box, then invoke it separately. This applies across development phases and native/CI checks. Identity, pin, nested-host and larger-upload helpers are listed in [lab tools](LAB_TOOLS.md).
 
 ### Installer and uninstaller source
 

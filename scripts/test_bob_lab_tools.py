@@ -1,0 +1,89 @@
+"""Offline regressions for nested-lab identity, pin and setup helpers."""
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from bob_candidate_pin import check_pin, write_pin
+from bob_lab_identity import check, file_digest, observe
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class LabIdentityTests(unittest.TestCase):
+    def test_file_digest_and_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tool.sh"
+            path.write_bytes(b"#!/bin/sh\necho ok\n")
+            path.chmod(0o755)
+            record = file_digest(path.resolve())
+            self.assertEqual(record["size"], 18)
+            self.assertEqual(record["mode"], "0755")
+            report = observe(files=[path.resolve()])
+            matched = check(report, expect_sha256=record["sha256"], expect_mode="0755")
+            self.assertEqual(matched["verdict"], "MATCH")
+            mismatched = check(report, expect_sha256="0" * 64, expect_mode="0644")
+            self.assertEqual(mismatched["verdict"], "MISMATCH")
+            self.assertEqual(mismatched["mismatches"], ["sha256", "mode"])
+
+    def test_cli_rejects_relative_file(self):
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/bob_lab_identity.py"), "--file", "relative"],
+            cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("canonical absolute path required", proc.stderr)
+
+
+class CandidatePinTests(unittest.TestCase):
+    def test_write_and_check_detect_wrapper_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            binary = base / "boxweave"
+            wrapper = base / "install.sh"
+            receipt = base / "pin.json"
+            binary.write_bytes(b"candidate-bytes")
+            wrapper.write_bytes(b"wrapper-bytes")
+            written = write_pin(binary.resolve(), wrapper.resolve(), "a" * 40, receipt.resolve())
+            self.assertEqual(written["commit"], "a" * 40)
+            matched = check_pin(receipt.resolve(), expect_commit="a" * 40)
+            self.assertEqual(matched["verdict"], "MATCH")
+            wrapper.write_bytes(b"changed-wrapper")
+            mismatched = check_pin(receipt.resolve())
+            self.assertEqual(mismatched["verdict"], "MISMATCH")
+            self.assertIn("wrapper", mismatched["mismatches"])
+
+    def test_write_refuses_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            binary = base / "boxweave"
+            wrapper = base / "install.sh"
+            receipt = base / "pin.json"
+            binary.write_bytes(b"candidate-bytes")
+            wrapper.write_bytes(b"wrapper-bytes")
+            write_pin(binary.resolve(), wrapper.resolve(), "b" * 40, receipt.resolve())
+            with self.assertRaises(FileExistsError):
+                write_pin(binary.resolve(), wrapper.resolve(), "b" * 40, receipt.resolve())
+
+
+class SetupScriptTests(unittest.TestCase):
+    def test_usage_and_syntax(self):
+        scripts = (
+            "bob_nested_host_setup.sh",
+            "bob_lab_image.sh",
+            "bob_lab_build.sh",
+            "bob_inner_token.sh",
+        )
+        for name in scripts:
+            path = ROOT / "scripts" / name
+            self.assertTrue(path.is_file())
+            self.assertTrue(path.stat().st_mode & stat.S_IXUSR)
+            subprocess.run(["sh", "-n", str(path)], check=True)
+            proc = subprocess.run(["sh", str(path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("usage:", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

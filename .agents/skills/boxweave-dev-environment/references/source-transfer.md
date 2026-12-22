@@ -11,7 +11,7 @@ Use current [MCP contracts](../../../../docs/design/MCP_TOOL_CONTRACTS.md) and [
 | Existing sealed file artifact | Native from_artifact when actually discovered and authorized; no need to download/reupload |
 | Sealed Artifact needed outside the guest | [Artifact handoff guide](../../../../docs/getting-started/ARTIFACT_HANDOFF.md): choose native Host delivery or independent recipient copy by actual destination, installed contract and authorization |
 | Small new file or a few independent new files | Exclusive box_file_apply create or supported batch_create within actual aggregate payload budget |
-| Larger new file from caller bytes | Native box_file_transfer begin/chunk/commit with an appropriate negotiated quantum and attempt budget |
+| Larger new file from caller bytes | Native box_file_transfer begin/chunk/commit with an appropriate negotiated quantum and attempt budget; `mcp_lab.py transfer-upload` streams files above the 1 MiB scenario helper limit |
 | Guest-local source edits/build | Normal guest Git or bounded typed Exec; not a custom patch transport |
 
 Native file transfer is not a Git tree synchronizer. Verify executable modes separately; for a Git checkout prefer Git's tree/mode handling. Native upload/copy is exclusive, not overwrite or CAS; do not infer native fsync or atomic visibility. Follow actual file contract for replacement/deletion. Read only needed text, lines or bounded digest when supported instead of returning entire files; digest coverage does not guarantee a consistent snapshot.
@@ -24,7 +24,8 @@ Use the [repository workflow](../../../../docs/development/AGENT_WORKFLOW.md#scr
 for multi-step test logic. A tracked script at the verified checkout is
 already delivered source; otherwise create or transfer the reviewed file
 to the exact owned Box, confirm complete bytes and mode, then separately
-invoke that file. Record the original transfer and guest exit evidence.
+invoke that file. `scripts/bob_lab_identity.py` can record that digest and
+mode check. Record the original transfer and guest exit evidence.
 Reuse a reviewed script across native lab and CI checks. Do not transform
 a denied effect into an uploaded or indirectly invoked script.
 

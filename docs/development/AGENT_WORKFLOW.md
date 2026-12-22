@@ -42,7 +42,9 @@ appropriate development reference when useful.
 Deliver the reviewed file to the exact owned development or test Box
 using an exact Git checkout or the supported native file transfer. Verify
 the intended revision or complete file digest and required mode, then invoke
-the script in a separate bounded Exec. Retain the transfer and execution
+the script in a separate bounded Exec. `scripts/bob_lab_identity.py` records
+that digest and mode check; nested host and candidate helpers are listed in
+[lab tools](LAB_TOOLS.md). Retain the transfer and execution
 originals and actual exit evidence. Do not embed an entire multi-step test
 program in the Exec argument or require a human to relay routine commands.
 A normal single read, source edit, build, or existing test invocation does

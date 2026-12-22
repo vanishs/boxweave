@@ -54,7 +54,8 @@ def cli_parser() -> argparse.ArgumentParser:
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--destination-box", required=True)
     p.add_argument("--destination-path", required=True)
-    p.add_argument("--chunk-bytes", type=int, default=65536)
+    p.add_argument("--chunk-bytes", type=int, default=65536,
+                   help="upload quantum, 1..1048576; omitted uses 65536")
     p.add_argument("--journal", type=Path, required=True)
     p = subs.add_parser("artifact-seal", help="seal an exact reviewed disposable guest file")
     p.add_argument("--source-box", required=True)
@@ -209,11 +210,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.action in ("transfer-copy", "transfer-upload", "transfer-status",
                        "artifact-seal", "artifact-publish", "artifact-verify"):
         try:
-            from mcp_transfer import copy_case, upload_case, read_source, execute, status, target
+            from mcp_transfer import (copy_case, upload_case, read_source, execute, status,
+                                      target, inspect_source, stream_upload, MAX_UPLOAD)
             from mcp_artifact import seal_case, publish_case, verify
             from artifact_handoff import HandoffError
             if args.report:
                 raise ValueError("transfer uses its own bounded JSON and journal")
+            stream = False
+            dest = None
+            case = None
             if args.action not in ("transfer-status", "artifact-verify"):
                 if not args.allow_mutations or not args.ack_disposable:
                     raise ValueError("mutation requires explicit disposable-fixture opt-in")
@@ -224,7 +229,12 @@ def main(argv: list[str] | None = None) -> int:
                     if args.action == "transfer-copy":
                         case = copy_case(target(args.source_box, args.source_path), dest, args.sha256)
                     elif args.action == "transfer-upload":
-                        case = upload_case(read_source(args.source), dest, chunk_bytes=args.chunk_bytes)
+                        source_record = inspect_source(args.source)
+                        if source_record["size"] > MAX_UPLOAD:
+                            stream = True
+                        else:
+                            case = upload_case(read_source(args.source), dest,
+                                               chunk_bytes=args.chunk_bytes)
                     else:
                         case = publish_case(args.artifact_id, args.size, args.sha256, dest)
             token = token_from_file(args.token_file) if args.token_file else token_from_env(args.token_env)
@@ -237,6 +247,11 @@ def main(argv: list[str] | None = None) -> int:
                     result = verify(mcp, project=args.project, artifact_id=args.artifact_id,
                                     size=args.size, digest=args.sha256)
                     rc = 0 if result["verdict"] == "VERIFIED_ARTIFACT" else 1
+                elif stream:
+                    run_id = uuid.uuid4().hex
+                    result = stream_upload(mcp, args.source, dest, args.journal, run_id,
+                                           chunk_bytes=args.chunk_bytes)
+                    rc = 0 if result["verdict"] == "PASS" else 1
                 else:
                     run_id = uuid.uuid4().hex
                     result = execute(mcp, case, args.journal, run_id)

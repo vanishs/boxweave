@@ -42,11 +42,15 @@ Use the existing local client configuration and the explicit disposable-fixture
 opt-in for `mcp_lab.py transfer-copy` and `transfer-upload`. Both require a new
 private `--journal` path; copy checks the supplied SHA-256 before and after
 native exclusive copy. Upload accepts an explicit nonempty regular source
-file (up to 1 MiB, at most 64 chunks) and checks the durable next range before
-each chunk, the final commit identity and destination digest. These helper
-bounds are not server limits. Use `transfer-status BEGIN_ID` to inspect the
-original without mutation. If any prerequisite or observed result disagrees,
-stop and retain the journal; no implicit retries, overwrite, abort or resume.
+file. Files up to 1 MiB and at most 64 chunks use the compact scenario path;
+larger files, up to the installed 128 MiB transfer limit, use streaming
+begin/chunk/commit. Both paths check the durable next range before each
+chunk, the final commit identity and destination digest. These helper
+bounds are not server limits. Negotiate `--chunk-bytes` from the actual
+client and controller budgets (`1..1048576`). Use `transfer-status BEGIN_ID`
+to inspect the original without mutation. If any prerequisite or observed
+result disagrees, stop and retain the journal; no implicit retries,
+overwrite, abort or resume.
 
 ## Focused Artifact tools
 

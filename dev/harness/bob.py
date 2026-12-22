@@ -10,6 +10,9 @@ from .common import observe, repo_path
 # Existing entrypoints remain independently usable. This inventory grants no access.
 ROUTES = (
     ("local-composition", "scripts/bob_local.py", "dev/README.md"),
+    ("lab-identity", "scripts/bob_lab_identity.py", "docs/development/LAB_TOOLS.md"),
+    ("nested-host", "scripts/bob_nested_host_setup.sh", "docs/development/LAB_TOOLS.md"),
+    ("lab-build", "scripts/bob_lab_build.sh", "docs/development/LAB_TOOLS.md"),
     ("mcp-workflow", "scripts/mcp_workflow.py", "tests/mcp/README.md"),
     ("mcp", "scripts/mcp_acceptance.py", "docs/verification/MCP_PYTHON_ACCEPTANCE.md"),
     ("mcp-diagnostics", "scripts/mcp_lab.py", "tests/mcp/README.md"),
