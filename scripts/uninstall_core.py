@@ -411,6 +411,17 @@ def cold_sqlite_copy(dbpath, *, volatile_shm=False):
         raise UninstallError("OFFLINE_SQLITE_EPOCH_CHANGED")
 
 
+def sqlite_columns(conn, table):
+    return {row[1] for row in conn.execute("PRAGMA table_info(" + table + ")")}
+
+
+def unlock_witness_ready(conn):
+    ops = sqlite_columns(conn, "operations")
+    audit = sqlite_columns(conn, "recovery_audit")
+    return ({"id", "layer", "action", "state", "resource_key"} <= ops and
+            {"operation_id", "decision"} <= audit)
+
+
 def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_shm=False):
     """A read-only snapshot; never import a v4/v5 DB into a new controller."""
     if checked_file(dbpath, "file") is None:
@@ -449,6 +460,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
         unresolved = 0
         historical = []
         historical_released_other = []
+        unlock_ready = unlock_witness_ready(conn)
         for op, layer, box, state, native in conn.execute(
                 "SELECT id,layer,box_uuid,state,native_operation_id FROM operations ORDER BY id"):
             operation_hash.update(canonical([op, layer, box, state, native]) + b"\n")
@@ -457,7 +469,7 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
                 # Unlock retires protection without rewriting UNKNOWN.
                 # Historical unlocked originals stay in the ledger hash and
                 # do not keep uninstall or drain blocked.
-                if state == "UNKNOWN" and conn.execute(
+                if state == "UNKNOWN" and unlock_ready and conn.execute(
                         """SELECT 1 FROM recovery_audit a
                            JOIN operations r ON r.layer=? AND r.action='operation_recover'
                              AND r.resource_key='unlock:'||a.operation_id AND r.state='SUCCEEDED'
@@ -500,9 +512,15 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
         boxes = [dict(uuid=u, project=p, name=n, state=s)
                  for u, p, n, s in conn.execute(
                      "SELECT uuid,project,name,state FROM owned_boxes WHERE deleted_at=0 ORDER BY uuid")]
+        peer_live = "status NOT IN ('REVOKED')"
+        forward_live = "state NOT IN ('REVOKED')"
+        if unlock_ready and "operation_id" in sqlite_columns(conn, "peer_grants"):
+            peer_live += " AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||peer_grants.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
+        if unlock_ready and "operation_id" in sqlite_columns(conn, "forward_claims"):
+            forward_live += " AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||forward_claims.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
         for table, condition in (
-            ("peer_grants", "status NOT IN ('REVOKED') AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||peer_grants.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
-            ("forward_claims", "state NOT IN ('REVOKED') AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||forward_claims.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"),
+            ("peer_grants", peer_live),
+            ("forward_claims", forward_live),
             ("network_address_fences", "state NOT IN ('RELEASED')"),
             ("exec_output_gc", "state NOT IN ('REVIEWED_RELEASED','EXPIRED')" if guided else "state NOT IN ('REVIEWED_RELEASED')"),
         ):

@@ -95,6 +95,15 @@ A generic unlock sets `claim_protection=REVIEWED_RELEASED`. Those
 maintenance filters now skip that released history. The original stays in
 the complete ledger witness.
 
+## Mid-plan correction: uninstall inspect must tolerate older ledger fixtures
+
+The uninstall SQLite snapshot started reading Schema 10 unlock columns
+unconditionally. Offline FakeHost fixtures and schema 5 ledgers have no
+`operations.resource_key` and no peer/forward `operation_id`, so inspect
+failed closed on missing columns. Unlock skip now runs only when those
+witness columns exist. Older schemas still fail closed on unresolved
+UNKNOWN, and a Schema 10 unlock still retires protection.
+
 ## Implementation sequence
 
 1. Add unlock write and the unified released predicate.

@@ -600,6 +600,50 @@ class FakeHost(unittest.TestCase):
             self.assertTrue(any("UNKNOWN:" in e for e in p["blockers"]))
         self.assertTrue(u.BINARY.exists())
 
+    def test_unlock_witness_skips_unknown_only_with_schema10_columns(self):
+        # Older FakeHost and schema 5-9 fixtures have no operations.resource_key
+        # and no peer/forward operation_id. Inspect must still verify those
+        # ledgers, and UNKNOWN without an unlock witness must stay blocked.
+        self.db.parent.chmod(0o700)
+        original = "b" * 32
+        recover = "c" * 32
+        self.insert("INSERT INTO operations(id,layer,box_uuid,state,native_operation_id) VALUES(?,?,?,?,?)",
+                    (original, "user-1001", self.box, "UNKNOWN", "native1"))
+        old = u.inspect_sqlite(self.db, guided=True)
+        self.assertEqual(old["unresolved_operations"], 1)
+        self.assertTrue(any("UNKNOWN:" in e for e in old["blockers"]))
+        with sqlite3.connect(str(self.db)) as db:
+            db.executescript("""
+                ALTER TABLE operations ADD COLUMN resource_key TEXT DEFAULT '';
+                ALTER TABLE peer_grants ADD COLUMN operation_id TEXT DEFAULT '';
+                DROP TABLE forward_claims;
+                CREATE TABLE forward_claims(forward_id TEXT,project TEXT,box_uuid TEXT,incarnation TEXT,native_device TEXT,
+                    listen_type TEXT,listen_address TEXT,listen_port INTEGER,listen_path TEXT,
+                    connect_type TEXT,connect_address TEXT,connect_port INTEGER,connect_path TEXT,
+                    state TEXT,operation_id TEXT,socket_before TEXT,socket_created TEXT,socket_delete_before TEXT,socket_deleted TEXT);
+                UPDATE schema_version SET version=10;
+                CREATE TABLE file_transfers(begin_operation_id TEXT,state TEXT,stage_released INTEGER,final_operation_id TEXT);
+                CREATE TABLE file_transfer_ranges(begin_operation_id TEXT,operation_id TEXT,byte_offset INTEGER,byte_length INTEGER,sha256 TEXT,state TEXT);
+                CREATE TABLE unknown_incidents(operation_id TEXT,source TEXT,reason TEXT,synthetic INTEGER,recorded_at INTEGER);
+                CREATE TABLE unknown_closures(operation_id TEXT,recovery_id TEXT,reviewer TEXT,reason TEXT,claim_key TEXT,original_sha256 TEXT,ledger_sha256 TEXT,native_sha256 TEXT,review_sha256 TEXT,audit_sha256 TEXT,closed_at INTEGER);
+            """)
+            db.execute("INSERT INTO peer_grants(status,operation_id) VALUES('UNKNOWN',?)", (original,))
+        blocked = u.inspect_sqlite(self.db, guided=True, scoped=True)
+        self.assertEqual(blocked["unresolved_operations"], 1)
+        self.assertTrue(any("UNKNOWN:" in e for e in blocked["blockers"]))
+        self.assertTrue(any(e.startswith("peer_grants_NOT_RELEASED:") for e in blocked["blockers"]))
+        with sqlite3.connect(str(self.db)) as db:
+            db.execute("INSERT INTO operations(id,layer,box_uuid,state,native_operation_id,action,resource_key) VALUES(?,?,?,?,?,?,?)",
+                       (recover, "user-1001", "", "SUCCEEDED", "", "operation_recover", "unlock:" + original))
+            db.execute("INSERT INTO recovery_audit(operation_id,decision,at,evidence_digest) VALUES(?,?,?,?)",
+                       (original, "UNKNOWN_UNLOCKED", 1, ""))
+        released = u.inspect_sqlite(self.db, guided=True, scoped=True)
+        self.assertEqual(released["unresolved_operations"], 0)
+        self.assertEqual(released["blockers"], [])
+        self.assertEqual(released["historical_released_other"][0][0], original)
+        self.assertEqual(released["historical_released_other"][0][4], "UNKNOWN_UNLOCKED")
+        self.assertTrue(u.BINARY.exists())
+
     def test_foreign_manifest_and_symlink_rejected(self):
         path = u.STATE / "install-manifest.json"
         manifest = json.loads(path.read_text())
