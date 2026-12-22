@@ -54,8 +54,9 @@ def expect_refused(client, name, arguments, label):
     refuse(label + " was admitted")
 
 
-def restart_controller():
-    subprocess.check_call(["systemctl", "restart", "boxweave.service"])
+def interrupt_controller():
+    subprocess.check_call(["systemctl", "kill", "-s", "SIGKILL", "boxweave.service"])
+    subprocess.check_call(["systemctl", "start", "boxweave.service"])
     wait_service()
     time.sleep(1)
 
@@ -104,15 +105,16 @@ def unlock_history(client, original, key, label):
 
 
 def produce_artifact_unknown(token, run):
-    data = b"abcdefgh"
-    first, tail = data[:4], data[4:]
+    chunk = 1024 * 1024
+    data = b"a" * (chunk * 2)
+    first, tail = data[:chunk], data[chunk:]
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         begin = wait_operation(client, call_ok(client, "artifact_apply", {
             "action": "begin",
             "kind": "file",
             "size": len(data),
             "sha256": digest(data),
-            "chunk_bytes": 4,
+            "chunk_bytes": chunk,
             "idempotency_key": "unknown-unlock-art-begin-" + run,
         })["operation_id"], 60)
         begin_op = require_succeeded(begin, "artifact begin")
@@ -121,39 +123,40 @@ def produce_artifact_unknown(token, run):
             "action": "chunk",
             "artifact_id": artifact_id,
             "offset": 0,
-            "size": 4,
+            "size": chunk,
             "sha256": digest(first),
             "content_base64": b64(first),
             "idempotency_key": "unknown-unlock-art-first-" + run,
-        })["operation_id"], 60)
+        })["operation_id"], 120)
         require_succeeded(first_chunk, "artifact first chunk")
         pending = call_ok(client, "artifact_apply", {
             "action": "chunk",
             "artifact_id": artifact_id,
-            "offset": 4,
-            "size": 4,
+            "offset": chunk,
+            "size": chunk,
             "sha256": digest(tail),
             "content_base64": b64(tail),
             "idempotency_key": "unknown-unlock-art-tail-" + run,
         })
         pending_id = pending["operation_id"]
         wait_inflight(client, pending_id, "artifact tail chunk")
-    restart_controller()
+    interrupt_controller()
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = unknown_original(client, pending_id, "artifact tail chunk")
-        return artifact_id, original, tail
+        return artifact_id, original, tail, chunk
 
 
 def produce_transfer_unknown(token, box_id, run):
-    data = b"r" * 65543
-    first, tail = data[:65536], data[65536:]
+    chunk = 1024 * 1024
+    data = b"r" * (chunk + 7)
+    first, tail = data[:chunk], data[chunk:]
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         begin = wait_operation(client, call_ok(client, "box_file_transfer", {
             "mode": "begin",
             "destination": {"box_id": box_id, "path": "/root/unlock-xfer.bin"},
             "size": len(data),
             "sha256": digest(data),
-            "chunk_bytes": 65536,
+            "chunk_bytes": chunk,
             "idempotency_key": "unknown-unlock-xfer-begin-" + run,
         })["operation_id"], 60)
         begin_op = require_succeeded(begin, "transfer begin")
@@ -170,17 +173,17 @@ def produce_transfer_unknown(token, box_id, run):
         pending = call_ok(client, "box_file_transfer", {
             "mode": "chunk",
             "transfer_id": transfer_id,
-            "offset": 65536,
+            "offset": chunk,
             "sha256": digest(tail),
             "content_base64": b64(tail),
             "idempotency_key": "unknown-unlock-xfer-tail-" + run,
         })
         pending_id = pending["operation_id"]
         wait_inflight(client, pending_id, "transfer tail chunk")
-    restart_controller()
+    interrupt_controller()
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = unknown_original(client, pending_id, "transfer tail chunk")
-        return transfer_id, original, tail
+        return transfer_id, original, tail, chunk
 
 
 def main(argv=None):
@@ -213,7 +216,7 @@ def main(argv=None):
         "checks": {},
     }
 
-    artifact_id, art_original, art_tail = produce_artifact_unknown(token, run)
+    artifact_id, art_original, art_tail, art_chunk = produce_artifact_unknown(token, run)
     report["artifact_id"] = artifact_id
     report["artifact_unknown_operation_id"] = art_original["operation_id"]
     report["checks"]["artifact_unknown_produced"] = "PASS"
@@ -224,8 +227,8 @@ def main(argv=None):
         expect_refused(client, "artifact_apply", {
             "action": "chunk",
             "artifact_id": artifact_id,
-            "offset": 4,
-            "size": 4,
+            "offset": art_chunk,
+            "size": art_chunk,
             "sha256": digest(art_tail),
             "content_base64": b64(art_tail),
             "idempotency_key": "unknown-unlock-art-continue-before-" + run,
@@ -244,8 +247,8 @@ def main(argv=None):
         expect_refused(client, "artifact_apply", {
             "action": "chunk",
             "artifact_id": artifact_id,
-            "offset": 4,
-            "size": 4,
+            "offset": art_chunk,
+            "size": art_chunk,
             "sha256": digest(art_tail),
             "content_base64": b64(art_tail),
             "idempotency_key": "unknown-unlock-art-continue-after-" + run,
@@ -264,7 +267,7 @@ def main(argv=None):
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         box_id = create_ready_box(client, "unlock-resource", "unknown-unlock-resource-create-" + run)
         report["box_id"] = box_id
-    transfer_id, xfer_original, xfer_tail = produce_transfer_unknown(token, box_id, run)
+    transfer_id, xfer_original, xfer_tail, xfer_chunk = produce_transfer_unknown(token, box_id, run)
     report["transfer_id"] = transfer_id
     report["transfer_unknown_operation_id"] = xfer_original["operation_id"]
     report["checks"]["transfer_unknown_produced"] = "PASS"
@@ -275,7 +278,7 @@ def main(argv=None):
         expect_refused(client, "box_file_transfer", {
             "mode": "chunk",
             "transfer_id": transfer_id,
-            "offset": 65536,
+            "offset": xfer_chunk,
             "sha256": digest(xfer_tail),
             "content_base64": b64(xfer_tail),
             "idempotency_key": "unknown-unlock-xfer-continue-before-" + run,
@@ -294,7 +297,7 @@ def main(argv=None):
         expect_refused(client, "box_file_transfer", {
             "mode": "chunk",
             "transfer_id": transfer_id,
-            "offset": 65536,
+            "offset": xfer_chunk,
             "sha256": digest(xfer_tail),
             "content_base64": b64(xfer_tail),
             "idempotency_key": "unknown-unlock-xfer-continue-after-" + run,
