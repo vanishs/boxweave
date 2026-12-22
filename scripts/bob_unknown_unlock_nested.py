@@ -303,7 +303,8 @@ def install_third_layer(args, report):
                 "bob_lab_image.sh", "bob_inner_token.sh", "mcp_testkit.py",
                 "bob_unknown_unlock_nested.py"):
         mode = "0755" if rel.endswith(".sh") or rel.endswith(".py") else "0644"
-        incus_push(project, host, src / "scripts" / rel, "/root/unknown-unlock-src/scripts/" + rel, mode)
+        source = Path(__file__).resolve() if rel == "bob_unknown_unlock_nested.py" else src / "scripts" / rel
+        incus_push(project, host, source, "/root/unknown-unlock-src/scripts/" + rel, mode)
     pin = incus_exec(project, host, [
         "python3", "/root/unknown-unlock-src/scripts/bob_candidate_pin.py", "write",
         "--binary", "/root/boxweave-candidate",
@@ -312,10 +313,16 @@ def install_third_layer(args, report):
     ], timeout=60)
     if pin.returncode != 0:
         refuse("L2 candidate pin failed: " + ((pin.stderr or pin.stdout) or "")[:800])
+    uplink_run = incus_exec(project, host, ["ip", "-4", "route", "show", "default"], timeout=20)
+    uplink_parts = (uplink_run.stdout or "").split()
+    if uplink_run.returncode != 0 or "dev" not in uplink_parts:
+        refuse("L2 default IPv4 route has no device")
+    uplink = uplink_parts[uplink_parts.index("dev") + 1]
     plan = incus_exec(project, host, [
         "python3", "/root/unknown-unlock-src/scripts/bob_lab_install.py",
         "--exact-owned-lab", "--pin", "/root/unknown-unlock-pin.json",
         "--expect-commit", args.expect_commit, "--action", "plan", "--mode", "fresh",
+        "--lan-uplink", uplink,
     ], timeout=180)
     if plan.returncode != 0:
         refuse("L2 install plan failed: " + ((plan.stderr or plan.stdout) or "")[:800])
@@ -331,6 +338,7 @@ def install_third_layer(args, report):
         "--expect-commit", args.expect_commit, "--action", "apply", "--mode", "fresh",
         "--project", inner_project,
         "--confirm-host-sha256", host_sha, "--review-sha256", review,
+        "--lan-uplink", uplink,
     ], timeout=300)
     if apply.returncode != 0:
         refuse("L2 install apply failed: " + ((apply.stderr or apply.stdout) or "")[:800])
