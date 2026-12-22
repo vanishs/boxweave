@@ -38,7 +38,15 @@ python3 scripts/bob_lab_inventory.py --boxes /absolute/box_list.json --operation
 python3 scripts/bob_lab_evidence.py --item delivery --commit "$SOURCE" --box-id "$BOX" --operation-id "$OPERATION" --guest-exit 0 --identity /absolute/identity.json --operation /absolute/operation.json
 ```
 
-`RESOURCE_BUSY` and in-flight states poll the original. `INVALID_INPUT` and `NOT_ADMITTED` stop that original. `UNKNOWN` stays parked. `UNKNOWN_BLOCKER` stays inspect-only. Output pages follow `next_offset` until each stream has ended. List pages follow `next_cursor` even when the page is empty. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. When product HEAD moved by documentation only, keep the installed commit and binary digest distinct from the product HEAD and from any hosted CI digest. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
+`RESOURCE_BUSY` and in-flight states poll the original. `INVALID_INPUT`, `NOT_ADMITTED` and other MCP tool errors stop that original. `UNKNOWN` stays parked. `UNKNOWN_BLOCKER` stays inspect-only. Output pages follow `next_offset` until each stream has ended. An ended empty page with a later offset is still incomplete. List pages follow `next_cursor` even when the page is empty. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. When product HEAD moved by documentation only, keep the installed commit and binary digest distinct from the product HEAD and from any hosted CI digest. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
+
+Classify a saved matrix fail-closed before crediting a harness PASS:
+
+```sh
+python3 scripts/bob_lab_harness.py --matrix /absolute/matrix.json
+```
+
+Empty samples, missing required counters or fields, `UNKNOWN`/`TIMED_OUT`, MCP tool errors, nft table-name presence, and Start `SUCCEEDED` cannot PASS an observe, refuse or isolation row. Isolation stays `OPEN` until packet or delivery evidence is present. The helper does not recover UNKNOWN or invent a refuse from a missing Ready row.
 
 ## HEAD rebind, receiver and public IPv6 preflight
 
@@ -106,6 +114,16 @@ python3 scripts/mcp_lab.py --allow-mutations --ack-disposable transfer-resume "$
 Resume never begins again and never overwrites. `RESOURCE_BUSY` polls the original, then exact-retries the same key.
 
 `mcp_lab.py operation` waits the original, treats `RESOURCE_BUSY` as poll-original, and paginates Exec output until each stream ends. Add `--exec-output --keep-output` when the guest stdout itself is the evidence.
+
+## Saved CI census
+
+Required PR workflows may list only one base branch. Classify a saved check census before waiting:
+
+```sh
+python3 scripts/bob_ci_schedule.py --observation /absolute/checks.json --required-base v1
+```
+
+An empty census on a stacked base that the workflows do not list is `NOT_SCHEDULED`, not pending CI and not PASS. An empty census on the required base is `NOT_YET_VISIBLE`. Observed hosted success is still not native acceptance. This helper does not poll GitHub or rerun jobs.
 
 ## Related existing tools
 

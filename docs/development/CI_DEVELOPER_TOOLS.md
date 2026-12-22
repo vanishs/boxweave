@@ -1,6 +1,6 @@
 # CI/CD developer tools
 
-Use an ordinary Git checkout or an authorized owned Box. These are optional direct entry points, not new admission gates. Local checks and CI metadata are not proof of installed-native acceptance or publication.
+Use an ordinary Git checkout or an authorized owned Box. These are optional direct entry points, not new admission gates. Local checks and CI metadata are not proof of installed-native acceptance or publication. Before waiting on a saved PR check census, classify it with `python3 scripts/bob_ci_schedule.py --observation /absolute/checks.json`. Empty checks on a base that required workflows do not list are `NOT_SCHEDULED`, not pending success.
 
 ## Select the smallest check
 

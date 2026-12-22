@@ -93,6 +93,23 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(refused["action"], "STOP_ORIGINAL")
         self.assertFalse(refused["retry"])
         self.assertFalse(refused["change_transport"])
+        tool_error = classify_next({
+            "isError": True,
+            "operation_id": OID,
+            "code": "MCP_TOOL_ERROR",
+        }, OID)
+        self.assertEqual(tool_error["action"], "STOP_ORIGINAL")
+        self.assertFalse(tool_error["retry"])
+        empty_ended = classify_output({
+            "operation_id": OID,
+            "stream": "stdout",
+            "availability": "available",
+            "ended": True,
+            "truncated": False,
+            "next_offset": 16384,
+            "text": "",
+        }, OID)
+        self.assertEqual(empty_ended["action"], "READ_NEXT_PAGE")
         blocked = classify_next({
             "code": "UNKNOWN_BLOCKER",
             "next_action": {"operation_id": OID},

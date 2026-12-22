@@ -52,6 +52,18 @@ def classify_next(receipt, expect_id=None):
             raise ValueError("original operation mismatch")
         oid = expect_id
     code = receipt.get("code") or receipt.get("error_class")
+    if receipt.get("isError") is True and code not in {
+            "RESOURCE_BUSY", "UNKNOWN_BLOCKER", "IDEMPOTENCY_CONFLICT",
+            "INVALID_INPUT", "NOT_ADMITTED"}:
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "STOP_ORIGINAL",
+            "reason": code or "MCP_TOOL_ERROR",
+            "operation_id": oid,
+            "dispatch": False,
+            "retry": False,
+            "change_transport": False,
+        }
     if code in {"INVALID_INPUT", "NOT_ADMITTED"}:
         return {
             "scope": "LAB_RECEIPT_NEXT",
@@ -196,6 +208,12 @@ def classify_output(receipt, expect_id=None):
                 action = "READ_NEXT_PAGE"
         elif type(next_offset) is not int:
             action = "OUTPUT_UNAVAILABLE"
+        text = page.get("text")
+        if ended is True and text == "" and type(next_offset) is int and next_offset > 0:
+            # An ended empty page with a later offset is incomplete, not proof
+            # that the first page was the whole stream.
+            if action == "COMPLETE":
+                action = "READ_NEXT_PAGE"
     return {
         "scope": "LAB_OUTPUT_NEXT",
         "action": action,
