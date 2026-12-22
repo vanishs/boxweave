@@ -73,13 +73,37 @@ def controller_pid():
     return int(pid)
 
 
+def process_state(pid):
+    status = Path("/proc/%d/status" % pid).read_text(encoding="utf-8")
+    for line in status.splitlines():
+        if line.startswith("State:"):
+            return line.split(":", 1)[1].strip()
+    refuse("BoxWeave process state unavailable")
+
+
 def freeze_controller():
-    os.kill(controller_pid(), signal.SIGSTOP)
-    time.sleep(0.2)
+    pid = controller_pid()
+    os.kill(pid, signal.SIGSTOP)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        state = process_state(pid)
+        if state.startswith("T"):
+            return pid
+        time.sleep(0.05)
+    refuse("BoxWeave process did not stop")
 
 
 def interrupt_controller():
-    subprocess.check_call(["systemctl", "kill", "-s", "SIGKILL", "boxweave.service"])
+    pid = controller_pid()
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if not Path("/proc/%d" % pid).exists():
+            break
+        time.sleep(0.05)
     subprocess.check_call(["systemctl", "start", "boxweave.service"])
     wait_service()
     time.sleep(1)
@@ -401,6 +425,19 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (MCPError, OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError, sqlite3.Error) as exc:
+        try:
+            pid = int(subprocess.check_output(
+                ["systemctl", "show", "-p", "MainPID", "--value", "boxweave.service"],
+                timeout=10,
+                text=True,
+            ).strip() or "0")
+            if pid > 1 and Path("/proc/%d" % pid).exists() and process_state(pid).startswith("T"):
+                os.kill(pid, signal.SIGKILL)
+            if subprocess.run(["systemctl", "is-active", "--quiet", "boxweave.service"], check=False).returncode != 0:
+                subprocess.check_call(["systemctl", "start", "boxweave.service"])
+                wait_service()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
         message = str(exc)
         print("ERROR: UNKNOWN unlock resource acceptance failed", file=sys.stderr)
         if "token" not in message.lower():
