@@ -57,6 +57,8 @@ def classify(observation, required_base="v1"):
         raise ValueError("combined_state must be pending, success, failure, error or missing")
     failed = _count(observation.get("failed_count"), "failed_count") or 0
     pending = _count(observation.get("pending_count"), "pending_count") or 0
+    cancelled = _count(observation.get("cancelled_count"), "cancelled_count") or 0
+    skipped = _count(observation.get("skipped_count"), "skipped_count") or 0
     gaps = []
     if check_runs is None:
         gaps.append("check_runs_total")
@@ -78,10 +80,16 @@ def classify(observation, required_base="v1"):
         verdict = "PENDING"
         wait = True
         reason = "original checks are still running"
+    elif cancelled and combined not in {"success"}:
+        verdict = "CANCELLED"
+        wait = False
+        reason = "cancelled or superseded checks are not a current failure or PASS"
     elif combined == "success" and (check_runs or 0) > 0 and failed == 0:
         verdict = "OBSERVED_SUCCESS"
         wait = False
         reason = "saved census reports success; this is not native acceptance"
+        if skipped:
+            gaps.append("skipped_is_not_lane_acceptance")
     else:
         verdict = "OPEN"
         wait = False
@@ -97,6 +105,8 @@ def classify(observation, required_base="v1"):
         "combined_state": combined,
         "failed_count": failed,
         "pending_count": pending,
+        "cancelled_count": cancelled,
+        "skipped_count": skipped,
         "scheduled_base": scheduled_base,
         "verdict": verdict,
         "wait": wait,
@@ -115,7 +125,7 @@ def main(argv=None):
     try:
         result = classify(load_json(args.observation), args.required_base)
         print(json.dumps(result, indent=2, sort_keys=True))
-        if result["verdict"] in {"FAIL", "NOT_SCHEDULED", "OPEN"}:
+        if result["verdict"] in {"FAIL", "NOT_SCHEDULED", "OPEN", "CANCELLED"}:
             return 1
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:

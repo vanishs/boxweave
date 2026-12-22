@@ -83,15 +83,43 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(table_only["verdict"], "OPEN")
         self.assertIn("table_name_is_not_isolation", table_only["gaps"])
         self.assertIn("isolation_open", table_only["gaps"])
+        stamped = classify_row({
+            "name": "start-isolation",
+            "kind": "isolation",
+            "claimed": "PASS",
+            "sample_count": 1,
+            "operation_state": "SUCCEEDED",
+            "nft_tables_present": True,
+            "traffic": {"pass": True, "packet_count": 4},
+        })
+        self.assertEqual(stamped["verdict"], "OPEN")
+        self.assertIn("isolation_requires_deny_probe", stamped["gaps"])
         proved = classify_row({
             "name": "start-isolation",
             "kind": "isolation",
             "sample_count": 1,
             "operation_state": "SUCCEEDED",
             "nft_tables_present": True,
-            "traffic": {"pass": True, "packet_count": 4},
+            "traffic": {
+                "expected": "deny",
+                "observed": "dropped",
+                "packet_count": 4,
+            },
         })
         self.assertEqual(proved["verdict"], "PASS")
+        broken = classify_row({
+            "name": "start-isolation",
+            "kind": "isolation",
+            "claimed": "PASS",
+            "sample_count": 1,
+            "traffic": {
+                "expected": "deny",
+                "observed": "delivered",
+                "packet_count": 4,
+            },
+        })
+        self.assertEqual(broken["verdict"], "FAIL")
+        self.assertIn("isolation_broken", broken["gaps"])
 
     def test_empty_matrix_and_open_row_cannot_claim_pass(self):
         empty = classify_matrix({"rows": [], "claimed": "PASS"})
@@ -175,6 +203,21 @@ class CiScheduleTests(unittest.TestCase):
         })
         self.assertEqual(success["verdict"], "OBSERVED_SUCCESS")
         self.assertFalse(success["pass"])
+        cancelled = classify_ci({
+            "base": "v1",
+            "check_runs_total": 3,
+            "cancelled_count": 1,
+            "combined_state": "pending",
+        })
+        self.assertEqual(cancelled["verdict"], "PENDING")
+        superseded = classify_ci({
+            "base": "v1",
+            "check_runs_total": 3,
+            "cancelled_count": 2,
+            "combined_state": "missing",
+        })
+        self.assertEqual(superseded["verdict"], "CANCELLED")
+        self.assertFalse(superseded["pass"])
 
     def test_cli_classifies_saved_observation(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -35,11 +35,14 @@ Cloud or connector sessions that already hold an L0 receipt can classify the nex
 ```sh
 python3 scripts/bob_lab_receipt.py next --receipt /absolute/operation.json --expect-id "$OPERATION"
 python3 scripts/bob_lab_receipt.py output --receipt /absolute/output.json --expect-id "$OPERATION"
+python3 scripts/bob_lab_receipt.py transfer --receipt /absolute/transfer.json --expect-id "$TRANSFER"
+python3 scripts/bob_lab_ready.py --box /absolute/box_get.json --wait /absolute/wait_ready.json
+python3 scripts/bob_lab_activity.py --receipt /absolute/box_activity_get.json
 python3 scripts/bob_lab_inventory.py --boxes /absolute/box_list.json --operations /absolute/operation_list.json --files /absolute/box_file_list.json --prefix owned-
 python3 scripts/bob_lab_evidence.py --item delivery --commit "$SOURCE" --box-id "$BOX" --operation-id "$OPERATION" --guest-exit 0 --identity /absolute/identity.json --operation /absolute/operation.json
 ```
 
-`RESOURCE_BUSY` and in-flight states poll the original. `INVALID_INPUT`, `NOT_ADMITTED`, `CONTROLLER_OR_NATIVE_UNVERIFIED` and other MCP tool errors stop that original. `OUTPUT_PENDING` reads the original output. `box_wait_ready` `TIMED_OUT` / `READINESS_DEADLINE_ELAPSED` is not proof that the guest is unready and is not a reason to replace the lab; Exec may still work, especially while a parked UNKNOWN fences readiness. `UNKNOWN` stays parked. `UNKNOWN_BLOCKER` stays inspect-only. Output pages follow `next_offset` until each stream has ended. An ended empty page with a later offset is still incomplete. List pages, including `box_file_list`, follow `next_cursor` even when the page is empty. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. When product HEAD moved by documentation only, keep the installed commit and binary digest distinct from the product HEAD and from any hosted CI digest. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
+`RESOURCE_BUSY` and in-flight states poll the original. `INVALID_INPUT`, `NOT_ADMITTED`, `CONTROLLER_OR_NATIVE_UNVERIFIED`, `RESOURCE_NOT_FOUND_OR_NOT_OWNED` and other MCP tool errors stop that original. `OUTPUT_PENDING` reads the original output. `REQUEST_INTERRUPTED` inspects the original. Native `Running` is not guest readiness; classify a saved `box_get` plus `box_wait_ready` receipt with `scripts/bob_lab_ready.py`. `box_wait_ready` `TIMED_OUT` / `READINESS_DEADLINE_ELAPSED` is not proof that the guest is unready and is not a reason to replace the lab; Exec may still work, especially while a parked UNKNOWN fences readiness. `UNKNOWN` stays parked. `UNKNOWN_BLOCKER` stays inspect-only. Output pages follow `next_offset` until each stream has ended. An ended empty page with a later offset is still incomplete. Saved transfer progress with `next_range` resumes that original; `AWAITING_COMMIT` commits that original; never begin again. List pages, including `box_file_list`, follow `next_cursor` even when the page is empty, and `complete: false` stays incomplete. `scripts/bob_lab_activity.py` follows activity cursors and keeps `attention_complete: false` from certifying absence. A claimed PASS without MATCH identity, SUCCEEDED state and guest exit 0 is recorded as OPEN. When product HEAD moved by documentation only, keep the installed commit and binary digest distinct from the product HEAD and from any hosted CI digest. Loopback clients still wait with [`scripts/mcp_lab.py`](../../scripts/mcp_lab.py) `operation`. These helpers do not poll, recover or settle UNKNOWN.
 
 Classify a saved matrix fail-closed before crediting a harness PASS:
 
@@ -47,7 +50,7 @@ Classify a saved matrix fail-closed before crediting a harness PASS:
 python3 scripts/bob_lab_harness.py --matrix /absolute/matrix.json
 ```
 
-Empty samples, missing required counters or fields, `UNKNOWN`/`TIMED_OUT`, MCP tool errors, nft table-name presence, and Start `SUCCEEDED` cannot PASS an observe, refuse or isolation row. Isolation stays `OPEN` until packet or delivery evidence is present. The helper does not recover UNKNOWN or invent a refuse from a missing Ready row.
+Empty samples, missing required counters or fields, `UNKNOWN`/`TIMED_OUT`, MCP tool errors, nft table-name presence, Start `SUCCEEDED` and a caller-stamped `traffic.pass` cannot PASS an observe, refuse or isolation row. Isolation stays `OPEN` until a deny probe records `expected: deny`, an observed drop or refuse, and a non-empty packet or byte sample. Delivered traffic against an expected deny is `FAIL`. The helper does not recover UNKNOWN or invent a refuse from a missing Ready row.
 
 ## HEAD rebind, receiver and public IPv6 preflight
 
@@ -124,7 +127,7 @@ Required PR workflows may list only one base branch. Classify a saved check cens
 python3 scripts/bob_ci_schedule.py --observation /absolute/checks.json --required-base v1
 ```
 
-An empty census on a stacked base that the workflows do not list is `NOT_SCHEDULED`, not pending CI and not PASS. An empty census on the required base is `NOT_YET_VISIBLE`. Observed hosted success is still not native acceptance. This helper does not poll GitHub or rerun jobs.
+An empty census on a stacked base that the workflows do not list is `NOT_SCHEDULED`, not pending CI and not PASS. An empty census on the required base is `NOT_YET_VISIBLE`. Cancelled or superseded checks are `CANCELLED`, not a current failure and not PASS. Observed hosted success is still not native acceptance. This helper does not poll GitHub or rerun jobs.
 
 ## Related existing tools
 

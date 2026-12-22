@@ -92,6 +92,14 @@ def classify(boxes=None, operations=None, prefix=None, files=None):
         if not isinstance(rows, list):
             raise ValueError("box_file_list receipt required")
         file_cursor = page_cursor(files)
+        complete = files.get("complete")
+        if complete is None and isinstance(page, dict):
+            complete = page.get("complete")
+        incomplete_reason = files.get("incomplete_reason")
+        if incomplete_reason is None and isinstance(page, dict):
+            incomplete_reason = page.get("incomplete_reason")
+        if complete is False or incomplete_reason:
+            file_cursor = file_cursor or incomplete_reason or "incomplete"
         for row in rows:
             if not isinstance(row, dict):
                 raise ValueError("file record required")

@@ -16,6 +16,9 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")
 CLAIMS = frozenset({"PASS", "FAIL", "OPEN", "BLOCKED"})
 KINDS = frozenset({"success", "expected_refuse", "isolation", "observe"})
 REFUSE_BLOCK = frozenset({"UNKNOWN", "TIMED_OUT"})
+ISOLATION_EXPECT = frozenset({"deny"})
+ISOLATION_OBSERVED = frozenset({"delivered", "dropped", "refused", "timeout"})
+ISOLATION_BLOCKED = frozenset({"dropped", "refused"})
 
 
 def load_json(path):
@@ -117,25 +120,46 @@ def classify_row(row):
         if row.get("attributed") is not True:
             gaps.append("refuse_unattributed")
     elif kind == "isolation":
-        # Presence of a kernel table or a successful Start is recorded only.
-        traffic = row.get("traffic")
-        if not isinstance(traffic, dict) or traffic.get("pass") is not True:
+        # Table names, Start SUCCEEDED and a caller-stamped traffic.pass are
+        # recorded only. Isolation needs an observed deny probe with packets.
+        traffic = row.get("traffic") if isinstance(row.get("traffic"), dict) else None
+        if row.get("traffic") is not None and traffic is None:
+            raise ValueError("traffic object required")
+        expected = traffic.get("expected") if traffic else None
+        observed = traffic.get("observed") if traffic else None
+        packets = _int_or_none(
+            traffic.get("packet_count") if traffic else None, "packet_count")
+        bytes_seen = _int_or_none(
+            traffic.get("byte_count") if traffic else None, "byte_count")
+        if expected not in ISOLATION_EXPECT:
+            gaps.append("isolation_requires_deny_probe")
+        if observed not in ISOLATION_OBSERVED:
             gaps.append("isolation_open")
-        packets = None
-        if isinstance(traffic, dict):
-            packets = _int_or_none(traffic.get("packet_count"), "packet_count")
-        if packets is None or packets == 0:
+        if (packets is None or packets == 0) and (bytes_seen is None or bytes_seen == 0):
             gaps.append("empty_packet_sample")
+        if observed == "timeout":
+            gaps.append("timeout_is_not_isolation")
+        if expected == "deny" and observed == "delivered":
+            gaps.append("isolation_broken")
+        elif expected == "deny" and observed in ISOLATION_BLOCKED:
+            pass
+        elif observed in ISOLATION_OBSERVED:
+            gaps.append("isolation_open")
         if row.get("nft_tables_present") is True and (
-                not isinstance(traffic, dict) or traffic.get("pass") is not True):
+                expected != "deny" or observed not in ISOLATION_BLOCKED):
             gaps.append("table_name_is_not_isolation")
+        if row.get("operation_state") == "SUCCEEDED" and (
+                expected != "deny" or observed not in ISOLATION_BLOCKED):
+            gaps.append("start_success_is_not_isolation")
     elif kind == "observe":
         if state in REFUSE_BLOCK:
             gaps.append("unknown")
     supported = "PASS" if not gaps else (
-        "BLOCKED" if "unknown" in gaps or "unknown_is_not_refuse" in gaps else "OPEN")
+        "FAIL" if "isolation_broken" in gaps else (
+            "BLOCKED" if "unknown" in gaps or "unknown_is_not_refuse" in gaps
+            else "OPEN"))
     if claimed == "PASS" and supported != "PASS":
-        verdict = "OPEN"
+        verdict = "FAIL" if supported == "FAIL" else "OPEN"
         gaps.append("claimed_pass")
     elif claimed in {"FAIL", "OPEN", "BLOCKED"}:
         verdict = claimed

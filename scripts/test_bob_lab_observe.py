@@ -10,7 +10,9 @@ from bob_lab_delivery import followup_delivery, plan_delivery, verify_delivery
 from bob_lab_evidence import pack
 from bob_lab_identity import check, observe
 from bob_lab_inventory import classify
-from bob_lab_receipt import classify_next, classify_output
+from bob_lab_activity import classify as classify_activity
+from bob_lab_ready import classify as classify_ready
+from bob_lab_receipt import classify_next, classify_output, classify_transfer
 
 ROOT = Path(__file__).resolve().parents[1]
 OID = "a" * 32
@@ -141,6 +143,37 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(readiness["action"], "CHECK_EXEC")
         self.assertFalse(readiness["unreadiness_proven"])
         self.assertFalse(readiness["replace_lab"])
+        missing = classify_next({
+            "code": "RESOURCE_NOT_FOUND_OR_NOT_OWNED",
+            "operation_id": OID,
+        }, OID)
+        self.assertEqual(missing["action"], "STOP_ORIGINAL")
+        interrupted = classify_next({
+            "code": "REQUEST_INTERRUPTED",
+            "operation_id": OID,
+        }, OID)
+        self.assertEqual(interrupted["action"], "INSPECT_ORIGINAL")
+        resume = classify_transfer({
+            "operation_id": OID,
+            "operation": {"operation_id": OID, "state": "VERIFYING"},
+            "transfer_progress": {
+                "transfer_id": OID,
+                "verified_prefix_bytes": 65536,
+                "next_range": {"offset": 65536, "length": 65536},
+            },
+        }, OID)
+        self.assertEqual(resume["action"], "RESUME_ORIGINAL")
+        self.assertFalse(resume["begin_again"])
+        commit = classify_transfer({
+            "operation_id": OID,
+            "operation": {"operation_id": OID, "state": "VERIFYING"},
+            "transfer_progress": {
+                "transfer_id": OID,
+                "blocked_reason": "AWAITING_COMMIT",
+                "verified_prefix_bytes": 131072,
+            },
+        }, OID)
+        self.assertEqual(commit["action"], "COMMIT_ORIGINAL")
 
 
 class InventoryAndEvidenceTests(unittest.TestCase):
@@ -167,6 +200,53 @@ class InventoryAndEvidenceTests(unittest.TestCase):
         files = classify(files={"entries": [], "next_cursor": "more-files"})
         self.assertEqual(files["verdict"], "INCOMPLETE")
         self.assertEqual(files["file_next_cursor"], "more-files")
+        partial = classify(files={
+            "entries": [{"name": "helper.sh", "mode": "0644"}],
+            "complete": False,
+            "incomplete_reason": "result_budget",
+        })
+        self.assertEqual(partial["verdict"], "INCOMPLETE")
+        running = classify_ready({
+            "box_id": BOX,
+            "native_state": "Running",
+        }, claimed="PASS")
+        self.assertEqual(running["verdict"], "OPEN")
+        self.assertTrue(running["running_is_not_ready"])
+        ready = classify_ready({
+            "box_id": BOX,
+            "native_state": "Running",
+        }, {
+            "operation_id": OID,
+            "operation": {"operation_id": OID, "state": "SUCCEEDED"},
+        })
+        self.assertEqual(ready["verdict"], "PASS")
+        activity = classify_activity({
+            "activity": {
+                "source": "SQLITE",
+                "coverage": "bounded",
+                "truncated": False,
+                "attention_complete": False,
+                "operations": [{
+                    "operation_id": OID,
+                    "state": "UNKNOWN",
+                    "action": "box_create",
+                    "box_id": BOX,
+                }],
+            },
+        })
+        self.assertEqual(activity["verdict"], "BLOCKED")
+        self.assertFalse(activity["recover"])
+        self.assertFalse(activity["absence_certified"])
+        paged = classify_activity({
+            "activity": {
+                "attention_complete": False,
+                "truncated": True,
+                "next_cursor": "more-activity",
+                "operations": [],
+            },
+        })
+        self.assertEqual(paged["verdict"], "INCOMPLETE")
+        self.assertEqual(paged["next_cursor"], "more-activity")
 
     def test_evidence_refuses_unsupported_pass(self):
         identity = check(observe(), expect_sha256=None)

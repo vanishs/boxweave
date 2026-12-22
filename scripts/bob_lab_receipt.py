@@ -13,6 +13,23 @@ FINAL = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"})
 IN_FLIGHT = frozenset({
     "ADMITTED", "DISPATCHING", "VERIFYING", "OBSERVING", "RUNNING", "PENDING",
 })
+STOP_CODES = frozenset({
+    "INVALID_INPUT", "NOT_ADMITTED", "CONTROLLER_OR_NATIVE_UNVERIFIED",
+    "INVALID_IDEMPOTENCY_KEY", "RESOURCE_NOT_FOUND_OR_NOT_OWNED",
+    "SAFE_NATIVE_PREFLIGHT_DENIED", "NATIVE_OBSERVATION_UNVERIFIED",
+    "CONTROLLER_UNAVAILABLE", "AUTHORIZATION_REQUIRED",
+    "SCOPED_RETIRED_IDENTITY_CAPACITY", "PROJECT_BOX_CAPACITY_REACHED",
+    "OWNED_NAME_IN_USE", "DEPENDENCY_REVIEW_REQUIRED",
+    "STAGE_RESERVATION_CAPACITY", "STAGE_FILESYSTEM_SPACE_LOW",
+    "STAGE_FILESYSTEM_UNVERIFIED", "FILE_TRANSFER_SIZE_LIMIT",
+    "FILE_TEXT_INVALID",
+})
+CLASSIFIED_ERRORS = frozenset({
+    "RESOURCE_BUSY", "UNKNOWN_BLOCKER", "IDEMPOTENCY_CONFLICT",
+    "OUTPUT_PENDING", "READINESS_DEADLINE_ELAPSED",
+    "ORIGINAL_RECEIPT_RECHECK_REQUIRED", "REQUEST_INTERRUPTED",
+    "OUTPUT_EFFECT_UNVERIFIED", "RECORDED_OUTPUT_UNAVAILABLE",
+}) | STOP_CODES
 
 
 def load_receipt(path):
@@ -52,11 +69,7 @@ def classify_next(receipt, expect_id=None):
             raise ValueError("original operation mismatch")
         oid = expect_id
     code = receipt.get("code") or receipt.get("error_class")
-    if receipt.get("isError") is True and code not in {
-            "RESOURCE_BUSY", "UNKNOWN_BLOCKER", "IDEMPOTENCY_CONFLICT",
-            "INVALID_INPUT", "NOT_ADMITTED", "OUTPUT_PENDING",
-            "CONTROLLER_OR_NATIVE_UNVERIFIED",
-            "READINESS_DEADLINE_ELAPSED"}:
+    if receipt.get("isError") is True and code not in CLASSIFIED_ERRORS:
         return {
             "scope": "LAB_RECEIPT_NEXT",
             "action": "STOP_ORIGINAL",
@@ -66,8 +79,7 @@ def classify_next(receipt, expect_id=None):
             "retry": False,
             "change_transport": False,
         }
-    if code in {"INVALID_INPUT", "NOT_ADMITTED",
-                "CONTROLLER_OR_NATIVE_UNVERIFIED"}:
+    if code in STOP_CODES:
         return {
             "scope": "LAB_RECEIPT_NEXT",
             "action": "STOP_ORIGINAL",
@@ -84,6 +96,36 @@ def classify_next(receipt, expect_id=None):
             "scope": "LAB_RECEIPT_NEXT",
             "action": "READ_OUTPUT",
             "reason": "OUTPUT_PENDING",
+            "operation_id": oid,
+            "dispatch": False,
+        }
+    if code == "ORIGINAL_RECEIPT_RECHECK_REQUIRED":
+        if oid is None:
+            raise ValueError("ORIGINAL_RECEIPT_RECHECK_REQUIRED receipt missing original ID")
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "POLL_ORIGINAL",
+            "reason": "ORIGINAL_RECEIPT_RECHECK_REQUIRED",
+            "operation_id": oid,
+            "dispatch": False,
+        }
+    if code == "REQUEST_INTERRUPTED":
+        if oid is None:
+            raise ValueError("REQUEST_INTERRUPTED receipt missing original ID")
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "INSPECT_ORIGINAL",
+            "reason": "REQUEST_INTERRUPTED",
+            "operation_id": oid,
+            "dispatch": False,
+        }
+    if code in {"OUTPUT_EFFECT_UNVERIFIED", "RECORDED_OUTPUT_UNAVAILABLE"}:
+        if oid is None:
+            raise ValueError(code + " receipt missing original ID")
+        return {
+            "scope": "LAB_RECEIPT_NEXT",
+            "action": "INSPECT_UNKNOWN" if code == "OUTPUT_EFFECT_UNVERIFIED" else "READ_OUTPUT",
+            "reason": code,
             "operation_id": oid,
             "dispatch": False,
         }
@@ -242,6 +284,9 @@ def classify_output(receipt, expect_id=None):
                 action = "READ_NEXT_PAGE"
         elif type(next_offset) is not int:
             action = "OUTPUT_UNAVAILABLE"
+        elif page.get("whole_file") is False or page.get("complete") is False:
+            if action == "COMPLETE":
+                action = "READ_NEXT_PAGE"
         text = page.get("text")
         if ended is True and text == "" and type(next_offset) is int and next_offset > 0:
             # An ended empty page with a later offset is incomplete, not proof
@@ -257,6 +302,56 @@ def classify_output(receipt, expect_id=None):
     }
 
 
+def classify_transfer(receipt, expect_id=None):
+    oid = operation_id(receipt)
+    progress = receipt.get("transfer_progress")
+    if not isinstance(progress, dict):
+        raise ValueError("saved transfer_progress receipt required")
+    transfer_id = progress.get("transfer_id") or oid
+    if expect_id is not None:
+        if not OID.fullmatch(expect_id):
+            raise ValueError("exact original ID required")
+        if transfer_id not in (None, expect_id) or (oid is not None and oid != expect_id):
+            raise ValueError("original transfer mismatch")
+        transfer_id = expect_id
+    if not isinstance(transfer_id, str) or not OID.fullmatch(transfer_id):
+        raise ValueError("original transfer ID required")
+    op = receipt.get("operation") if isinstance(receipt.get("operation"), dict) else receipt
+    state = op.get("state") or receipt.get("state") or progress.get("state")
+    blocked = progress.get("blocked_reason")
+    next_range = progress.get("next_range") if isinstance(progress.get("next_range"), dict) else None
+    result = {
+        "scope": "LAB_TRANSFER_NEXT",
+        "transfer_id": transfer_id,
+        "operation_state": state,
+        "blocked_reason": blocked,
+        "verified_prefix_bytes": progress.get("verified_prefix_bytes"),
+        "next_range": next_range,
+        "begin_again": False,
+        "overwrite": False,
+        "dispatch": False,
+    }
+    if state == "UNKNOWN" or blocked in {"unknown", "UNKNOWN"}:
+        result.update({"action": "PARK_UNKNOWN", "reason": "UNKNOWN"})
+        return result
+    if next_range is not None:
+        result.update({"action": "RESUME_ORIGINAL", "reason": "NEXT_RANGE"})
+        return result
+    if blocked == "AWAITING_COMMIT":
+        result.update({"action": "COMMIT_ORIGINAL", "reason": "AWAITING_COMMIT"})
+        return result
+    if state in IN_FLIGHT or blocked in {"pending", "PENDING"}:
+        result.update({"action": "POLL_ORIGINAL", "reason": state or blocked})
+        return result
+    if state == "SUCCEEDED":
+        result.update({"action": "VERIFY_DEST", "reason": "SUCCEEDED"})
+        return result
+    if state in FINAL:
+        result.update({"action": "STOP_TERMINAL", "reason": state})
+        return result
+    raise ValueError("unrecognized transfer receipt")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -266,16 +361,21 @@ def main(argv=None):
     out = sub.add_parser("output")
     out.add_argument("--receipt", type=Path, required=True)
     out.add_argument("--expect-id")
+    transfer = sub.add_parser("transfer")
+    transfer.add_argument("--receipt", type=Path, required=True)
+    transfer.add_argument("--expect-id")
     args = parser.parse_args(argv)
     try:
         receipt = load_receipt(args.receipt)
         if args.action == "next":
             result = classify_next(receipt, args.expect_id)
+        elif args.action == "transfer":
+            result = classify_transfer(receipt, args.expect_id)
         else:
             result = classify_output(receipt, args.expect_id)
         print(json.dumps(result, indent=2, sort_keys=True))
         if result["action"] in {"PARK_UNKNOWN", "STOP_TERMINAL", "STOP_ORIGINAL",
-                                "INSPECT_UNKNOWN", "CHECK_EXEC",
+                                "INSPECT_UNKNOWN", "INSPECT_ORIGINAL", "CHECK_EXEC",
                                 "OUTPUT_UNAVAILABLE", "OUTPUT_TRUNCATED"}:
             return 1
         return 0
