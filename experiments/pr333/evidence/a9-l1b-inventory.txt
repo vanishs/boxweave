@@ -1,0 +1,17 @@
+lab=pr333-a9-head-l1b
+uuid=c36925f2-04bc-477f-826d-b8bdc138a352
+build={"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.5","commit":"e373e5bae5b3bcefd1b097fd4f8e61855453de5f","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+binary_sha256=d015f27169c15eef401f66d7f107254815d7444802168a07c181e93c6853c649
+lan={"Boundary":{"Project":"user-1001","Owner":{"Name":"incusbr-1001","Index":3,"Group":31415},"Uplinks":[{"Name":"eth0","Index":97,"Group":31416}],"Gateway4":"10.175.140.1/24","Gateway6":"fd42:a94d:76f4:a321::1/64","Protected":["10.249.1.0/24","fd42:13bd:c9f1:24a3::/64"],"Host":null},"UplinkMAC":"0e:15:a8:90:94:98","HostSHA256":"7f3df4652b3eea456a52e07619e4e999950c56678e07158e7dbb88c7024ee4b3","NativeReview":"3822aab0fb40e4eb04de01be263f6e3a1857bdb6bd76a0d0250c8a6b690efd6f","Digest":"fcf3b78676c81db72c63f2d4a14d9ad53d94cc3986dd320ca52ac8597d7106da"}
+nft=table inet incus; table bridge bw_pg_06fe7546881abc2d; table bridge incus; table netdev incus; table inet bw_lan_06fe7546881abc2d
+inventory_op=44c1b464cb72f7b4601f4a3319dbf160
+uuid_op=e7de2a41c59a287a969b73e91e2b0e6d
+nested:
+pr333-a9m-comb-dst a430f04c-617b-4be5-95c1-07f65a6b88b4 Stopped
+pr333-a9m-comb-src 1ba89fde-4190-47cd-9266-6fd391b8ebb4 Stopped
+pr333-a9m-control 08bdc26a-e844-4379-9e79-c8470c6b62c3 Stopped
+pr333-a9m-fwd d43a09cf-399e-4cb3-b959-9fb9c78d1901 Stopped
+pr333-a9m-peer-dst 985e8924-9bea-4c8e-b5bc-2e68801fcd47 Stopped
+pr333-a9m-peer-src cfc1e9cb-1406-4234-92c7-59c3770a3461 Stopped
+pr333-a9s-dst 7e8f18ac-5e9b-4134-a758-300f40da4b10 Stopped
+pr333-a9s-src 35cde5ef-6520-4afb-9507-67cc20833cd8 Stopped

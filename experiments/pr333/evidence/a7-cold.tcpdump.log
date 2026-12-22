@@ -1,0 +1,5 @@
+tcpdump: listening on incusbr-1001, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+tcpdump: pcap_loop: The interface disappeared
+8 packets captured
+8 packets received by filter
+0 packets dropped by kernel

@@ -1,0 +1,2 @@
+LISTEN 19261
+RECV ('127.0.0.1', 60968) b'local-agent-rx'

@@ -1,0 +1,46 @@
+lab=pr333-interrupt-l1j
+uuid=9c468200-69c4-49ca-a5ba-788f481d7f85
+build={"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.6","commit":"e373e5bae5b3bcefd1b097fd4f8e61855453de5f","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+binary_sha256=3eb45d5471f1d655c03cd1687272663b51c35219643f677b7d3a649acc4ce594
+lan={"Boundary":{"Project":"user-1001","Owner":{"Name":"incusbr-1001","Index":3,"Group":31415},"Uplinks":[{"Name":"eth0","Index":99,"Group":31416}],"Gateway4":"10.191.202.1/24","Gateway6":"fd42:8fba:8f0:a2af::1/64","Protected":["10.249.1.0/24","fd42:13bd:c9f1:24a3::/64"],"Host":null},"UplinkMAC":"b6:18:5d:93:d5:bc","HostSHA256":"51cb2823f2dacf8e055e29b23691aee1dcb33b4d40af6baad7ad8343ee7077e1","NativeReview":"91224d16fa399cf1e5a4d737fa5f60bd28127afefd5a7802cc8b2294fde611e2","Digest":"e7fb8dcba3792ebf67870741473459afa85cfe1b6f61af235b975d11daf1ec29"}
+nft=table bridge bw_pg_06fe7546881abc2d; table inet incus; table bridge incus; table netdev incus; table inet bw_lan_06fe7546881abc2d
+inventory_op=95a4979d7a48db8811b3819f8acea2cd
+uuid_op=ae16c245ea09b2f013c844e75034de39
+nested:
+pr333-a12h-a 6696ab6a-9fdf-4118-a376-f63e79b9d4e5 Running
+pr333-a12h-b 82918219-77c3-42ff-9d23-8f2e3dc59899 Running
+pr333-a12i-0 82662b51-86b3-4db4-a2c3-c45c4cd0cc49 Running
+pr333-a12i-1 1561d7d6-0db5-48b5-b01f-61db2bb54642 Running
+pr333-a12i-2 22b34ac1-3bbb-475b-b2fd-50e65951972b Running
+pr333-a12i-3 fa34c3ff-7747-4c92-9927-0252228eb5c2 Running
+pr333-a12i-4 a85b4918-675f-460c-a694-1799c4d22604 Running
+pr333-a12i-5 61c7a215-39b6-4a21-8580-2e38e5f9223f Running
+pr333-a12i-6 224935c8-c4af-4810-b0ef-4a87c7a53b2f Running
+pr333-a12i-7 eedf4c21-d3b0-4e22-a78a-e12ad67ff812 Running
+pr333-a2-a 8e8b252a-889e-4f6a-b59b-4b8bf5f3014d Running
+pr333-a2-b 319b57d9-aaed-4210-9cdf-d4abe871701a Running
+pr333-a2r-a ac0b07ff-d65d-450a-9081-9249e05b5077 Running
+pr333-a2r-b e2bb468c-ec2f-4a9f-83b2-1469e53ed129 Running
+pr333-a9h-comb-dst 8e3ff80f-c9da-447e-886e-b98dd895f75e Stopped
+pr333-a9h-comb-src 66175c9e-ddc7-4d5c-834f-8cc8af236331 Running
+pr333-a9h-fwd 70243b52-b730-4895-9ad2-ace19dff7e20 Running
+pr333-a9h-peer-dst 231f7cc9-1da4-4d41-949e-cea6ec602f59 Stopped
+pr333-a9h-peer-src af395efd-8377-46e9-a49b-bc9473c19a08 Stopped
+addrs:
+pr333-a2-a 10.191.202.177
+pr333-a2-b 10.191.202.152
+pr333-a2r-a 10.191.202.99
+pr333-a2r-b 10.191.202.153
+pr333-a9h-comb-src 10.191.202.16
+pr333-a9h-fwd 10.191.202.47
+pr333-a12h-a 10.191.202.75
+pr333-a12h-b 10.191.202.171
+pr333-a12i-0 10.191.202.213
+pr333-a12i-1 10.191.202.251
+pr333-a12i-2 10.191.202.198
+pr333-a12i-3 10.191.202.105
+pr333-a12i-4 10.191.202.117
+pr333-a12i-5 10.191.202.217
+pr333-a12i-6 10.191.202.216
+pr333-a12i-7 10.191.202.132
+a7_pcap_sha256=bdad913f9888e5a1f671d013e588ab64a01cff31d5502f4966ffd59f2e4d6662
