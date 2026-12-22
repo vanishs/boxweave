@@ -4,7 +4,7 @@ HEAD: product `d788c2e461c3901567138fafabc46fcab5601e9e` on `codex/lan-boundary-
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
 Latest owner comment: `7934415378` (continue installed acceptance on d788 helpers, A7 first). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `bced10e5a904e268dd085f3ca41f6429e1edb116`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. This increment paths: `scripts/pr333_d1f5_a5_matrix.py`, `scripts/pr333_d1f5_a5_matrix_r2.py`, `scripts/pr333_d1f5_a5_matrix_r3.py`, `scripts/pr333_d1f5_a5_concurrent_delete.py`, `experiments/pr333/reports/pr333-d788-a5-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `3d923085a25a01d36cbc2561fc38cf486640bfac`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. This increment paths: `scripts/pr333_d1f5_a5_matrix.py`, `scripts/pr333_d1f5_a5_matrix_r2.py`, `scripts/pr333_d1f5_a5_matrix_r3.py`, `scripts/pr333_d1f5_a5_concurrent_delete.py`, `experiments/pr333/reports/pr333-d788-a5-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`.
 
 ## d788c2e4 phase
 
