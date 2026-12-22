@@ -207,6 +207,15 @@ def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report
     got = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
     if (got.get("operation") or {}).get("state") != "UNKNOWN":
         refuse(prefix + " unlock settled the original UNKNOWN")
+    orig_nav = got.get("recovery_navigation") or {}
+    if orig_nav.get("claim_protection") != "REVIEWED_RELEASED":
+        refuse(prefix + " operation_get still treated unlocked UNKNOWN as retained")
+    if (orig_nav.get("next_action") or {}).get("kind") == "INSPECT_RECOVERY":
+        refuse(prefix + " operation_get still asked to inspect recovery after unlock")
+    status = call_ok(client, "host_status", {})
+    for item in ((status.get("attention") or {}).get("items") or []):
+        if item.get("operation_id") == original_op["operation_id"]:
+            refuse(prefix + " host_status still listed the unlocked original as a live blocker")
     unlock_nav = client.call("operation_get", {"operation_id": unlocked.get("operation_id")}).structured
     nav = unlock_nav.get("recovery_navigation") or {}
     if nav.get("disposition") != "UNKNOWN_UNLOCKED":
@@ -227,6 +236,44 @@ def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report
     report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
     report[prefix + "_unlock_operation_id"] = unlocked.get("operation_id")
     report["checks"][prefix + "_unlock"] = "PASS"
+
+
+def cli_unlock_and_check(client, original_op, box_id, project, unlock_key, follow_key, report, prefix):
+    before = inspect_original(client, original_op["operation_id"])
+    before_diag = before.get("diagnosis") or {}
+    if before_diag.get("claim_protection") != "RETAINED":
+        refuse(prefix + " inspect before CLI unlock was not RETAINED")
+    expect_blocker(client, "box_stop", {
+        "box_id": box_id,
+        "idempotency_key": follow_key + "-blocked",
+    })
+    cli = subprocess.run(
+        ["/usr/local/bin/boxweave", "recover", "-project", project,
+         "-action", "unlock", "-operation", original_op["operation_id"],
+         "-recovery-key", unlock_key, "-approve-local"],
+        check=False, text=True, capture_output=True, timeout=30)
+    if cli.returncode != 0:
+        refuse(prefix + " CLI unlock failed: " + ((cli.stderr or cli.stdout) or "")[:500])
+    receipt = json.loads(cli.stdout)
+    if receipt.get("disposition") != "UNKNOWN_UNLOCKED":
+        refuse(prefix + " CLI unlock did not record UNKNOWN_UNLOCKED")
+    unlock_id = (receipt.get("operation") or {}).get("operation_id")
+    after = inspect_original(client, original_op["operation_id"])
+    after_diag = after.get("diagnosis") or {}
+    if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
+        refuse(prefix + " inspect after CLI unlock still required recovery")
+    got = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
+    if (got.get("operation") or {}).get("state") != "UNKNOWN":
+        refuse(prefix + " CLI unlock settled the original UNKNOWN")
+    follow = wait_operation(client, call_ok(client, "box_exec", {
+        "box_id": box_id,
+        "argv": ["/bin/true"],
+        "idempotency_key": follow_key,
+    })["operation_id"], 60)
+    require_succeeded(follow, prefix + " follow-up exec")
+    report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
+    report[prefix + "_unlock_operation_id"] = unlock_id
+    report["checks"][prefix + "_cli_unlock"] = "PASS"
 
 
 def force_stop_guest(project, name):
@@ -299,6 +346,17 @@ def wait_guest_ready_native(project, name, timeout=180):
     refuse("guest " + name + " did not become exec-ready")
 
 
+def candidate_wrapper(src):
+    for path in reversed(sorted(Path("/root").glob("unknown-unlock-build-*/install.sh"))):
+        if "PY_BOXWEAVE_INSTALL" in path.read_text(encoding="utf-8", errors="replace"):
+            return path
+    wrapper = src / "install.sh"
+    installer = src / "scripts" / "install_core.py"
+    if wrapper.is_file() and installer.is_file():
+        return wrapper
+    refuse("nested install requires a self-contained wrapper or checkout install_core.py")
+
+
 def prepare_inherited_enforce_host(project, name, image="boxweave-ubuntu-24.04"):
     subprocess.check_call([
         "incus", "--project", project, "launch", image, name,
@@ -352,10 +410,13 @@ def install_third_layer(args, report):
     inner_uid = (account.stdout or "").strip().splitlines()[-1]
     inner_project = "user-" + inner_uid
     binary = Path("/usr/local/bin/boxweave")
-    wrapper = src / "install.sh"
+    wrapper = candidate_wrapper(src)
     incus_exec(project, host, ["mkdir", "-p", "/root/unknown-unlock-src/scripts"], timeout=30)
     incus_push(project, host, binary, "/root/boxweave-candidate", "0755")
     incus_push(project, host, wrapper, "/root/unknown-unlock-src/install.sh", "0755")
+    installer = src / "scripts" / "install_core.py"
+    if installer.is_file() and "source wrapper requires" in wrapper.read_text(encoding="utf-8", errors="replace"):
+        incus_push(project, host, installer, "/root/unknown-unlock-src/scripts/install_core.py", "0644")
     for rel in ("bob_candidate_pin.py", "bob_lab_identity.py", "bob_lab_install.py",
                 "bob_lab_image.sh", "bob_inner_token.sh", "mcp_testkit.py",
                 "bob_unknown_unlock_nested.py"):
@@ -441,7 +502,10 @@ def main(argv=None):
     parser.add_argument("--l2-box-name", default="unlock-l2")
     parser.add_argument("--l2-host-name", default="unlock-l2-host")
     parser.add_argument("--skip-third-layer", action="store_true")
+    parser.add_argument("--third-layer-only", action="store_true")
     args = parser.parse_args(argv)
+    if args.skip_third_layer and args.third_layer_only:
+        refuse("skip-third-layer and third-layer-only cannot be combined")
     if os.geteuid() != 0:
         refuse("root required")
     if not args.receipt.is_absolute() or not args.report.is_absolute() or not args.source.is_absolute():
@@ -465,29 +529,31 @@ def main(argv=None):
         "checks": {},
     }
 
-    with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
-        box_id = create_ready_box(client, args.l2_box_name, "unknown-unlock-l2-create-" + args.run_id, apparmor=apparmor)
-    report["l2_box_id"] = box_id
-    original = produce_unknown_by_interrupt(token, box_id, "unknown-unlock-l2-sleep-" + args.run_id, "restart")
-    report["checks"]["l2_unknown_produced"] = "PASS"
-    kill_id = None
-    with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
-        unlock_and_check(client, original, box_id, "unknown-unlock-l2-unlock-" + args.run_id,
-                         "unknown-unlock-l2-follow-" + args.run_id, report, "l2")
-        force_id = create_ready_box(client, args.l2_box_name + "-force", "unknown-unlock-l2-force-create-" + args.run_id, apparmor=apparmor)
-        report["l2_force_box_id"] = force_id
-        record_force_stop(client, args.project, args.l2_box_name + "-force", force_id, args.run_id, report, "l2")
-        cleanup_box(client, box_id, "unknown-unlock-l2-cleanup-" + args.run_id)
-        cleanup_box(client, force_id, "unknown-unlock-l2-force-cleanup-" + args.run_id)
-        kill_id = create_ready_box(client, args.l2_box_name + "-kill", "unknown-unlock-l2-kill-create-" + args.run_id, apparmor=apparmor)
-        report["l2_kill_box_id"] = kill_id
-    kill_original = produce_unknown_by_interrupt(token, kill_id, "unknown-unlock-l2-kill-sleep-" + args.run_id, "kill")
-    report["checks"]["l2_kill_unknown_produced"] = "PASS"
-    with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
-        unlock_and_check(client, kill_original, kill_id, "unknown-unlock-l2-kill-unlock-" + args.run_id,
-                         "unknown-unlock-l2-kill-follow-" + args.run_id, report, "l2_kill")
-        cleanup_box(client, kill_id, "unknown-unlock-l2-kill-cleanup-" + args.run_id)
-        report["checks"]["l2_cleanup"] = "PASS"
+    if not args.third_layer_only:
+        with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
+            box_id = create_ready_box(client, args.l2_box_name, "unknown-unlock-l2-create-" + args.run_id, apparmor=apparmor)
+        report["l2_box_id"] = box_id
+        original = produce_unknown_by_interrupt(token, box_id, "unknown-unlock-l2-sleep-" + args.run_id, "restart")
+        report["checks"]["l2_unknown_produced"] = "PASS"
+        kill_id = None
+        with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
+            unlock_and_check(client, original, box_id, "unknown-unlock-l2-unlock-" + args.run_id,
+                             "unknown-unlock-l2-follow-" + args.run_id, report, "l2")
+            force_id = create_ready_box(client, args.l2_box_name + "-force", "unknown-unlock-l2-force-create-" + args.run_id, apparmor=apparmor)
+            report["l2_force_box_id"] = force_id
+            record_force_stop(client, args.project, args.l2_box_name + "-force", force_id, args.run_id, report, "l2")
+            cleanup_box(client, box_id, "unknown-unlock-l2-cleanup-" + args.run_id)
+            cleanup_box(client, force_id, "unknown-unlock-l2-force-cleanup-" + args.run_id)
+            kill_id = create_ready_box(client, args.l2_box_name + "-kill", "unknown-unlock-l2-kill-create-" + args.run_id, apparmor=apparmor)
+            report["l2_kill_box_id"] = kill_id
+        kill_original = produce_unknown_by_interrupt(token, kill_id, "unknown-unlock-l2-kill-sleep-" + args.run_id, "kill")
+        report["checks"]["l2_kill_unknown_produced"] = "PASS"
+        with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
+            cli_unlock_and_check(client, kill_original, kill_id, args.project,
+                                 "unknown-unlock-l2-kill-cli-" + args.run_id,
+                                 "unknown-unlock-l2-kill-follow-" + args.run_id, report, "l2_kill")
+            cleanup_box(client, kill_id, "unknown-unlock-l2-kill-cleanup-" + args.run_id)
+            report["checks"]["l2_cleanup"] = "PASS"
 
     if not args.skip_third_layer:
         if not args.source.is_dir():

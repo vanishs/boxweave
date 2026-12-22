@@ -138,6 +138,13 @@ the documented inherited-enforce lab path: inner-daemon-only
 `lxc.apparmor.profile=unchanged` for deeper native starts. That is not
 a product default and not an unconfined fallback.
 
+A later nested pass found the third-layer installer copy used the
+thin checkout `install.sh` without `scripts/install_core.py`, so the
+inner plan refused. Nested delivery now copies the reviewed
+self-contained candidate wrapper when present, otherwise the checkout
+wrapper together with `install_core.py`. Nested layers also check
+`host_status` after unlock and unlock one SIGKILL original through CLI.
+
 ## Implementation sequence
 
 1. Add unlock write and the unified released predicate.
