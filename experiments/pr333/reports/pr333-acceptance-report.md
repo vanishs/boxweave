@@ -4,7 +4,7 @@ HEAD: product `d788c2e461c3901567138fafabc46fcab5601e9e` on `codex/lan-boundary-
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
 Latest owner comment: `7934415378` (continue installed acceptance on d788 helpers, A7 first). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `327f058fe609762cbfd6fd3231d122c3be183cc0`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. Paths: `scripts/pr333_d788_a7_preflight_r4.py`, `scripts/pr333_d788_a9_digest_recompute_r2.py`, `scripts/lan_boot_observer.py`, `scripts/lan_boot_check.py`, `experiments/pr333/reports/pr333-d788-a7-preflight.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/evidence/pr333-d788-a7-preflight-r4-positive.jsonl`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. This increment paths: `scripts/pr333_d1f5_a6_unexpected_port.py`, `scripts/pr333_d1f5_a6_handoff_port.py`, `scripts/pr333_d1f5_a6_nic_drift.py`, `scripts/pr333_d1f5_a6_route_incarnation.py`, `scripts/pr333_d1f5_a6_peer_retain.py`, `scripts/pr333_d1f5_a6_peer_retain_r2.py`, `scripts/pr333_d1f5_a6_peer_cleanup.py`, `scripts/pr333_d1f5_a6_peer_cleanup_r2.py`, `experiments/pr333/reports/pr333-d788-a6-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a6-coverage-map.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`.
 
 ## d788c2e4 phase
 
@@ -12,10 +12,23 @@ Details: `internal/pr333-d788-a7-preflight.md`, `internal/pr333-d788-a6-coverage
 
 - A7 first: d788 observer/checker delivered and verified. r4 L0 `74362ea554a5fe3eec0d89cf0dca1f3d` matched 99 UDP packets on same-controller `s25simwan6`. `--preflight` returned `A7_INCOMPLETE ValueError receiver shares controller boot identity`. Reboot skipped. Deny restored. Missing fixture: surviving authorized receiver outside the reboot domain that the guest can reach.
 - A3/A10 public IPv6 recheck `b6e81ff7e4aed08ac411273e15d8dbae`: L1 curl -6 exit 7. OPEN. Routed IPv6 remains separate PASS.
-- A6 coverage map written from retained installed refusals and deterministic tests. Project policy was not relaxed.
+- A6 coverage map later updated after installed d1f5 reruns. Project policy was not relaxed.
 - A9 digest r2 `eb75f7702f69a529dde297bf1b153d1f`: stored digest MATCH; live indexes match; index+1 and extra Protected change the digest.
 
 CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
+
+## d1f5cb76 A6 installed reruns
+
+Lab `pr333-d1f5-a9e` UUID `0fbb0fda-a94b-4cb4-953f-9911b91402ea`. Nested binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`. Details: `internal/pr333-d788-a6-d1f5-installed.md`.
+
+- Unexpected port L0 `c5074c763ec788f697fbd3375008aa9a` PASS. Foreign create nested `2ec73d956474f8695f1d31a855147a2c` FAILED `LAN_CREATE_PREFLIGHT_UNVERIFIED`.
+- Handoff L0 `40005a3fc260ea2e40f835851febb4a7` PASS. Nested create `d6dbd9706b7bc1afd265885b027e08a4` FAILED `LAN_CREATE_PREFLIGHT_UNVERIFIED`.
+- NIC drift L0 `d09519d6bf62e30b52842b390e7b2151` PASS. MAC start `5e5fe0f86fbc053ddb665738d6cac380` and IPv4 start `028974defb207bb2efa5ba8bfea2ef37` FAILED `LIFECYCLE_PIN_UNVERIFIED`. VLAN refused by project.
+- Route/incarnation L0 `faee14d5afbb1f85d1228fbdab42437b` PREVENTED. Not between-read injection PASS.
+- Peer retain r2 L0 `cfef61e99b6352d85efa7f82861c23b3` PASS. First helper L0 `01dd566637e513923f7fb2d375d3af99` and first cleanup L0 `d9bc72cb5f196cf4f0115be3db98d378` FAIL retained; originals not replayed. Cleanup r2 L0 `67ca4a895971a31c1d8158de45bf3fec` PASS.
+- Post inventory L0 `c4f32c6d33948be9534b884b8c6b395e`: nested boxes empty, no foreign veth.
+
+A6 installed PASS on d1f5. Between-read VLAN/route/UUID injection remains unobserved. A7 BLOCKED. Public IPv6 OPEN. HOLD.
 
 ## d1f5cb76 A3 retest on a fresh ordinary-LAN fixture
 

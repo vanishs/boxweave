@@ -1,0 +1,7 @@
+L0 d9bc72cb5f196cf4f0115be3db98d378
+=== stdout exit 1 ===
+A6_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+LEFTOVER 79b64237-1688-4a7b-937e-5080cbc73600 800590fd-1bcb-447f-ac63-8ecddfd27ced
+box_peer_set 8afe2198b2c8ac383480ce24836b1565 FAILED
+=== stderr exit 1 ===
+box_peer_set original 8afe2198b2c8ac383480ce24836b1565 state=FAILED

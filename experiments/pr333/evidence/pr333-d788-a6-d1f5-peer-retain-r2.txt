@@ -1,0 +1,59 @@
+L0 cfef61e99b6352d85efa7f82861c23b3
+=== stdout exit 0 ===
+A6_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+box_create 45c934f75904abb2138510f727070191 SUCCEEDED
+box_wait_ready ec55e1f1df6c025f9d26abd52b3c5217 SUCCEEDED
+box_create 12f6d22af3dd375e9e005eaae77a67ae SUCCEEDED
+box_wait_ready b8ca20de2981db2c1a30822d2cde4e7d SUCCEEDED
+PAIR 3d5b7006-d5dc-4cf8-9139-87a91338553c e2aefe3d-7e9b-4348-9d30-1f53f89dbd4b
+A6_IDENTITY pr333-d1f5-a6-peer-a 3d5b7006-d5dc-4cf8-9139-87a91338553c 3a:d6:53:7c:0c:1b 10.136.199.25
+A6_IDENTITY pr333-d1f5-a6-peer-b e2aefe3d-7e9b-4348-9d30-1f53f89dbd4b 7a:ef:6c:af:14:e8 10.136.199.115
+box_peer_set f58fbb0a8d8c350d2ff26233b35935ae SUCCEEDED
+PEERS [{"desired": true, "operation_id": "", "source_box_id": "3d5b7006-d5dc-4cf8-9139-87a91338553c", "state": "CONFIRMED", "target_box_id": "e2aefe3d-7e9b-4348-9d30-1f53f89dbd4b"}]
+box_exec de6f309d2c0afe5d393c4f1301b83904 SUCCEEDED
+GUEST de6f309d2c0afe5d393c4f1301b83904 exit 0 LISTEN_PID 336
+box_exec e6fcf811db0937c6ca72a6e5fbd0b32e SUCCEEDED
+GUEST e6fcf811db0937c6ca72a6e5fbd0b32e exit 0 READY
+IPS base 10.136.199.25 10.136.199.115
+box_exec 5f92be68f3290bcfdc6658c5aac4a978 SUCCEEDED
+GUEST 5f92be68f3290bcfdc6658c5aac4a978 exit 0 TCP_OK PEER-OK
+box_exec afd2b59183694d32d8e13621859c90e6 SUCCEEDED
+GUEST afd2b59183694d32d8e13621859c90e6 exit 7 TCP_FAIL TimeoutError
+box_stop b2e1d6b617ce8709079f1080b609cd70 SUCCEEDED
+box_start 823825f4eb6b72e2d35424b48ef290dc SUCCEEDED
+box_wait_ready 565b2b646609dd33a53761736edcb117 SUCCEEDED
+A6_IDENTITY pr333-d1f5-a6-peer-a 3d5b7006-d5dc-4cf8-9139-87a91338553c 3a:d6:53:7c:0c:1b 10.136.199.25
+PEERS [{"desired": true, "operation_id": "", "source_box_id": "3d5b7006-d5dc-4cf8-9139-87a91338553c", "state": "CONFIRMED", "target_box_id": "e2aefe3d-7e9b-4348-9d30-1f53f89dbd4b"}]
+box_exec 8097a6b7ef742b3224ed7631088c64c1 SUCCEEDED
+GUEST 8097a6b7ef742b3224ed7631088c64c1 exit 0 LISTEN_PID 346
+box_exec af8e8f922aeffcd6ea58eaaa35d32833 SUCCEEDED
+GUEST af8e8f922aeffcd6ea58eaaa35d32833 exit 0 READY
+IPS start 10.136.199.25 10.136.199.115
+box_exec ec19a34e92b924cceed9377b7a69791b SUCCEEDED
+GUEST ec19a34e92b924cceed9377b7a69791b exit 0 TCP_OK PEER-OK
+box_exec 4a8f7812ee3b1cd1c0fa18cc9f8bd0db SUCCEEDED
+GUEST 4a8f7812ee3b1cd1c0fa18cc9f8bd0db exit 7 TCP_FAIL TimeoutError
+box_start 2536fef258b13dd879d13b5b114ee3c9 SUCCEEDED
+box_wait_ready ad268349da086fd14888238b6f9ab853 SUCCEEDED
+A6_IDENTITY pr333-d1f5-a6-peer-a 3d5b7006-d5dc-4cf8-9139-87a91338553c 3a:d6:53:7c:0c:1b 10.136.199.25
+A6_IDENTITY pr333-d1f5-a6-peer-b e2aefe3d-7e9b-4348-9d30-1f53f89dbd4b 7a:ef:6c:af:14:e8 10.136.199.115
+PEERS [{"desired": true, "operation_id": "", "source_box_id": "3d5b7006-d5dc-4cf8-9139-87a91338553c", "state": "CONFIRMED", "target_box_id": "e2aefe3d-7e9b-4348-9d30-1f53f89dbd4b"}]
+box_exec aceccce9f7d880994a3bc1a40f018cc0 SUCCEEDED
+GUEST aceccce9f7d880994a3bc1a40f018cc0 exit 0 LISTEN_PID 355
+box_exec 2b09bc3b8f421b6703a878c9970fca99 SUCCEEDED
+GUEST 2b09bc3b8f421b6703a878c9970fca99 exit 0 READY
+IPS restart 10.136.199.25 10.136.199.115
+box_exec c4d3c03a6ca812646024a59b6c5dae02 SUCCEEDED
+GUEST c4d3c03a6ca812646024a59b6c5dae02 exit 0 TCP_OK PEER-OK
+box_exec 334bbb59ae5dcfd7694079978a9e631b SUCCEEDED
+GUEST 334bbb59ae5dcfd7694079978a9e631b exit 7 TCP_FAIL TimeoutError
+box_stop 213391b343ae52bb7b9a394687132352 SUCCEEDED
+box_start bb4bf14635dae50bbbaab408690ec7ae SUCCEEDED
+PR333_A6_PEER_RETAIN=PASS
+PEERS [{"desired": true, "operation_id": "", "source_box_id": "3d5b7006-d5dc-4cf8-9139-87a91338553c", "state": "CONFIRMED", "target_box_id": "e2aefe3d-7e9b-4348-9d30-1f53f89dbd4b"}]
+box_peer_set bad9fe03dee51aa818f643a51929bcfc SUCCEEDED
+box_stop 8a06f3e51e8895477d74a08915e6bbfd SUCCEEDED
+box_delete b0f29ef2e09cb4d70cc1415e1854bb6b SUCCEEDED
+box_stop 66c31842969f7f6ccf40090c53dd57da SUCCEEDED
+box_delete f10204d431865e7b9dad32b2555c34e3 SUCCEEDED
+=== stderr exit 0 ===

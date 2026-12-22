@@ -1,0 +1,14 @@
+L0 67ca4a895971a31c1d8158de45bf3fec
+=== stdout exit 0 ===
+A6_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+LEFTOVER 79b64237-1688-4a7b-937e-5080cbc73600 800590fd-1bcb-447f-ac63-8ecddfd27ced
+PEERS [{"desired": false, "operation_id": "a92b6466326598ba739353481198693c", "source_box_id": "79b64237-1688-4a7b-937e-5080cbc73600", "state": "REVOKED", "target_box_id": "800590fd-1bcb-447f-ac63-8ecddfd27ced"}]
+A6_GRANT_ALREADY_ABSENT
+CLEAN pr333-d1f5-a6-peer-a 79b64237-1688-4a7b-937e-5080cbc73600 running
+box_stop ecfd4d6371ecea55073ac317f0446854 SUCCEEDED None
+box_delete 79492d4ad71e6763043f1f72297d51d7 SUCCEEDED None
+CLEAN pr333-d1f5-a6-peer-b 800590fd-1bcb-447f-ac63-8ecddfd27ced running
+box_stop 2fba4dcecf4a1a90a1ecd2586e822971 SUCCEEDED None
+box_delete a69736fca9f4fcd2a8491222c5d694d1 SUCCEEDED None
+PR333_A6_PEER_CLEANUP=PASS
+=== stderr exit 0 ===

@@ -1,0 +1,147 @@
+L0 faee14d5afbb1f85d1228fbdab42437b
+=== stdout exit 0 ===
+A6_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+box_create 02896e076d6c10961093d1fc49722329 SUCCEEDED
+PROBE_ID 11b84815-febb-4f33-aa9b-28135e0af143
+box_wait_ready 2831f1939cecaa66845959459b8da149 SUCCEEDED
+A6_SNAPSHOT before
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/11b84815-febb-4f33-aa9b-28135e0af143
+  type: disk
+eth0:
+  hwaddr: 7a:f3:9b:87:64:31
+  ipv4.address: 10.136.199.158
+  ipv6.address: fd42:d59b:df59:c8e5:78f3:9bff:fe87:6431
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-e4801b4459ea3a13b9f227edad96e9bbb69b9b0bcb4dce29
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+A6_UUID 11b84815-febb-4f33-aa9b-28135e0af143
+EXPANDED   volatile.eth0.host_name: veth45ce08c7
+EXPANDED   eth0:
+EXPANDED     hwaddr: 7a:f3:9b:87:64:31
+EXPANDED     ipv4.address: 10.136.199.158
+EXPANDED     name: eth0
+box_stop ada95ce32b04339518c5ac43efa1d9b1 SUCCEEDED
+A6_ORIGINAL_UUID 11b84815-febb-4f33-aa9b-28135e0af143
+A6_ROUTE_SET 1 Error: Invalid devices: Device validation failed for "eth0": Route "10.0.0.0/8" not allowed in project
+A6_SNAPSHOT route-attempt
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/11b84815-febb-4f33-aa9b-28135e0af143
+  type: disk
+eth0:
+  hwaddr: 7a:f3:9b:87:64:31
+  ipv4.address: 10.136.199.158
+  ipv6.address: fd42:d59b:df59:c8e5:78f3:9bff:fe87:6431
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-e4801b4459ea3a13b9f227edad96e9bbb69b9b0bcb4dce29
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+A6_UUID 11b84815-febb-4f33-aa9b-28135e0af143
+EXPANDED   eth0:
+EXPANDED     hwaddr: 7a:f3:9b:87:64:31
+EXPANDED     ipv4.address: 10.136.199.158
+EXPANDED     name: eth0
+A6_ROUTE_INJECT=REFUSED_BY_PROJECT
+A6_UUID_SET 1 Error: Changing "volatile.uuid" on container "pr333-d1f5-a6-route" in project "user-1001" is forbidden
+A6_SNAPSHOT uuid-attempt
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/11b84815-febb-4f33-aa9b-28135e0af143
+  type: disk
+eth0:
+  hwaddr: 7a:f3:9b:87:64:31
+  ipv4.address: 10.136.199.158
+  ipv6.address: fd42:d59b:df59:c8e5:78f3:9bff:fe87:6431
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-e4801b4459ea3a13b9f227edad96e9bbb69b9b0bcb4dce29
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+A6_UUID 11b84815-febb-4f33-aa9b-28135e0af143
+EXPANDED   eth0:
+EXPANDED     hwaddr: 7a:f3:9b:87:64:31
+EXPANDED     ipv4.address: 10.136.199.158
+EXPANDED     name: eth0
+A6_UUID_INJECT=REFUSED_BY_NATIVE
+A6_SNAPSHOT restored
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/11b84815-febb-4f33-aa9b-28135e0af143
+  type: disk
+eth0:
+  hwaddr: 7a:f3:9b:87:64:31
+  ipv4.address: 10.136.199.158
+  ipv6.address: fd42:d59b:df59:c8e5:78f3:9bff:fe87:6431
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-e4801b4459ea3a13b9f227edad96e9bbb69b9b0bcb4dce29
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+A6_UUID 11b84815-febb-4f33-aa9b-28135e0af143
+EXPANDED   eth0:
+EXPANDED     hwaddr: 7a:f3:9b:87:64:31
+EXPANDED     ipv4.address: 10.136.199.158
+EXPANDED     name: eth0
+box_start 27e4e88febf189ac3a111cc9b4922c89 SUCCEEDED
+box_wait_ready 8588b7a8ef821251ce9d143c2273937c SUCCEEDED
+box_stop 51a6611e9d93aea65c01ad5aa23d8168 SUCCEEDED
+box_delete da1e7da53b53830fe0eac02895cbe602 SUCCEEDED
+PR333_A6_ROUTE_INCARNATION=PREVENTED
+=== stderr exit 0 ===

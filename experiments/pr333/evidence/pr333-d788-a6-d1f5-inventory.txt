@@ -1,0 +1,10 @@
+L0 c4f32c6d33948be9534b884b8c6b395e
+=== stdout exit 0 ===
+=== nested ===
+=== projects ===
+default (current)
+user-1001
+=== brif ===
+=== foreign ===
+NONE
+=== stderr exit 0 ===

@@ -1,0 +1,201 @@
+L0 d09519d6bf62e30b52842b390e7b2151
+=== stdout exit 0 ===
+A6_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+box_create 6bd1679aa28e4dd077caeeca4596b86b SUCCEEDED
+PROBE_ID d73a420e-a763-4078-9e6d-5c4d14a79768
+box_wait_ready 69db20a6745baed1903a80effd4fe24f SUCCEEDED
+A6_SNAPSHOT before
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/d73a420e-a763-4078-9e6d-5c4d14a79768
+  type: disk
+eth0:
+  hwaddr: 56:4c:a9:16:d6:eb
+  ipv4.address: 10.136.199.51
+  ipv6.address: fd42:d59b:df59:c8e5:544c:a9ff:fe16:d6eb
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-c5f0f0e9a9febbfe2046e59d6a443ddbf286221a1d06463a
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+EXPANDED   volatile.eth0.host_name: veth68c6e54b
+EXPANDED   eth0:
+EXPANDED     hwaddr: 56:4c:a9:16:d6:eb
+EXPANDED     ipv4.address: 10.136.199.51
+EXPANDED     name: eth0
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+table bridge incus
+table netdev incus
+box_stop 740bbc22a99267b03a859b0c2b66bb93 SUCCEEDED
+A6_ORIGINAL_HWADDR 56:4c:a9:16:d6:eb
+A6_SNAPSHOT mac-drift
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/d73a420e-a763-4078-9e6d-5c4d14a79768
+  type: disk
+eth0:
+  hwaddr: 00:16:3e:aa:bb:cc
+  ipv4.address: 10.136.199.51
+  ipv6.address: fd42:d59b:df59:c8e5:544c:a9ff:fe16:d6eb
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-c5f0f0e9a9febbfe2046e59d6a443ddbf286221a1d06463a
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+EXPANDED   eth0:
+EXPANDED     hwaddr: 00:16:3e:aa:bb:cc
+EXPANDED     ipv4.address: 10.136.199.51
+EXPANDED     name: eth0
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+table bridge incus
+table netdev incus
+A6_START_MAC 5e5fe0f86fbc053ddb665738d6cac380 FAILED LIFECYCLE_PIN_UNVERIFIED
+A6_VLAN_SET 1 Error: Failed checking if instance update allowed: Invalid device "eth0" on container "pr333-d1f5-a6-drift" of project "user-1001": Setting "vlan" on network devices is forbidden
+A6_SNAPSHOT vlan-attempt
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/d73a420e-a763-4078-9e6d-5c4d14a79768
+  type: disk
+eth0:
+  hwaddr: 56:4c:a9:16:d6:eb
+  ipv4.address: 10.136.199.51
+  ipv6.address: fd42:d59b:df59:c8e5:544c:a9ff:fe16:d6eb
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-c5f0f0e9a9febbfe2046e59d6a443ddbf286221a1d06463a
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+EXPANDED   eth0:
+EXPANDED     hwaddr: 56:4c:a9:16:d6:eb
+EXPANDED     ipv4.address: 10.136.199.51
+EXPANDED     name: eth0
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+table bridge incus
+table netdev incus
+A6_VLAN_INJECT=REFUSED_BY_PROJECT
+A6_ORIGINAL_IPV4 10.136.199.51
+A6_DRIFT_IPV4 10.136.199.2
+A6_SNAPSHOT ip-drift
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/d73a420e-a763-4078-9e6d-5c4d14a79768
+  type: disk
+eth0:
+  hwaddr: 56:4c:a9:16:d6:eb
+  ipv4.address: 10.136.199.2
+  ipv6.address: fd42:d59b:df59:c8e5:544c:a9ff:fe16:d6eb
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-c5f0f0e9a9febbfe2046e59d6a443ddbf286221a1d06463a
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+EXPANDED   eth0:
+EXPANDED     hwaddr: 56:4c:a9:16:d6:eb
+EXPANDED     ipv4.address: 10.136.199.2
+EXPANDED     name: eth0
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+table bridge incus
+table netdev incus
+A6_START_IP 028974defb207bb2efa5ba8bfea2ef37 FAILED LIFECYCLE_PIN_UNVERIFIED
+A6_SNAPSHOT restored
+bw-host-shares:
+  path: /mnt/shares
+  propagation: rslave
+  readonly: "false"
+  recursive: "true"
+  required: "true"
+  source: /var/lib/boxweave/shares/views/d73a420e-a763-4078-9e6d-5c4d14a79768
+  type: disk
+eth0:
+  hwaddr: 56:4c:a9:16:d6:eb
+  ipv4.address: 10.136.199.51
+  ipv6.address: fd42:d59b:df59:c8e5:544c:a9ff:fe16:d6eb
+  name: eth0
+  network: incusbr-1001
+  security.acls: bw-peer-c5f0f0e9a9febbfe2046e59d6a443ddbf286221a1d06463a
+  security.acls.default.egress.action: reject
+  security.acls.default.ingress.action: reject
+  security.ipv4_filtering: "true"
+  security.ipv6_filtering: "true"
+  security.mac_filtering: "true"
+  type: nic
+root:
+  path: /
+  pool: default
+  size: 4GiB
+  type: disk
+EXPANDED   eth0:
+EXPANDED     hwaddr: 56:4c:a9:16:d6:eb
+EXPANDED     ipv4.address: 10.136.199.51
+EXPANDED     name: eth0
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+table bridge incus
+table netdev incus
+box_start f1ae7d8facf73e02756edf7b396f66f0 SUCCEEDED
+box_wait_ready bb9104142ba3349c6eab6add53e6981b SUCCEEDED
+box_stop 46f8cd47bafb2bd4a2d5abc77c531c72 SUCCEEDED
+box_delete 8205acd51ee8a2bee4d1b0e486bc44b0 SUCCEEDED
+PR333_A6_NIC_DRIFT=PASS
+=== stderr exit 0 ===
