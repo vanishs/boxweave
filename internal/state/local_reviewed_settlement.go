@@ -154,7 +154,7 @@ func (s *ColdReviewedRecovery) ReadLocalReviewedProjectPendingCreate(ctx context
 	}
 	var blocking []MaintenanceOriginal
 	for _, original := range l.Originals {
-		if !original.ReviewedProjectRepairHistory() {
+		if !original.ReviewedProjectRepairHistory() && !(original.State == "UNKNOWN" && original.ClaimProtection == "REVIEWED_RELEASED") {
 			blocking = append(blocking, original)
 		}
 	}

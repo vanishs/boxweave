@@ -49,6 +49,15 @@ counts as released for every action, including `box_peer_set` and endpoint
 forwards. Call sites that currently ignore released history, or that keep
 Peer UNKNOWN latched after generic release, must use this predicate.
 
+## Mid-plan correction: upgrade and repair still saw released history
+
+Admission already ignored a released UNKNOWN, but upgrade, Project repair
+and local reviewed settlement still treated any remaining UNKNOWN row as
+unsettled unless it matched the older contained-local or Update leaves.
+A generic unlock sets `claim_protection=REVIEWED_RELEASED`. Those
+maintenance filters now skip that released history. The original stays in
+the complete ledger witness.
+
 ## Implementation sequence
 
 1. Add unlock write and the unified released predicate.

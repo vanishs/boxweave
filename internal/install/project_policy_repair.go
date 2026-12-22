@@ -256,7 +256,7 @@ func projectRepairLocalWitness(ctx context.Context, l state.MaintenanceLedger, b
 func projectRepairBlockingOriginals(l state.MaintenanceLedger) []state.MaintenanceOriginal {
 	out := []state.MaintenanceOriginal{}
 	for _, o := range l.Originals {
-		if !o.ReviewedProjectRepairHistory() {
+		if !o.ReviewedProjectRepairHistory() && !(o.State == "UNKNOWN" && o.ClaimProtection == "REVIEWED_RELEASED") {
 			out = append(out, o)
 		}
 	}

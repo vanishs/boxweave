@@ -113,7 +113,7 @@ func forwardLedgerVersion(ctx context.Context, p Plan, cold bool, review Forward
 func forwardBlockingOriginals(l state.MaintenanceLedger) []state.MaintenanceOriginal {
 	out := []state.MaintenanceOriginal{}
 	for _, o := range l.Originals {
-		if o.ReviewedProjectRepairHistory() {
+		if o.ReviewedProjectRepairHistory() || (o.State == "UNKNOWN" && o.ClaimProtection == "REVIEWED_RELEASED") {
 			continue
 		}
 		out = append(out, o)
