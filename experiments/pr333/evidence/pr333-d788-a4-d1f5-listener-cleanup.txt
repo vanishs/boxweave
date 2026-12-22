@@ -1,0 +1,56 @@
+L0 f0672e076545edb3bd1dad38e434baae
+=== stdout exit 0 ===
+BEFORE
+udp   UNCONN 0      0                                       0.0.0.0:18090      0.0.0.0:*    users:(("python3",pid=26644,fd=4))       
+tcp   LISTEN 0      16                                      0.0.0.0:18090      0.0.0.0:*    users:(("python3",pid=26644,fd=3))       
+tcp   LISTEN 0      8                                             *:18094            *:*    users:(("python3",pid=26700,fd=3))       
+PID 26644
+/usr/bin/python3 -c 
+import socket, threading
+tcp = socket.socket(); tcp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+tcp.bind(("0.0.0.0", 18090)); tcp.listen(16)
+udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+udp.bind(("0.0.0.0", 18090))
+
+def serve_tcp():
+    while True:
+        c,_ = tcp.accept()
+        try:
+            c.sendall(b"A4HOST")
+        finally:
+            c.close()
+
+def serve_udp():
+    while True:
+        data, addr = udp.recvfrom(64)
+        udp.sendto(b"A4HOST", addr)
+
+threading.Thread(target=serve_tcp, daemon=True).start()
+serve_udp()
+ 
+PID 26700
+/usr/bin/python3 -c 
+import socket, threading
+s=socket.socket(socket.AF_INET6); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("::", 18094)); s.listen(8)
+def serve():
+    while True:
+        c,_=s.accept()
+        try:
+            c.sendall(b"A4V6")
+        finally:
+            c.close()
+threading.Thread(target=serve, daemon=True).start()
+import time
+time.sleep(3600)
+ 
+AFTER
+LISTENERS_GONE
+DUMMY
+Device "pr333a4x" does not exist.
+DUMMY_ABSENT
+ROUTES
+default via 10.249.1.1 dev eth0 proto dhcp src 10.249.1.9 metric 100 
+default via fe80::1266:6aff:fe63:aed8 dev eth0 proto ra metric 100 expires 1795sec mtu 1500 hoplimit 64 pref medium
+UPLINK
+eth0@if236       UP             10.249.1.9/24 metric 100 

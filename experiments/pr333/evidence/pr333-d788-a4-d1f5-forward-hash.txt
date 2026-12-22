@@ -1,0 +1,5 @@
+L0 0fdb7027312c308974522bfd718084cf
+=== stdout exit 0 ===
+09a8fdfed4828c5a939517d913f43d5d71d694c75e23ff46b08188e6cd0e05d1  /root/pr333/pr333_d1f5_a4_forward.py
+-rwxr-xr-x 1 root root 10667 Dec 22 03:08 /root/pr333/pr333_d1f5_a4_forward.py
+FORWARD_HASH_OK

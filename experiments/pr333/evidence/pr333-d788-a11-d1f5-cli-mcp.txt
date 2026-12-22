@@ -1,0 +1,23 @@
+L0 2b5f9c2472e01c8e865a1cbd5a79c167
+=== stdout exit 0 ===
+A11_PIN 95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65 d1f5cb76c3268ced87fc08b10eb4992e11df0924 1.8.13
+A11_BUILD {"artifact_host_delivery": true, "commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924", "filesystem_layout": 2, "forward_baseline": "scoped-evolution-v1", "lan_protocol": "scoped-lan-v1", "state_schema": 10, "version": "1.8.13"}
+A11_DOCTOR_HELP Usage of doctor: |   -db string |     	protected local SQLite path (default "/var/lib/boxweave/state/ledger.sqlite") |   -incus-socket string |     	restricted Incus Unix socket (default "/var/lib/incus/unix.socket.user") |   -maintenance |     	doctor: root-local read-only maintenance evidence |   -project string |     	installer-verified confined project; mandatory for native reads |   -service-user string |     	dedicated nonroot incus-only service account (default "boxweave") |   -summary |     	doctor: concise operator summary on stderr; JSON unchanged | 
+A11_DOCTOR_RC 0
+A11_DOCTOR_HAS_LAN_UNVERIFIED False
+A11_HOST_STATUS_VERSION 1.8.13 d1f5cb76c3268ced87fc08b10eb4992e11df0924
+A11_HOST_STATUS_PEER_MODE SCOPED_V2
+A11_HOST_STATUS_READY True True
+A11_MCP_HOST_STATUS Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. No foreign inventory.
+A11_MCP_PEER_SET Grant or revoke directional private-network access between two exact Box UUIDs in the pinned Project/ACL. Unverified scope/bindings/audit refuse (PEER_SCOPE_UNVERIFIED_OR_LOCKED); follow an authorized original blocker when supplied. The authenticated local Root service executes the admitted original; poll operation_get. No foreign targets or bypass. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.
+A11_MCP_START Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. Use box_wait_ready for guest readiness. Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain.
+A11_HASH_BEFORE f4c59e0734bf2de60ba8f55ebc6ffa484effc22435633f2007b54131c1c2c568 6c500fcc91b47962fa915b67dae84f724d83410d5e8f8807a2a657d34a5ba590
+A11_HASH_AFTER f4c59e0734bf2de60ba8f55ebc6ffa484effc22435633f2007b54131c1c2c568 6c500fcc91b47962fa915b67dae84f724d83410d5e8f8807a2a657d34a5ba590
+A11_DOC NETWORK.md ordinary private LAN True
+A11_DOC NETWORK.md LAN_BOUNDARY_UNVERIFIED True
+A11_DOC MANUAL_INSTALL.md --lan-uplink True
+A11_DOC MANUAL_INSTALL.md --lan-protected True
+A11_DOC DOCTOR_RECOVER.md host_status True
+A11_DOC DOCTOR_RECOVER.md doctor --summary True
+A11_DOC MCP_TOOLS.md No foreign inventory True
+PR333_A11_CLI_MCP=PASS

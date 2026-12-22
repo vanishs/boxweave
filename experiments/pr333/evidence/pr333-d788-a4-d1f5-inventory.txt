@@ -1,0 +1,13 @@
+L0 c4fc97524b8e1644f4204c38d019e656
+=== stdout exit 0 ===
+PIN
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+LISTEN
+NO_A4_LISTEN
+FWDPORTS
+HAIRPIN_PORT_GONE
+pr333-d1f5-a2-a 0bbd2ee1-37e0-4c4c-a6cf-2ed76fc08d9b forwards 0
+pr333-d1f5-a2-b b60e5cbd-f4c4-4a05-945d-a299240a3333 forwards 0
+BOX_COUNT 2
+pr333-d1f5-a2-a,RUNNING,10.136.199.147 (eth0)
+pr333-d1f5-a2-b,RUNNING,10.136.199.125 (eth0)

@@ -1,0 +1,11 @@
+L0 f40a51ad603ada46e44f5d0abadb5d0f
+=== stdout exit 0 ===
+306332a2d80e3a47e866c1d956daa9cc87d6f43f5e1a2b2b8df5bfc2eccf92a5  /root/pr333/pr333_a11_doctor.sh
+2ef7d933ecc13f49123b1ed3c908f59a914e92bb9c918cb0de7ea8ca8015d9ea  /root/pr333/pr333_a11_doctor_drift.sh
+9ac423f6c1009510f3b252d9aa2b5be409398d31ac4d7b5cfb8ba23a264aead9  /root/pr333/pr333_d1f5_a11_cli_mcp.py
+e2cb67e6cc97b363719900a11e4419912955c68b109f98d71fb0504ad4417541  /root/pr333/pr333_d1f5_a4_host.py
+-rwxr-xr-x 1 root root 1833 Dec 22 03:08 /root/pr333/pr333_a11_doctor.sh
+-rwxr-xr-x 1 root root 1666 Dec 22 03:08 /root/pr333/pr333_a11_doctor_drift.sh
+-rwxr-xr-x 1 root root 5185 Dec 22 03:08 /root/pr333/pr333_d1f5_a11_cli_mcp.py
+-rwxr-xr-x 1 root root 5710 Dec 22 03:08 /root/pr333/pr333_d1f5_a4_host.py
+HASH_OK

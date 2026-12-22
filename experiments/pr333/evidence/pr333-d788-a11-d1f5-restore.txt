@@ -1,0 +1,9 @@
+L0 c02ab2bd70545c034acb3e3100df0df6
+=== stdout exit 0 ===
+DIGEST 7d69377bea0e855685c1f47e04632583a76f71b639b1f1272985a20c42fdde45
+ZERO False
+f4c59e0734bf2de60ba8f55ebc6ffa484effc22435633f2007b54131c1c2c568  /var/lib/boxweave/scoped/lan-boundary.json
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+Doctor user-1001: HEALTHY_OBSERVED; installation=SCOPED_V2; runtime=VERIFIED; evidence=PARTIAL_D2_DIAGNOSIS
+READY True
+LAN_UNVERIFIED False

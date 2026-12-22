@@ -1,0 +1,5 @@
+L0 6839ef01636cea1322d16048a6b8fe90
+=== stdout exit 0 ===
+6300a8c71ddab7623b658a85b872778f7a2ffd09792564d9465fa51851ff5ca8  /root/pr333/pr333_d1f5_a4_hairpin.py
+-rwxr-xr-x 1 root root 7347 Dec 22 03:12 /root/pr333/pr333_d1f5_a4_hairpin.py
+HASH_OK

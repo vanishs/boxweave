@@ -1,0 +1,17 @@
+L0 7c34e2201f4e77d14973193237a42810
+=== stdout exit 0 ===
+A11_DRIFT_RC 0
+Doctor user-1001: UNVERIFIED; installation=SCOPED_V2; runtime=VERIFIED; evidence=PARTIAL_D2_DIAGNOSIS
+Owned Boxes=2; retained identities=12
+IPv4 10.136.199.1/24: held=14; remaining upper bound=239; AVAILABLE
+IPv4 durable held=14; native-only blocked=0
+Live Box slots: owned=2 pending=0 remaining=1022; AVAILABLE
+Scoped identities: retired=12 owned=2 pending=0 new remaining=8178; AVAILABLE
+Peer directions: active=0 revoked=2 pending/unknown=0 remaining=30; AVAILABLE; grant-history upper bound=4094 reserved revokes=0; AVAILABLE
+Inspect current issue IDs; use boxweave recover --plan --issue ID or local root --guided for supported originals. Preserve UNKNOWN.
+Inspect sudo boxweave shares-status -project user-1001 and the Root lifecycle journal. Do not edit native disk devices or remove Host inputs to repair Shares.
+OAuth is not configured; this can be intentional for local Bearer clients. Remote OAuth readiness has not been checked.
+For lifecycle readiness use sudo boxweave doctor --maintenance --summary, then the exact uninstall.sh plan or install-status. Purge needs its own verified plan.
+A11_DRIFT_HAS_UNVERIFIED True
+A11_DRIFT_NO_REPAIR=PASS
+PR333_A11_DOCTOR_DRIFT=PASS

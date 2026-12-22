@@ -4,7 +4,7 @@ HEAD: product `d788c2e461c3901567138fafabc46fcab5601e9e` on `codex/lan-boundary-
 PR: https://github.com/vanishs/boxweave/pull/333 (draft).
 Latest owner comment: `7934415378` (continue installed acceptance on d788 helpers, A7 first). Keep draft. Do not merge. Do not publish. A12 remains deferred.
 
-Experiment asset archive: branch `experiment/pr333-acceptance-assets` commit `10d663097b5d8cc56e94fa515d0663c5279aeb67`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. This increment paths: `scripts/pr333_d1f5_a2_isolation.py`, `scripts/pr333_d1f5_a2_ipv6.py`, `scripts/pr333_d1f5_a2_ipv6_r2.py`, `scripts/pr333_d1f5_a2_guest_reboot.py`, `scripts/pr333_d1f5_a2_reuse.py`, `scripts/pr333_d1f5_a2_incus_restart.sh`, `experiments/pr333/reports/pr333-d788-a2-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`.
+Experiment asset archive: branch `experiment/pr333-acceptance-assets` previous latest `cdfccee8080a9a8c39a40e76677ea36923990b67`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge that branch into #333 or `v1`. Original workspace helpers are tracked at `scripts/pr333_*`. Ordinary lab IPs, Box IDs and Operation IDs are retained unredacted. Index `experiments/pr333/INDEX.md`. This increment paths: `scripts/pr333_d1f5_a4_host.py`, `scripts/pr333_d1f5_a4_forward.py`, `scripts/pr333_d1f5_a4_hairpin.py`, `scripts/pr333_d1f5_a11_cli_mcp.py`, `experiments/pr333/reports/pr333-d788-a4-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a11-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`.
 
 ## d788c2e4 phase
 
@@ -41,6 +41,21 @@ Lab `pr333-d1f5-a9e`. Details: `internal/pr333-d788-a2-d1f5-installed.md`.
 - Nested Incus restart L0 `c745fa57eaf2a5df6998c07384e70ea0` PASS. Lab Box was not rebooted.
 
 A2 installed PASS on d1f5. Isolation pair retained. HOLD.
+
+## d1f5cb76 A4 and A11 installed checks
+
+Lab `pr333-d1f5-a9e`. Details: `internal/pr333-d788-a4-d1f5-installed.md`, `internal/pr333-d788-a11-d1f5-installed.md`.
+
+- A4 Host isolation L0 `67f504039216514e9471a812ec005048` PASS.
+- A4 extra address / IPv6 / metadata / loopback Forward L0 `f2048d7f5d6ce45b7e4ebab13874cc7b` PASS. Nested create `235130e378e251127541f22d41b42279`, delete `f1ea8385e34ddbc82d68fd90ba62bd9b`.
+- A4 hairpin / permitted uplink client / alternate exit L0 `eeb85ca38f1aa54751920d15868ad119` PASS. Nested create `93726e2a83b593ae1e909318ceb94de3`, delete `e11147e31618a7ad97b1e23e0f281ca6`. Default exits both `eth0`.
+- A11 healthy Doctor L0 `964435cc93f1d960088e1ce3b1c964b1` PASS. Five historical A6 failed operations only.
+- A11 drifted read-only Doctor L0 `7c34e2201f4e77d14973193237a42810` PASS. No repair.
+- A11 CLI/MCP L0 `2b5f9c2472e01c8e865a1cbd5a79c167` PASS. LAN and ledger hashes unchanged.
+- Post-drift restore L0 `c02ab2bd70545c034acb3e3100df0df6` HEALTHY_OBSERVED.
+- Leftover A4 Host listeners stopped L0 `f0672e076545edb3bd1dad38e434baae`. Post-hairpin inventory L0 `c4fc97524b8e1644f4204c38d019e656`: isolation pair retained Running; forwards 0.
+
+A4 and A11 installed PASS on d1f5. Isolation pair retained. HOLD.
 
 ## d1f5cb76 A3 retest on a fresh ordinary-LAN fixture
 
@@ -149,9 +164,9 @@ Details: `internal/pr333-bb2f0294-*.md`.
 - A7 extra-layer child controller remains BLOCKED. d788 `--preflight` refused the same-controller receiver. Parent was not rebooted. Independent positive receiver proof is not cold-boot proof.
 - A6 true between-read VLAN/route/incarnation injection remains unobserved because project/native policy prevents the mutation.
 - A9 remaining empty interrupt sites and unsettled-operations refusal are PASS on d1f5cb76. Digest recomputation on a3w MATCH True. Two-ACL successes remain retained from bb2f0294.
-- A2 and A6 installed PASS on d1f5cb76. Other A1/A4/A5/A8/A11 PASS rows remain recorded on bb2f0294 with explicit identity; they were not automatically transferred.
+- A2, A4, A6 and A11 installed PASS on d1f5cb76. Other A1/A5/A8 PASS rows remain recorded on bb2f0294 with explicit identity; they were not automatically transferred.
 - UNKNOWN originals remain locked.
 
 ## Recommendation
 
-**HOLD.** Required A1–A11 rows are not all PASS on `d1f5cb76`. Keep the PR in draft. No merge or publication. A7 remains BLOCKED without a surviving receiver outside a rebooting controller. Public IPv6 stays OPEN until an independent IPv6 path exists. Do not weaken protected prefixes.
+**HOLD.** Required A1–A11 rows are not all PASS on `d1f5cb76`. Keep the PR in draft. No merge or publication. A7 remains BLOCKED without a surviving receiver outside a rebooting controller. Public IPv6 stays OPEN until an independent IPv6 path exists. A1/A5/A8 remain inherited until rebound. Do not weaken protected prefixes.

@@ -3,13 +3,13 @@ cursor:
   subagentId: "bc-114c4ef2-8175-586b-82ae-04752c3c76b3"
 ---
 
-# PR #333 A1–A11 matrix after d1f5 A2 and A6 installed reruns
+# PR #333 A1–A11 matrix after d1f5 A2, A4, A6 and A11 installed reruns
 
 Owner comment `7934415378`. Product HEAD `d788c2e461c3901567138fafabc46fcab5601e9e`. Installed lab identity remains d1f5cb76 / nested binary `95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65`. d788c2e4 changed observer, checker and docs only. Completed A3/A9 installed rows were not rebuilt or replayed solely for this delta. PR #333 remains draft. A12 deferred. UNKNOWN `9a7503d4727b03d5a5c74481bcc4839d` parked. No merge, publication, AppArmor weakening, or retained-parent reboot.
 
 CI on d788c2e4: 58 checks, 50 success, 8 skipped, 0 fail.
 
-Experiment assets: branch `experiment/pr333-acceptance-assets` commit `10d663097b5d8cc56e94fa515d0663c5279aeb67`. Paths after this increment: `scripts/pr333_d1f5_a2_isolation.py`, `scripts/pr333_d1f5_a2_ipv6.py`, `scripts/pr333_d1f5_a2_ipv6_r2.py`, `scripts/pr333_d1f5_a2_guest_reboot.py`, `scripts/pr333_d1f5_a2_reuse.py`, `scripts/pr333_d1f5_a2_incus_restart.sh`, `experiments/pr333/reports/pr333-d788-a2-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
+Experiment assets: branch `experiment/pr333-acceptance-assets` previous latest `cdfccee8080a9a8c39a40e76677ea36923990b67`. This increment paths: `scripts/pr333_d1f5_a4_host.py`, `scripts/pr333_d1f5_a4_forward.py`, `scripts/pr333_d1f5_a4_hairpin.py`, `scripts/pr333_d1f5_a11_cli_mcp.py`, `experiments/pr333/reports/pr333-d788-a4-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a11-d1f5-installed.md`, `experiments/pr333/reports/pr333-d788-a1-a11-matrix.md`, `experiments/pr333/INDEX.md`. Draft archive PR https://github.com/vanishs/boxweave/pull/335. Do not merge.
 
 Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377bae` is not the nested lab binary.
 
@@ -24,14 +24,14 @@ Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377b
 | A3 routed IPv6 | d1f5cb76 a3w | `internal/pr333-d1f5cb76-a3-ipv6.md` documentation prefix | separate from public IPv6 | guests retained | PASS routed |
 | A3 public IPv4 WAN | d1f5cb76 a10x `4dca7da7-0444-480a-a4fa-4cb3c734b54d` | `internal/pr333-d1f5cb76-a3-public-wan.md` | bb2f IPv4 WAN historical | lab retained | PASS |
 | A3/A10 public IPv6 | d1f5cb76 a10x | `internal/pr333-d788-a3-a10-ipv6.md` recheck `b6e81ff7e4aed08ac411273e15d8dbae` curl -6 exit 7 | routed IPv6 not substituted | lab retained | OPEN |
-| A4 Host / Forward | bb2f0294 a1i | `internal/pr333-bb2f0294-a4-host-forward.md` | not transferred to d1f5 | Forward deleted | PASS inherited |
+| A4 Host / Forward / hairpin / alternate exit | d1f5cb76 a9e `0fbb0fda-a94b-4cb4-953f-9911b91402ea` `95fad942…` | `internal/pr333-d788-a4-d1f5-installed.md` | bb2f PASS retained as historical | Forward deleted; leftover Host listeners stopped; isolation pair retained | PASS |
 | A5 stop-before-delete / concurrent / live revoke | bb2f0294 l1a | `internal/pr333-bb2f0294-a5-stop-delete.md`, `internal/pr333-bb2f0294-a5-concurrent-revoke.md` | not transferred to d1f5 | probes deleted | PASS inherited |
 | A6 Peer / NIC / unexpected port | d1f5cb76 a9e `0fbb0fda-a94b-4cb4-953f-9911b91402ea` `95fad942…` | `internal/pr333-d788-a6-d1f5-installed.md`, `internal/pr333-d788-a6-coverage-map.md` | earlier bb2f/944d/1c7f PASS retained as historical | probes deleted; lab empty | PASS installed; VLAN/route/UUID PREVENTED; between-read injection unobserved |
 | A7 extra-layer / cold boot | d1f5cb76 a3w helpers d788c2e4 | `internal/pr333-d788-a7-preflight.md` r4 `74362ea554a5fe3eec0d89cf0dca1f3d` `BLOCKED_SHARED_RECEIVER` | extra-layer 243 and recursion BLOCKED retained | deny restored; no reboot | BLOCKED |
 | A8 hosted / installed | bb2f0294 | `internal/pr333-bb2f0294-a8-installed.md` | not transferred to d1f5 | populated Boxes deleted with uninstall | PASS inherited |
 | A9 hops / refusals / interrupt / digest | d1f5cb76 a9g / a9e / a9mw / a3w | remaining interrupt PASS; digest r2 `eb75f7702f69a529dde297bf1b153d1f` MATCH True | two-ACL successes retained from bb2f | labs retained | PASS installed rows; digest recomputation observed |
 | A10 IPv4 WAN / churn / capture | bb2f0294 a10x plus d1f5 public IPv4 | `internal/pr333-bb2f0294-a10-public-wan.md`, d1f5 public WAN | IPv6 remains OPEN | labs retained | PASS IPv4 inherited/d1f5; IPv6 OPEN |
-| A11 Doctor / CLI-MCP | bb2f0294 a9e | `internal/pr333-bb2f0294-a11-doctor.md` | not transferred to d1f5 | LAN restored | PASS inherited |
+| A11 Doctor / CLI-MCP | d1f5cb76 a9e `0fbb0fda-a94b-4cb4-953f-9911b91402ea` `95fad942…` | `internal/pr333-d788-a11-d1f5-installed.md` | bb2f PASS retained as historical | LAN restored | PASS |
 | A12 | deferred | owner exclusion | none | dedicated labs retained | deferred |
 
 ## Missing fixtures
@@ -42,4 +42,4 @@ Hosted CI digest `f9b6bd0467d7d521020f93b679020768a86fdee27c312a617884bbf7bc377b
 
 ## Recommendation
 
-**HOLD.** A7 remains BLOCKED and public IPv6 remains OPEN. A1/A4/A5/A8/A11 are not yet transferred to d1f5. Keep draft. Do not merge or publish.
+**HOLD.** A7 remains BLOCKED and public IPv6 remains OPEN. A1/A5/A8 are not yet transferred to d1f5. Keep draft. Do not merge or publish.

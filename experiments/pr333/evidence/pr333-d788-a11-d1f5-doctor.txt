@@ -1,0 +1,18 @@
+L0 964435cc93f1d960088e1ce3b1c964b1
+=== stdout exit 0 ===
+A11_BUILD
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+A11_STATUS_BEFORE
+active
+active
+active
+table inet incus
+table bridge bw_pg_06fe7546881abc2d
+table inet bw_lan_06fe7546881abc2d
+table bridge incus
+table netdev incus
+A11_DOCTOR_SUMMARY
+A11_DOCTOR_JSON_BYTES 19369
+A11_DOCTOR_KEYS ['address_capacity', 'address_capacity_status', 'address_retirement_policy', 'commit', 'diagnostic', 'go_version', 'mcp_ready', 'native', 'next_action', 'peer_mode', 'project_capacity', 'readiness_class', 'ready', 'schema_version', 'scoped_identity_capacity', 'scoped_peer_capacity', 'stage_capacity_status', 'tracking_id', 'version']
+A11_ISSUE_COUNT 5
+PR333_A11_DOCTOR=PASS

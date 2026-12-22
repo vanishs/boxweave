@@ -1,0 +1,86 @@
+L0 e622d78621ff5379e96eb157429b2311
+=== stdout exit 0 ===
+PIN
+95fad942172689cc3c7d61ec456af1a262093204ca5f42ee8ea3a90031f24f65  /usr/local/bin/boxweave
+{"lan_protocol":"scoped-lan-v1","filesystem_layout":2,"version":"1.8.13","commit":"d1f5cb76c3268ced87fc08b10eb4992e11df0924","forward_baseline":"scoped-evolution-v1","state_schema":10,"artifact_host_delivery":true}
+RECEIPT
+308480fb2ea48cde48a928e3b38e924ddf6c1ca0ffb7a22cdda345104237cdb0  /root/pr333/a6.receipt
+DUMMY
+Device "pr333a4x" does not exist.
+DUMMY_ABSENT
+ADDRS
+lo               UNKNOWN        127.0.0.1/8 ::1/128 
+incusbr0         DOWN           10.128.212.1/24 fd42:ee57:a1a5:88bc::1/64 
+incusbr-1001     UP             10.136.199.1/24 fd42:d59b:df59:c8e5::1/64 fe80::1266:6aff:fef4:6103/64 
+veth4f9a8b12@if44 UP             
+veth6a528443@if48 UP             
+eth0@if236       UP             10.249.1.9/24 metric 100 fd42:13bd:c9f1:24a3:c888:ddff:fe73:91b5/64 fe80::c888:ddff:fe73:91b5/64 
+LISTEN
+Netid State  Recv-Q Send-Q                            Local Address:Port  Peer Address:PortProcess                                   
+udp   UNCONN 0      0                                  10.136.199.1:53         0.0.0.0:*    users:(("dnsmasq",pid=26135,fd=8))       
+udp   UNCONN 0      0                                  10.128.212.1:53         0.0.0.0:*    users:(("dnsmasq",pid=26134,fd=8))       
+udp   UNCONN 0      0                                    127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=224,fd=15))
+udp   UNCONN 0      0                                 127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=224,fd=13))
+udp   UNCONN 0      0                          0.0.0.0%incusbr-1001:67         0.0.0.0:*    users:(("dnsmasq",pid=26135,fd=4))       
+udp   UNCONN 0      0                              0.0.0.0%incusbr0:67         0.0.0.0:*    users:(("dnsmasq",pid=26134,fd=4))       
+udp   UNCONN 0      0                               10.249.1.9%eth0:68         0.0.0.0:*    users:(("systemd-network",pid=215,fd=10))
+udp   UNCONN 0      0                                       0.0.0.0:18090      0.0.0.0:*    users:(("python3",pid=26644,fd=4))       
+udp   UNCONN 0      0                      [fd42:d59b:df59:c8e5::1]:53            [::]:*    users:(("dnsmasq",pid=26135,fd=12))      
+udp   UNCONN 0      0      [fe80::1266:6aff:fef4:6103]%incusbr-1001:53            [::]:*    users:(("dnsmasq",pid=26135,fd=10))      
+udp   UNCONN 0      0                      [fd42:ee57:a1a5:88bc::1]:53            [::]:*    users:(("dnsmasq",pid=26134,fd=10))      
+udp   UNCONN 0      0              [fe80::c888:ddff:fe73:91b5]%eth0:546           [::]:*    users:(("systemd-network",pid=215,fd=21))
+udp   UNCONN 0      0                                 [::]%incusbr0:547           [::]:*    users:(("dnsmasq",pid=26134,fd=6))       
+udp   UNCONN 0      0                             [::]%incusbr-1001:547           [::]:*    users:(("dnsmasq",pid=26135,fd=6))       
+tcp   LISTEN 0      4096                              127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=224,fd=14))
+tcp   LISTEN 0      4096                                 127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=224,fd=16))
+tcp   LISTEN 0      32                                 10.128.212.1:53         0.0.0.0:*    users:(("dnsmasq",pid=26134,fd=9))       
+tcp   LISTEN 0      4096                                  127.0.0.1:18650      0.0.0.0:*    users:(("boxweave",pid=14301,fd=11))     
+tcp   LISTEN 0      32                                 10.136.199.1:53         0.0.0.0:*    users:(("dnsmasq",pid=26135,fd=9))       
+tcp   LISTEN 0      16                                      0.0.0.0:18090      0.0.0.0:*    users:(("python3",pid=26644,fd=3))       
+tcp   LISTEN 0      32                     [fd42:ee57:a1a5:88bc::1]:53            [::]:*    users:(("dnsmasq",pid=26134,fd=11))      
+tcp   LISTEN 0      32                     [fd42:d59b:df59:c8e5::1]:53            [::]:*    users:(("dnsmasq",pid=26135,fd=13))      
+tcp   LISTEN 0      8                                             *:18094            *:*    users:(("python3",pid=26700,fd=3))       
+tcp   LISTEN 0      32     [fe80::1266:6aff:fef4:6103]%incusbr-1001:53            [::]:*    users:(("dnsmasq",pid=26135,fd=11))      
+BOXES
+┌─────────────────┬─────────┬───────────────────────┬────────────────────────────────────────────────┬───────────┬───────────┐
+│      NAME       │  STATE  │         IPV4          │                      IPV6                      │   TYPE    │ SNAPSHOTS │
+├─────────────────┼─────────┼───────────────────────┼────────────────────────────────────────────────┼───────────┼───────────┤
+│ pr333-d1f5-a2-a │ RUNNING │ 10.136.199.147 (eth0) │ fd42:d59b:df59:c8e5:3466:66ff:fe28:32a3 (eth0) │ CONTAINER │ 0         │
+├─────────────────┼─────────┼───────────────────────┼────────────────────────────────────────────────┼───────────┼───────────┤
+│ pr333-d1f5-a2-b │ RUNNING │ 10.136.199.125 (eth0) │ fd42:d59b:df59:c8e5:cc3c:28ff:fe41:975d (eth0) │ CONTAINER │ 0         │
+└─────────────────┴─────────┴───────────────────────┴────────────────────────────────────────────────┴───────────┴───────────┘
+FWD
+pr333-d1f5-a2-a 0bbd2ee1-37e0-4c4c-a6cf-2ed76fc08d9b None forwards 0
+pr333-d1f5-a2-b b60e5cbd-f4c4-4a05-945d-a299240a3333 None forwards 0
+BOX_COUNT 2
+DOCTOR
+{
+  "stage_capacity_status": "",
+  "tracking_id": "",
+  "version": "1.8.13",
+  "commit": "d1f5cb76c3268ced87fc08b10eb4992e11df0924",
+  "go_version": "go1.26.10",
+  "schema_version": 10,
+  "mcp_ready": true,
+  "native": {
+    "ready": true,
+    "service_ready": true,
+    "incus_version": "7.8",
+    "project": "user-1001",
+    "default_profile_ready": true,
+    "selected_storage_pool_ready": true,
+    "selected_storage_driver": "dir",
+    "selected_storage_space_checked": false,
+    "selected_storage_separate_mount": false,
+    "selected_storage_quota_verified": false,
+    "warnings": [
+=== stderr exit 0 ===
+Doctor user-1001: HEALTHY_OBSERVED; installation=SCOPED_V2; runtime=VERIFIED; evidence=PARTIAL_D2_DIAGNOSIS
+Owned Boxes=2; retained identities=12
+IPv4 10.136.199.1/24: held=14; remaining upper bound=239; AVAILABLE
+IPv4 durable held=14; native-only blocked=0
+Live Box slots: owned=2 pending=0 remaining=1022; AVAILABLE
+Scoped identities: retired=12 owned=2 pending=0 new remaining=8178; AVAILABLE
+Peer directions: active=0 revoked=2 pending/unknown=0 remaining=30; AVAILABLE; grant-history upper bound=4094 reserved revokes=0; AVAILABLE
+OAuth is not configured; this can be intentional for local Bearer clients. Remote OAuth readiness has not been checked.
+For lifecycle readiness use sudo boxweave doctor --maintenance --summary, then the exact uninstall.sh plan or install-status. Purge needs its own verified plan.
