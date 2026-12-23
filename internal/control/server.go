@@ -68,6 +68,9 @@ func (w *privateMCPWriter) Unwrap() http.ResponseWriter {
 type Service struct {
 	automaticRecoveryEnabled bool
 	attachedExecs            sync.Map
+	attachedExecScanMu       sync.Mutex
+	attachedExecScanAfter    string
+	attachedExecSettleAfter  string
 	reviewedDiscardInFlight  sync.Map
 	reviewedDiscardCall      func(context.Context, state.RecoveryRequest, state.Receipt) (state.RecoveryRecord, error)
 	reviewedProjectCall      func(context.Context, state.ProjectRepairRequest, state.Receipt) (install.ReviewedProjectRepairResult, error)

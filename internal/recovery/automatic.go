@@ -19,7 +19,9 @@ func (s Service) AutomaticReconcile(ctx context.Context, id string) (bool, error
 	if !state.AutomaticRecoveryEligible(t) {
 		return false, nil
 	}
-	s.PersistAttachedTerminalIfPresent(ctx, t)
+	if e = s.PersistAttachedTerminalIfPresent(ctx, t); e != nil {
+		return false, e
+	}
 	_, p := s.observe(ctx, t, "")
 	if e = ctx.Err(); e != nil {
 		return false, e

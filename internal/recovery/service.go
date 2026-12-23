@@ -246,7 +246,7 @@ func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result
 	if e != nil {
 		return Result{}, e
 	}
-	s.PersistAttachedTerminalIfPresent(ctx, t)
+	_ = s.PersistAttachedTerminalIfPresent(ctx, t)
 	v, p := s.observe(ctx, t, r.Stream)
 	if err := s.projectIncident(ctx, t, &v); err != nil {
 		return Result{}, err
@@ -706,19 +706,34 @@ func execEvidenceMatchesOwnedName(ev native.ExecEvidence, t state.RecoveryTarget
 	return t.NameLineageOK && from != "" && from != t.Name && native.ExecEvidenceMatchesOriginal(ev, from, t.NativeID)
 }
 
-func (s Service) PersistAttachedTerminalIfPresent(ctx context.Context, t state.RecoveryTarget) {
+func (s Service) PersistAttachedTerminalIfPresent(ctx context.Context, t state.RecoveryTarget) error {
 	if s.Store == nil || t.Action != "box_exec" || t.State != "UNKNOWN" || t.NativeID == "" || !attachedExecIntent(t.SafeIntent) {
-		return
+		return nil
+	}
+	if t.Layer != "" && t.Layer != s.Layer {
+		return state.ErrConflict
 	}
 	op, err := s.Native.NativeOperation(ctx, t.NativeID)
-	if err != nil || op == nil || op.ID != t.NativeID || !op.StatusCode.IsFinal() || native.IsWaitForWSTimeout(op) {
-		return
+	if err != nil {
+		if api.StatusErrorCheck(err, http.StatusNotFound) {
+			return nil
+		}
+		return err
+	}
+	if op == nil || op.ID != t.NativeID {
+		return state.ErrConflict
+	}
+	if !op.StatusCode.IsFinal() || native.IsWaitForWSTimeout(op) {
+		return nil
 	}
 	ev, err := native.ExecAttachedEvidenceFromFinal(op)
-	if err != nil || ev.Exit == nil {
-		return
+	if err != nil {
+		return err
 	}
-	_ = s.Store.SaveExecOutput(ctx, t.ID, state.AttachedExecPath(t.ID, "stdout"), state.AttachedExecPath(t.ID, "stderr"), ev.Exit)
+	if ev.Exit == nil {
+		return state.ErrState
+	}
+	return s.Store.SaveAttachedExecTerminal(ctx, s.Layer, t.ID, t.NativeID, t.UUID, t.Incarnation, *ev.Exit)
 }
 
 func (s Service) settleAttachedFromPersisted(ctx context.Context, t state.RecoveryTarget, v View) (View, state.RecoveryProof, bool) {

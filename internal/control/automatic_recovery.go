@@ -53,9 +53,9 @@ func (s *Service) persistRestartedAttachedExecEvidence() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	ids, err := s.Store.UnknownAttachedExecIDs(ctx, s.Native.Project, 32)
-	if err != nil {
-		return
+	ids := s.nextAttachedExecScanPage(ctx, true)
+	if len(ids) == 0 {
+		ids = s.nextAttachedExecScanPage(ctx, false)
 	}
 	observer := s.recoveryObserver(s.Native.Project)
 	for _, id := range ids {
@@ -64,16 +64,59 @@ func (s *Service) persistRestartedAttachedExecEvidence() {
 		}
 		t, e := s.Store.ReadRecoveryTarget(ctx, s.Native.Project, id)
 		if e != nil {
+			slog.WarnContext(ctx, "attached_exec_recovery_target_unavailable", "operation_id", id)
 			continue
 		}
-		observer.PersistAttachedTerminalIfPresent(ctx, t)
+		if e = observer.PersistAttachedTerminalIfPresent(ctx, t); e != nil {
+			slog.WarnContext(ctx, "attached_exec_terminal_persist_failed", "operation_id", id)
+			continue
+		}
 		attempt, stop := context.WithTimeout(ctx, 8*time.Second)
 		settled, e := observer.AutomaticReconcile(attempt, id)
 		stop()
-		if e == nil && settled {
+		if e != nil {
+			slog.WarnContext(ctx, "attached_exec_automatic_reconcile_failed", "operation_id", id)
+			continue
+		}
+		if settled {
 			slog.InfoContext(ctx, "automatic_recovery_settled", "operation_id", id)
 		}
 	}
+}
+
+func (s *Service) nextAttachedExecScanPage(ctx context.Context, uncapturedOnly bool) []string {
+	s.attachedExecScanMu.Lock()
+	after := s.attachedExecSettleAfter
+	if uncapturedOnly {
+		after = s.attachedExecScanAfter
+	}
+	s.attachedExecScanMu.Unlock()
+	ids, err := s.Store.ScanUnknownAttachedExecIDs(ctx, s.Native.Project, after, 32, uncapturedOnly)
+	if err != nil {
+		slog.WarnContext(ctx, "attached_exec_recovery_scan_failed")
+		return nil
+	}
+	if len(ids) == 0 && after != "" {
+		ids, err = s.Store.ScanUnknownAttachedExecIDs(ctx, s.Native.Project, "", 32, uncapturedOnly)
+		if err != nil {
+			slog.WarnContext(ctx, "attached_exec_recovery_scan_failed")
+			return nil
+		}
+	}
+	s.attachedExecScanMu.Lock()
+	if len(ids) == 0 || len(ids) < 32 {
+		if uncapturedOnly {
+			s.attachedExecScanAfter = ""
+		} else {
+			s.attachedExecSettleAfter = ""
+		}
+	} else if uncapturedOnly {
+		s.attachedExecScanAfter = ids[len(ids)-1]
+	} else {
+		s.attachedExecSettleAfter = ids[len(ids)-1]
+	}
+	s.attachedExecScanMu.Unlock()
+	return ids
 }
 
 // Restart can mark attached Exec UNKNOWN before the guest command ends.
@@ -88,11 +131,17 @@ func (s *Service) watchRestartedAttachedExecEvidence(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		s.persistRestartedAttachedExecEvidence()
-		ids, err := s.Store.UnknownAttachedExecIDs(ctx, s.Native.Project, 32)
-		if err == nil && len(ids) == 0 {
+		remaining, err := s.Store.CountUnknownAttachedExec(ctx, s.Native.Project, false)
+		if err == nil && remaining == 0 {
 			return
 		}
 		if time.Now().After(deadline) {
+			uncaptured, countErr := s.Store.CountUnknownAttachedExec(ctx, s.Native.Project, true)
+			if countErr == nil && uncaptured > 0 {
+				// Polling cannot recreate an expired Incus receipt.
+				// Later periodic persist still walks remaining originals.
+				slog.WarnContext(ctx, "attached_restart_watch_window_ended", "uncaptured", uncaptured)
+			}
 			return
 		}
 		select {

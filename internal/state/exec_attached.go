@@ -2,7 +2,9 @@ package state
 
 import (
 	"context"
-	"strings"
+	"database/sql"
+	"encoding/json"
+	"errors"
 )
 
 func AttachedExecPath(operationID, stream string) string {
@@ -30,27 +32,92 @@ func validExecOutputPaths(operationID, boxName, nativeID, stdoutPath, stderrPath
 }
 
 func attachedModeIntent(raw []byte) bool {
-	return strings.Contains(string(raw), `"mode":"attached"`)
+	var saved struct {
+		Mode string `json:"mode"`
+	}
+	return json.Unmarshal(raw, &saved) == nil && saved.Mode == "attached"
 }
 
-func (s *Store) UnknownAttachedExecIDs(ctx context.Context, project string, limit int) ([]string, error) {
-	if !SafeDiagnosticProject(project) || limit < 1 || limit > 32 {
+const attachedUnknownFilter = `o.layer=? AND o.action='box_exec' AND o.state='UNKNOWN' AND o.native_operation_id!=''
+ AND json_valid(o.safe_intent) AND json_extract(o.safe_intent,'$.mode')='attached'`
+
+// ScanUnknownAttachedExecIDs returns the next bounded page of attached
+// UNKNOWN originals after `after`. Attached intents are filtered in SQL
+// before LIMIT so recorded UNKNOWN backlog cannot hide them. Callers
+// must advance `after` and wrap to "" so later IDs cannot starve.
+func (s *Store) ScanUnknownAttachedExecIDs(ctx context.Context, project, after string, limit int, uncapturedOnly bool) ([]string, error) {
+	if !SafeDiagnosticProject(project) || (after != "" && !validHexID(after)) || limit < 1 || limit > 32 {
 		return nil, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,safe_intent FROM operations WHERE layer=? AND action='box_exec' AND state='UNKNOWN' AND native_operation_id!='' ORDER BY id LIMIT ?`, project, limit)
+	query := `SELECT o.id FROM operations o`
+	if uncapturedOnly {
+		query += ` LEFT JOIN exec_outputs e ON e.operation_id=o.id`
+	}
+	query += ` WHERE ` + attachedUnknownFilter + ` AND o.id>?`
+	if uncapturedOnly {
+		query += ` AND (e.operation_id IS NULL OR e.exit_code IS NULL)`
+	}
+	query += ` ORDER BY o.id LIMIT ?`
+	rows, err := s.db.QueryContext(ctx, query, project, after, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
-		var id, intent string
-		if err = rows.Scan(&id, &intent); err != nil {
+		var id string
+		if err = rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		if attachedModeIntent([]byte(intent)) {
-			ids = append(ids, id)
-		}
+		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+func (s *Store) CountUnknownAttachedExec(ctx context.Context, project string, uncapturedOnly bool) (int, error) {
+	if !SafeDiagnosticProject(project) {
+		return 0, ErrInvalid
+	}
+	query := `SELECT COUNT(*) FROM operations o`
+	if uncapturedOnly {
+		query += ` LEFT JOIN exec_outputs e ON e.operation_id=o.id`
+	}
+	query += ` WHERE ` + attachedUnknownFilter
+	if uncapturedOnly {
+		query += ` AND (e.operation_id IS NULL OR e.exit_code IS NULL)`
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx, query, project).Scan(&n)
+	return n, err
+}
+
+// UnknownAttachedExecIDs returns the first bounded page of uncaptured
+// attached UNKNOWN originals. Prefer ScanUnknownAttachedExecIDs for a
+// complete pass.
+func (s *Store) UnknownAttachedExecIDs(ctx context.Context, project string, limit int) ([]string, error) {
+	return s.ScanUnknownAttachedExecIDs(ctx, project, "", limit, true)
+}
+
+// SaveAttachedExecTerminal records a verified attached guest exit for the
+// exact original. Identity mismatch cannot write recovery authority.
+func (s *Store) SaveAttachedExecTerminal(ctx context.Context, project, id, nativeID, uuid, incarnation string, exit int) error {
+	if project == "" || !validHexID(id) || nativeID == "" || uuid == "" || incarnation == "" {
+		return ErrInvalid
+	}
+	if int64(exit) < -2147483648 || int64(exit) > 2147483647 {
+		return ErrInvalid
+	}
+	var layer, action, stateName, native, gotUUID, gotInc string
+	err := s.db.QueryRowContext(ctx, `SELECT layer,action,state,native_operation_id,box_uuid,incarnation FROM operations WHERE id=?`, id).
+		Scan(&layer, &action, &stateName, &native, &gotUUID, &gotInc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if layer != project || action != "box_exec" || stateName != "UNKNOWN" || native != nativeID || gotUUID != uuid || gotInc != incarnation {
+		return ErrConflict
+	}
+	return s.SaveExecOutput(ctx, id, AttachedExecPath(id, "stdout"), AttachedExecPath(id, "stderr"), &exit)
 }

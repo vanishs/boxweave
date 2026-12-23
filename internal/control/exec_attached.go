@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,7 +154,8 @@ func (s *Service) captureAttachedArchive(ctx context.Context, opID string) {
 			}
 			return data, int64(len(data)) < length, nil
 		}); err != nil {
-			continue
+			slog.WarnContext(context.Background(), "exec_archive_capture_unavailable",
+				"operation_id", opID, "stream", stream, "reason", "BOUNDED_ARCHIVE_UNAVAILABLE")
 		}
 	}
 }
