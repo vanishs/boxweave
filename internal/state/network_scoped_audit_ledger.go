@@ -78,6 +78,15 @@ func (s *DiagnosticSnapshot) ReadScopedColdRetirementLedger(ctx context.Context,
 	return s.store.readScopedRetirementLedger(ctx, project, bridge)
 }
 
+// ReadScopedColdTerminalPeerPolicy reads the same exclusive copy used by
+// cold retirement, including unlocked leftover grants as history.
+func (s *DiagnosticSnapshot) ReadScopedColdTerminalPeerPolicy(ctx context.Context, project, bridge string) (ScopedTerminalPeerPolicy, error) {
+	if s == nil || s.store == nil || s.Capture != "SQLITE_EXCLUSIVE_COLD_COPY" {
+		return ScopedTerminalPeerPolicy{}, ErrDiagnosticBusy
+	}
+	return s.store.ReadScopedTerminalPeerPolicy(ctx, project, bridge)
+}
+
 func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge string) (ScopedNetworkAuditLedger, error) {
 	var zero ScopedNetworkAuditLedger
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

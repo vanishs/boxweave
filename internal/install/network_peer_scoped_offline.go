@@ -285,15 +285,15 @@ func scopedOfflineReviewRead(ctx context.Context, project string, approved *Scop
 			return zero, errors.New("SHARES_EXCEPTIONAL_OFFLINE_REQUIRES_LIFECYCLE_STOPPED")
 		}
 	}
-	guard, last, e := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
-	if e != nil || len(last.Active) != 0 {
+	l, e := scopedOfflineLedger(ctx, project, r.Bridge)
+	if e != nil {
+		return zero, e
+	}
+	guard, last, e := scopedRetirementBootPeerPolicy(ctx, r, initial, l.Policy)
+	if e != nil {
 		return zero, errors.New("scoped offline terminal guard unverified")
 	}
 	if e = NativePeerGuardKernelReadback(ctx, guard); e != nil {
-		return zero, e
-	}
-	l, e := scopedOfflineLedger(ctx, project, r.Bridge)
-	if e != nil {
 		return zero, e
 	}
 	receipts, e := scopedRetirementReceiptSet(r, l.Inventory, l.Current)

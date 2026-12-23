@@ -214,25 +214,68 @@ func scopedRetirementNativeRead(ctx context.Context, project string, resume bool
 // WAL index (SHM). Require an exclusive private copy for every resume
 // observation, including ordinary retirement. The capture mechanism is
 // distinct from the explicit offline approval/digest domain.
-func scopedSettledRetirementLedger(ctx context.Context, project, bridge string, cold bool) (state.ScopedNetworkAuditLedger, error) {
-	var zero state.ScopedNetworkAuditLedger
+func scopedSettledRetirementLedgerAndPolicy(ctx context.Context, project, bridge string, cold bool) (state.ScopedNetworkAuditLedger, state.ScopedTerminalPeerPolicy, error) {
+	var zeroLedger state.ScopedNetworkAuditLedger
+	var zeroPolicy state.ScopedTerminalPeerPolicy
 	if cold {
 		if err := scopedRetirementInactive(ctx, "boxweave.service"); err != nil {
-			return zero, err
+			return zeroLedger, zeroPolicy, err
 		}
 		snap, err := state.OpenRetirementColdSnapshot(ctx, nativePeerRootInstalledDB)
 		if err != nil {
-			return zero, err
+			return zeroLedger, zeroPolicy, err
 		}
 		ledger, err := snap.ReadScopedColdRetirementLedger(ctx, project, bridge)
-		return ledger, errors.Join(err, snap.Close(), scopedRetirementInactive(ctx, "boxweave.service"))
+		policy, policyErr := snap.ReadScopedColdTerminalPeerPolicy(ctx, project, bridge)
+		closeErr := errors.Join(snap.Close(), scopedRetirementInactive(ctx, "boxweave.service"))
+		if err != nil {
+			return zeroLedger, zeroPolicy, errors.Join(err, policyErr, closeErr)
+		}
+		if policyErr != nil {
+			return zeroLedger, zeroPolicy, errors.Join(policyErr, closeErr)
+		}
+		return ledger, policy, closeErr
 	}
 	db, err := state.OpenNetworkAuditReadOnly(nativePeerRootInstalledDB)
 	if err != nil {
-		return zero, err
+		return zeroLedger, zeroPolicy, err
 	}
 	ledger, err := db.ReadScopedRetirementLedger(ctx, project, bridge)
-	return ledger, errors.Join(err, db.Close())
+	policy, policyErr := db.ReadScopedTerminalPeerPolicy(ctx, project, bridge)
+	closeErr := db.Close()
+	if err != nil {
+		return zeroLedger, zeroPolicy, errors.Join(err, policyErr, closeErr)
+	}
+	if policyErr != nil {
+		return zeroLedger, zeroPolicy, errors.Join(policyErr, closeErr)
+	}
+	return ledger, policy, closeErr
+}
+
+// Unlock does not rewrite leftover grants or the published Root policy.
+// After the original is protection-released, retirement may keep that
+// published leftover as history. Live CONFIRMED grants still block.
+func scopedRetirementHistoricalPublishedPeerPolicy(policy state.ScopedTerminalPeerPolicy, published []state.PeerGrantBinding) error {
+	if _, err := mergeUnlockedPublishedPeerPolicy(policy, published); err != nil {
+		return err
+	}
+	if len(policy.Active) != 0 {
+		return errors.New("scoped retirement requires terminal empty Peer policy")
+	}
+	return nil
+}
+
+func scopedRetirementBootPeerPolicy(ctx context.Context, r nativePeerFreshJournalRecord, initial NativePeerGuardPlan, policy state.ScopedTerminalPeerPolicy) (NativePeerGuardPlan, scopedPeerBootPolicy, error) {
+	var zero NativePeerGuardPlan
+	var last scopedPeerBootPolicy
+	guard, last, err := scopedPeerBootCurrentReleased(ctx, nativePeerFreshJournalDir, 0, r, initial, "", policy.ReleasedOriginals)
+	if err != nil {
+		return zero, last, err
+	}
+	if err = scopedRetirementHistoricalPublishedPeerPolicy(policy, last.Active); err != nil {
+		return zero, last, err
+	}
+	return guard, last, nil
 }
 
 // A normal review must not authorize an offline apply (or vice versa).
@@ -259,16 +302,15 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 	if err != nil {
 		return zero, err
 	}
-	guard, last, err := scopedPeerBootCurrentContext(ctx, nativePeerFreshJournalDir, 0, r, initial, "")
-	if err != nil || len(last.Active) != 0 {
-		return zero, errors.New("scoped retirement requires terminal empty Peer policy")
-	}
 	lan, err := nativeLANLoad(r.Project, r.Bridge)
 	if err != nil {
 		return zero, err
 	}
 	var ledger state.ScopedNetworkAuditLedger
+	var policy state.ScopedTerminalPeerPolicy
 	var receipts []scopedLifecycleRecord
+	var last scopedPeerBootPolicy
+	var guard NativePeerGuardPlan
 	if offlineDigest != "" {
 		approved, archive, e := scopedOfflineArchiveBinding(project, offlineDigest)
 		if e != nil {
@@ -277,6 +319,11 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 		l, e := scopedOfflineLedger(ctx, project, r.Bridge)
 		if e != nil {
 			return zero, e
+		}
+		policy = l.Policy
+		guard, last, e = scopedRetirementBootPeerPolicy(ctx, r, initial, policy)
+		if e != nil {
+			return zero, errors.New("scoped retirement requires terminal empty Peer policy")
 		}
 		receipts, e = scopedRetirementReceiptSet(r, l.Inventory, l.Current)
 		if e != nil {
@@ -291,9 +338,13 @@ func scopedRetirementNativeReadMode(ctx context.Context, project string, resume 
 		}
 		ledger = l.Inventory
 	} else {
-		ledger, err = scopedSettledRetirementLedger(ctx, r.Project, r.Bridge, cold || resume)
+		ledger, policy, err = scopedSettledRetirementLedgerAndPolicy(ctx, r.Project, r.Bridge, cold || resume)
 		if err != nil {
 			return zero, errors.New("SCOPED_RETIREMENT_LIVE_OR_UNSETTLED: clean up through MCP first; preserve original claims")
+		}
+		guard, last, err = scopedRetirementBootPeerPolicy(ctx, r, initial, policy)
+		if err != nil {
+			return zero, errors.New("scoped retirement requires terminal empty Peer policy")
 		}
 		receipts, err = scopedRetirementReceipts(r, ledger)
 		if err != nil {

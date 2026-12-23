@@ -69,7 +69,9 @@ or orphan leftover grant still blocks. Later Create/Delete ACL checks
 still follow the published Root policy. If the leftover grant already
 reached that published policy, Root keeps the native direction even
 though SQLite skipped the unlocked row. An unlocked unpublished leftover
-journal does not block later boot-current checks.
+journal does not block later boot-current checks. After those leftover
+Boxes are deleted, uninstall and offline archive keep the unlocked
+published leftover as history instead of requiring an empty Root policy.
 
 Schema 10 still unique-indexes non-REVOKED listeners. A later ordinary
 forward create on that listener, or Delete of the leftover Box, revokes
@@ -268,6 +270,13 @@ leaving the object stuck with no cleanup path.
    required every non-REVOKED row to be CONFIRMED, so Stop failed
    `POWER_FORWARD_UNVERIFIED`. Stop/Start retain, later same-listener
    create, and Box Delete now treat that unlocked leftover as history.
+   Lab `unknown-unlock-l1j` then unlocked live Peer and forward UNKNOWN
+   records and deleted the leftover Boxes. SQLite already treated the
+   leftover Peer grant as history, but uninstall still required the
+   published Root policy to be empty. Unlock does not rewrite that
+   published leftover, so retirement and offline archive now keep an
+   unlocked published leftover as history. A live CONFIRMED grant still
+   blocks uninstall.
 5. Usage edges, no product expansion. Unlock stays one original at a time.
    Unlock does not adopt a leftover Create instance. Same-version
    different-build upgrade stays refused. Published outer L0 cannot unlock
