@@ -391,6 +391,7 @@ func (s *Service) ListenAndServe() error {
 	defer gcCancel()
 	go s.execGCLoop(gcCtx)
 	go s.automaticRecoveryLoop(gcCtx)
+	go s.watchRestartedAttachedExecEvidence(gcCtx)
 	return server.ListenAndServe()
 }
 

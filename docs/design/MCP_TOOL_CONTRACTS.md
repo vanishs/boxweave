@@ -215,8 +215,10 @@ original stays SUCCEEDED with that exit, not CANCELLED. If attached
 observation fails while this controller still holds the sockets, it
 attempts SIGKILL before dropping the session. After controller restart,
 startup records a still-present native terminal exit for attached Exec
-while that Incus receipt exists. Later inspect can settle from that
-persisted attached exit after the receipt expires. Running recorded
+while that Incus receipt exists. If the guest command is still running
+at restart, a short post-restart watch keeps recording that exit until
+the receipt expires. Later inspect can settle from that persisted
+attached exit after the receipt expires. Running recorded
 Exec, missing attached sockets after controller restart, native work and
 UNKNOWN stay unsupported. Cancel cannot roll back guest side effects or
 unlock UNKNOWN.
