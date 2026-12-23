@@ -11,7 +11,14 @@ FIXED = {
     "dev/INDEX.md", "dev/README.md", "dev/bwdev", "dev/context_domains.json",
     "dev/profiles.json", "dev/doc_audit.py", "dev/go_failure_index.py",
     "dev/staged_batch.py",
+    "docs/development/LAB_TOOLS.md", "docs/development/CI_DEVELOPER_TOOLS.md",
 }
+# A scope match reviews filenames, not the effects of a script or changes to
+# acceptance criteria. Keep independent helpers separate from CI/release gates.
+DEVELOPMENT_TOOL = re.compile(
+    r"scripts/(?:(?:test_)?(?:bob|dev)_[a-z0-9_]+\.py|(?:bob|dev)_[a-z0-9_]+\.sh"
+    r"|(?:test_)?(?:mcp_catalog_diff|ci_run_report|ci_read_metrics)\.py)"
+)
 # Retired implementations remain explicitly accessible, not routine optimization
 # targets. A separate authorized compatibility repair can use normal Git review.
 RETAINED_IMPLEMENTATIONS = {
@@ -35,7 +42,8 @@ def allowed_path(path):
     if any(part in ("", ".", "..") or part.casefold() in (".git", "agents.md", "bootstrap.md")
            for part in parts):
         return False
-    return path not in RETAINED_IMPLEMENTATIONS and (path in FIXED or ACTIVE.fullmatch(path) is not None)
+    return path not in RETAINED_IMPLEMENTATIONS and (
+        path in FIXED or ACTIVE.fullmatch(path) is not None or DEVELOPMENT_TOOL.fullmatch(path) is not None)
 
 
 def git(root, *args):

@@ -43,7 +43,10 @@ class CiSkillTests(unittest.TestCase):
         # Compare independently selected examples, not the registry itself.
         for path, expected in (
             ("scripts/bob_pipeline.py", {"bob-fixtures"}),
+            ("scripts/bob_lab_build.sh", {"bob-fixtures"}),
             ("scripts/test_bob_wrapper_receipts.py", {"bob-fixtures"}),
+            ("scripts/mcp_catalog_diff.py", {"mcp-catalog-fixtures"}),
+            ("scripts/test_mcp_catalog_diff.py", {"mcp-catalog-fixtures"}),
             ("scripts/install_core.py", {"installer-wrapper-fixture", "release-manifest-fixture", "stable-gate-fixture", "schema-evolution-demo-fixture", "bob-fixtures"}),
             ("scripts/generate_install_wrapper.py", {"installer-wrapper-fixture", "release-manifest-fixture", "stable-gate-fixture", "schema-evolution-demo-fixture", "bob-fixtures"}),
             ("scripts/uninstall_core.py", {"uninstaller-fixture", "release-manifest-fixture", "stable-gate-fixture", "bob-fixtures"}),
@@ -59,10 +62,12 @@ class CiSkillTests(unittest.TestCase):
                 self.assertTrue(expected <= set(result["recommended_local_checks"]), result)
                 self.assertEqual(result["status"], "PLAN_ONLY")
         for path in ("docs/development/README.md", "docs/history/scripts/bob_pipeline.py",
+                     "docs/history/scripts/bob_lab_build.sh", "scripts/archive/mcp_catalog_diff.py",
                      "scripts/unrelated.py", "docs/history/release_request.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.plan([path])["recommended_local_checks"], ["scope", "format"])
         for name, pattern in (("bob-fixtures", "test_bob_*.py"),
+                              ("mcp-catalog-fixtures", "test_mcp_catalog_*.py"),
                               ("release-fixtures", "test_release_*.py")):
             self.assertEqual(verification.CHECKS[name], ("python", "dev/harness/check_runner.py", pattern))
             self.assertTrue(list((ROOT / "scripts").glob(pattern)))

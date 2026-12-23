@@ -484,6 +484,25 @@ def external_target(query):
         r"(?:repository|repo|project|server|controller)\b|(?:另一个|其他|无关的)项目", q))
 
 
+def optimization_lookup(query):
+    """Recognize complete lookup phrases, never infer permission from a prefix."""
+    text = unicodedata.normalize("NFKC", query).strip().casefold().rstrip("。.!").strip()
+    clauses = [part.strip() for part in re.split("[,;:]", text)]
+    if clauses[0] not in ("bdh优化", "bdh 优化", "bdh optimization"):
+        return None
+    hint = {}
+    for clause in clauses[1:]:
+        if clause in ("只调查不修改", "只调查", "仅调查", "只读", "不修改", "investigate only", "read-only"):
+            hint["constraint"] = "READ_ONLY"
+        elif "focus" not in hint and re.fullmatch(
+                r"(?:只针对|仅限|只优化)\s*(?:bob|bdh|skills?|工具|文档)"
+                r"|(?:bob|bdh|skills?|tools|docs) only|重点降低\s*token\s*消耗|reduce token usage", clause):
+            hint["focus"] = clause
+        else:
+            return None
+    return hint
+
+
 def route_scores(query):
     normalized = unicodedata.normalize("NFKC", query).casefold()
     # The optimizer has an independent explicit-only lookup below; its name
@@ -537,8 +556,11 @@ def run(args, root):
         raise HarnessError("--compact is for targeted discovery, not --all audit")
     findings = []
     items = assets(root, None if args.all else findings)
-    words = tokens(args.query) - {"bdh", "optimization"}
-    boosts = route_scores(args.query)
+    optimization = optimization_lookup(args.query) if not args.all else None
+    # Do not route a token-cost qualifier to credential tools, for example.
+    query = args.query if optimization is None else ""
+    words = tokens(query) - {"bdh", "optimization"}
+    boosts = route_scores(query)
     # Generic planning and programming terms alone do not identify a product
     # task. Preserve deliberate single-term, path-scoped and explicit product
     # lookup. An unboosted free-text query needs corroborating lexical evidence.
@@ -581,13 +603,12 @@ def run(args, root):
             target = repo_path(root, str(Path(guide).parent / href.split("#")[0]))
             related.add(target.relative_to(root.resolve()).as_posix())
     ranked = []
-    explicit_optimize = args.query.strip().casefold() in ("bdh优化", "bdh optimization")
     for item in items:
         if foreign or item["status"].lower() in ("stale", "deprecated", "rejected"):
             continue
         active_paths = [item["canonical_path"]] if "canonical_path" in item else item["paths"]
         if item["status"].lower() == "explicit":
-            if explicit_optimize and item["id"] == "skill.bdh-optimize":
+            if optimization is not None and item["id"] == "skill.bdh-optimize":
                 ranked.append((100, dict(item, paths=active_paths)))
             continue
         if routed and item["id"] not in boosts:
@@ -618,6 +639,7 @@ def run(args, root):
         "status": "REVIEW_REQUIRED" if findings else "OBSERVED", "required": ["AGENTS.md"],
         "local_guides": sorted(local),
         "assets": selected,
+        **({"optimization_hint": optimization} if optimization else {}),
         **({"findings": findings} if findings else {}),
-        "note": "Recommendations only; an exact optimization query locates a skill, not authorization to edit. Required identifies stable repository boundaries, not a mandatory read/startup sequence.",
+        "note": "Recommendations only; an optimization lookup locates a skill, not authorization to edit. Required identifies stable repository boundaries, not a mandatory read/startup sequence.",
     }, int(bool(findings))

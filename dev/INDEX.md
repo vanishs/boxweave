@@ -38,7 +38,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | skill.box-development | BoxWeave development, lab provision/reuse, dependency or environment problem | [boxweave-dev-environment](../.agents/skills/boxweave-dev-environment/SKILL.md), [legacy identity](skills/box-development/SKILL.md) | Initial |
 | skill.verification | Testing, CI failure, native evidence | [boxweave-verification](../.agents/skills/boxweave-verification/SKILL.md), [legacy identity](skills/verification/SKILL.md) | Initial |
 | skill.ci-optimization | CI efficiency, timing, scheduling, build/evidence reuse, API and artifact costs | [boxweave-ci-optimization](../.agents/skills/boxweave-ci-optimization/SKILL.md) | Initial |
-| skill.bdh-optimize | Owner explicitly requests BDH optimization | [boxweave-bdh-optimization](../.agents/skills/boxweave-bdh-optimization/SKILL.md) | Explicit |
+| skill.bdh-optimize | Explicit BDH优化 / BDH optimization: review this session for BOB, Skill, discovery, tool and knowledge improvements | [boxweave-bdh-optimization](../.agents/skills/boxweave-bdh-optimization/SKILL.md) | Explicit |
 | skill.harness-improver | Historical Evolve Loop, deferred candidate and feedback reference | [improver](skills/harness-improver/SKILL.md) | Deprecated |
 | skill.continuous-learning | Failure, correction, stage end, reusable improvement | [continuous-learning](skills/continuous-learning/SKILL.md) | Deprecated |
 | module.install | Edit installer internals | [local guide](../internal/install/AGENTS.md) | Initial |

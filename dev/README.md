@@ -24,7 +24,11 @@ Reuse an existing PR, CI, Operation or source result when it exposes a material 
 
 ## Explicit BDH maintenance
 
-For an actual owner request, use the [canonical optimization skill](../.agents/skills/boxweave-bdh-optimization/SKILL.md) and [bounded review examples](../.agents/skills/boxweave-bdh-optimization/references/optimization.md). The optional scope diagnostic supports `--expect-head` and `--require-clean`.
+Ask the Agent for `BDH优化` or `BDH optimization` to make comparable work easier for the next Agent without lowering acceptance standards. The [canonical optimization skill](../.agents/skills/boxweave-bdh-optimization/SKILL.md) reviews the available session for repeated effort, mistakes and corrections across BOB, Skills, BDH, standalone tools and guidance. It selects useful changes, verifies the motivating cases and delivers through normal Git/PR review. No change is valid. This is not an automatic background task or permission to change product behavior, weaken gates, run live effects or merge.
+
+Narrow the request in ordinary language, for example `BDH优化，只针对BOB` (BOB only), `BDH优化，重点降低Token消耗` (prioritize token cost) or `BDH优化，只调查不修改` (findings only, no edits or PR). The Agent must respect the actual request even when the optional locator does not recognize a phrase.
+
+`python3 dev/bwdev --json context --query 'BDH optimization, BOB only, read-only' --compact` only locates the Skill and preserves recognized qualifiers in `optimization_hint`. It never reads a conversation or executes the workflow. Native client discovery varies; point the Agent to the canonical file if necessary. See [bounded review examples](../.agents/skills/boxweave-bdh-optimization/references/optimization.md) for optional scope checks with `--expect-head` and `--require-clean`.
 
 ## Material feedback protocol (v0.6 candidate)
 
