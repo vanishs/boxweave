@@ -65,6 +65,10 @@ A live interrupt often leaves the leftover row `PENDING`. Grant, revoke,
 delete, drain and offline inventory now ignore a leftover `UNKNOWN` or
 `PENDING` network row only when its original has the same protection-
 release witness. An unreleased or orphan leftover grant still blocks.
+Later Create/Delete ACL checks still follow the published Root policy. If
+the leftover grant already reached that published policy, Root keeps the
+native direction even though SQLite skipped the unlocked row. An unlocked
+unpublished leftover journal does not block later boot-current checks.
 
 ## Mid-plan correction: delete still requires a stopped Box
 

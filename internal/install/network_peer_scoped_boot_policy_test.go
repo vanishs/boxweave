@@ -174,6 +174,40 @@ func TestPR178N3BootPolicyJournalChain(t *testing.T) {
 	}
 }
 
+func TestScopedPeerBootCurrentReleasedIgnoresUnlockedUnpublished(t *testing.T) {
+	ctx := context.Background()
+	proof, nw, obs := pr178FourRootScopedFixture(t)
+	proof.Before = nil
+	proof.After = proof.After[1:]
+	r := nativePeerFreshJournalRecord{Schema: 1, Mode: nativePeerFreshMode, HostSHA256: strings.Repeat("b", 64), Project: proof.Intent.Project, Bridge: proof.Intent.Bridge, IPv4CIDR: nw.Config["ipv4.address"], IPv6CIDR: nw.Config["ipv6.address"]}
+	initial, e := nativePeerFreshInitialGuard(pr178GuardTarget(), nw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	dir := t.TempDir()
+	if e = os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	uid := uint32(os.Getuid())
+	plan, e := NativePeerScopedRootTransitionFromEvidence(proof, nw, obs)
+	if e != nil {
+		t.Fatal(e)
+	}
+	scope := scopedPeerEffectJournalScope{HostSHA256: r.HostSHA256, LedgerSHA256: state.ScopedPeerProofSHA256(proof), NativeSHA256: strings.Repeat("c", 64)}
+	if _, e = nativeScopedPeerEffectsOnce(ctx, dir, uid, plan, scope, func(_ context.Context, i int) (string, error) {
+		return nativePrepareStateDigest("fixture-prefix", i), nil
+	}, func(context.Context, nativePeerScopedEffectStep) error { return nil }); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = scopedPeerBootCurrent(dir, uid, r, initial, ""); e == nil {
+		t.Fatal("unpublished original restored")
+	}
+	got, last, e := scopedPeerBootCurrentReleased(ctx, dir, uid, r, initial, "", []string{proof.OriginalID})
+	if e != nil || got != initial || last.Sequence != 0 {
+		t.Fatal(got, last, e)
+	}
+}
+
 func TestPeerJournalBatchWaitsAndReturnsFirstFailure(t *testing.T) {
 	first := errors.New("first journal")
 	second := errors.New("second journal")

@@ -166,8 +166,8 @@ func TestUnlockUnknownPeerGrantDoesNotKeepFence(t *testing.T) {
 	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_PEER_CLASS"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status,operation_id)
- VALUES(?,?,?,?,?,1,'UNKNOWN',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, orig.ID); err != nil {
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,source_ipv4,target_ipv4,source_ipv6,target_ipv6,desired,status,operation_id)
+ VALUES(?,?,?,?,?,?,?,?,?,1,'UNKNOWN',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, "10.43.18.11", "10.43.18.12", "fd43:18::11", "fd43:18::12", orig.ID); err != nil {
 		t.Fatal(err)
 	}
 	stopRaw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
@@ -214,8 +214,8 @@ func TestUnlockUnknownPendingPeerGrantDoesNotKeepFence(t *testing.T) {
 	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_PENDING_PEER_CLASS"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status,operation_id)
- VALUES(?,?,?,?,?,1,'PENDING',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, orig.ID); err != nil {
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,source_ipv4,target_ipv4,source_ipv6,target_ipv6,desired,status,operation_id)
+ VALUES(?,?,?,?,?,?,?,?,?,1,'PENDING',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, "10.43.18.11", "10.43.18.12", "fd43:18::11", "fd43:18::12", orig.ID); err != nil {
 		t.Fatal(err)
 	}
 	stopRaw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
@@ -223,11 +223,18 @@ func TestUnlockUnknownPendingPeerGrantDoesNotKeepFence(t *testing.T) {
 	if _, err = s.AdmitScoped(ctx, stop); err == nil {
 		t.Fatal("unreleased UNKNOWN pending peer grant did not fence stop")
 	}
+	if _, err = s.ReadScopedTerminalPeerPolicy(ctx, box.Project, "incusbr-1001"); err == nil {
+		t.Fatal("unreleased pending peer grant admitted as terminal policy")
+	}
 	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-pending-peer-release-key"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.AdmitScoped(ctx, stop); err != nil {
 		t.Fatalf("unlocked UNKNOWN pending peer grant still fenced stop: %v", err)
+	}
+	policy, err := s.ReadScopedTerminalPeerPolicy(ctx, box.Project, "incusbr-1001")
+	if err != nil || len(policy.Active) != 0 || len(policy.Historical) != 1 || !policy.Historical[0].Desired || policy.Historical[0].OriginalID != orig.ID || len(policy.ReleasedOriginals) != 1 || policy.ReleasedOriginals[0] != orig.ID {
+		t.Fatalf("unlocked pending peer leftover: %+v %v", policy, err)
 	}
 	view, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "issues", Limit: 20})
 	if err != nil {
@@ -301,8 +308,8 @@ func TestUnlockUnknownPeerGrantDoesNotBlockRetirement(t *testing.T) {
 	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_PEER_RETIRE_CLASS"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status,operation_id)
- VALUES(?,?,?,?,?,1,'UNKNOWN',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, orig.ID); err != nil {
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,source_ipv4,target_ipv4,source_ipv6,target_ipv6,desired,status,operation_id)
+ VALUES(?,?,?,?,?,?,?,?,?,1,'UNKNOWN',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, "10.43.18.11", "10.43.18.12", "fd43:18::11", "fd43:18::12", orig.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-peer-retire-release"}); err != nil {

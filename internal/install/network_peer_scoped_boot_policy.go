@@ -289,6 +289,10 @@ func scopedPeerBootCurrent(dir string, uid uint32, r nativePeerFreshJournalRecor
 }
 
 func scopedPeerBootCurrentContext(ctx context.Context, dir string, uid uint32, r nativePeerFreshJournalRecord, initial NativePeerGuardPlan, except string) (NativePeerGuardPlan, scopedPeerBootPolicy, error) {
+	return scopedPeerBootCurrentReleased(ctx, dir, uid, r, initial, except, nil)
+}
+
+func scopedPeerBootCurrentReleased(ctx context.Context, dir string, uid uint32, r nativePeerFreshJournalRecord, initial NativePeerGuardPlan, except string, released []string) (NativePeerGuardPlan, scopedPeerBootPolicy, error) {
 	var last scopedPeerBootPolicy
 	var zero NativePeerGuardPlan
 	if e := ctx.Err(); e != nil {
@@ -362,6 +366,9 @@ func scopedPeerBootCurrentContext(ctx context.Context, dir string, uid uint32, r
 			return zero, last, errors.New("missing pending policy original")
 		}
 		delete(pending, except)
+	}
+	for _, id := range released {
+		delete(pending, id)
 	}
 	if len(pending) != 0 {
 		return zero, last, errors.New("unpublished Peer original: refuse boot restore")
