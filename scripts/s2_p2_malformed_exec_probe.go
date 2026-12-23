@@ -164,7 +164,7 @@ func main() {
 		if scoped() {
 			check(field(op, "tracking_id") == x.ExecTracking && field(op, "incarnation") == x.BoxID, "Exec original identity changed")
 		}
-		check(field(child(op, "next_action"), "kind") == "HOST_LOCAL_REVIEW",
+		check(field(child(op, "next_action"), "kind") == "INSPECT_RECOVERY",
 			"malformed native success was misreported as safe")
 		if mode == "malform" {
 			x.NativeID = nativeID

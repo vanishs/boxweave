@@ -177,7 +177,7 @@ func TestS2FreshSchemaCrashUnknownAndLabelsPersist(t *testing.T) {
 	got, err := reopened.GetScopedOperation(ctx, "L1", actor.ID, r.ID)
 	if err != nil || got.State != "UNKNOWN" || got.NativeOperationID != "original-native-op-id" ||
 		got.WorkRef != a.WorkRef || got.AgentRef != a.AgentRef ||
-		got.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+		got.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("failed original evidence recovery: %+v err=%v", got, err)
 	}
 	a.RequestID = "client-after-crash"

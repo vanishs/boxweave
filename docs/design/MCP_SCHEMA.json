@@ -13412,7 +13412,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Successful creation receipts require verified effects; historical IDs/output metadata do not prove live availability. FAILED alone proves neither ownership nor absence. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect read-only post-state or request Host review.",
+      "description": "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Successful creation receipts require verified effects; historical IDs/output metadata do not prove live availability. FAILED alone proves neither ownership nor absence. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect the original with a read-only recovery inspect, then unlock if later work must proceed. Do not replay.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [

@@ -159,7 +159,7 @@ func TestActivityRealHTTPReplyLossReopenControllerFreshActorFindsExactUnknown(t 
 	if err != nil || receipt.State != "UNKNOWN" || receipt.ID != rec.ID {
 		t.Fatalf("restart created/replayed wrong original: %+v, %v", receipt, err)
 	}
-	if receipt.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+	if receipt.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("uncertain native original advertised unsafe automated retry: %+v", receipt.NextAction)
 	}
 	// A different Actor cannot bypass an UNKNOWN original by minting a new
@@ -180,7 +180,7 @@ func TestActivityRealHTTPReplyLossReopenControllerFreshActorFindsExactUnknown(t 
 		t.Fatalf("second Actor cannot read exact old original over MCP: %+v, %v", got, readErr)
 	}
 	receiptPayload, readErr := json.Marshal(got.StructuredContent)
-	if readErr != nil || !strings.Contains(string(receiptPayload), "HOST_LOCAL_REVIEW") {
+	if readErr != nil || !strings.Contains(string(receiptPayload), "INSPECT_RECOVERY") {
 		t.Fatalf("second Actor MCP did not reveal safe next action: %s, %v", receiptPayload, readErr)
 	}
 	page, err := reopened.ListOperations(ctx, state.OperationQuery{

@@ -150,9 +150,9 @@ operation result.
 
 Accepted operations have durable original IDs. Read the original and its
 next action. For Exec, inspect the guest exit status independently of
-operation settlement. If an effect is UNKNOWN, preserve the original and
-use [supported recovery](../process/DOCTOR_RECOVER.md); do not blindly
-replay it. Unrelated safe work may continue where the installed contract
+operation settlement. If an effect is UNKNOWN, preserve the original, inspect it, and unlock
+if later work must proceed. Use [supported recovery](../process/DOCTOR_RECOVER.md);
+do not blindly replay it. Unrelated safe work may continue where the installed contract
 allows it.
 
 **A useful result:** the original operation, actual outcome and a

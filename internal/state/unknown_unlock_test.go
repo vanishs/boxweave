@@ -24,7 +24,7 @@ func TestUnlockUnknownRetiresAnyProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, err := s.Get(ctx, orig.ID)
-	if err != nil || before.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+	if err != nil || before.NextAction.Kind != "INSPECT_RECOVERY" || before.NextAction.Mode != "inspect" {
 		t.Fatalf("unreleased UNKNOWN next action: %+v %v", before.NextAction, err)
 	}
 	next := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-blocked-followup-key", RequestID: "unlock-blocked", Action: "box_stop", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw}
@@ -393,7 +393,7 @@ func TestUnlockUnknownRewritesActivityReaders(t *testing.T) {
 	for _, item := range before.Operations {
 		if item.ID == orig.ID {
 			found = true
-			if item.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+			if item.NextAction.Kind != "INSPECT_RECOVERY" {
 				t.Fatalf("unreleased overview next action: %+v", item.NextAction)
 			}
 		}
@@ -402,7 +402,7 @@ func TestUnlockUnknownRewritesActivityReaders(t *testing.T) {
 		t.Fatal("unreleased UNKNOWN missing from activity overview")
 	}
 	evidence, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "evidence", OperationID: orig.ID, Limit: 20})
-	if err != nil || evidence.Evidence == nil || evidence.Evidence.Original.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+	if err != nil || evidence.Evidence == nil || evidence.Evidence.Original.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("unreleased evidence: %+v %v", evidence.Evidence, err)
 	}
 	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-activity-release-key"}); err != nil {

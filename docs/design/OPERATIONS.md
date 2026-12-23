@@ -139,9 +139,11 @@ and does not change Incus. After unlock, later work must not fail because
 of that historical original. CLI unlock uses the same store transaction.
 There is no separate product "restore the scene" step: leftover native
 state, if any, is handled by later ordinary operations. Reconcile remains
-optional settlement when independent proof exists. Later documentation
-can present unlock, leftover inspection and ordinary follow-up as one
-path, and keep specialized recovery leaves optional.
+optional settlement when independent proof exists. An unreleased UNKNOWN
+receipt next action is inspect. After inspect, an unproved original
+points to evidence; unlock remains a separate explicit request. Later
+work can consolidate specialized settlement leaves without making them
+required to continue.
 
 Existing operation_recover modes provide reviewed fixed installed Project
 capability repair and explicitly approved abandoned UNKNOWN Create discard.

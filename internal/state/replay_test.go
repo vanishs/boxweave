@@ -45,7 +45,7 @@ func TestS2ReplayAfterNativeDeleteOrUnknownWithoutReadback(t *testing.T) {
 	if err != nil || !again.Duplicate || again.ID != receipt.ID ||
 		again.TrackingID != receipt.TrackingID || again.State != "UNKNOWN" ||
 		again.WorkRef != in.WorkRef || again.AgentRef != in.AgentRef ||
-		again.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+		again.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("native-deleted/UNKNOWN replay lost original: %+v %v", again, err)
 	}
 	legacy.WorkRef = "conflicting/relabel"

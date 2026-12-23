@@ -49,7 +49,7 @@ func nextAction(status, action, id string) NextAction {
 	case "ADMITTED", "DISPATCHING", "RUNNING", "VERIFYING", "OBSERVING":
 		return NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: id, WaitMS: 1000}
 	case "UNKNOWN":
-		return NextAction{Kind: "HOST_LOCAL_REVIEW"}
+		return NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: id, Mode: "inspect"}
 	case "SUCCEEDED":
 		if action == "box_exec" {
 			return NextAction{Kind: "READ_OUTPUT", Tool: "operation_output_get", OperationID: id, Stream: "both"}

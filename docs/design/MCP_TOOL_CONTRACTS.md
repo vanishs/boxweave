@@ -119,8 +119,11 @@ original, including unseen `error_class` values, and writes a separate
 settle, replay, adopt, delete or change Incus. After unlock, admission,
 capacity, readiness, Delete, Doctor, upgrade and uninstall treat that
 original as history. CLI `boxweave recover --action unlock` uses the same
-ledger transaction. Contained-local close and reconcile remain optional
-settlement or historical leaves; they are not required to unlock.
+ledger transaction. An unreleased UNKNOWN receipt next action is
+`INSPECT_RECOVERY`. After inspect, an unproved original points to
+evidence; unlock remains a separate explicit request. Contained-local
+close and reconcile remain optional settlement or historical leaves;
+they are not required to unlock.
 Unlocked UNKNOWN Artifact and file-transfer objects also become history:
 they no longer occupy live stage reservations or block upgrade. The
 unverified object cannot continue chunk or commit. Abort, and Artifact
@@ -175,7 +178,7 @@ Public result is `{tracking_id, activity:{source,scope,as_of_ns,coverage,truncat
 
 ## Correlation and recovery results
 
-[Agent Operation Continuity](AGENT_OPERATION_CONTINUITY.md) adds optional bounded `work_ref`/`agent_ref` from SDK-native `_meta` or supported existing Tool arguments, never a new Agent API. Authenticated actor remains independent. Original labels are immutable on same idempotency key, and the same work label doesn't grant permissions. Existing `operation_list` gains authorization-first indexed actor/work/agent/state/time filters; `operation_get` and output retain original permissions/IDs. Typed `next_action` hints contain only safe reads/host-local review, never speculative mutations. [TC-001–TC-010](../history/verification/CONTINUITY_ACCEPTANCE.md) are additive to original S2 tests.
+[Agent Operation Continuity](AGENT_OPERATION_CONTINUITY.md) adds optional bounded `work_ref`/`agent_ref` from SDK-native `_meta` or supported existing Tool arguments, never a new Agent API. Authenticated actor remains independent. Original labels are immutable on same idempotency key, and the same work label doesn't grant permissions. Existing `operation_list` gains authorization-first indexed actor/work/agent/state/time filters; `operation_get` and output retain original permissions/IDs. Typed `next_action` hints contain only safe reads, inspect, or optional reviewed recovery, never speculative replay of the original effect. [TC-001–TC-010](../history/verification/CONTINUITY_ACCEPTANCE.md) are additive to original S2 tests.
 
 ## `box_exec` and operation tools
 

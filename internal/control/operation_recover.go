@@ -167,13 +167,10 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 				case "SAFE_RECOVER":
 					next = state.NextAction{Kind: "RECONCILE_ORIGINAL", Tool: "operation_recover", OperationID: out.View.OriginalID, Mode: "reconcile"}
 				case state.RecoveryApproval:
-					next = state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED", OperationID: out.View.OriginalID}
-					switch out.View.OriginalAction {
-					case "box_start", "box_stop", "box_restart", "box_update":
-						if out.View.Reason == "ORIGINAL_NATIVE_ACK_MISSING" || out.View.Reason == "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE" {
-							next.Kind = "LOCAL_REVIEW_CONTAINED_UNKNOWN"
-						}
-					}
+					// Unproved UNKNOWN stays inspectable. Unlock is the
+					// ordinary way to continue work; contained-local close
+					// remains an optional Host-local leaf, not the next step.
+					next = state.NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: out.View.OriginalID, View: "evidence"}
 					if in.Stream != "" && out.View.Reason == "GC_RELEASE_REQUIRES_APPROVAL_NO_EXPIRY_INFERENCE" {
 						next = state.NextAction{Kind: "REVIEW_GC_RELEASE", Tool: "operation_recover", OperationID: in.OperationID, Mode: "gc_release_plan", Stream: in.Stream}
 					}

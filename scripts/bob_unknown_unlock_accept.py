@@ -248,9 +248,9 @@ def main(argv=None):
         report["unknown_operation_id"] = original_op["operation_id"]
         report["unknown_error_class"] = original_op.get("error_class")
         report["checks"]["unknown_produced"] = "PASS"
-        if (original_op.get("next_action") or {}).get("kind") != "HOST_LOCAL_REVIEW":
-            refuse("unreleased UNKNOWN did not ask for host-local review")
-        report["checks"]["unreleased_host_local_review"] = "PASS"
+        if (original_op.get("next_action") or {}).get("kind") != "INSPECT_RECOVERY":
+            refuse("unreleased UNKNOWN did not ask to inspect recovery")
+        report["checks"]["unreleased_inspect_recovery"] = "PASS"
 
         inspect = call_ok(client, "operation_recover", {
             "operation_id": original_op["operation_id"],

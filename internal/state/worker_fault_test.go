@@ -62,7 +62,7 @@ func TestS2NativeAckEventRollbackRetainsOriginalUnknown(t *testing.T) {
 	}
 	got, err := s.Get(ctx, r.ID)
 	if err != nil || got.State != "UNKNOWN" || got.ErrorClass != "NATIVE_ACK_DURABILITY_UNVERIFIED" ||
-		got.NativeOperationID != "native-accepted-once" || got.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+		got.NativeOperationID != "native-accepted-once" || got.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("NativeAck failed yet original was not safely UNKNOWN: %+v %v", got, err)
 	}
 	var n int
@@ -189,7 +189,7 @@ func TestS2SQLiteKilledDuringUncommittedNativeAck(t *testing.T) {
 	}
 	again, err := reopened.Replay(ctx, a)
 	if err != nil || !again.Duplicate || again.ID != r.ID || again.State != "UNKNOWN" ||
-		again.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+		again.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("original replay after SIGKILL: %+v %v", again, err)
 	}
 	a.Key = "s2-killed-uncommitted-native-ack-002"

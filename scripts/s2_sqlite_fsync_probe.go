@@ -154,7 +154,7 @@ func main() {
 		require(err == nil && after.Duplicate && after.State == "UNKNOWN" &&
 			after.ID == before.ID && after.TrackingID == before.TrackingID &&
 			after.NativeOperationID == before.NativeOperationID &&
-			after.NextAction.Kind == "HOST_LOCAL_REVIEW",
+			after.NextAction.Kind == "INSPECT_RECOVERY",
 			"torn commit recovery changed original or permitted re-dispatch")
 		if n, err := s.Recover(ctx); err != nil || n != 0 {
 			panic("second recovery changed the already locked original")

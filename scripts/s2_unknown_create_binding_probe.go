@@ -82,7 +82,7 @@ func main() {
 	check(errors.Is(err, state.ErrResourceLocked), "modern pinned Create accepted legacy identity-only binding")
 	again, err := ledger.Get(ctx, original.OriginalID)
 	check(err == nil && again.State == "UNKNOWN" && again.NativeOperationID == "" &&
-		again.BoxUUID == "" && again.NextAction.Kind == "HOST_LOCAL_REVIEW",
+		again.BoxUUID == "" && again.NextAction.Kind == "INSPECT_RECOVERY",
 		"legacy binding refusal altered original UNKNOWN or its lock")
 	fmt.Println("S2_NATIVE_CREATE_REAL_LOST_ACK_LEGACY_IDENTITY_BIND_REFUSED=PASS")
 

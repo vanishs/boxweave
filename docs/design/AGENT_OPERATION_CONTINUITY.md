@@ -53,7 +53,7 @@ An admission response can convey a **small SDK-typed structured Tool result**, f
 }
 ```
 
-Do not invent progress percentages or auto-link to guest logs. A failed/denied *pre-admission* call gets safe `tracking_id`, typed reason and **no** fake Operation. Terminal receipt should distinguish transport/request success, BoxWeave verified state and guest command `exit_code`/`command_success`. `UNKNOWN` next action is **read original / host-local manual review** only; no “retry box_create/delete/Exec” hint. Keep optional `next_action` deterministic finite vocabulary (`READ_OPERATION`, `READ_OUTPUT`, `INSPECT_OWNED_BOX`, `HOST_LOCAL_REVIEW`, `NONE`), no arbitrary call descriptors/URLs/text commands. Responses should be small, bounded, status-scoped; protocol clients without rich UI still receive clear text fallback, without secrets. Use the actual result schema and supported next_action values.
+Do not invent progress percentages or auto-link to guest logs. A failed/denied *pre-admission* call gets safe `tracking_id`, typed reason and **no** fake Operation. Terminal receipt should distinguish transport/request success, BoxWeave verified state and guest command `exit_code`/`command_success`. `UNKNOWN` next action is **inspect the original**; after unlock it is read evidence. No “retry box_create/delete/Exec” hint. Keep optional `next_action` a deterministic finite vocabulary, no arbitrary call descriptors/URLs/text commands. Responses should be small, bounded, status-scoped; protocol clients without rich UI still receive clear text fallback, without secrets. Use the actual result schema and supported next_action values.
 
 ## MCP features mapping
 

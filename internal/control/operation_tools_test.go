@@ -313,7 +313,7 @@ func TestS2MCPOriginalDeleteReplaysAfterBoxGoneWithoutNativeRead(t *testing.T) {
 	}
 	if found.ID != original.ID || found.TrackingID != original.TrackingID ||
 		!found.Duplicate || found.State != "UNKNOWN" ||
-		found.WorkRef != "deleted/old-work" || found.NextAction.Kind != "HOST_LOCAL_REVIEW" {
+		found.WorkRef != "deleted/old-work" || found.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("original uncertain native identity lost: %+v", found)
 	}
 	// A distinct key does NOT gain authority to delete a tombstoned/unknown

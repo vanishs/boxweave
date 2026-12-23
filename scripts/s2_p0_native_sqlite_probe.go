@@ -171,7 +171,7 @@ func main() {
 			get(op, "box_uuid") == record.BoxID &&
 			get(op, "work_ref") == "lab/p0-native-sqlite" &&
 			get(op, "agent_ref") == "p0-combined-verifier" &&
-			get(child(op, "next_action"), "kind") == "HOST_LOCAL_REVIEW",
+			get(child(op, "next_action"), "kind") == "INSPECT_RECOVERY",
 			"native+SQLite crash lost original identity, scope or safe UNKNOWN")
 		again, e := call(ctx, s, "box_update", updateArgs(record.BoxID, phase))
 		must(e == nil && get(again, "operation_id") == record.UpdateID &&
