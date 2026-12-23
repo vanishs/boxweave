@@ -168,6 +168,13 @@ func (s *Service) operationGetView(ctx context.Context, principal RequestPrincip
 			}
 			cancel()
 		}
+		if in.wants("diagnostic") {
+			detailCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+			if detail := s.Store.ReadVerificationDetail(detailCtx, principal.Layer, result); detail != "" {
+				diagnostic.Summary = startFailureSummary(detail)
+			}
+			cancel()
+		}
 		navCtx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 		navigation, navErr := s.Store.ReadRecoveryNavigation(navCtx, principal.Layer, result.ID)
 		cancel()

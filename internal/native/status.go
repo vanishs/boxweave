@@ -40,6 +40,7 @@ type Status struct {
 	ErrorClass            string            `json:"error_class,omitempty"`
 
 	ProjectTuning map[string]ProjectTuningValue `json:"project_tuning,omitempty"`
+	HostAppArmor  HostAppArmor                  `json:"host_apparmor"`
 }
 
 type Reader struct {
@@ -78,7 +79,7 @@ func (r Reader) Read(ctx context.Context) Status {
 // Return the same request-local client whose native scope and capabilities
 // were just verified. No sharing across requests or mutation phases.
 func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer) {
-	s := Status{Project: r.Project, APIExtensions: map[string]bool{}, ExternalForwardPolicy: r.ExternalForwardPolicyMode()}
+	s := Status{Project: r.Project, APIExtensions: map[string]bool{}, ExternalForwardPolicy: r.ExternalForwardPolicyMode(), HostAppArmor: ObserveHostAppArmor()}
 	if os.Geteuid() == 0 {
 		s.ErrorClass = "REFUSE_ROOT_RUNTIME"
 		return s, nil

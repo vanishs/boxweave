@@ -24,7 +24,10 @@ func (e VerificationObservation) Unwrap() error { return e.Cause }
 
 func verificationCause(reason string) string {
 	switch reason {
-	case "VERIFY_NATIVE_TERMINAL_FAILURE":
+	case "VERIFY_NATIVE_TERMINAL_FAILURE",
+		"VERIFY_NATIVE_START_APPARMOR_DENIED",
+		"VERIFY_NATIVE_START_BPF_DENIED",
+		"VERIFY_NATIVE_START_CONFINEMENT_DENIED":
 		return "NATIVE_TERMINAL_FAILURE"
 	case "VERIFY_NATIVE_TERMINAL_NON_SUCCESS":
 		return "NATIVE_TERMINAL_NON_SUCCESS"
@@ -42,7 +45,10 @@ func verificationCause(reason string) string {
 		return "ROOT_OUTCOME_UNVERIFIED"
 	case "VERIFY_CREATE_START_DISPATCH_UNVERIFIED", "VERIFY_CREATE_ORIGINAL_INACTIVE_UNVERIFIED", "VERIFY_CREATE_START_RECEIPT_UNAVAILABLE", "VERIFY_CREATE_START_OBSERVATION_UNVERIFIED":
 		return "NATIVE_OBSERVATION"
-	case "VERIFY_CREATE_START_TERMINAL_FAILURE":
+	case "VERIFY_CREATE_START_TERMINAL_FAILURE",
+		"VERIFY_CREATE_START_APPARMOR_DENIED",
+		"VERIFY_CREATE_START_BPF_DENIED",
+		"VERIFY_CREATE_START_CONFINEMENT_DENIED":
 		return "NATIVE_TERMINAL_FAILURE"
 	case "VERIFY_CREATE_START_TERMINAL_NON_SUCCESS":
 		return "NATIVE_TERMINAL_NON_SUCCESS"
@@ -78,4 +84,26 @@ func (s *Store) ReadVerificationCause(ctx context.Context, layer string, r Recei
 		return ""
 	}
 	return verificationCause(detail)
+}
+
+// ReadVerificationDetail returns the allowlisted original UNKNOWN observation
+// for the exact receipt. FAILED start-failure reconciliation keeps that event.
+func (s *Store) ReadVerificationDetail(ctx context.Context, layer string, r Receipt) string {
+	if layer == "" || r.ID == "" || (r.State != "UNKNOWN" && r.State != "FAILED") {
+		return ""
+	}
+	var detail string
+	err := s.db.QueryRowContext(ctx, `SELECT e.safe_detail FROM operation_events e
+ JOIN operations o ON o.id=e.operation_id
+ WHERE o.id=? AND o.layer=? AND e.state='UNKNOWN' ORDER BY e.seq DESC LIMIT 1`, r.ID, layer).Scan(&detail)
+	if err != nil || verificationCause(detail) == "" {
+		return ""
+	}
+	if r.State == "UNKNOWN" && r.UpdatedAt != 0 {
+		var updated int64
+		if s.db.QueryRowContext(ctx, `SELECT updated_at FROM operations WHERE id=? AND layer=? AND state='UNKNOWN'`, r.ID, layer).Scan(&updated) != nil || updated != r.UpdatedAt {
+			return ""
+		}
+	}
+	return detail
 }

@@ -42,6 +42,8 @@ BoxWeave rejects `lxc.apparmor.profile=unconfined` and `security.privileged=true
 
 A recorded 1.9.0 lab reached functional BoxWeave at L5 and a container-only L6 only after inner-daemon AppArmor was disabled, inner disposable Projects allowed lowlevel, and children used `unchanged`. L3–L6 inherited L2's enforcing label. That path is functional nesting. It is not independent per-depth isolation, and it is not the default product bootstrap. See [nested test results](../verification/NESTED_BOXWEAVE_RESULTS.md).
 
+MCP reports this controller process AppArmor in `host_status.native.host_apparmor` and this Box AppArmor configuration in `box_get.apparmor_profile`. Agents should try the default path first. The recorded lab path may succeed on some hosts, is not recommended, is not guaranteed, and weakens inner isolation. Warn the user and wait for explicit confirmation before disabling an inner daemon AppArmor, enabling inner Project lowlevel, or setting child `unchanged`.
+
 After any inner daemon or Project change, re-check ancestor and child labels, Project permissions, UID/GID maps, managed-network creation, and whether a further child actually starts. If network creation or guest start is unavailable, report the exact native error. Do not advertise unverified or weakened confinement as supported. See [security](SECURITY.md) and the typed nesting/AppArmor field descriptions on `box_create`.
 
 ## Nested networking and storage

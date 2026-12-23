@@ -2852,7 +2852,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id. Choose at most one; omit all for the default image. Keep secrets out of user_metadata. After startup use box_wait_ready. Never disable Host AppArmor for nesting. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id. Choose at most one; omit all for the default image. Keep secrets out of user_metadata. After startup use box_wait_ready. Never disable Host AppArmor for nesting. For nesting, try default settings first. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3612,7 +3612,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Execute argv asynchronously inside a Box, not on the Host; no implicit shell. Upload larger scripts as files. Poll operation_get for guest exit evidence; read stdout/stderr with operation_output_get (format=text for UTF-8). Operation SUCCEEDED is not proof of exit code 0. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Execute argv asynchronously inside a Box, not on the Host; no implicit shell. Upload larger scripts as files. Poll operation_get for guest exit evidence; read stdout/stderr with operation_output_get (format=text for UTF-8). Operation SUCCEEDED is not proof of exit code 0. If guest output shows apparmor_parser exit 243, keep the error. Do not disable Host AppArmor. Warn the user before any inner daemon AppArmor change. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6938,7 +6938,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Inspect a Box's independently observed native state and bounded ledger attention. include selects independent paged sections: metrics, snapshots, backups, volumes, peers, forwards, operations, readiness; incompatible with legacy view/detail/cursor/limit. Legacy view=metrics/snapshots/backups; detail=true exposes potentially sensitive native InstanceFull. Running does not prove guest readiness. Foreign/missing UUIDs are non-enumerating.",
+      "description": "Inspect a Box's independently observed native state and bounded ledger attention. nesting and apparmor_profile report this Box configuration, including unset defaults; they are not the guest runtime AppArmor label. include selects independent paged sections: metrics, snapshots, backups, volumes, peers, forwards, operations, readiness; incompatible with legacy view/detail/cursor/limit. Legacy view=metrics/snapshots/backups; detail=true exposes potentially sensitive native InstanceFull. Running does not prove guest readiness. Foreign/missing UUIDs are non-enumerating.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -7253,6 +7253,15 @@
           "box": {
             "additionalProperties": false,
             "properties": {
+              "apparmor_allow_nesting": {
+                "type": [
+                  "null",
+                  "boolean"
+                ]
+              },
+              "apparmor_profile": {
+                "type": "string"
+              },
               "architecture": {
                 "type": "string"
               },
@@ -7384,7 +7393,8 @@
               "memory",
               "root_disk_size",
               "nesting",
-              "internet"
+              "internet",
+              "apparmor_profile"
             ],
             "type": "object"
           },
@@ -7988,6 +7998,15 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "apparmor_allow_nesting": {
+                  "type": [
+                    "null",
+                    "boolean"
+                  ]
+                },
+                "apparmor_profile": {
+                  "type": "string"
+                },
                 "architecture": {
                   "type": "string"
                 },
@@ -8119,7 +8138,8 @@
                 "memory",
                 "root_disk_size",
                 "nesting",
-                "internet"
+                "internet",
+                "apparmor_profile"
               ],
               "type": "object"
             },
@@ -8138,6 +8158,15 @@
                 "box": {
                   "additionalProperties": false,
                   "properties": {
+                    "apparmor_allow_nesting": {
+                      "type": [
+                        "null",
+                        "boolean"
+                      ]
+                    },
+                    "apparmor_profile": {
+                      "type": "string"
+                    },
                     "architecture": {
                       "type": "string"
                     },
@@ -8269,7 +8298,8 @@
                     "memory",
                     "root_disk_size",
                     "nesting",
-                    "internet"
+                    "internet",
+                    "apparmor_profile"
                   ],
                   "type": [
                     "null",
@@ -9883,7 +9913,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch typed Box options or set/remove user_metadata; omission preserves, explicit false changes. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Patch typed Box options or set/remove user_metadata; omission preserves, explicit false changes. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -11797,7 +11827,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. No foreign inventory.",
+      "description": "Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. native.host_apparmor reports this controller process AppArmor observation; native.project_permissions reports nesting and lowlevel. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. No foreign inventory.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -12137,6 +12167,34 @@
               "external_forward_policy": {
                 "type": "string"
               },
+              "host_apparmor": {
+                "additionalProperties": false,
+                "properties": {
+                  "enforced": {
+                    "type": "boolean"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string"
+                  },
+                  "namespace_relative": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "observation": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "observation",
+                  "enforced"
+                ],
+                "type": "object"
+              },
               "incus_version": {
                 "type": "string"
               },
@@ -12230,7 +12288,8 @@
               "default_nic_configured",
               "default_image_local_ready",
               "external_forward_policy",
-              "required_extensions"
+              "required_extensions",
+              "host_apparmor"
             ],
             "type": "object"
           },
@@ -13548,6 +13607,9 @@
               "stdout_recorded": {
                 "type": "boolean"
               },
+              "summary": {
+                "type": "string"
+              },
               "wait_outcome": {
                 "type": "string"
               }
@@ -13647,6 +13709,9 @@
                         },
                         "stdout_recorded": {
                           "type": "boolean"
+                        },
+                        "summary": {
+                          "type": "string"
                         },
                         "wait_outcome": {
                           "type": "string"

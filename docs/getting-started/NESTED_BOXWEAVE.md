@@ -48,6 +48,10 @@ The experimental path is functional nesting. It is not independent per-depth iso
 
 If you need a deeper stack, treat the [results page](../verification/NESTED_BOXWEAVE_RESULTS.md) as dated evidence, not as a universal recipe. Re-check the actual host, Incus version, AppArmor labels, Project permissions, storage, networking and child start. If a step fails, keep the original error. Do not disable host or ancestor AppArmor, and do not use privileged or unconfined guests as a workaround.
 
+MCP clients should read `host_status` and `box_get` before guessing. `host_status.native.host_apparmor` is this controller process AppArmor observation. `host_status.native.project_permissions` reports nesting and lowlevel. `box_get.nesting` and `box_get.apparmor_profile` report this Box configuration, including the unset default. Those fields are not the guest runtime AppArmor label.
+
+Try the default path first: do not disable AppArmor, enable lowlevel, or change child AppArmor. If nested Incus initialization fails with `apparmor_parser` exit 243, or a child start fails on an unconfined transition or BPF, keep the original error. On some hosts a lab path may succeed: inner daemon `INCUS_SECURITY_APPARMOR=false`, inner Project `restricted.containers.lowlevel=allow`, and child `lxc.apparmor.profile=unchanged`. That path is not recommended, is not guaranteed across versions or hosts, and weakens inner isolation. Warn the user and wait for explicit confirmation before any of those changes.
+
 ## How to think about security
 
 - Functional nesting means a child controller can run.

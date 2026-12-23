@@ -105,6 +105,8 @@ type BoxState struct {
 	Nesting              bool               `json:"nesting"`
 	Internet             bool               `json:"internet"`
 	NativeOptions        map[string]string  `json:"native_options,omitempty"`
+	AppArmorProfile      string             `json:"apparmor_profile"`
+	AppArmorAllowNesting *bool              `json:"apparmor_allow_nesting,omitempty"`
 }
 
 // MetadataMap returns the verified local label map, or nil for an unavailable observation.
@@ -330,6 +332,7 @@ func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	out.Memory = inst.ExpandedConfig["limits.memory"]
 	out.Nesting = inst.ExpandedConfig["security.nesting"] == "true"
 	out.NativeOptions = observedNativeOptions(inst.ExpandedConfig)
+	out.AppArmorProfile, out.AppArmorAllowNesting = observedAppArmorConfig(inst.ExpandedConfig)
 	metadata, labelErr := usermetadata.Read(inst.Config)
 	if labelErr != nil {
 		out.UserMetadataCoverage = "UNVERIFIED"

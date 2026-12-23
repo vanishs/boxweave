@@ -33,6 +33,8 @@ func TestGPUFailureClassificationConsistent(t *testing.T) {
 		{native.ErrForwardAddressUnverified, "FORWARD_HOST_ADDRESS_UNVERIFIED"},
 		{native.ErrIDMapReservationUnavailable, "IDMAP_RESERVATION_UNAVAILABLE"},
 		{native.ErrPrivilegedBoxDenied, "PRIVILEGED_BOX_DENIED"},
+		{native.ErrInheritedAppArmorDenied, "INHERITED_APPARMOR_DENIED"},
+		{native.ErrAppArmorUnconfinedDenied, "APPARMOR_UNCONFINED_DENIED"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			err := fmt.Errorf("native preflight: %w", tc.err)

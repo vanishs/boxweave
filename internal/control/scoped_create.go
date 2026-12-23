@@ -192,7 +192,7 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 				// native ID. Do not misattribute its terminal status.
 				if op != nil && id != "" && op.ID == id && op.StatusCode.IsFinal() && op.StatusCode != api.Success {
 					if op.StatusCode == api.Failure {
-						return unknown("VERIFY_CREATE_START_TERMINAL_FAILURE")
+						return unknown(classifiedStartFailureReason(op, "VERIFY_CREATE_START_TERMINAL_FAILURE"))
 					}
 					return unknown("VERIFY_CREATE_START_TERMINAL_NON_SUCCESS")
 				}
