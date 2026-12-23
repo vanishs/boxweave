@@ -49,8 +49,8 @@ type createBoxInput struct {
 	cloneSourceID    string
 	cloneSnapshotID  string
 	importArtifactID string
-	Start            *bool  `json:"start,omitempty"`
-	Nesting          bool   `json:"security.nesting,omitempty" jsonschema:"Incus nesting; independent of LXC AppArmor generated-profile nesting. Does not automatically authorize safe recursive Incus."`
+	Start            *bool  `json:"start,omitempty" jsonschema:"Start the new Box immediately (default true). Independent of boot.autostart."`
+	Nesting          bool   `json:"security.nesting,omitempty" jsonschema:"Enable Incus nesting, separate from lxc.apparmor.allow_nesting. Grants no AppArmor policy or UID/GID delegation rights."`
 	Internet         *bool  `json:"internet,omitempty"`
 	WorkRef          string `json:"work_ref,omitempty"`
 	AgentRef         string `json:"agent_ref,omitempty"`
@@ -129,7 +129,7 @@ type updateBoxInput struct {
 	CPU            *int   `json:"cpu,omitempty"`
 	MemoryMiB      *int64 `json:"memory_mib,omitempty"`
 	DiskGiB        *int64 `json:"disk_gib,omitempty"`
-	Nesting        *bool  `json:"security.nesting,omitempty" jsonschema:"Toggle Incus nesting. Changing it does not grant a recursive AppArmor or UID/GID delegation capability."`
+	Nesting        *bool  `json:"security.nesting,omitempty" jsonschema:"Toggle Incus nesting; omit to preserve. Grants no AppArmor policy or UID/GID delegation rights."`
 	Internet       *bool  `json:"internet,omitempty"`
 	WorkRef        string `json:"work_ref,omitempty"`
 	AgentRef       string `json:"agent_ref,omitempty"`
@@ -498,7 +498,7 @@ func (s *Service) observeLifecyclePin(ctx context.Context, id string, box state.
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
-		Description: "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id (at most one; omit for default image). Typed Incus options; user_metadata is not for secrets. Use box_wait_ready after verified creation. Never disable host AppArmor; nesting requires verified Project/AppArmor/UID/GID constraints.",
+		Description: "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id. Choose at most one; omit all for the default image. Keep secrets out of user_metadata. After startup use box_wait_ready. Never disable Host AppArmor for nesting.",
 		Annotations: effectAnnotations(true, true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.createEnvironmentBox(ctx, req, in, false)

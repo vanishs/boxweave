@@ -86,7 +86,7 @@ The Tool count stays at 37; an accepted request is not a native completion.
 | `gc_release_plan` | Exact successful Exec | Exact stdout or stderr stream; no key or review digest | gc_release review |
 | `gc_release_apply` | Same original Exec | Same stream, exact review_sha256 and separate idempotency_key | Separate durable GC recovery receipt |
 
-Plan modes reject work_ref and agent_ref. Apply modes accept those optional
+Inspect and plan modes reject nonempty work_ref and agent_ref. Apply modes accept those optional
 correlation labels, not arbitrary native settings or paths. Check the
 Project repair plan's repairable flag or discard plan's REVIEW_READY state and exact native presence before approving. Abandonment
 may delete an exact verified stopped, never-started quarantine instance; it
@@ -124,6 +124,23 @@ ledger transaction. An unreleased UNKNOWN receipt next action is
 evidence; unlock remains a separate explicit request. Contained-local
 close and reconcile remain optional settlement or historical leaves;
 they are not required to unlock.
+
+Read `operation_get` on the **original** ID to distinguish uncertainty from
+an active hold. For UNKNOWN, `recovery_navigation.claim_protection` is
+`RETAINED` while protection remains and `REVIEWED_RELEASED` once removed.
+If it is `UNVERIFIED` or `recovery_snapshot_matches_operation` is false,
+read again before acting. A separate `GC_REVIEW_RETAINED` refers to Exec
+output cleanup, not the outcome of the command. A successful unlock's
+`operation_id` identifies `reviewed_attempt`, not the original work.
+
+Reconciliation still requires action-specific proof. Scoped Create/Delete
+need the original native ID and completed Root lifecycle journal; scoped
+Peer requires Root journal and policy evidence. Pinned lifecycle checks
+include NIC identity; endpoint forwarding requires native success and
+dependency proof. An eligible failed-Start Create can settle as FAILED
+with independently verified stopped ownership, never as SUCCEEDED.
+FAILED alone does not prove ownership. These are not unlock prerequisites.
+
 Unlocked UNKNOWN Artifact and file-transfer objects also become history:
 they no longer occupy live stage reservations or block upgrade. The
 unverified object cannot continue chunk or commit. Abort, and Artifact
@@ -186,9 +203,12 @@ Public result is `{tracking_id, activity:{source,scope,as_of_ns,coverage,truncat
 
 `operation_get(operation_id,wait_ms=0)` supports a capped 20000-ms read-only long poll; cancellation or timeout of the wait does not cancel the operation. Include a **small redacted diagnostic summary** (phase, failure classification, coverage/post-state evidence, original Tracking ID) in this result; no `diagnostic_get` tool or general host-log reader.
 
-`operation_cancel` is a separately journaled and authorized cancellation request. Prove queued/undispatched cancellation transactionally; for active Exec attempt native stop only when supported and confirmed. Do not treat attempted cancellation as rollback or resolve UNKNOWN without evidence.
+`operation_cancel` is a separately journaled and authorized request. Only an
+`ADMITTED` target or a `box_wait_ready` target still `OBSERVING` without a
+native operation ID is eligible. This tool cannot stop running Exec, roll
+back native effects or unlock UNKNOWN.
 
-**Operation receipt locator (P3).** Ordinary mutations return a flat `operation_id`. Cancellation additionally returns the same top-level locator as `cancel_operation.operation_id`, which identifies the cancellation attempt, never `target_operation_id`. Mutating recovery modes return the same locator as `recovery.operation.operation_id` (reconcile/GC release) or `reviewed_attempt.operation_id` (reviewed project repair/discard); inspect and plan do not return an admitted-attempt locator. A single `operation_get` always returns the queried `operation_id` at the top level as well as any selected receipt. Batch items retain their own identities. The legacy nested receipts, state, duplicate marker and evidence remain authoritative; conflicting identities must be refused. An admitted-result error can point to that exact attempt via `next_action.operation_id`; credentials are rechecked before any private error details are returned. Read-only waits do not change an original, and a pending receipt recommends a bounded 1000-ms read wait, not a new effect.
+**Operation receipt locator (P3).** Ordinary mutations return a flat `operation_id`. Cancellation additionally returns the same top-level locator as `cancel_operation.operation_id`, which identifies the cancellation attempt, never `target_operation_id`. Mutating recovery modes return the same locator as `recovery.operation.operation_id` (reconcile/GC release) or `reviewed_attempt.operation_id` (unlock or reviewed project repair/discard); inspect and plan do not return an admitted-attempt locator. A single `operation_get` always returns the queried `operation_id` at the top level as well as any selected receipt. Batch items retain their own identities. The legacy nested receipts, state, duplicate marker and evidence remain authoritative; conflicting identities must be refused. An admitted-result error can point to that exact attempt via `next_action.operation_id`; credentials are rechecked before any private error details are returned. Read-only waits do not change an original, and a pending receipt recommends a bounded 1000-ms read wait, not a new effect.
 
 For newly observed verification failures, the original UNKNOWN event may retain a fixed, redacted `VERIFY_*` reason in `box_activity_get(view=evidence)` event `safe_detail`. The existing `operation_get.diagnostic.cause_domain` may be refined using that same durable event and exact receipt snapshot (for example `NATIVE_TERMINAL_FAILURE`, `NATIVE_OBSERVATION`, `NATIVE_IDENTITY`, `LIFECYCLE_LEDGER`, or `LIFECYCLE_NATIVE`). This is historical observation, not fresh Incus state, proof of no effects, or recovery authority. Local Doctor's bounded ledger summary uses the same fixed cause classification on its own authorized SQLite snapshot. Legacy, stale or unavailable evidence retains the conservative original error-class classification. The original error class, state, claims and recovery checks are unchanged. A terminal native failure can still have partial effects and remain UNKNOWN; a missing receipt does not prove failure or expiry at execution time.
 

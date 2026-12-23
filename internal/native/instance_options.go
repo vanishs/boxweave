@@ -25,15 +25,15 @@ type InstanceOptions struct {
 	HostShutdownTimeout *int64  `json:"boot.host_shutdown_timeout,omitempty" jsonschema:"Graceful daemon shutdown timeout, 1..600 seconds. Not the box_stop timeout. Incus 7.7+ requires existing native Project lowlevel permission. Omission preserves native default/current value."`
 	BootPriority        *int64  `json:"boot.autostart.priority,omitempty" jsonschema:"Nonnegative daemon autostart priority."`
 
-	AppArmorProfile      *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor mode. unset omits an override; unchanged requires lowlevel=allow and an enforcing parent; generated needs lowlevel=allow. Never use unconfined to repair recursion; after installing inner incusd, configure INCUS_SECURITY_APPARMOR on that daemon only and verify ancestor enforce."`
-	Privileged           *bool   `json:"security.privileged,omitempty" jsonschema:"Privileged container; not equivalent to AppArmor unconfined. Requires separate high-trust authorization and is forbidden for safe recursion."`
+	AppArmorProfile      *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent. BoxWeave rejects unconfined."`
+	Privileged           *bool   `json:"security.privileged,omitempty" jsonschema:"Privileged container mode, separate from AppArmor. BoxWeave rejects true."`
 	IDMapIsolated        *bool   `json:"security.idmap.isolated,omitempty" jsonschema:"Use a distinct unprivileged UID/GID allocation. True requires verified parent budgets and transactional reservation; cannot combine with security.idmap.base."`
 	IDMapSize            *int64  `json:"security.idmap.size,omitempty" jsonschema:"Requested UID/GID range size. Must be at least 65536 and fit both verified parent pools and descendant budgets."`
 	IDMapBase            *int64  `json:"security.idmap.base,omitempty" jsonschema:"Explicit UID/GID map base. Requires verified parent bounds and collision-free reservation, including stopped and UNKNOWN boxes."`
 	ProtectionDelete     *bool   `json:"security.protection.delete,omitempty" jsonschema:"Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply."`
-	BootAutostart        *bool   `json:"boot.autostart,omitempty" jsonschema:"Automatically start this instance after its Incus daemon restarts; check parent resource quotas and recovery behavior."`
+	BootAutostart        *bool   `json:"boot.autostart,omitempty" jsonschema:"Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve."`
 	GuestAPI             *bool   `json:"security.guestapi,omitempty" jsonschema:"Enable or disable the Incus guest API. This does not grant access to the parent daemon socket."`
-	AppArmorAllowNesting *bool   `json:"lxc.apparmor.allow_nesting,omitempty" jsonschema:"LXC generated-profile nesting helper, not security.nesting. Requires a verified generated-profile translation in a permitted Project."`
+	AppArmorAllowNesting *bool   `json:"lxc.apparmor.allow_nesting,omitempty" jsonschema:"Allow nesting in the generated LXC profile. Requires lxc.apparmor.profile=generated and Project permission, even for false."`
 	InterceptMknod       *bool   `json:"security.syscalls.intercept.mknod,omitempty" jsonschema:"Opt-in interception of supported mknod operations; requires host and restricted Project approval."`
 	InterceptSetxattr    *bool   `json:"security.syscalls.intercept.setxattr,omitempty" jsonschema:"Opt-in interception of selected setxattr operations; requires host and restricted Project approval."`
 	InterceptBPF         *bool   `json:"security.syscalls.intercept.bpf,omitempty" jsonschema:"Opt-in BPF syscall interception. Introduces host attack surface and requires explicit restricted Project permission."`

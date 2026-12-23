@@ -207,7 +207,7 @@ func (s *Service) operationGetView(ctx context.Context, principal RequestPrincip
 func (s *Service) registerOperationReadTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_get",
-		Description: "Read an authorized original, or batch up to 16 IDs with a shared wait budget and per-item results. Default: durable state, native ID, diagnostic, next_action and recovery_navigation; sections select receipt/diagnostic/recovery/readiness/transfer. Successful creation receipts require verified effects; historical IDs/output metadata do not prove live availability. FAILED alone proves neither ownership nor absence. Timestamps ending _ns are exact decimal strings. wait_ms polls only. UNKNOWN may have dispatched work: inspect the original with a read-only recovery inspect, then unlock if later work must proceed. Do not replay.",
+		Description: "Check progress, results, diagnostic and next_action for one Operation or up to 16 IDs with per-item results. For UNKNOWN check recovery_navigation.claim_protection: RETAINED calls for read-only operation_recover inspect; REVIEWED_RELEASED needs no further unlock. If UNVERIFIED or the recovery snapshot mismatches, read again. Never replay uncertain work. Historical IDs and output metadata do not prove live availability. FAILED alone proves neither ownership nor absence. _ns timestamps are exact decimal strings.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationGetInput) (*mcp.CallToolResult, operationGetResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -291,7 +291,7 @@ func (s *Service) registerOperationReadTools(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_list",
-		Description: "Find authorized durable Operations by resource, Box, correlation labels, actor/action/state or time filters. After reconnect, find original IDs then operation_get. Empty results do not prove no effect; labels do not grant access.",
+		Description: "Find original Operation IDs by resource, Box, label, Actor, action, state or time. Filter by recorded action, not tool name: box_clone and box_import record box_create; restart records box_restart. Empty results do not prove no effect.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationListInput) (*mcp.CallToolResult, operationListResult, error) {
 		principal, err := s.requestPrincipal(req)

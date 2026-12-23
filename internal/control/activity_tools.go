@@ -14,10 +14,10 @@ import (
 type activityGetInput struct {
 	View        string `json:"view,omitempty"`
 	BoxID       string `json:"box_id,omitempty"`
-	OperationID string `json:"operation_id,omitempty"`
+	OperationID string `json:"operation_id,omitempty" jsonschema:"Required for evidence; omit for other views."`
 	WorkRef     string `json:"work_ref,omitempty"`
 	AgentRef    string `json:"agent_ref,omitempty"`
-	Limit       int    `json:"limit,omitempty"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"1..50; omit or use 0 for 20."`
 	Cursor      string `json:"cursor,omitempty"`
 }
 
@@ -29,7 +29,7 @@ type activityGetResult struct {
 func (s *Service) registerActivityTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "box_activity_get",
-		Description: "Inspect durable same-Project activity after reconnect. overview (default) lists originals; issues identifies network pin/address-fence inconsistencies and separates current blockers/dependencies from bounded historical samples (Box scope includes Project barriers); evidence reads original events, claims and recovery_navigation by operation_id. native_network compares bounded full-Project SQLite/native inventory including static dual-stack leases; supports box_id and pagination, not work_ref/agent_ref. Signed cursor pages (overview/issues limit 1..50), explicit coverage. No atomic, root/global trust or guest completion proof; never blindly retry UNKNOWN.",
+		Description: "Investigate Project activity. overview (default) lists recent Operations. issues separates current blockers and dependencies from history, including Project barriers for a Box. evidence shows events, claims and recovery_navigation for one operation_id. native_network compares records with live Project network inventory, including static leases; filter by box_id, not work_ref/agent_ref. Check coverage: history alone proves neither a current lock nor guest completion.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in activityGetInput) (*mcp.CallToolResult, activityGetResult, error) {
 		principal, err := s.requestPrincipal(req)

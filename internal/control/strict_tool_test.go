@@ -49,9 +49,10 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 	if init == nil {
 		t.Fatal("missing official MCP initialize result")
 	}
-	for _, word := range []string{"idempotency_key", "work_ref", "operation_list", "operation_get", "UNKNOWN", "new-key"} {
+	for _, word := range []string{"idempotency_key", "work_ref", "operation_list", "operation_get", "UNKNOWN", "new-key",
+		"RESOURCE_BUSY", "UNKNOWN_BLOCKER", "mode=inspect", "mode=unlock", "mode=reconcile", "security.nesting", "independent AppArmor isolation"} {
 		if !strings.Contains(init.Instructions, word) {
-			t.Fatalf("server instructions missing recovery safety rule %q", word)
+			t.Fatalf("server instructions missing shared guidance %q", word)
 		}
 	}
 	// Assert the complete discovered surface, not only the changed tools.
@@ -77,21 +78,16 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 		if tool.Annotations != nil && !tool.Annotations.ReadOnlyHint {
 			if !strings.HasSuffix(tool.Description, mutationContinuityHint) ||
 				!strings.Contains(tool.Description, "exact retries") ||
-				!strings.Contains(tool.Description, "original Operation") {
+				!strings.Contains(tool.Description, "original Operation") ||
+				!strings.Contains(tool.Description, "operation_get") {
 				t.Fatalf("mutation tool %s missing compact reconnect fallback", tool.Name)
 			}
 		}
 		switch tool.Name {
-		case "box_clone":
-			raw, e := json.Marshal(tool.InputSchema)
-			if e != nil {
-				t.Fatal(e)
-			}
-			if strings.Contains(string(raw), `"artifact_id"`) {
-				t.Fatal("clone advertises unsupported artifact input")
-			}
+		case "box_create", "box_clone", "box_import", "box_update":
+			checkBoxOptionDescriptions(t, tool)
 		case "operation_recover":
-			for _, marker := range []string{"read-only", "LOCAL_REVIEW_CONTAINED_UNKNOWN", "review_sha256", "may delete", "never retries DELETE", "separate recovery/review Operations"} {
+			for _, marker := range []string{"read-only", "original stays UNKNOWN", "never changes Incus", "LOCAL_REVIEW_CONTAINED_UNKNOWN", "review_sha256", "may delete", "never retries DELETE", "separate recovery/review Operations"} {
 				if !strings.Contains(tool.Description, marker) {
 					t.Fatalf("recovery description missing standalone safeguard %q", marker)
 				}
@@ -110,8 +106,14 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 				t.Fatal("operation_list must not imply missing original means no native effect")
 			}
 		case "operation_get":
-			if !strings.Contains(tool.Description, "UNKNOWN") || !strings.Contains(tool.Description, "read-only") {
-				t.Fatal("operation_get missing UNKNOWN post-state review boundary")
+			for _, marker := range []string{"UNKNOWN", "read-only", "claim_protection", "RETAINED", "REVIEWED_RELEASED", "UNVERIFIED"} {
+				if !strings.Contains(tool.Description, marker) {
+					t.Fatalf("operation_get missing protection guidance %q", marker)
+				}
+			}
+		case "artifact_apply", "box_file_transfer":
+			if !strings.Contains(tool.Description, "unlocked UNKNOWN") || !strings.Contains(tool.Description, "abort") {
+				t.Fatalf("%s missing unlocked upload cleanup guidance", tool.Name)
 			}
 		case "operation_output_get":
 			if !strings.Contains(tool.Description, "next_offset") {
@@ -143,6 +145,42 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 	})
 	if err == nil && (denied == nil || !denied.IsError) {
 		t.Fatalf("box_create ignored explicit unsupported root_pool: %+v", denied)
+	}
+}
+
+// Clients may omit initialize instructions. Keep refusals and defaults on
+// the fields, but do not prescribe an inner daemon setup in every schema.
+func checkBoxOptionDescriptions(t *testing.T, tool *mcp.Tool) {
+	t.Helper()
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tool.Name == "box_clone" && strings.Contains(string(raw), `"artifact_id"`) {
+		t.Fatal("clone advertises unsupported artifact input")
+	}
+	if strings.Contains(string(raw), "INCUS_SECURITY_APPARMOR") {
+		t.Fatalf("%s advertises a version-specific daemon recipe", tool.Name)
+	}
+	var schema struct {
+		Properties map[string]struct{ Description string }
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	check := func(field, hint string) {
+		t.Helper()
+		if !strings.Contains(schema.Properties[field].Description, hint) {
+			t.Errorf("%s.%s missing %q", tool.Name, field, hint)
+		}
+	}
+	check("lxc.apparmor.profile", "rejects unconfined")
+	check("security.privileged", "rejects true")
+	check("lxc.apparmor.allow_nesting", "lxc.apparmor.profile=generated")
+	check("boot.autostart", "true")
+	if tool.Name != "box_update" {
+		check("start", "default true")
+		check("internet", "false")
 	}
 }
 
