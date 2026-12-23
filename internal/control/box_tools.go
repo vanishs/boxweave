@@ -634,7 +634,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			return privateReadReply(ctx, s, principal.TokenID, getBoxResult{TrackingID: tracking, Box: status, Attention: attention})
 		})
 
-	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. mode=resume unfreezes a paused Box. Use box_wait_ready for guest readiness.", Annotations: mutationAnnotations(true)},
+	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. mode=resume unfreezes a paused Box. Start and restart of a Frozen Box are refused. Use box_wait_ready for guest readiness.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in startBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			action := "box_start"
 			if in.Mode != nil {
@@ -922,6 +922,11 @@ func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequ
 	box, err := s.readOwned(ctx, req, in.BoxID)
 	if err != nil {
 		return nil, state.Receipt{}, err
+	}
+	if action == "box_start" || action == "box_restart" {
+		if err = s.refusePausedBox(ctx, box); err != nil {
+			return nil, state.Receipt{}, err
+		}
 	}
 	r, err := s.admitNative(ctx, req, action, in.IdempotencyKey, box.UUID, box.Incarnation,
 		"box:"+box.Name, in.WorkRef, in.AgentRef, intent)

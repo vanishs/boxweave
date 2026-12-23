@@ -310,10 +310,10 @@ over from the previous boot.
 
 `box_stop(mode=pause)` is durable `box_pause` and freezes a running Box.
 `box_start(mode=resume)` is durable `box_resume` and unfreezes a paused Box.
-Success is observed Frozen or Running. Exec, guest files, volume attach/detach
-and new forwards are refused while Frozen with `BOX_PAUSED` / `NOT_ADMITTED`
-before a new Operation is recorded. Exact original replay still returns
-the original receipt. `box_stop` without pause can stop a
+Success is observed Frozen or Running. Exec, guest files, wait_ready, start,
+restart, volume attach/detach and new forwards are refused while Frozen with
+`BOX_PAUSED` / `NOT_ADMITTED` before a new Operation is recorded. Exact
+original replay still returns the original receipt. `box_stop` without pause can stop a
 Frozen Box and uses an immediate native stop, because a Frozen guest cannot
 complete graceful shutdown. A paused Box must be stopped before delete.
 Pause/resume keep the same Forward rules as ordinary start/stop,
@@ -327,7 +327,8 @@ Rename cannot combine with other update fields, requires the new name to be
 free, and keeps historical operation resource keys on the previous name.
 Later lifecycle, pin, share and delete checks follow the UUID plus the
 verified rename chain to the current name. Exact original replay still
-returns the original receipt after a later rename.
+returns the original receipt after a later rename, including a clone retry
+whose source Box was renamed after the original clone.
 
 `volume_apply` supports `snapshot_create` (exact detached `volume_id`),
 `snapshot_restore` and `snapshot_delete` (exact detached `volume_id` and

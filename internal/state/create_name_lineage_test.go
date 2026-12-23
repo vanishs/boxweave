@@ -104,3 +104,46 @@ func TestReplayAfterRenameKeepsOriginalReceipt(t *testing.T) {
 		t.Fatal("different intent replayed original")
 	}
 }
+
+func TestCreateNameLineageIncludesHistoricalCloneName(t *testing.T) {
+	ctx := context.Background()
+	s, a, _, _, target := n3OwnedCreateForRepair(t)
+	box, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, box, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"cccccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddd", "rename-beta-2", a.Layer, a.ActorID, a.TokenID, "rename-beta-key-2", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, renamed, "gamma"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ = json.Marshal(map[string]string{"box_id": target.UUID, "name": "gamma"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',5,6)`,
+		"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "ffffffffffffffffffffffffffffffff", "rename-gamma", a.Layer, a.ActorID, a.TokenID, "rename-gamma-key", "box_rename", "digest", intent, "box:beta", target.UUID, target.Incarnation, "native-rename-2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		ok, err := s.CreateNameLineageIncludes(ctx, a.Layer, target.UUID, target.Incarnation, "gamma", name)
+		if err != nil || !ok {
+			t.Fatal(name, ok, err)
+		}
+	}
+	ok, err := s.CreateNameLineageIncludes(ctx, a.Layer, target.UUID, target.Incarnation, "gamma", "delta")
+	if err != nil || ok {
+		t.Fatal("unrelated historical name accepted", ok, err)
+	}
+	action, raw, found, err := s.OriginalActorIntent(ctx, a.Layer, a.ActorID, a.Key)
+	if err != nil || !found || action != "box_create" || len(raw) == 0 {
+		t.Fatal(action, found, err)
+	}
+}

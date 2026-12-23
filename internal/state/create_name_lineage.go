@@ -126,6 +126,70 @@ func (s *Store) CreateNameLineageAccepts(ctx context.Context, project, uuid, inc
 	return historical == createName, nil
 }
 
+// CreateNameLineageIncludes reports whether historicalName is the create name
+// or a later successful rename target on the verified chain that ends at
+// currentName. Clone originals keep the source name from clone time.
+func (s *Store) CreateNameLineageIncludes(ctx context.Context, project, uuid, incarnation, currentName, historicalName string) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, ErrInvalid
+	}
+	return createNameLineageIncludes(ctx, s.db, project, uuid, incarnation, currentName, historicalName)
+}
+
+func createNameLineageIncludes(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName, historicalName string) (bool, error) {
+	if historicalName == "" {
+		return false, nil
+	}
+	ok, createName, err := createNameLineageOK(ctx, q, project, uuid, incarnation, currentName)
+	if err != nil || !ok {
+		return false, err
+	}
+	if historicalName == currentName || historicalName == createName {
+		return true, nil
+	}
+	expected := createName
+	for i := 0; i < maxRenameLineage; i++ {
+		var renameResource, renameIntent string
+		err := q.QueryRowContext(ctx, `SELECT resource_key,safe_intent FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_rename' AND state='SUCCEEDED' ORDER BY created_at, rowid LIMIT 1 OFFSET ?`, project, uuid, incarnation, i).Scan(&renameResource, &renameIntent)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		from, to, valid := renameIntentNames(renameResource, renameIntent, uuid)
+		if !valid || from != expected {
+			return false, nil
+		}
+		expected = to
+		if expected == historicalName {
+			return true, nil
+		}
+		if expected == currentName {
+			return false, nil
+		}
+	}
+	return false, nil
+}
+
+// OriginalActorIntent returns the durable action and safe intent for an
+// Actor/key original. Missing originals are not an error.
+func (s *Store) OriginalActorIntent(ctx context.Context, layer, actor, key string) (string, []byte, bool, error) {
+	if s == nil || s.db == nil || layer == "" || actor == "" || len(key) < 16 || len(key) > 128 {
+		return "", nil, false, ErrInvalid
+	}
+	var action string
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT action,safe_intent FROM operations WHERE layer=? AND actor_id=? AND key_digest=?`, layer, actor, digest(key)).Scan(&action, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, false, nil
+	}
+	if err != nil {
+		return "", nil, false, err
+	}
+	return action, raw, true, nil
+}
+
 func ownedBoxCreateLineageOK(ctx context.Context, q credentialRowQuery, project, uuid string) (bool, error) {
 	var name, incarnation, state string
 	err := q.QueryRowContext(ctx, `SELECT name,incarnation,state FROM owned_boxes WHERE project=? AND uuid=?`, project, uuid).Scan(&name, &incarnation, &state)

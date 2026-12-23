@@ -21,7 +21,7 @@ type waitReadyInput struct {
 }
 
 func (s *Service) registerReadinessTool(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: state.ReadinessAction, Description: "Admit a bounded readiness observation: running plus fixed native Exec with zero guest exit by default; optionally verify NIC IPv4/IPv6. Poll operation_get. No caller command/output, guest-declared readiness or internet reachability proof.", Annotations: mutationAnnotations(false)},
+	addStrictTool(server, &mcp.Tool{Name: state.ReadinessAction, Description: "Admit a bounded readiness observation: running plus fixed native Exec with zero guest exit by default; optionally verify NIC IPv4/IPv6. A Frozen Box is refused. Poll operation_get. No caller command/output, guest-declared readiness or internet reachability proof.", Annotations: mutationAnnotations(false)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in waitReadyInput) (*mcp.CallToolResult, state.Receipt, error) {
 			intent, e := state.NormalizeReadinessIntent(state.ReadinessIntent{BoxID: in.BoxID, Checks: in.Checks, TimeoutSeconds: in.TimeoutSeconds})
 			if e != nil {
@@ -36,6 +36,9 @@ func (s *Service) registerReadinessTool(server *mcp.Server) {
 			}
 			box, e := s.readOwned(ctx, req, in.BoxID)
 			if e != nil {
+				return nil, state.Receipt{}, e
+			}
+			if e = s.refusePausedBox(ctx, box); e != nil {
 				return nil, state.Receipt{}, e
 			}
 			rec, e := s.admitNative(ctx, req, state.ReadinessAction, in.IdempotencyKey, box.UUID, box.Incarnation, "box:"+box.Name, in.WorkRef, in.AgentRef, intent)

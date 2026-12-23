@@ -8,7 +8,7 @@ import (
 
 func pausedBoxFailure() ToolFailure {
 	return failure("BOX_PAUSED", "RESOURCE_PRECONDITION", "NOT_ADMITTED",
-		"This Box is paused. Resume or stop it before guest work, files, volume attach, delete or new forwards.",
+		"This Box is paused. Resume or stop it before guest work, files, wait_ready, start, restart, volume attach, delete or new forwards.",
 		state.NextAction{Kind: "READ_STATUS", Tool: "box_get"})
 }
 
