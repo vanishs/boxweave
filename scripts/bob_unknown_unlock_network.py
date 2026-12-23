@@ -95,11 +95,6 @@ def activity_clear(client, operation_id, reason, label):
         cursor = page.get("next_cursor") or ""
         if not cursor:
             break
-    got = call_ok(client, "operation_get", {"operation_id": operation_id})
-    if (got.get("operation") or {}).get("state") != "UNKNOWN":
-        refuse(label + " original left UNKNOWN")
-    if ((got.get("operation") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(label + " operation_get still asked for host-local review")
 
 
 def main(argv=None):

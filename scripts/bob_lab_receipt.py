@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-import re
 import sys
 
-OID = re.compile(r"[0-9a-f]{32}")
+from bob_unknown_evidence import OID, RELEASED, RETAINED, protection
+
 FINAL = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"})
 IN_FLIGHT = frozenset({
     "ADMITTED", "DISPATCHING", "VERIFYING", "OBSERVING", "RUNNING", "PENDING",
@@ -43,11 +43,14 @@ def load_receipt(path):
 
 
 def operation_id(receipt):
+    op = receipt.get("operation")
+    if isinstance(op, dict) and "operation_id" in op and "operation_id" in receipt:
+        if op["operation_id"] != receipt["operation_id"]:
+            raise ValueError("conflicting operation IDs")
     for key in ("operation_id", "original_operation_id"):
         value = receipt.get(key)
         if isinstance(value, str) and OID.fullmatch(value):
             return value
-    op = receipt.get("operation")
     if isinstance(op, dict):
         value = op.get("operation_id")
         if isinstance(value, str) and OID.fullmatch(value):
@@ -122,9 +125,15 @@ def classify_next(receipt, expect_id=None):
     if code in {"OUTPUT_EFFECT_UNVERIFIED", "RECORDED_OUTPUT_UNAVAILABLE"}:
         if oid is None:
             raise ValueError(code + " receipt missing original ID")
+        action = "READ_OUTPUT"
+        if code == "OUTPUT_EFFECT_UNVERIFIED":
+            next_step = receipt.get("next_action")
+            action = "INSPECT_UNKNOWN"
+            if isinstance(next_step, dict) and next_step.get("kind") == "READ_OPERATION":
+                action = "POLL_ORIGINAL"
         return {
             "scope": "LAB_RECEIPT_NEXT",
-            "action": "INSPECT_UNKNOWN" if code == "OUTPUT_EFFECT_UNVERIFIED" else "READ_OUTPUT",
+            "action": action,
             "reason": code,
             "operation_id": oid,
             "dispatch": False,
@@ -171,12 +180,18 @@ def classify_next(receipt, expect_id=None):
     if oid is None:
         raise ValueError("original operation ID missing")
     if state == "UNKNOWN":
+        claim = protection(receipt)
+        action = {RELEASED: "READ_EVIDENCE", RETAINED: "INSPECT_UNKNOWN"}.get(claim, "PARK_UNKNOWN")
+        if claim not in (RELEASED, RETAINED) and "recovery_navigation" in receipt:
+            action = "POLL_ORIGINAL"
         return {
             "scope": "LAB_RECEIPT_NEXT",
-            "action": "PARK_UNKNOWN",
+            "action": action,
+            "claim_protection": claim,
             "reason": "UNKNOWN",
             "operation_id": oid,
             "state": state,
+            "retry": False,
             "dispatch": False,
         }
     if state in IN_FLIGHT or kind == "READ_OPERATION" or (state and state not in FINAL):
@@ -200,7 +215,7 @@ def classify_next(receipt, expect_id=None):
             "operation_id": oid,
             "state": state,
             "guest_exit_code": guest_exit,
-            "guest_success": guest_exit in (None, 0),
+            "guest_success": type(guest_exit) is int and guest_exit == 0,
             "dispatch": False,
         }
     if state == "SUCCEEDED" and type(guest_exit) is int and guest_exit != 0:
@@ -222,7 +237,7 @@ def classify_next(receipt, expect_id=None):
             "operation_id": oid,
             "state": state,
             "guest_exit_code": guest_exit,
-            "guest_success": guest_exit in (None, 0),
+            "guest_success": type(guest_exit) is int and guest_exit == 0,
             "dispatch": False,
         }
     action_name = op.get("action") or receipt.get("action")
@@ -318,7 +333,7 @@ def classify_output(receipt, expect_id=None):
             # that the first page was the whole stream.
             if action == "COMPLETE":
                 action = "READ_NEXT_PAGE"
-    guest_success = guest_exit in (None, 0)
+    guest_success = type(guest_exit) is int and guest_exit == 0
     if action == "COMPLETE" and type(guest_exit) is int and guest_exit != 0:
         action = "GUEST_EXIT_NONZERO"
         guest_success = False
@@ -339,6 +354,8 @@ def classify_transfer(receipt, expect_id=None):
     if not isinstance(progress, dict):
         raise ValueError("saved transfer_progress receipt required")
     transfer_id = progress.get("transfer_id") or oid
+    if oid is not None and oid != transfer_id:
+        raise ValueError("original transfer mismatch")
     if expect_id is not None:
         if not OID.fullmatch(expect_id):
             raise ValueError("exact original ID required")
@@ -348,37 +365,55 @@ def classify_transfer(receipt, expect_id=None):
     if not isinstance(transfer_id, str) or not OID.fullmatch(transfer_id):
         raise ValueError("original transfer ID required")
     op = receipt.get("operation") if isinstance(receipt.get("operation"), dict) else receipt
-    state = op.get("state") or receipt.get("state") or progress.get("state")
+    state = op.get("state") or receipt.get("state")
+    stage = progress.get("state")
     blocked = progress.get("blocked_reason")
     next_range = progress.get("next_range") if isinstance(progress.get("next_range"), dict) else None
     result = {
         "scope": "LAB_TRANSFER_NEXT",
         "transfer_id": transfer_id,
         "operation_state": state,
+        "transfer_state": stage,
         "blocked_reason": blocked,
         "verified_prefix_bytes": progress.get("verified_prefix_bytes"),
-        "next_range": next_range,
+        "next_range": None,
         "begin_again": False,
         "overwrite": False,
         "dispatch": False,
     }
-    if state == "UNKNOWN" or blocked in {"unknown", "UNKNOWN"}:
-        result.update({"action": "PARK_UNKNOWN", "reason": "UNKNOWN"})
+    # The begin Operation can succeed even though a later range became UNKNOWN.
+    if receipt.get("isError") is True:
+        result.update(action="STOP_ORIGINAL", reason="MCP_TOOL_ERROR")
+        return result
+    if progress.get("snapshot_matches_operation", True) is not True or blocked == "SNAPSHOT_MISMATCH":
+        result.update(action="POLL_ORIGINAL", reason="SNAPSHOT_MISMATCH")
+        return result
+    if state == "UNKNOWN" or stage == "UNKNOWN" or blocked in {"unknown", "UNKNOWN", "EFFECT_UNVERIFIED"}:
+        result.update(action="PARK_UNKNOWN", reason="UNKNOWN")
+        return result
+    if state in FINAL and state != "SUCCEEDED":
+        result.update(action="STOP_TERMINAL", reason=state)
+        return result
+    if stage == "COMMITTED" and state == "SUCCEEDED" and blocked in (None, "", "STAGE_RELEASED", "TRANSFER_NOT_OPEN"):
+        result.update(action="VERIFY_DEST", reason=stage)
+        return result
+    if stage == "ABORTED" or progress.get("stage_released") is True:
+        result.update(action="STOP_TERMINAL", reason=stage or "STAGE_RELEASED")
+        return result
+    if blocked in {"RANGE_PENDING", "FINAL_OPERATION_PENDING", "STAGE_NOT_READY", "pending", "PENDING"}:
+        result.update(action="POLL_ORIGINAL", reason=blocked)
+        return result
+    if (blocked and blocked != "AWAITING_COMMIT") or (stage and stage != "OPEN"):
+        result.update(action="STOP_ORIGINAL", reason=blocked or stage)
         return result
     if next_range is not None:
-        result.update({"action": "RESUME_ORIGINAL", "reason": "NEXT_RANGE"})
+        result.update(action="RESUME_ORIGINAL", reason="NEXT_RANGE", next_range=next_range)
         return result
     if blocked == "AWAITING_COMMIT":
         result.update({"action": "COMMIT_ORIGINAL", "reason": "AWAITING_COMMIT"})
         return result
-    if state in IN_FLIGHT or blocked in {"pending", "PENDING"}:
+    if state in IN_FLIGHT:
         result.update({"action": "POLL_ORIGINAL", "reason": state or blocked})
-        return result
-    if state == "SUCCEEDED":
-        result.update({"action": "VERIFY_DEST", "reason": "SUCCEEDED"})
-        return result
-    if state in FINAL:
-        result.update({"action": "STOP_TERMINAL", "reason": state})
         return result
     raise ValueError("unrecognized transfer receipt")
 
@@ -405,7 +440,7 @@ def main(argv=None):
         else:
             result = classify_output(receipt, args.expect_id)
         print(json.dumps(result, indent=2, sort_keys=True))
-        if result["action"] in {"PARK_UNKNOWN", "STOP_TERMINAL", "STOP_ORIGINAL",
+        if result["action"] in {"PARK_UNKNOWN", "READ_EVIDENCE", "STOP_TERMINAL", "STOP_ORIGINAL",
                                 "INSPECT_UNKNOWN", "INSPECT_ORIGINAL", "CHECK_EXEC",
                                 "OUTPUT_UNAVAILABLE", "OUTPUT_TRUNCATED",
                                 "GUEST_EXIT_NONZERO"}:

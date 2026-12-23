@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 
+from bob_unknown_evidence import require_interrupted, require_released_history, require_succeeded
 from mcp_testkit import LoopbackMCP, MCPError, MCPToolError, token_from_receipt, token_receipt_id
 
 
@@ -32,13 +33,6 @@ def wait_operation(client, operation_id, seconds=120):
         if state in ("SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"):
             return last
     return last
-
-
-def require_succeeded(receipt, label):
-    op = (receipt or {}).get("operation") or receipt or {}
-    if op.get("state") != "SUCCEEDED":
-        refuse("%s ended as %s/%s" % (label, op.get("state"), op.get("error_class") or ""))
-    return op
 
 
 def wait_service(timeout=60):
@@ -72,21 +66,6 @@ def expect_blocker(client, name, arguments):
 
 def inspect_original(client, operation_id):
     return call_ok(client, "operation_recover", {"operation_id": operation_id, "mode": "inspect"})
-
-
-def find_unknown(client, box_id):
-    matches = []
-    cursor = ""
-    while True:
-        args = {"state": "UNKNOWN", "limit": 50}
-        if cursor:
-            args["cursor"] = cursor
-        page = client.call("operation_list", args).structured.get("page") or {}
-        items = page.get("operations") or []
-        matches.extend(item for item in items if item.get("box_uuid") == box_id or item.get("box_id") == box_id)
-        cursor = page.get("next_cursor") or ""
-        if not cursor:
-            return matches
 
 
 def interrupt_sleep(client, box_id, key):
@@ -171,22 +150,20 @@ def produce_unknown_by_interrupt(token, box_id, sleep_key, how):
     time.sleep(1)
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = wait_operation(client, sleep_id, 30)
-        original_op = original.get("operation") or {}
-        if original_op.get("state") != "UNKNOWN":
-            matches = find_unknown(client, box_id)
-            if len(matches) != 1:
-                refuse("controller interrupt did not leave exactly one UNKNOWN")
-            original_op = matches[0]
-        if original_op.get("state") != "UNKNOWN":
-            refuse("controller interrupt did not leave an UNKNOWN original")
-        return original_op
+        return require_interrupted(original, sleep_id, box_id)
 
 
-def inspect_and_unlock(client, original_op, box_id, unlock_key, report, prefix):
+def inspect_and_unlock(client, original_op, box_id, unlock_key, report, prefix, *, follow_key=None):
     before = inspect_original(client, original_op["operation_id"])
     before_diag = before.get("diagnosis") or {}
     if before_diag.get("claim_protection") != "RETAINED":
         refuse(prefix + " inspect before unlock was not RETAINED")
+    if follow_key is not None:
+        expect_blocker(client, "box_exec", {
+            "box_id": box_id,
+            "argv": ["/bin/true"],
+            "idempotency_key": follow_key + "-blocked",
+        })
     unlocked = call_ok(client, "operation_recover", {
         "operation_id": original_op["operation_id"],
         "mode": "unlock",
@@ -199,112 +176,17 @@ def inspect_and_unlock(client, original_op, box_id, unlock_key, report, prefix):
     after_diag = after.get("diagnosis") or {}
     if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
         refuse(prefix + " inspect after unlock still required recovery")
-    got = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
-    if (got.get("operation") or {}).get("state") != "UNKNOWN":
-        refuse(prefix + " unlock settled the original UNKNOWN")
-    orig_nav = got.get("recovery_navigation") or {}
-    if orig_nav.get("claim_protection") != "REVIEWED_RELEASED":
-        refuse(prefix + " operation_get still treated unlocked UNKNOWN as retained")
-    if (orig_nav.get("next_action") or {}).get("kind") == "INSPECT_RECOVERY":
-        refuse(prefix + " operation_get still asked to inspect recovery after unlock")
-    if ((got.get("operation") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " operation_get still asked for host-local review after unlock")
-    listed = None
-    for item in find_unknown(client, box_id):
-        if item.get("operation_id") == original_op["operation_id"]:
-            listed = item
-            break
-    if listed is None:
-        refuse(prefix + " unlocked original missing from operation_list")
-    if (listed.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " operation_list still asked for host-local review after unlock")
-    overview = call_ok(client, "box_activity_get", {"view": "overview", "limit": 50})
-    found = None
-    for item in ((overview.get("activity") or overview).get("operations") or []):
-        if item.get("operation_id") == original_op["operation_id"]:
-            found = item
-            break
-    if found is None:
-        refuse(prefix + " unlocked original missing from activity overview")
-    if (found.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " activity overview still asked for host-local review after unlock")
-    evidence = call_ok(client, "box_activity_get", {"view": "evidence", "operation_id": original_op["operation_id"]})
-    ev = ((evidence.get("activity") or evidence).get("evidence") or {})
-    if ((ev.get("original") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " activity evidence still asked for host-local review after unlock")
-    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []) or "PROTECTION_RETAINED_NO_REPLAY" in (ev.get("limitations") or []):
-        refuse(prefix + " activity evidence still marked protection retained after unlock")
+    require_released_history(client, original_op["operation_id"], prefix,
+                             unlock_id=unlocked.get("operation_id"), box_id=box_id)
     report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
-    report[prefix + "_unlock_operation_id"] = unlocked.get("operation_id")
+    report[prefix + "_unlock_operation_id"] = unlocked["operation_id"]
     report["checks"][prefix + "_unlock"] = "PASS"
-    return unlocked
-
-
-def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report, prefix):
-    before = inspect_original(client, original_op["operation_id"])
-    before_diag = before.get("diagnosis") or {}
-    if before_diag.get("claim_protection") != "RETAINED":
-        refuse(prefix + " inspect before unlock was not RETAINED")
-    expect_blocker(client, "box_exec", {
-        "box_id": box_id,
-        "argv": ["/bin/true"],
-        "idempotency_key": follow_key + "-blocked",
-    })
-    unlocked = call_ok(client, "operation_recover", {
-        "operation_id": original_op["operation_id"],
-        "mode": "unlock",
-        "idempotency_key": unlock_key,
-    })
-    diagnosis = unlocked.get("diagnosis") or {}
-    if diagnosis.get("claim_protection") != "REVIEWED_RELEASED" or diagnosis.get("disposition") != "UNKNOWN_UNLOCKED":
-        refuse(prefix + " unlock reply did not retire protection")
-    after = inspect_original(client, original_op["operation_id"])
-    after_diag = after.get("diagnosis") or {}
-    if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
-        refuse(prefix + " inspect after unlock still required recovery")
-    got = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
-    if (got.get("operation") or {}).get("state") != "UNKNOWN":
-        refuse(prefix + " unlock settled the original UNKNOWN")
-    orig_nav = got.get("recovery_navigation") or {}
-    if orig_nav.get("claim_protection") != "REVIEWED_RELEASED":
-        refuse(prefix + " operation_get still treated unlocked UNKNOWN as retained")
-    if (orig_nav.get("next_action") or {}).get("kind") == "INSPECT_RECOVERY":
-        refuse(prefix + " operation_get still asked to inspect recovery after unlock")
-    if ((got.get("operation") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " operation_get still asked for host-local review after unlock")
-    listed = None
-    for item in find_unknown(client, box_id):
-        if item.get("operation_id") == original_op["operation_id"]:
-            listed = item
-            break
-    if listed is None:
-        refuse(prefix + " unlocked original missing from operation_list")
-    if (listed.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " operation_list still asked for host-local review after unlock")
-    overview = call_ok(client, "box_activity_get", {"view": "overview", "limit": 50})
-    found = None
-    for item in ((overview.get("activity") or overview).get("operations") or []):
-        if item.get("operation_id") == original_op["operation_id"]:
-            found = item
-            break
-    if found is None:
-        refuse(prefix + " unlocked original missing from activity overview")
-    if (found.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " activity overview still asked for host-local review after unlock")
-    evidence = call_ok(client, "box_activity_get", {"view": "evidence", "operation_id": original_op["operation_id"]})
-    ev = ((evidence.get("activity") or evidence).get("evidence") or {})
-    if ((ev.get("original") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(prefix + " activity evidence still asked for host-local review after unlock")
-    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []) or "PROTECTION_RETAINED_NO_REPLAY" in (ev.get("limitations") or []):
-        refuse(prefix + " activity evidence still marked protection retained after unlock")
+    if follow_key is None:
+        return
     status = call_ok(client, "host_status", {})
     for item in ((status.get("attention") or {}).get("items") or []):
         if item.get("operation_id") == original_op["operation_id"]:
             refuse(prefix + " host_status still listed the unlocked original as a live blocker")
-    unlock_nav = client.call("operation_get", {"operation_id": unlocked.get("operation_id")}).structured
-    nav = unlock_nav.get("recovery_navigation") or {}
-    if nav.get("disposition") != "UNKNOWN_UNLOCKED":
-        refuse(prefix + " unlock receipt navigation was " + str(nav.get("disposition")))
     again = call_ok(client, "operation_recover", {
         "operation_id": original_op["operation_id"],
         "mode": "unlock",
@@ -312,15 +194,16 @@ def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report
     })
     if (again.get("diagnosis") or {}).get("disposition") != "ORIGINAL_PROTECTION_ALREADY_RELEASED":
         refuse(prefix + " second unlock was not already-released")
+
+
+def check_followup(client, box_id, follow_key, report, prefix):
     follow = wait_operation(client, call_ok(client, "box_exec", {
         "box_id": box_id,
         "argv": ["/bin/true"],
         "idempotency_key": follow_key,
     })["operation_id"], 60)
     require_succeeded(follow, prefix + " follow-up exec")
-    report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
-    report[prefix + "_unlock_operation_id"] = unlocked.get("operation_id")
-    report["checks"][prefix + "_unlock"] = "PASS"
+    report["checks"][prefix + "_followup"] = "PASS"
 
 
 def cli_unlock_and_check(client, original_op, box_id, project, unlock_key, follow_key, report, prefix):
@@ -347,15 +230,8 @@ def cli_unlock_and_check(client, original_op, box_id, project, unlock_key, follo
     after_diag = after.get("diagnosis") or {}
     if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
         refuse(prefix + " inspect after CLI unlock still required recovery")
-    got = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
-    if (got.get("operation") or {}).get("state") != "UNKNOWN":
-        refuse(prefix + " CLI unlock settled the original UNKNOWN")
-    follow = wait_operation(client, call_ok(client, "box_exec", {
-        "box_id": box_id,
-        "argv": ["/bin/true"],
-        "idempotency_key": follow_key,
-    })["operation_id"], 60)
-    require_succeeded(follow, prefix + " follow-up exec")
+    require_released_history(client, original_op["operation_id"], prefix, unlock_id=unlock_id, box_id=box_id)
+    check_followup(client, box_id, follow_key, report, prefix)
     report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
     report[prefix + "_unlock_operation_id"] = unlock_id
     report["checks"][prefix + "_cli_unlock"] = "PASS"
@@ -392,11 +268,11 @@ def record_force_stop(client, project, name, box_id, run, report, prefix):
     report[prefix + "_force_stop_exec_state"] = state
     report[prefix + "_force_stop_exec_operation_id"] = sleep_id
     if state == "UNKNOWN":
-        original = observed.get("operation") or {"operation_id": sleep_id, "state": "UNKNOWN"}
-        unlock_and_check(client, original, box_id,
-                         "unknown-unlock-force-unlock-" + prefix + "-" + run,
-                         "unknown-unlock-force-follow-" + prefix + "-" + run,
-                         report, prefix + "_force_stop")
+        original = require_interrupted(observed, sleep_id, box_id)
+        follow_key = "unknown-unlock-force-follow-" + prefix + "-" + run
+        inspect_and_unlock(client, original, box_id,
+                           "unknown-unlock-force-unlock-" + prefix + "-" + run,
+                           report, prefix + "_force_stop", follow_key=follow_key)
     else:
         report["checks"][prefix + "_force_stop_recorded"] = "PASS"
         report[prefix + "_force_stop_note"] = "guest force-stop left %s rather than UNKNOWN" % state
@@ -406,6 +282,8 @@ def record_force_stop(client, project, name, box_id, run, report, prefix):
         "idempotency_key": "unknown-unlock-force-ready-" + prefix + "-" + run,
     })["operation_id"], 180)
     require_succeeded(ready, "ready after force-stop")
+    if state == "UNKNOWN":
+        check_followup(client, box_id, follow_key, report, prefix + "_force_stop")
     report["checks"][prefix + "_ready_after_force_stop"] = "PASS"
 
 
@@ -458,7 +336,7 @@ def record_product_stop(client, project, name, box_id, run, report, prefix):
                            report, prefix + "_product_stop")
         unlocked_any = True
     if sleep_final == "UNKNOWN":
-        original = observed.get("operation") or {"operation_id": sleep_id, "state": "UNKNOWN"}
+        original = require_interrupted(observed, sleep_id, box_id)
         inspect_and_unlock(client, original, box_id,
                            "unknown-unlock-product-stop-exec-unlock-" + prefix + "-" + run,
                            report, prefix + "_product_stop_exec")
@@ -660,9 +538,9 @@ def install_third_layer(args, report):
         incus_push(project, host, installer, "/root/unknown-unlock-src/scripts/install_core.py", "0644")
     for rel in ("bob_candidate_pin.py", "bob_lab_identity.py", "bob_lab_install.py",
                 "bob_lab_image.sh", "bob_inner_token.sh", "mcp_testkit.py",
-                "bob_unknown_unlock_nested.py"):
+                "bob_unknown_evidence.py", "bob_unknown_unlock_nested.py"):
         mode = "0755" if rel.endswith(".sh") or rel.endswith(".py") else "0644"
-        source = Path(__file__).resolve() if rel == "bob_unknown_unlock_nested.py" else src / "scripts" / rel
+        source = (Path(__file__).resolve().parent if rel.startswith("bob_unknown_") else src / "scripts") / rel
         incus_push(project, host, source, "/root/unknown-unlock-src/scripts/" + rel, mode)
     pin = incus_exec(project, host, [
         "python3", "/root/unknown-unlock-src/scripts/bob_candidate_pin.py", "write",
@@ -778,8 +656,10 @@ def main(argv=None):
         report["checks"]["l2_unknown_produced"] = "PASS"
         kill_id = None
         with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
-            unlock_and_check(client, original, box_id, "unknown-unlock-l2-unlock-" + args.run_id,
-                             "unknown-unlock-l2-follow-" + args.run_id, report, "l2")
+            follow_key = "unknown-unlock-l2-follow-" + args.run_id
+            inspect_and_unlock(client, original, box_id, "unknown-unlock-l2-unlock-" + args.run_id,
+                               report, "l2", follow_key=follow_key)
+            check_followup(client, box_id, follow_key, report, "l2")
             force_id = create_ready_box(client, args.l2_box_name + "-force", "unknown-unlock-l2-force-create-" + args.run_id, apparmor=apparmor)
             report["l2_force_box_id"] = force_id
             record_force_stop(client, args.project, args.l2_box_name + "-force", force_id, args.run_id, report, "l2")

@@ -15,6 +15,7 @@ from pathlib import Path
 import sys
 import time
 
+from bob_unknown_evidence import require_interrupted, require_released_history, require_succeeded
 from mcp_testkit import LoopbackMCP, MCPError, MCPToolError, token_from_receipt, token_receipt_id
 
 
@@ -34,13 +35,6 @@ def wait_operation(client, operation_id, seconds=120):
         if state in ("SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"):
             return last
     return last
-
-
-def require_succeeded(receipt, label):
-    op = (receipt or {}).get("operation") or receipt or {}
-    if op.get("state") != "SUCCEEDED":
-        refuse("%s ended as %s/%s" % (label, op.get("state"), op.get("error_class") or ""))
-    return op
 
 
 def wait_service(timeout=90):
@@ -191,6 +185,7 @@ def finish(args, token, report):
             report["checks"]["parent_stop_recorded"] = "PASS"
             report["parent_stop_note"] = "parent Box stop left %s rather than UNKNOWN" % original_op.get("state")
         else:
+            require_interrupted(original, sleep_id, box_id)
             report["checks"]["parent_stop_unknown_produced"] = "PASS"
             before = inspect_original(client, sleep_id)
             if (before.get("diagnosis") or {}).get("claim_protection") != "RETAINED":
@@ -208,9 +203,8 @@ def finish(args, token, report):
             after_diag = after.get("diagnosis") or {}
             if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
                 refuse("inspect after unlock still required recovery")
-            got = client.call("operation_get", {"operation_id": sleep_id}).structured
-            if (got.get("operation") or {}).get("state") != "UNKNOWN":
-                refuse("unlock settled the original UNKNOWN")
+            require_released_history(client, sleep_id, "parent stop",
+                                     unlock_id=unlocked.get("operation_id"), box_id=box_id)
             report["unlock_operation_id"] = unlocked.get("operation_id")
             report["checks"]["parent_stop_unlock"] = "PASS"
         ready = wait_operation(client, client.call("box_wait_ready", {
