@@ -86,8 +86,9 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 			return zero, ErrResourceLocked
 		}
 		source, err := readEnvironmentBox(ctx, tx, project, intent.CloneSourceID)
-		ok, historical, lineageErr := createNameLineageOK(ctx, tx, project, source.UUID, source.Incarnation, source.Name)
-		if err != nil || lineageErr != nil || !ok || historical != intent.CloneSourceName || source.Incarnation != source.UUID || (source.State != "OWNED" && source.State != "DELETED") {
+		ok, _, lineageErr := createNameLineageOK(ctx, tx, project, source.UUID, source.Incarnation, source.Name)
+		included, includeErr := createNameLineageIncludes(ctx, tx, project, source.UUID, source.Incarnation, source.Name, intent.CloneSourceName)
+		if err != nil || lineageErr != nil || includeErr != nil || !ok || !included || source.Incarnation != source.UUID || (source.State != "OWNED" && source.State != "DELETED") {
 			return zero, ErrResourceLocked
 		}
 		image, err := readHistoricalImage(ctx, tx, project, h.CreateID)

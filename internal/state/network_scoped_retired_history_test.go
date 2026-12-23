@@ -230,3 +230,81 @@ func TestP2RetiredEnvironmentCreateLineage(t *testing.T) {
 	}
 	check()
 }
+
+// Clone originals keep the source name from clone time. A later source
+// rename must not break retired clone history or the next Box delete.
+func TestRetiredCloneHistoryAfterSourceRename(t *testing.T) {
+	ctx := context.Background()
+	s, source, token := n3ScopedOwnedFixture(t)
+	const bridge = "incusbr-1001"
+	project := source.Project
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertRename := func(id, from, to string, at int64) {
+		t.Helper()
+		intent, err := json.Marshal(map[string]string{"box_id": source.UUID, "name": to})
+		must(err)
+		_, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',?,?)`,
+			id, id+"t", "rename-"+to, project, token, token, "rename-"+to+"-key", "box_rename", "digest", intent, "box:"+from, source.UUID, source.Incarnation, "native-rename-"+to, at, at+1)
+		must(err)
+	}
+	must(s.RenameOwnedBox(ctx, source, "n3-history-1-clone"))
+	insertRename("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", source.Name, "n3-history-1-clone", 3)
+	source, err := s.OwnedBox(ctx, project, source.UUID)
+	must(err)
+
+	name := "n3-retired-clone-1"
+	uuid := "33333333-3333-4333-8333-000000000001"
+	in := ScopedCreateIntent{Schema: 2, Project: project, Bridge: bridge, Name: name, CPU: 1, MemoryMiB: 256, DiskGiB: 2, Options: json.RawMessage("{}"), CloneSourceID: source.UUID, CloneSourceName: source.Name}
+	raw, err := json.Marshal(in)
+	must(err)
+	r, err := s.AdmitScoped(ctx, Admission{Layer: project, ActorID: token, TokenID: token, Key: "n3-retired-clone-create-01", RequestID: name, Action: "box_create", ResourceKey: "box:" + name, ResourceKeys: []string{"box:" + source.Name}, SafeIntent: raw})
+	must(err)
+	must(s.Claim(ctx, r.ID))
+	const child = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"
+	must(s.RecordClonePublicationAck(ctx, r.ID, child))
+	must(s.RecordClonePublishedImage(ctx, r.ID, child, strings.Repeat("c", 64)))
+	pin := VerifiedCreateBinding{bridge, peerscope.QuarantineACL, "02:16:3e:33:44:01", "10.43.18.71", "fd43:18::71"}
+	ok, err := s.StageCreateBinding(ctx, r.ID, project, name, pin)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	must(s.NativeAck(ctx, r.ID, uuid))
+	pin.ACL, err = peerscope.ACLName(project, bridge, uuid)
+	must(err)
+	must(s.FinalizeVerifiedScopedCreate(ctx, r.ID, project, name, uuid, pin))
+	clone, err := s.OwnedBox(ctx, project, uuid)
+	must(err)
+
+	must(s.RenameOwnedBox(ctx, source, "n3-history-1-later"))
+	insertRename("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2", source.Name, "n3-history-1-later", 5)
+	source, err = s.OwnedBox(ctx, project, source.UUID)
+	must(err)
+
+	n3DeleteOwned(t, s, clone, token)
+	ledger, err := s.ReadCompleteScopedNetworkAuditLedger(ctx, project, bridge)
+	if err != nil || len(ledger.Retired) != 1 || ledger.Retired[0].UUID != clone.UUID {
+		t.Fatal("retired clone history after source rename", ledger, err)
+	}
+	n3DeleteOwned(t, s, source, token)
+	ledger, err = s.ReadCompleteScopedNetworkAuditLedger(ctx, project, bridge)
+	if err != nil || len(ledger.Retired) != 2 || len(ledger.Boxes) != 2 {
+		t.Fatal("later delete after renamed clone source retired", ledger, err)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	must(err)
+	tampered, err := json.Marshal(ScopedCreateIntent{Schema: 2, Project: project, Bridge: bridge, Name: name, CPU: 1, MemoryMiB: 256, DiskGiB: 2, Options: json.RawMessage("{}"), CloneSourceID: source.UUID, CloneSourceName: "n3-unrelated-source"})
+	must(err)
+	_, err = tx.ExecContext(ctx, "UPDATE operations SET safe_intent=? WHERE id=?", tampered, r.ID)
+	must(err)
+	_, err = readCompleteScopedNetworkAuditLedgerModeTx(ctx, tx, project, bridge, true)
+	tx.Rollback()
+	if err == nil {
+		t.Fatal("clone source name outside the rename chain accepted")
+	}
+}

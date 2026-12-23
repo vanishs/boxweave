@@ -62,7 +62,7 @@ Legacy successful structured responses are preserved. An MCP tool error has `isE
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
 - `UNKNOWN_BLOCKER`: inspect the exact original through `operation_recover`. Unlock retires protection without settling or replaying. No implicit replay.
 - Capacity, name conflicts, dependency review and native preconditions have distinct or conservatively bounded codes. Missing or foreign identities remain non-enumerating.
-- `BOX_PAUSED` / `RESOURCE_PRECONDITION` / `NOT_ADMITTED`: the owned Box is Frozen. Resume or stop it before Exec, guest files, snapshots, volume attach/detach, clone, rebuild, image publish, delete or new forwards. Exact original replay is unchanged.
+- `BOX_PAUSED` / `RESOURCE_PRECONDITION` / `NOT_ADMITTED`: the owned Box is Frozen. Resume or stop it before Exec, guest files, wait_ready, start, restart, snapshots, volume attach/detach, clone, rebuild, image publish, delete or new forwards. Exact original replay is unchanged.
 - `BOX_REQUIRES_STOPPED` / `RESOURCE_PRECONDITION` / `NOT_ADMITTED`: rename, snapshot restore, backup create, clone, rebuild and image publish need a Stopped Box. Exact original replay is unchanged.
 - `host_status.peer_mode` reports the installed architecture; the current runtime supports only Scoped v2. Readiness and attention are bounded observations; historical modes require their matching installed contract, not a current fallback. `operation_get.diagnostic` and `recovery_navigation` preserve original IDs. SAFE_RECOVER can point to evidence-bound reconciliation; local approval and unsupported paths do not become remote effects.
 
