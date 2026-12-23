@@ -62,13 +62,20 @@ a copied `/usr/local/bin/boxweave`.
 Unlock does not rewrite `peer_grants` or `forward_claims`. After a peer or
 forward original is unlocked, those rows can remain `UNKNOWN` or `PENDING`.
 A live interrupt often leaves the leftover row `PENDING`. Grant, revoke,
-delete, drain and offline inventory now ignore a leftover `UNKNOWN` or
-`PENDING` network row only when its original has the same protection-
-release witness. An unreleased or orphan leftover grant still blocks.
-Later Create/Delete ACL checks still follow the published Root policy. If
-the leftover grant already reached that published policy, Root keeps the
-native direction even though SQLite skipped the unlocked row. An unlocked
-unpublished leftover journal does not block later boot-current checks.
+delete, drain, Stop/Start retain, listener reservation, and offline
+inventory now ignore a leftover `UNKNOWN` or `PENDING` network row only
+when its original has the same protection-release witness. An unreleased
+or orphan leftover grant still blocks. Later Create/Delete ACL checks
+still follow the published Root policy. If the leftover grant already
+reached that published policy, Root keeps the native direction even
+though SQLite skipped the unlocked row. An unlocked unpublished leftover
+journal does not block later boot-current checks.
+
+Schema 10 still unique-indexes non-REVOKED listeners. A later ordinary
+forward create on that listener, or Delete of the leftover Box, revokes
+the protection-released leftover so the listener slot can be reused. The
+original stays UNKNOWN. Unlock itself still does not rewrite the leftover
+row.
 
 ## Mid-plan correction: delete still requires a stopped Box
 
@@ -255,7 +262,12 @@ leaving the object stuck with no cleanup path.
    Remaining installed nested proof uses a fresh lab because same-version
    different-build upgrade is refused. A live Peer interrupt on lab
    `unknown-unlock-l1g` left the grant row `PENDING` after unlock; later
-   readers must treat that leftover the same as leftover `UNKNOWN`.
+   readers must treat that leftover the same as leftover `UNKNOWN`. Lab
+   `unknown-unlock-l1i` then unlocked a live forward UNKNOWN whose leftover
+   stayed `PENDING`. Admission allowed Stop, but `PowerForwards` still
+   required every non-REVOKED row to be CONFIRMED, so Stop failed
+   `POWER_FORWARD_UNVERIFIED`. Stop/Start retain, later same-listener
+   create, and Box Delete now treat that unlocked leftover as history.
 5. Usage edges, no product expansion. Unlock stays one original at a time.
    Unlock does not adopt a leftover Create instance. Same-version
    different-build upgrade stays refused. Published outer L0 cannot unlock

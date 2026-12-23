@@ -390,6 +390,12 @@ func finalizeDeleteDependencies(ctx context.Context, tx *sql.Tx, id string, b Ow
 	if e = checkCascadeRelease(ctx, tx, id); e != nil {
 		return e
 	}
+	// Unlock does not rewrite leftover forwards. Deleting the Box is later
+	// ordinary cleanup, so protection-released leftovers stop occupying the
+	// Schema 10 listener unique indexes.
+	if e = revokeReleasedUnknownForwardsOnBox(ctx, tx, b.Project, b.UUID, b.Incarnation); e != nil {
+		return e
+	}
 	pinned, e := verifyDeletePinned(ctx, tx, b.Project, b.UUID, b.Incarnation)
 	if e != nil {
 		return e

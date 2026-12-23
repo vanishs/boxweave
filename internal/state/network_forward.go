@@ -40,11 +40,15 @@ func reserveEndpointForwardTx(ctx context.Context, tx *sql.Tx, operationID, proj
 	var busy int
 	var err error
 	l, c := p.Listen, p.Connect
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if l.Type == endpoint.Unix {
-		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE listen_type='unix' AND listen_path=? AND state!='REVOKED'", l.Path).Scan(&busy)
+		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE listen_type='unix' AND listen_path=? AND state!='REVOKED' AND NOT ("+unlockedUnknownForwardSQL(released)+")", l.Path).Scan(&busy)
 	} else {
 		// Wildcards conservatively reserve both IP address families.
-		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE listen_type=? AND listen_port=? AND state!='REVOKED' AND (listen_address=? OR listen_address IN ('0.0.0.0','::') OR ? IN ('0.0.0.0','::'))", l.Type, l.Port, l.Address, l.Address).Scan(&busy)
+		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE listen_type=? AND listen_port=? AND state!='REVOKED' AND (listen_address=? OR listen_address IN ('0.0.0.0','::') OR ? IN ('0.0.0.0','::')) AND NOT ("+unlockedUnknownForwardSQL(released)+")", l.Type, l.Port, l.Address, l.Address).Scan(&busy)
 	}
 	if err != nil {
 		return err
@@ -52,8 +56,15 @@ func reserveEndpointForwardTx(ctx context.Context, tx *sql.Tx, operationID, proj
 	if busy != 0 {
 		return ErrResourceLocked
 	}
+	// Schema 10 unique indexes still treat leftover PENDING/UNKNOWN as live.
+	// After the original is unlocked those leftovers are history: revoke the
+	// occupied listener so later ordinary create can insert. Unlock itself
+	// still does not rewrite the leftover row.
+	if err = revokeReleasedUnknownForwardListeners(ctx, tx, released, l); err != nil {
+		return err
+	}
 	device := "bwpf-" + operationID[:16]
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND incarnation=? AND native_device=? AND state!='REVOKED'", project, box, incarnation, device).Scan(&busy); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND incarnation=? AND native_device=? AND state!='REVOKED' AND NOT ("+unlockedUnknownForwardSQL(released)+")", project, box, incarnation, device).Scan(&busy); err != nil {
 		return err
 	}
 	if busy != 0 {
@@ -64,6 +75,24 @@ func reserveEndpointForwardTx(ctx context.Context, tx *sql.Tx, operationID, proj
 	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
 		return ErrResourceLocked
 	}
+	return err
+}
+
+func revokeReleasedUnknownForwardListeners(ctx context.Context, tx *sql.Tx, released string, l endpoint.Endpoint) error {
+	if l.Type == endpoint.Unix {
+		_, err := tx.ExecContext(ctx, "UPDATE forward_claims SET state='REVOKED' WHERE listen_type='unix' AND listen_path=? AND ("+unlockedUnknownForwardSQL(released)+")", l.Path)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE forward_claims SET state='REVOKED' WHERE listen_type=? AND listen_port=? AND (listen_address=? OR listen_address IN ('0.0.0.0','::') OR ? IN ('0.0.0.0','::')) AND ("+unlockedUnknownForwardSQL(released)+")", l.Type, l.Port, l.Address, l.Address)
+	return err
+}
+
+func revokeReleasedUnknownForwardsOnBox(ctx context.Context, tx *sql.Tx, project, uuid, incarnation string) error {
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE forward_claims SET state='REVOKED' WHERE project=? AND box_uuid=? AND incarnation=? AND ("+unlockedUnknownForwardSQL(released)+")", project, uuid, incarnation)
 	return err
 }
 

@@ -17,7 +17,14 @@ func powerForwardSet(ctx context.Context, q credentialRowQuery, layer, uuid, inc
 	if !ok {
 		return nil, "", ErrResourceLocked
 	}
-	rows, err := reader.QueryContext(ctx, "SELECT "+forwardColumns+" FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED' ORDER BY forward_id", layer, uuid)
+	released, err := effectiveClaimReleasedPredicate(ctx, q)
+	if err != nil {
+		return nil, "", err
+	}
+	// Unlock does not rewrite leftover PENDING/UNKNOWN rows. Stop and Start
+	// retain only live CONFIRMED proxies; protection-released leftovers are
+	// history and must not fail the retain set.
+	rows, err := reader.QueryContext(ctx, "SELECT "+forwardColumns+" FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED' AND NOT ("+unlockedUnknownForwardSQL(released)+") ORDER BY forward_id", layer, uuid)
 	if err != nil {
 		return nil, "", err
 	}
@@ -59,7 +66,11 @@ func boundPowerForwards(ctx context.Context, q credentialRowQuery, id, layer, uu
 	}
 	if count == 0 {
 		var live bool
-		err = q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED')", layer, uuid).Scan(&live)
+		released, e := effectiveClaimReleasedPredicate(ctx, q)
+		if e != nil {
+			return nil, e
+		}
+		err = q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED' AND NOT ("+unlockedUnknownForwardSQL(released)+"))", layer, uuid).Scan(&live)
 		if err != nil || live {
 			return nil, ErrResourceLocked
 		}

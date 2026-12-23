@@ -415,11 +415,28 @@ func TestUnlockUnknownForwardClaimDoesNotKeepFence(t *testing.T) {
 	if _, err = s.AdmitScoped(ctx, stop); err == nil {
 		t.Fatal("unreleased UNKNOWN forward claim did not fence stop")
 	}
+	peerBefore, err := s.OwnedBox(ctx, box.Project, "11111111-1111-4111-8111-000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := Admission{Layer: peerBefore.Project, ActorID: token, TokenID: token, Key: "unlock-forward-later-before", RequestID: "unlock-forward-later-before", Action: "endpoint_forward_create", ResourceKey: "box:" + peerBefore.Name, BoxUUID: peerBefore.UUID, Incarnation: peerBefore.Incarnation, ResourceKeys: []string{"box:" + peerBefore.UUID, "listener:tcp:127.0.0.1:18081"}}
+	blocked = testNetworkForward(blocked, "tcp", "127.0.0.1", 18081, 18081)
+	if _, err = s.AdmitScoped(ctx, blocked); err == nil {
+		t.Fatal("unreleased leftover did not occupy the listener")
+	}
 	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-forward-release-key"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.AdmitScoped(ctx, stop); err != nil {
+	stopped, err := s.AdmitScoped(ctx, stop)
+	if err != nil {
 		t.Fatalf("unlocked UNKNOWN forward claim still fenced stop: %v", err)
+	}
+	if err = s.Claim(ctx, stopped.ID); err != nil {
+		t.Fatal(err)
+	}
+	retained, err := s.PowerForwards(ctx, stopped.ID, box)
+	if err != nil || len(retained) != 0 {
+		t.Fatalf("unlocked leftover forward still blocked power retain: %+v %v", retained, err)
 	}
 	view, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "issues", Limit: 20})
 	if err != nil {
@@ -433,5 +450,68 @@ func TestUnlockUnknownForwardClaimDoesNotKeepFence(t *testing.T) {
 	got, err := s.Get(ctx, orig.ID)
 	if err != nil || got.State != "UNKNOWN" {
 		t.Fatalf("forward original changed: %+v %v", got, err)
+	}
+	peer, err := s.OwnedBox(ctx, box.Project, "11111111-1111-4111-8111-000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := Admission{Layer: peer.Project, ActorID: token, TokenID: token, Key: "unlock-forward-later-create", RequestID: "unlock-forward-later", Action: "endpoint_forward_create", ResourceKey: "box:" + peer.Name, BoxUUID: peer.UUID, Incarnation: peer.Incarnation, ResourceKeys: []string{"box:" + peer.UUID, "listener:tcp:127.0.0.1:18081"}}
+	later = testNetworkForward(later, "tcp", "127.0.0.1", 18081, 18081)
+	if _, err = s.AdmitScoped(ctx, later); err != nil {
+		t.Fatalf("unlocked leftover still occupied the listener: %v", err)
+	}
+	var leftover string
+	if err = s.db.QueryRowContext(ctx, `SELECT state FROM forward_claims WHERE operation_id=?`, orig.ID).Scan(&leftover); err != nil || leftover != "REVOKED" {
+		t.Fatalf("later create did not retire historical leftover: %s %v", leftover, err)
+	}
+}
+
+func TestUnlockUnknownForwardKeepsConfirmedPowerRetain(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	confirmed := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-forward-confirmed-key", RequestID: "unlock-forward-confirmed", Action: "endpoint_forward_create", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, ResourceKeys: []string{"box:" + box.UUID, "listener:tcp:127.0.0.1:18082"}}
+	confirmed = testNetworkForward(confirmed, "tcp", "127.0.0.1", 18082, 18082)
+	live, err := s.AdmitScoped(ctx, confirmed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, live.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.NativeAck(ctx, live.ID, "native-unlock-forward-confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinalizeVerifiedForward(ctx, live.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	leftoverAdm := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-forward-mixed-original", RequestID: "unlock-forward-mixed", Action: "endpoint_forward_create", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, ResourceKeys: []string{"box:" + box.UUID, "listener:tcp:127.0.0.1:18083"}}
+	leftoverAdm = testNetworkForward(leftoverAdm, "tcp", "127.0.0.1", 18083, 18083)
+	orig, err := s.AdmitScoped(ctx, leftoverAdm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_MIXED_FORWARD"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.ExecContext(ctx, `UPDATE forward_claims SET state='PENDING' WHERE operation_id=?`, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-forward-mixed-release"}); err != nil {
+		t.Fatal(err)
+	}
+	stopRaw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	stopped, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-forward-mixed-stop", RequestID: "unlock-forward-mixed-stop", Action: "box_stop", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: stopRaw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, stopped.ID); err != nil {
+		t.Fatal(err)
+	}
+	retained, err := s.PowerForwards(ctx, stopped.ID, box)
+	if err != nil || len(retained) != 1 || retained[0].ForwardID != live.ID || retained[0].State != "CONFIRMED" {
+		t.Fatalf("mixed retain set: %+v %v", retained, err)
 	}
 }
