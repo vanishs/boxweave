@@ -14,6 +14,7 @@ import (
 type RecoveryTarget struct {
 	ID, TrackingID, Action, State, NativeID, UUID, Incarnation, ErrorClass string
 	Layer, Resource, SafeIntent, Name, OwnedState                          string
+	NameLineageOK                                                          bool
 	UpdatedAt                                                              int64
 	Released, ProtectionReleased, DependentDelete, CreatePinStaged         bool
 	CreatePinRequired                                                      bool
@@ -121,6 +122,16 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			if e != nil {
 				return t, e
 			}
+		}
+	}
+	if t.OwnedState == "OWNED" && t.UUID != "" && t.Incarnation != "" && t.Name != "" {
+		from, ok := strings.CutPrefix(t.Resource, "box:")
+		if ok && from != "" && from != t.Name {
+			includes, lineageErr := createNameLineageIncludes(ctx, q, t.Layer, t.UUID, t.Incarnation, t.Name, from)
+			if lineageErr != nil {
+				return t, lineageErr
+			}
+			t.NameLineageOK = includes
 		}
 	}
 	t.ProtectionReleased, e = originalProtectionReleasedQuery(ctx, q, t.ID)
@@ -604,7 +615,11 @@ func RecoveryBoxResourceMatches(t RecoveryTarget) bool {
 		return false
 	}
 	if t.Action != "box_rename" {
-		return t.Resource == "box:"+t.Name
+		if t.Resource == "box:"+t.Name {
+			return true
+		}
+		from, ok := strings.CutPrefix(t.Resource, "box:")
+		return ok && from != "" && t.Name != "" && t.NameLineageOK
 	}
 	from, ok := strings.CutPrefix(t.Resource, "box:")
 	if !ok || from == "" {

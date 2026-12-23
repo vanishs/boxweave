@@ -31,3 +31,7 @@ func TestAttachedExecBudget(t *testing.T) {
 		t.Fatalf("timeout budget: %s", got)
 	}
 }
+
+func TestAbandonAttachedSessionNil(t *testing.T) {
+	abandonAttachedSession(nil)
+}

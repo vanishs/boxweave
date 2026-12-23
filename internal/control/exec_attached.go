@@ -174,7 +174,7 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 		s.attachedExecs.Store(r.ID, session)
 		nativeID = session.NativeID
 		if e = s.Store.SaveExecOutput(ctx, r.ID, state.AttachedExecPath(r.ID, "stdout"), state.AttachedExecPath(r.ID, "stderr"), nil); e != nil {
-			session.Close()
+			abandonAttachedSession(session)
 			s.attachedExecs.Delete(r.ID)
 			return nativeID, e
 		}
@@ -191,6 +191,7 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 		}()
 		final, err := session.Wait(ctx)
 		if err != nil {
+			_ = session.Kill()
 			class := "EXEC_NATIVE_READ_UNVERIFIED"
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				class = "EXEC_NATIVE_OBSERVATION_DEADLINE"
@@ -236,6 +237,18 @@ func (s *Service) attachedSession(opID string) *native.AttachedExec {
 		return session
 	}
 	return nil
+}
+
+// abandonAttachedSession kills a still-running guest command while this
+// controller still holds the WaitForWS sockets, then drops the session.
+// Closing the sockets first would leave the command running without a
+// verified cancel path.
+func abandonAttachedSession(session *native.AttachedExec) {
+	if session == nil {
+		return
+	}
+	_ = session.Kill()
+	session.Close()
 }
 
 func (s *Service) waitAttachedStop(ctx context.Context, layer, actor, opID string) error {

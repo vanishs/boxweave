@@ -148,6 +148,23 @@ func TestS5A2DomainProofMatrix(t *testing.T) {
 			w.op.StatusCode = api.Failure
 			w.op.Err = "Timed out waiting for websockets to connect"
 		}, "APPROVAL_REQUIRED", "NATIVE_EXEC_WAIT_FOR_WS_TIMEOUT"},
+		{"copy_tree remainder", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_file_transfer"
+			t.NativeID = ""
+			t.SafeIntent = `{"request":{"mode":"copy_tree"}}`
+		}, "APPROVAL_REQUIRED", "FILE_TREE_POSTSTATE_UNPROVED"},
+		{"file copy unproved", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_file_transfer"
+			t.NativeID = ""
+			t.SafeIntent = `{"request":{"mode":"copy"}}`
+		}, "APPROVAL_REQUIRED", "FILE_TRANSFER_POSTSTATE_UNPROVED"},
+		{"renamed historical stop", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_stop"
+			t.Resource = "box:before"
+			t.Name = "owned"
+			t.NameLineageOK = true
+			w.box.NativeState = "Stopped"
+		}, "SETTLE", "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
 		{"released", func(t *state.RecoveryTarget, w *witness) { t.Released = true }, "NOT_REQUIRED", "ORIGINAL_ALREADY_REVIEWED_RELEASED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -147,3 +147,37 @@ func TestCreateNameLineageIncludesHistoricalCloneName(t *testing.T) {
 		t.Fatal(action, found, err)
 	}
 }
+
+func TestReadRecoveryTargetFollowsRenameLineage(t *testing.T) {
+	ctx := context.Background()
+	s, a, _, _, target := n3OwnedCreateForRepair(t)
+	box, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopIntent := []byte(`{"box_id":"` + target.UUID + `"}`)
+	stop, err := s.AdmitScoped(ctx, Admission{Layer: a.Layer, ActorID: a.ActorID, TokenID: a.TokenID, Key: "rename-recovery-stop-key-01", RequestID: "stop", Action: "box_stop", ResourceKey: "box:alpha", ResourceKeys: []string{"box:" + target.UUID}, BoxUUID: target.UUID, Incarnation: target.Incarnation, SafeIntent: stopIntent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, stop.ID, "ADMITTED", "TEST_UNKNOWN"); err != nil {
+		if err = s.Claim(ctx, stop.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Unknown(ctx, stop.ID, "DISPATCHING", "TEST_UNKNOWN"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = s.RenameOwnedBox(ctx, box, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta-recovery", a.Layer, a.ActorID, a.TokenID, "rename-beta-recovery-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ReadRecoveryTarget(ctx, a.Layer, stop.ID)
+	if err != nil || got.Name != "beta" || got.Resource != "box:alpha" || !got.NameLineageOK || !RecoveryBoxResourceMatches(got) {
+		t.Fatal(got, err)
+	}
+}

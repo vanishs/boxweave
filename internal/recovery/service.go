@@ -437,6 +437,9 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if t.OwnedState != "OWNED" || t.UUID == "" || t.Incarnation == "" {
 		return finish(state.RecoveryBlocked, "EXACT_ORIGINAL_OWNERSHIP_UNPROVED")
 	}
+	if t.Action == "box_file_transfer" {
+		return s.observeBoxFileTransferRecovery(ctx, t, v)
+	}
 
 	observeName := t.Name
 	if t.Action == "box_rename" {
@@ -643,6 +646,36 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		p.Fingerprint = fingerprint(p.Fingerprint, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6)
 	}
 	return view, p
+}
+
+func (s Service) observeBoxFileTransferRecovery(ctx context.Context, t state.RecoveryTarget, v View) (View, state.RecoveryProof) {
+	finish := func(kind, reason string) (View, state.RecoveryProof) {
+		return finishRecoveryObservation(v, kind, reason)
+	}
+	box, _, e := s.Native.GetExactBox(ctx, t.Name, t.UUID)
+	if e != nil || box.UUID != t.UUID || box.Project != s.Layer {
+		return finish(state.RecoveryBlocked, "EXACT_NATIVE_UUID_UNVERIFIED")
+	}
+	v.NativeObservation = "PRESENT_UUID_CONFIRMED"
+	v.EvidenceSource = "SQLITE_AND_NATIVE"
+	var saved struct {
+		Request struct {
+			Mode string `json:"mode"`
+		} `json:"request"`
+	}
+	if json.Unmarshal([]byte(t.SafeIntent), &saved) != nil || saved.Request.Mode == "" {
+		return finish(state.RecoveryBlocked, "FILE_TRANSFER_ORIGINAL_INTENT_UNVERIFIED")
+	}
+	switch saved.Request.Mode {
+	case "copy_tree":
+		// Destination directory existence is not proof that the exclusive
+		// tree copy finished. Leave the original UNKNOWN for review.
+		return finish(state.RecoveryApproval, "FILE_TREE_POSTSTATE_UNPROVED")
+	case "copy", "from_artifact", "begin", "chunk", "commit", "abort":
+		return finish(state.RecoveryApproval, "FILE_TRANSFER_POSTSTATE_UNPROVED")
+	default:
+		return finish(state.RecoveryBlocked, "FILE_TRANSFER_ORIGINAL_INTENT_UNVERIFIED")
+	}
 }
 
 func fingerprint(parts ...string) string {

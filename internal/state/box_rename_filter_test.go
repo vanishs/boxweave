@@ -74,4 +74,8 @@ func TestRecoveryBoxResourceMatchesRename(t *testing.T) {
 	if RecoveryBoxResourceMatches(plain) {
 		t.Fatal("non-rename still requires ledger name match")
 	}
+	plain.NameLineageOK = true
+	if !RecoveryBoxResourceMatches(plain) {
+		t.Fatal("verified rename chain should keep historical resource keys recoverable")
+	}
 }

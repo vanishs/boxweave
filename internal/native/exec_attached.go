@@ -123,13 +123,14 @@ func (r Reader) StartAttachedExec(ctx context.Context, name, uuid string, spec E
 		_ = os.Remove(stderrPath)
 		return nil, err
 	}
+	session.op = op
 	id := op.Get().ID
 	if id == "" {
+		_ = session.Kill()
 		session.Close()
 		return nil, ErrUnverified
 	}
 	session.NativeID = id
-	session.op = op
 	return session, nil
 }
 
