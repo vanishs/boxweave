@@ -52,7 +52,9 @@ func nativePeerGuardKernelPortsExactAt(ctx context.Context, sysClassNet, bridge 
 		inst := o.Instance
 		hostName := inst.Config["volatile.eth0.host_name"]
 		switch inst.Status {
-		case "Running", "Ready":
+		case "Running", "Ready", "Frozen":
+			// Freeze keeps the private NIC and live veth; resume and other
+			// LAN-preflighted power changes must still see that exact port.
 			if !nativePeerGuardHostVethName.MatchString(hostName) ||
 				expected[hostName] != "" {
 				return errors.New("untrusted or duplicate running native veth name")

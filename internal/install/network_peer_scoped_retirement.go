@@ -169,7 +169,7 @@ func scopedRetirementReceiptSet(r nativePeerFreshJournalRecord, ledger state.Sco
 	for i, b := range ledger.Boxes {
 		id := current[i].OriginalID
 		rec, err := nativeScopedCreateReceipt(id)
-		if err != nil || want["op-"+id] || !nativeScopedReceiptMatches(r, rec, id, "CREATE", b) {
+		if err != nil || want["op-"+id] || rec.Name != current[i].HistoricalCreateName() || !current[i].CreateLineageCurrent() || !nativeScopedReceiptMatches(r, rec, id, "CREATE", b) {
 			return nil, errors.New("current Root Create evidence unverified")
 		}
 		want["op-"+id] = true

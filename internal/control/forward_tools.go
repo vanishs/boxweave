@@ -180,7 +180,11 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 				return nil, state.Receipt{}, err
 			}
 		}
-		if _, err = s.readOwned(ctx, req, box.UUID); err != nil {
+		owned, err := s.readOwned(ctx, req, box.UUID)
+		if err != nil {
+			return nil, state.Receipt{}, err
+		}
+		if err = s.refusePausedBox(ctx, owned); err != nil {
 			return nil, state.Receipt{}, err
 		}
 		reqID, err := newTrackingID()

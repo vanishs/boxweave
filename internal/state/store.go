@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/vanishs/boxweave/internal/endpoint"
@@ -591,7 +592,15 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 	if err == nil {
 		// Omitted optional labels do not erase the original attribution.
 		// Explicitly contradicting a prior label always conflicts.
-		if priorHash != intentHash ||
+		ok := priorHash == intentHash
+		if !ok {
+			var renameErr error
+			ok, renameErr = replayDigestAcceptsRename(ctx, tx, found.ID, a.Layer, a, claims, found.Action, found.BoxUUID, found.Incarnation, priorIntent)
+			if renameErr != nil {
+				return Receipt{}, renameErr
+			}
+		}
+		if !ok ||
 			(a.WorkRef != "" && a.WorkRef != found.WorkRef) ||
 			(a.AgentRef != "" && a.AgentRef != found.AgentRef) {
 			return Receipt{}, ErrConflict
@@ -715,7 +724,7 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 	// This is checked in the SAME transaction as per-Box/ACL admission locks.
 	// S4-B2 intentionally has NO implicit revoke/release on Box deletion.
 	if (a.Action == "box_delete" || a.Action == "box_stop" ||
-		a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_update" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
+		a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_pause" || a.Action == "box_resume" || a.Action == "box_update" || a.Action == "box_rename" || a.Action == "box_rebuild" || a.Action == "snapshot_restore") &&
 		a.BoxUUID != "" && a.Incarnation != "" {
 		var peers, forwards int
 		peerSQL := "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' " +
@@ -725,7 +734,7 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		// restart, stop, internet and other Box updates usable while a grant is
 		// active; still fence those actions when a peer original is unresolved.
 		// Delete, rebuild and snapshot restore stay fenced by any live grant.
-		if a.Action == "box_update" || a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_stop" {
+		if a.Action == "box_update" || a.Action == "box_rename" || a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_pause" || a.Action == "box_resume" || a.Action == "box_stop" {
 			peerSQL = "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status NOT IN ('REVOKED','CONFIRMED') " +
 				"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))" +
 				" AND NOT (" + unlockedUnknownPeerSQL(released) + ")"
@@ -750,7 +759,7 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 				return Receipt{}, ErrDependencyReview
 			}
 			if forwards != 0 {
-				if !pinned || (a.Action != "box_start" && a.Action != "box_stop") {
+				if !pinned || (a.Action != "box_start" && a.Action != "box_stop" && a.Action != "box_pause" && a.Action != "box_resume") {
 					return Receipt{}, ErrDependencyReview
 				}
 				all, key, err := powerForwardSet(ctx, tx, a.Layer, a.BoxUUID, a.Incarnation)
@@ -779,6 +788,32 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM owned_boxes
 			WHERE project=? AND name=? AND state='OWNED'`,
 			a.Layer, strings.TrimPrefix(a.ResourceKey, "box:")).Scan(&owned)
+		if err != nil {
+			return Receipt{}, err
+		}
+		if owned != 0 {
+			return Receipt{}, ErrOwnedName
+		}
+	}
+	if a.Action == "box_rename" {
+		var in struct {
+			BoxID string `json:"box_id"`
+			Name  string `json:"name"`
+		}
+		if json.Unmarshal(a.SafeIntent, &in) != nil || in.BoxID != a.BoxUUID || in.Name == "" || a.ResourceKey == "box:"+in.Name {
+			return Receipt{}, ErrInvalid
+		}
+		hasNew := false
+		for _, key := range claims {
+			if key == "box:"+in.Name {
+				hasNew = true
+			}
+		}
+		if !hasNew {
+			return Receipt{}, ErrInvalid
+		}
+		var owned int
+		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM owned_boxes WHERE project=? AND name=? AND state='OWNED'`, a.Layer, in.Name).Scan(&owned)
 		if err != nil {
 			return Receipt{}, err
 		}

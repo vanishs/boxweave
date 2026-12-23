@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -147,6 +148,10 @@ func (s *Service) readFileItems(parent context.Context, req *mcp.CallToolRequest
 		row := workflowMap{"index": i, "mode": item.Mode, "complete": false}
 		q, e := s.beginFileWorkflow(ctx, p, ref.boxID, ref.incarnation)
 		if e != nil {
+			var paused ToolFailure
+			if errors.As(e, &paused) && paused.Code == "BOX_PAUSED" {
+				return nil, nil, e
+			}
 			row["error"] = "FILE_UNAVAILABLE"
 			rows = append(rows, row)
 			complete = false

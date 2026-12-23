@@ -261,7 +261,7 @@ func lanPreflightOriginal(action, phase, nativeID string) bool {
 		return false
 	}
 	switch action {
-	case "box_create", "box_start", "box_restart", "box_update":
+	case "box_create", "box_start", "box_restart", "box_pause", "box_resume", "box_update":
 		return true
 	}
 	return false

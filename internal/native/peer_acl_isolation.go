@@ -154,11 +154,18 @@ func peerACLCheckBox(inst *api.Instance, project, bridge, acl string, b PeerACLB
 	if stopped && (inst.Status != "Stopped" || inst.Config["boot.autostart"] != "false") {
 		return ErrUnverified
 	}
-	if !stopped && inst.Status != "Running" && inst.Status != "Ready" && inst.Status != "Stopped" {
+	if !stopped && !peerACLPowerObserved(inst.Status) {
 		return ErrUnverified
 	}
 	return nil
 }
+
+// Frozen keeps the NIC, so pause/resume and stop-from-Frozen must still
+// observe the pinned private device. Isolation can then stop a Frozen Box.
+func peerACLPowerObserved(status string) bool {
+	return status == "Running" || status == "Ready" || status == "Stopped" || status == "Frozen"
+}
+
 func isolatePeerACL(ctx context.Context, d peerACLDriver, project, bridge, acl string, boxes []PeerACLBox, check PeerACLBridgeCheck) error {
 	if check == nil || project == "" || bridge == "" || acl == "" || len(boxes) == 0 || len(boxes) > networklimits.MaxProjectBoxes {
 		return ErrUnverified

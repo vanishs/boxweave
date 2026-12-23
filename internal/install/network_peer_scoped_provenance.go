@@ -37,7 +37,11 @@ func nativeScopedDeleteReceipt(id string) (scopedLifecycleRecord, error) {
 	return b, nil
 }
 func nativeScopedReceiptMatches(r nativePeerFreshJournalRecord, rec scopedLifecycleRecord, id, kind string, b state.ScopedNetworkAuditBinding) bool {
-	return rec.Status == "VERIFIED" && rec.Kind == kind && rec.OriginalID == id && rec.Project == r.Project && rec.HostSHA256 == r.HostSHA256 && rec.GuardSHA256 == r.GuardSHA256 && rec.Name == b.Name && rec.UUID == b.UUID && b.UUID == b.Incarnation && rec.Binding == (state.VerifiedCreateBinding{Bridge: r.Bridge, ACL: b.ACL, MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6})
+	nameOK := rec.Name == b.Name
+	if kind == "CREATE" {
+		nameOK = rec.Name != ""
+	}
+	return rec.Status == "VERIFIED" && rec.Kind == kind && rec.OriginalID == id && rec.Project == r.Project && rec.HostSHA256 == r.HostSHA256 && rec.GuardSHA256 == r.GuardSHA256 && nameOK && rec.UUID == b.UUID && b.UUID == b.Incarnation && rec.Binding == (state.VerifiedCreateBinding{Bridge: r.Bridge, ACL: b.ACL, MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6})
 }
 
 // Root-only host provenance witness. Retired addresses remain fenced; the
@@ -80,7 +84,7 @@ func nativeScopedPeerGlobal(ctx context.Context, c incus.InstanceServer, db *sta
 		}
 		rec, e := nativeScopedCreateReceipt(l.OriginalID)
 		o := s.Evidence.Observed[b.Name]
-		if e != nil || !nativeScopedReceiptMatches(r, rec, l.OriginalID, "CREATE", b) || o.Instance == nil || o.Instance.Config["user.boxweave.create_operation"] != l.OriginalID {
+		if e != nil || !l.CreateLineageCurrent() || rec.Name != l.HistoricalCreateName() || !nativeScopedReceiptMatches(r, rec, l.OriginalID, "CREATE", b) || o.Instance == nil || o.Instance.Config["user.boxweave.create_operation"] != l.OriginalID {
 			return "", errors.New("scoped current owner missing Root Create receipt")
 		}
 		if e = nativeScopedCreateLeaseCheck(c.UseProject(r.Project), r.Bridge, b.Name, rec.Binding, true); e != nil {

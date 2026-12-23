@@ -10,7 +10,7 @@ const ContainedLocalClosureReason = "CONTAINED_LOCAL_CLAIM_CLOSED_OUTCOME_UNKNOW
 
 func localClosureAction(action string) bool {
 	switch action {
-	case "box_start", "box_stop", "box_restart", "box_update":
+	case "box_start", "box_stop", "box_restart", "box_pause", "box_resume", "box_update":
 		return true
 	default:
 		return false
@@ -49,7 +49,7 @@ func checkContainedLocalClosureTx(ctx context.Context, tx *sql.Tx, t RecoveryTar
 // recovery consumers only when the original, exact one-claim lineage,
 // linked reviewed attempt and paired durable audit all still agree.
 // Keep the legacy Update predicate separate; neither proves native outcome.
-const reviewedLocalClosedSQL = `o.action IN ('box_start','box_stop','box_restart','box_update') AND o.state='UNKNOWN'
+const reviewedLocalClosedSQL = `o.action IN ('box_start','box_stop','box_restart','box_pause','box_resume','box_update') AND o.state='UNKNOWN'
  AND o.box_uuid!='' AND o.incarnation=o.box_uuid AND o.resource_key LIKE 'box:%'
  AND (SELECT count(*) FROM operation_resource_claims c WHERE c.operation_id=o.id)=1
  AND EXISTS(SELECT 1 FROM operation_resource_claims c WHERE c.operation_id=o.id AND c.layer=o.layer AND c.resource_key=o.resource_key)

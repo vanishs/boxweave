@@ -96,7 +96,7 @@ func (s *Service) observeVolumeFiles(ctx context.Context, p RequestPrincipal, id
 		if err != nil {
 			return nil, err
 		}
-		out["metadata"], out["complete"] = metadataMap(m), true
+		out["metadata"], out["complete"] = metadataMapOwner(m), true
 	case "list":
 		obs, err := engine.ScanDirectory(ctx, in.Path, native.MaxGuestFileEntries)
 		if err != nil {
@@ -170,7 +170,7 @@ func (s *Service) observeVolumeFiles(ctx context.Context, p RequestPrincipal, id
 		w := fileWalk{engine: &engine, ctx: ctx, root: in.Path, depth: depth, limit: limit, rows: []workflowMap{}}
 		if in.Mode == "tree" {
 			w.walk(in.Path, 1, func(_, rel string, m native.GuestFileMetadata) bool {
-				return w.appendRow(workflowMap{"path": rel, "metadata": metadataMap(m)}, nil)
+				return w.appendRow(workflowMap{"path": rel, "metadata": metadataMapOwner(m)}, nil)
 			})
 			w.finish(out, "entries")
 		} else {

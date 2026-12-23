@@ -103,6 +103,9 @@ func (s *Service) applyFileWorkflow(ctx context.Context, req *mcp.CallToolReques
 	if e != nil {
 		return nil, state.Receipt{}, e
 	}
+	if e = s.refusePausedBox(ctx, box); e != nil {
+		return nil, state.Receipt{}, e
+	}
 	rec, e := s.admitNative(ctx, req, "box_file_apply", in.IdempotencyKey, box.UUID, box.Incarnation, "box:"+box.Name, in.WorkRef, in.AgentRef, intent)
 	if e != nil {
 		return nil, state.Receipt{}, e

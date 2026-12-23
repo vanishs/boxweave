@@ -15,7 +15,7 @@ func (s Service) observeLocalReviewed(ctx context.Context, t state.RecoveryTarge
 		t.State == "UNKNOWN" && !t.Released && !t.DependentDelete && t.LifecyclePinStatus == "PINNED" &&
 		t.OwnedState == "OWNED" && t.UUID != "" && t.Incarnation == t.UUID && state.IsContainedLocalIntent(t) {
 		switch t.Action {
-		case "box_start", "box_stop", "box_restart", "box_update":
+		case "box_start", "box_stop", "box_restart", "box_pause", "box_resume", "box_update":
 			if n, ok := s.Native.(interface {
 				ObserveContainedLocal(context.Context, string, string, string, string, string, string, string, string) (string, error)
 			}); ok {

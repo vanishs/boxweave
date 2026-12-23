@@ -66,8 +66,8 @@ func managedBackupCompression(config map[string]string) string {
 	return "gzip"
 }
 
-func archiveRootOnly(inst *api.Instance) bool {
-	if inst == nil || inst.Type != "container" || inst.Status != "Stopped" || inst.Stateful || !nicPrivate(inst.ExpandedDevices) {
+func archiveRootShape(inst *api.Instance) bool {
+	if inst == nil || inst.Type != "container" || inst.Stateful || !nicPrivate(inst.ExpandedDevices) {
 		return false
 	}
 	if hostshares.VerifyInstance(inst) != nil {
@@ -89,6 +89,14 @@ func archiveRootOnly(inst *api.Instance) bool {
 		}
 	}
 	return roots == 1
+}
+
+func archiveRootOnly(inst *api.Instance) bool {
+	return archiveRootShape(inst) && inst.Status == "Stopped"
+}
+
+func archiveSnapshotCreateSource(inst *api.Instance) bool {
+	return archiveRootShape(inst) && (inst.Status == "Stopped" || nativePowerRunning(inst.Status))
 }
 
 type ArchiveChildObservation struct {
@@ -228,7 +236,7 @@ func (r Reader) ApplyArchiveChild(ctx context.Context, box, uuid, action string,
 		if _, ok := observedGPU(inst); !ok {
 			return "", ErrGPUDrift
 		}
-		if a.CreatedAt != "" || !archiveRootOnly(inst) {
+		if a.CreatedAt != "" || a.Kind == "snapshot" && !archiveSnapshotCreateSource(inst) || a.Kind != "snapshot" && !archiveRootOnly(inst) {
 			return "", ErrNativeUnsupported
 		}
 		if e = archiveChildAbsent(c, box, a); e != nil {

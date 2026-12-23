@@ -97,7 +97,7 @@ func (s *Service) executeDependentDeleteWithWitness(ctx context.Context, origina
 		if e != nil {
 			return uncertain()
 		}
-		needStop := current.NativeState == "Running" || current.NativeState == "Ready"
+		needStop := current.NativeState == "Running" || current.NativeState == "Ready" || current.NativeState == "Frozen"
 		if !needStop && current.NativeState != "Stopped" {
 			return uncertain()
 		}

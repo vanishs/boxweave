@@ -178,3 +178,27 @@ func TestS4B2QuiescentSharedACLLostACKNeverResumes(t *testing.T) {
 		})
 	}
 }
+
+func TestValidatePeerACLBoxAllowsFrozen(t *testing.T) {
+	f, boxes := peerACLFixture()
+	b := boxes[0]
+	inst := f.instances[b.Name]
+	inst.Status = "Frozen"
+	if err := ValidatePeerACLBox(inst, "user-1001", "bwbr0", "bw-s4b2-native", b, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidatePeerACLBox(inst, "user-1001", "bwbr0", "bw-s4b2-native", b, true); !errors.Is(err, ErrUnverified) {
+		t.Fatal("Frozen must not satisfy the stopped ACL witness", err)
+	}
+}
+
+func TestS4B2QuiescentSharedACLStopsFrozenNIC(t *testing.T) {
+	f, boxes := peerACLFixture()
+	f.instances[boxes[0].Name].Status = "Frozen"
+	if err := runFakePeerACL(f, boxes, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if f.instances[boxes[0].Name].Status != "Stopped" {
+		t.Fatal("Frozen consumer was not stopped")
+	}
+}

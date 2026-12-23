@@ -100,6 +100,9 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, nil, err
 		}
+		if err = s.refusePausedBox(ctx, box); err != nil {
+			return nil, nil, err
+		}
 		stamp, err := s.Store.FileLifecycleStamp(ctx, box)
 		if err != nil {
 			return nil, nil, err
@@ -232,6 +235,9 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
+		if err = s.refusePausedBox(ctx, box); err != nil {
+			return nil, state.Receipt{}, err
+		}
 		rec, err := s.admitNative(ctx, req, "box_file_apply", in.IdempotencyKey,
 			box.UUID, box.Incarnation, "box:"+box.Name,
 			in.WorkRef, in.AgentRef, intent)
@@ -272,8 +278,12 @@ func (s *Service) readFilePage(ctx context.Context, p RequestPrincipal, uuid, in
 	if incarnation != "" && box.Incarnation != incarnation {
 		return empty, zero, state.ErrNotFound
 	}
-	if _, _, err = s.Native.GetExactBox(ctx, box.Name, box.UUID); err != nil {
+	observed, _, err := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+	if err != nil {
 		return empty, zero, err
+	}
+	if observed.NativeState == "Frozen" {
+		return empty, zero, pausedBoxFailure()
 	}
 	stamp, err := s.Store.FileLifecycleStamp(ctx, box)
 	if err != nil {

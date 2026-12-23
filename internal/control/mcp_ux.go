@@ -63,6 +63,9 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 			s.Properties["internet"].Description = "WAN and ordinary LAN access defaults to false; not inherited from the source."
 		case "box_update":
 			s.Properties["internet"].Description = "Omit to preserve. Explicit false disables WAN and ordinary LAN access. A confirmed directional Peer grant does not block this update."
+			if p := s.Properties["name"]; p != nil {
+				p.Description = "Rename a stopped Box. UUID stays the same. Cannot combine with other update fields."
+			}
 		}
 	case "box_exec":
 		one, n, max := 1, native.MaxExecArgs, native.MaxExecArgBytes
@@ -89,12 +92,19 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 			p.Enum = []any{"recorded", "attached"}
 			p.Description = "Omit or recorded keeps native recorded output. attached holds WaitForWS sockets for live output and cancel; it does not survive controller restart."
 		}
+	case "box_start":
+		if p := s.Properties["mode"]; p != nil {
+			p.Description = "Omit or start starts a stopped Box. restart restarts a running Box. resume unfreezes a paused Box."
+		}
 	case "box_stop":
 		if p := s.Properties["timeout_seconds"]; p != nil {
-			p.Description = "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true."
+			p.Description = "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true or mode=pause. A paused Box ignores this timeout and stops immediately."
 		}
 		if p := s.Properties["force"]; p != nil {
-			p.Description = "true forces an immediate native stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds."
+			p.Description = "true forces an immediate native stop. Omit or false keeps graceful shutdown of a running Box. A paused Box is always stopped immediately. Cannot combine with timeout_seconds or mode=pause."
+		}
+		if p := s.Properties["mode"]; p != nil {
+			p.Description = "Omit or stop stops a running or paused Box. pause freezes a running Box. Stopping a paused Box is immediate."
 		}
 	case "operation_recover":
 		s.Properties["operation_id"].Description = "Original Operation ID, not the recovery attempt ID. Pass an empty string only for project_repair_plan/apply."
@@ -144,7 +154,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["alias"].Description = "alias: required; empty string clears."
 	case "volume_apply":
 		s.Properties["volume_id"].Description = "Required for every action except create/import; exact owned parent Volume ID."
-		s.Properties["name"].Description = "create/copy/import: name of new volume."
+		s.Properties["name"].Description = "create/copy/import/snapshot_copy: name of new volume."
 		s.Properties["size_gib"].Description = fmt.Sprintf("create: %d..%d GiB, omitted or 0 defaults to %d; resize: required larger size in the same range, grow only; import: explicit size in the same range.", resourcepolicy.MinVolumeGiB, resourcepolicy.MaxVolumeGiB, resourcepolicy.DefaultVolumeGiB)
 		s.Properties["box_id"].Description = "attach/detach or file_tree_import/export: exact owned Box UUID."
 		s.Properties["path"].Description = "attach: absolute guest mount path. file_tree_import: source Box directory. file_tree_export: destination Box directory. file_tree_copy: source Volume directory."
@@ -237,7 +247,7 @@ func withResourceIDs(r state.Receipt) state.Receipt {
 		}
 	case "image_publish", "image_import", "image_promote":
 		r.ImageID = r.ID
-	case "volume_create", "volume_copy", "volume_import":
+	case "volume_create", "volume_copy", "volume_import", "volume_snapshot_copy":
 		r.VolumeID = r.ID
 	case "snapshot_create", "volume_snapshot_create":
 		r.SnapshotID = r.ID

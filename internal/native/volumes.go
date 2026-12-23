@@ -312,6 +312,65 @@ func (r Reader) CopyVolumeWithDescription(ctx context.Context, source, target Vo
 	return op.ID, nil
 }
 
+// CopyVolumeSnapshot creates an independent Volume from an exact owned
+// snapshot. Incus refuses VolumeOnly copies of snapshot sources.
+func (r Reader) CopyVolumeSnapshotWithDescription(ctx context.Context, source VolumeIdentity, snapshot VolumeSnapshotIdentity, target VolumeIdentity, description *string) (string, string, error) {
+	desc := "BoxWeave independent filesystem volume"
+	if description != nil {
+		if len(*description) > 512 {
+			return "", "", ErrNativeUnsupported
+		}
+		desc = *description
+	}
+	if !validVolumeIdentity(target) || target.CreatedAt != "" || source.Pool != target.Pool || source.ID == target.ID || snapshot.ID == "" {
+		return "", "", ErrNativeUnsupported
+	}
+	c, err := r.confined(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	v, _, err := exactVolume(c, r.Project, source)
+	if err != nil {
+		return "", "", err
+	}
+	if err = volumeAttachmentMatches(c, r.Project, v, source, nil); err != nil {
+		return "", "", err
+	}
+	snap, _, err := readExactVolumeSnapshot(c, source, snapshot)
+	if err != nil {
+		return "", "", err
+	}
+	if err = volumeMustBeAbsent(c, target); err != nil {
+		return "", "", err
+	}
+	config := api.ConfigMap{managedVolumeKey: target.ID}
+	for _, key := range []string{"size", "volatile.idmap.last", "volatile.idmap.next", "security.shifted", "security.unmapped"} {
+		if value := snap.Config[key]; value != "" {
+			config[key] = value
+		} else if value := v.Config[key]; value != "" {
+			config[key] = value
+		}
+	}
+	copied := *v
+	copied.Name = volumeNativeName(source.ID) + "/" + snapshot.name()
+	copied.Config, copied.Description = config, desc
+	remote, err := c.CopyStoragePoolVolume(target.Pool, c, source.Pool, copied, &incus.StoragePoolVolumeCopyArgs{Name: volumeNativeName(target.ID), VolumeOnly: false})
+	if err != nil {
+		return "", "", err
+	}
+	if remote == nil {
+		return "", "", ErrUnverified
+	}
+	op, err := remote.GetTarget()
+	if err != nil {
+		return "", "", err
+	}
+	if op == nil || op.ID == "" {
+		return "", "", ErrUnverified
+	}
+	return op.ID, snap.Config["size"], nil
+}
+
 // FinalizeCopiedVolumeDescription runs only within the live original copy's
 // verification phase, after terminal native success. Recovery remains read-only.
 func (r Reader) FinalizeCopiedVolumeDescription(ctx context.Context, target VolumeIdentity, nativeID string, description *string) (string, error) {
@@ -341,6 +400,9 @@ func (r Reader) finalizeCopiedVolume(ctx context.Context, target VolumeIdentity,
 	}
 	if v.CreatedAt.IsZero() || len(v.UsedBy) != 0 || copiedSize != nil && v.Config["size"] != *copiedSize {
 		return "", ErrUnverified
+	}
+	if err = copiedVolumeHasNoSnapshots(c, target, v.Name); err != nil {
+		return "", err
 	}
 	target.CreatedAt = v.CreatedAt.UTC().Format(time.RFC3339Nano)
 	if description != nil {
@@ -441,6 +503,35 @@ func (r Reader) ResizeVolume(ctx context.Context, identity VolumeIdentity, size 
 	return c.UpdateStoragePoolVolume(identity.Pool, "custom", v.Name, put, etag)
 }
 
+func copiedVolumeHasNoSnapshots(c incus.InstanceServer, target VolumeIdentity, nativeName string) error {
+	if nativeName == "" {
+		nativeName = volumeNativeName(target.ID)
+	}
+	names, err := c.GetStoragePoolVolumeSnapshotNames(target.Pool, "custom", nativeName)
+	if err != nil {
+		return err
+	}
+	if len(names) != 0 {
+		return ErrUnverified
+	}
+	return nil
+}
+
+// VerifyCopiedVolumeSnapshotsAbsent confirms a copied Volume did not inherit
+// native snapshot history. Copy uses VolumeOnly; snapshot_copy cannot, so this
+// postcondition is required before the new Volume is recorded as independent.
+func (r Reader) VerifyCopiedVolumeSnapshotsAbsent(ctx context.Context, target VolumeIdentity) error {
+	c, err := r.confined(ctx)
+	if err != nil {
+		return err
+	}
+	v, _, err := exactVolume(c, r.Project, target)
+	if err != nil {
+		return err
+	}
+	return copiedVolumeHasNoSnapshots(c, target, v.Name)
+}
+
 func (r Reader) VerifyVolumeSize(ctx context.Context, identity VolumeIdentity, size int64) error {
 	obs, err := r.ObserveVolume(ctx, identity, nil, false)
 	if err != nil {
@@ -524,7 +615,7 @@ func (r Reader) PrepareVolumeAttachment(ctx context.Context, identity VolumeIden
 	if err != nil {
 		return "", err
 	}
-	if inst.Type != "container" || (inst.Status != "Stopped" && inst.Status != "Running") || !nicPrivate(inst.ExpandedDevices) {
+	if inst.Type != "container" || (inst.Status != "Stopped" && inst.Status != "Running" && inst.Status != "Ready") || !nicPrivate(inst.ExpandedDevices) {
 		return "", ErrNativeUnsupported
 	}
 	v, _, err := exactVolume(c, r.Project, identity)

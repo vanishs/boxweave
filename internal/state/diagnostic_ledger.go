@@ -148,7 +148,7 @@ type DiagnosticLedger struct {
 
 func diagnosticAction(a string) string {
 	switch a {
-	case "box_create", "box_delete", "box_start", "box_restart", "box_stop", "box_update", "box_exec", "box_file_apply", "box_file_transfer", "box_peer_set", "endpoint_forward_create", "endpoint_forward_delete", "operation_recover":
+	case "box_create", "box_delete", "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename", "box_exec", "box_file_apply", "box_file_transfer", "box_peer_set", "endpoint_forward_create", "endpoint_forward_delete", "operation_recover":
 		return a
 	}
 	return "OTHER"

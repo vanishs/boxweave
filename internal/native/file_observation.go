@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 // Internal native observations, not newly advertised MCP modes. Callers
@@ -22,6 +24,8 @@ type GuestFileMetadata struct {
 	Size    int64
 	Mode    os.FileMode
 	ModTime time.Time
+	UID     *uint32
+	GID     *uint32
 }
 
 type GuestDigestObservation struct {
@@ -32,13 +36,60 @@ type GuestDigestObservation struct {
 }
 
 func guestMetadata(info os.FileInfo) GuestFileMetadata {
-	return GuestFileMetadata{Name: info.Name(), Type: guestFileType(info), Size: info.Size(), Mode: info.Mode(), ModTime: info.ModTime()}
+	out := GuestFileMetadata{Name: info.Name(), Type: guestFileType(info), Size: info.Size(), Mode: info.Mode(), ModTime: info.ModTime()}
+	out.UID, out.GID = guestOwnerIDs(info)
+	return out
+}
+
+// guestOwnerIDs reports numeric guest UID/GID from an SFTP FileStat. Fixtures
+// whose Sys() is not *sftp.FileStat omit the fields. A reported 0 is treated
+// as root; the SFTP client library does not preserve a missing UIDGID flag.
+func guestOwnerIDs(info os.FileInfo) (*uint32, *uint32) {
+	if info == nil {
+		return nil, nil
+	}
+	st, ok := info.Sys().(*sftp.FileStat)
+	if !ok || st == nil {
+		return nil, nil
+	}
+	uid, gid := st.UID, st.GID
+	return &uid, &gid
+}
+
+func guestOwnerUnchanged(before, after os.FileInfo) bool {
+	bu, bg := guestOwnerIDs(before)
+	au, ag := guestOwnerIDs(after)
+	if (bu == nil) != (au == nil) || (bg == nil) != (ag == nil) {
+		return false
+	}
+	if bu != nil && *bu != *au {
+		return false
+	}
+	if bg != nil && *bg != *ag {
+		return false
+	}
+	return true
 }
 
 func guestMetadataUnchanged(before, after os.FileInfo) bool {
 	return before != nil && after != nil && before.Size() >= 0 &&
 		before.Size() == after.Size() && before.Mode() == after.Mode() &&
-		before.ModTime().Equal(after.ModTime())
+		before.ModTime().Equal(after.ModTime()) && guestOwnerUnchanged(before, after)
+}
+
+func uint32PtrEqual(a, b *uint32) bool {
+	if (a == nil) != (b == nil) {
+		return false
+	}
+	return a == nil || *a == *b
+}
+
+// guestFileMetadataEqual compares observed metadata by value. UID/GID are
+// pointers, so struct inequality would treat two independent observations of
+// the same owner as a change.
+func guestFileMetadataEqual(a, b GuestFileMetadata) bool {
+	return a.Name == b.Name && a.Type == b.Type && a.Size == b.Size && a.Mode == b.Mode &&
+		a.ModTime.Equal(b.ModTime) && uint32PtrEqual(a.UID, b.UID) && uint32PtrEqual(a.GID, b.GID)
 }
 
 // Read exactly the observed prefix. No extra probe byte beyond the budget,

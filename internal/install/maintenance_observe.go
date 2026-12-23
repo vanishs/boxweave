@@ -484,7 +484,7 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 		owners := map[string]string{}
 		for _, b := range l.Network.Boxes {
 			v, ok := found[b.Name]
-			if !ok || v.Config["volatile.uuid"] != b.UUID || b.Incarnation != b.UUID || !b.OriginalProof || b.OriginalCount != 1 || b.OriginalResource != "box:"+b.Name || v.Config["user.boxweave.create_operation"] != b.OriginalID {
+			if !ok || v.Config["volatile.uuid"] != b.UUID || b.Incarnation != b.UUID || !b.OriginalProof || b.OriginalCount != 1 || !b.CreateLineageCurrent() || v.Config["user.boxweave.create_operation"] != b.OriginalID {
 				o.OwnedUnverified = append(o.OwnedUnverified, b.UUID)
 				continue
 			}

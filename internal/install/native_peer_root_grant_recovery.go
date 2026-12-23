@@ -84,7 +84,7 @@ func NativePeerRootReconcileCompletedUnknownGrant(ctx context.Context, s *state.
 			return zero, errors.New("grant recovery autostart fence absent")
 		}
 		switch inst.Status {
-		case "Running", "Ready":
+		case "Running", "Ready", "Frozen":
 			running = append(running, b.Name)
 		case "Stopped":
 		default:

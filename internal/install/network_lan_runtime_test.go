@@ -58,12 +58,12 @@ func TestLANReceipt(t *testing.T) {
 }
 
 func TestLANPreflightOriginalPhases(t *testing.T) {
-	for _, a := range []string{"box_create", "box_start", "box_restart", "box_update"} {
+	for _, a := range []string{"box_create", "box_start", "box_restart", "box_pause", "box_resume", "box_update"} {
 		if !lanPreflightOriginal(a, "DISPATCHING", "") || lanPreflightOriginal(a, "UNKNOWN", "") || lanPreflightOriginal(a, "DISPATCHING", "id") || lanPreflightOriginal(a, "VERIFYING", "id") != (a == "box_create") {
 			t.Fatal(a)
 		}
 	}
-	if lanPreflightOriginal("box_stop", "DISPATCHING", "") || lanPreflightOriginal("box_create", "VERIFYING", "") {
+	if lanPreflightOriginal("box_stop", "DISPATCHING", "") || lanPreflightOriginal("box_rename", "DISPATCHING", "") || lanPreflightOriginal("box_create", "VERIFYING", "") {
 		t.Fatal("unrelated or unbound effect")
 	}
 }

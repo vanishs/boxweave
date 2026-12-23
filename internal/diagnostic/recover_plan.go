@@ -256,7 +256,7 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 		p.Authority = "LOCAL_ROOT_REVIEW"
 		if w.Reason == "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE" || w.Reason == "ORIGINAL_NATIVE_ACK_MISSING" {
 			switch p.OriginalAction {
-			case "box_start", "box_stop", "box_restart":
+			case "box_start", "box_stop", "box_restart", "box_pause", "box_resume":
 				// Current power alone is not evidence of a historical effect
 				// or a contained closure. The reviewed observer failed to
 				// obtain a supported native containment witness.
@@ -274,7 +274,7 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 	switch w.Kind {
 	case state.RecoveryCloseLocal:
 		switch p.OriginalAction {
-		case "box_start", "box_stop", "box_restart", "box_update":
+		case "box_start", "box_stop", "box_restart", "box_pause", "box_resume", "box_update":
 		default:
 			p.Block("UNSUPPORTED_RECOVERY_LEAF")
 			return
@@ -292,7 +292,7 @@ func (p *RecoverPlan) SetWitness(w recovery.PlanWitness) {
 		p.Leaf = state.ReviewedUpdateReleaseLeaf
 	case state.RecoverySettle:
 		switch p.OriginalAction {
-		case "box_start", "box_restart", "box_stop", "box_update", "box_exec", "box_peer_set", "endpoint_forward_create", "endpoint_forward_delete":
+		case "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename", "box_exec", "box_peer_set", "endpoint_forward_create", "endpoint_forward_delete":
 			p.Leaf = "MCP_SETTLE_ORIGINAL_NO_REPLAY"
 		default:
 			p.Block("UNSUPPORTED_RECOVERY_LEAF")

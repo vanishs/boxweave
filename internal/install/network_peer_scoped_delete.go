@@ -80,7 +80,11 @@ func nativeScopedDeleteReview(ctx context.Context, c incus.InstanceServer, db *s
 		return zero, err
 	}
 	rec, err := nativeScopedCreateReceipt(p.CreateID)
-	if err != nil || rec.Project != r.Project || rec.HostSHA256 != r.HostSHA256 || rec.GuardSHA256 != r.GuardSHA256 || rec.Name != p.Box.Name || rec.UUID != p.Box.UUID || rec.Binding != p.Binding {
+	if err != nil {
+		return zero, errors.New("scoped Delete missing original Root Create evidence")
+	}
+	lineageOK, lineageErr := db.CreateNameLineageAccepts(ctx, p.Box.Project, p.Box.UUID, p.Box.Incarnation, p.Box.Name, rec.Name)
+	if lineageErr != nil || !lineageOK || rec.Project != r.Project || rec.HostSHA256 != r.HostSHA256 || rec.GuardSHA256 != r.GuardSHA256 || rec.UUID != p.Box.UUID || rec.Binding != p.Binding {
 		return zero, errors.New("scoped Delete missing original Root Create evidence")
 	}
 	own := c.UseProject(r.Project)

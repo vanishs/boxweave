@@ -218,7 +218,7 @@ func (s *DiagnosticSnapshot) CheckScopedPlanRecoveryProof(ctx context.Context, t
 			if p.Exit == nil {
 				return ErrResourceLocked
 			}
-		case "box_start", "box_restart", "box_stop", "box_update":
+		case "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename":
 			if t.LifecyclePinStatus != "PINNED" && t.LifecyclePinStatus != "LEGACY_UNPINNED" || p.LifecycleBinding != t.LifecycleBinding {
 				return ErrResourceLocked
 			}

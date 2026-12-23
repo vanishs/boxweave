@@ -104,6 +104,30 @@ func (s *Service) admitEnvironment(ctx context.Context, req *mcp.CallToolRequest
 	})
 }
 
+func (s *Service) replayEnvironment(ctx context.Context, req *mcp.CallToolRequest, action, key, boxID, resource, work, agent string, intent any, claims []string) (state.Receipt, bool, error) {
+	principal, err := s.requestPrincipal(req)
+	if err != nil {
+		return state.Receipt{}, false, err
+	}
+	work, agent, err = boundedWorkLabels(req, work, agent)
+	if err != nil {
+		return state.Receipt{}, false, err
+	}
+	b, err := safeIntentJSON(action, intent)
+	if err != nil {
+		return state.Receipt{}, false, err
+	}
+	rec, err := s.Store.Replay(ctx, state.Admission{
+		Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, Key: key, Action: action,
+		BoxUUID: boxID, Incarnation: boxID, ResourceKey: resource, ResourceKeys: claims,
+		WorkRef: work, AgentRef: agent, SafeIntent: b,
+	})
+	if errors.Is(err, state.ErrNotFound) {
+		return state.Receipt{}, false, nil
+	}
+	return rec, err == nil, err
+}
+
 func (s *Service) registerEnvironmentTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "image_list", Description: "List operator-provided local catalog aliases or owned private Images; detail by image_id or local alias. Catalog listing does not download or enumerate all cached Images. Check host_status.default_image_local_ready for the default. image_id is the verified publication original ID.", Annotations: readToolAnnotations()}, s.listEnvironmentImages)
 	addStrictTool(server, &mcp.Tool{Name: "image_apply", Description: "Manage private Images: publish a stopped Box root or snapshot privately; import a sealed portable Image/root-only instance backup; promote a pinned local catalog Image; export an owned Image (unified gzip/zstd or split SquashFS) to a sealed Artifact; delete or set/clear a local alias. Verified publish/import/promote returns image_id. Images may contain guest credentials.", Annotations: mutationAnnotations(true)}, s.applyEnvironmentImage)
@@ -305,7 +329,20 @@ func (s *Service) applyEnvironmentImage(ctx context.Context, req *mcp.CallToolRe
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
-		r, err := s.admitEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{SourceBoxID: box.UUID, SnapshotID: in.SnapshotID, ImagePublicationOptions: options}, nil)
+		publishIntent := environmentImageIntent{SourceBoxID: box.UUID, SnapshotID: in.SnapshotID, ImagePublicationOptions: options}
+		original, already, replayErr := s.replayEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, publishIntent, nil)
+		if replayErr != nil {
+			return nil, state.Receipt{}, replayErr
+		}
+		if already {
+			return &mcp.CallToolResult{}, original, nil
+		}
+		if box.State == "OWNED" {
+			if err = s.refuseUnstoppedBox(ctx, box); err != nil {
+				return nil, state.Receipt{}, err
+			}
+		}
+		r, err := s.admitEnvironment(ctx, req, "image_publish", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, publishIntent, nil)
 		if err != nil {
 			return nil, r, err
 		}
@@ -392,6 +429,18 @@ func (s *Service) rebuildEnvironmentBox(ctx context.Context, req *mcp.CallToolRe
 	var claims []string
 	if in.ImageID != "" {
 		claims = append(claims, "image:"+in.ImageID)
+	}
+	original, already, replayErr := s.replayEnvironment(ctx, req, "box_rebuild", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{BoxID: box.UUID, ImageID: in.ImageID, Image: in.Image}, claims)
+	if replayErr != nil {
+		return nil, state.Receipt{}, replayErr
+	}
+	if already {
+		return &mcp.CallToolResult{}, original, nil
+	}
+	if box.State == "OWNED" {
+		if err = s.refuseUnstoppedBox(ctx, box); err != nil {
+			return nil, state.Receipt{}, err
+		}
 	}
 	r, err := s.admitEnvironment(ctx, req, "box_rebuild", in.IdempotencyKey, box.UUID, "box:"+box.Name, in.WorkRef, in.AgentRef, environmentImageIntent{BoxID: box.UUID, ImageID: in.ImageID, Image: in.Image}, claims)
 	if err != nil {

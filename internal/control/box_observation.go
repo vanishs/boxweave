@@ -52,11 +52,11 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 	if p.Layer != s.Native.Project {
 		return nil, out, native.ErrNotOwned
 	}
-	if !usermetadata.ValidFilter(in.UserMetadataFilter) || in.Name != "" && !validBoxName.MatchString(in.Name) || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > state.MaxBoxListPage || len(in.BoxIDs) > 16 {
+	if !usermetadata.ValidFilter(in.UserMetadataFilter) || in.Name != "" && !validBoxName.MatchString(in.Name) || in.NamePrefix != "" && !validBoxNamePrefix.MatchString(in.NamePrefix) || in.Name != "" && in.NamePrefix != "" || !slices.Contains([]string{"", "Running", "Stopped", "Frozen", "Error"}, in.Status) || in.Limit < 0 || in.Limit > state.MaxBoxListPage || len(in.BoxIDs) > 16 {
 		return nil, out, state.ErrInvalid
 	}
 	explicit := len(in.BoxIDs) > 0
-	if explicit && (len(in.UserMetadataFilter) > 0 || in.Name != "" || in.Status != "" || in.After != "" || in.Limit != 0) {
+	if explicit && (len(in.UserMetadataFilter) > 0 || in.Name != "" || in.NamePrefix != "" || in.Status != "" || in.After != "" || in.Limit != 0) {
 		return nil, out, state.ErrInvalid
 	}
 	seen := map[string]bool{}
@@ -66,7 +66,7 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 		}
 		seen[id] = true
 	}
-	opt := len(in.UserMetadataFilter) > 0 || explicit || in.Metrics || in.Status != "" || in.Name != ""
+	opt := len(in.UserMetadataFilter) > 0 || explicit || in.Metrics || in.Status != "" || in.Name != "" || in.NamePrefix != ""
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	out.TrackingID, e = newTrackingID()
@@ -88,14 +88,14 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 		}
 	} else {
 		after := in.After
-		scope := state.MetadataListScope{Layer: p.Layer, Actor: p.ActorID, Name: in.Name, Status: in.Status, Filter: in.UserMetadataFilter}
+		scope := state.MetadataListScope{Layer: p.Layer, Actor: p.ActorID, Name: in.Name, NamePrefix: in.NamePrefix, Status: in.Status, Filter: in.UserMetadataFilter}
 		if len(in.UserMetadataFilter) > 0 {
 			after, e = s.Store.DecodeMetadataListCursor(ctx, scope, after)
 			if e != nil {
 				return nil, out, e
 			}
 		}
-		records, out.NextCursor, e = s.Store.ListOwnedBoxesNamed(ctx, p.Layer, after, in.Limit, in.Name)
+		records, out.NextCursor, e = s.Store.ListOwnedBoxesFiltered(ctx, p.Layer, after, in.Limit, in.Name, in.NamePrefix)
 		if e != nil {
 			return nil, out, e
 		}

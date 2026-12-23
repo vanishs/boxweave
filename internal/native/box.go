@@ -604,13 +604,32 @@ func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action stri
 }
 
 func validPowerRequest(action string, timeout int, force bool) bool {
-	if action != "start" && action != "stop" && action != "restart" {
+	if action != "start" && action != "stop" && action != "restart" && action != "freeze" && action != "unfreeze" {
 		return false
 	}
 	if force {
 		return action == "stop" && timeout == 0
 	}
 	return timeout >= 1 && timeout <= 600
+}
+
+func nativePowerRunning(status string) bool {
+	return status == "Running" || status == "Ready"
+}
+
+func nativePowerAllows(action, status string) bool {
+	switch action {
+	case "start":
+		return status == "Stopped"
+	case "stop":
+		return nativePowerRunning(status) || status == "Frozen"
+	case "restart", "freeze":
+		return nativePowerRunning(status)
+	case "unfreeze":
+		return status == "Frozen"
+	default:
+		return false
+	}
 }
 
 func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action string, timeout int, force bool, forwards []ForwardSpec, pin *PowerNIC) (string, error) {
@@ -624,8 +643,7 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	if checkPowerInventory(inst, action, forwards) != nil {
 		return "", ErrNativeDependents
 	}
-	isRunning := inst.Status == "Running" || inst.Status == "Ready"
-	if (action == "start" && isRunning) || (action != "start" && !isRunning) {
+	if !nativePowerAllows(action, inst.Status) {
 		return "", ErrNativeUnsupported
 	}
 	// Preserve a second exact-identity/native-state check close to dispatch,
@@ -637,8 +655,7 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	if fresh.Config["volatile.uuid"] != uuid || (fresh.Project != "" && fresh.Project != r.Project) {
 		return "", ErrNotOwned
 	}
-	runningNow := fresh.Status == "Running" || fresh.Status == "Ready"
-	if (action == "start" && runningNow) || (action != "start" && !runningNow) {
+	if !nativePowerAllows(action, fresh.Status) {
 		return "", ErrNativeUnsupported
 	}
 	if action != "stop" && (!nicPrivate(fresh.ExpandedDevices) || !stablePowerNIC(pin, inst, fresh)) {
@@ -654,6 +671,9 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	}
 	if checkPowerInventory(fresh, action, forwards) != nil {
 		return "", ErrNativeDependents
+	}
+	if action == "stop" && fresh.Status == "Frozen" {
+		force, timeout = true, 0
 	}
 	put := api.InstanceStatePut{Action: action, Timeout: timeout, Force: force}
 	if force {

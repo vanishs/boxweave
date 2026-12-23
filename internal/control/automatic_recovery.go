@@ -24,7 +24,7 @@ func (s *Service) reconcileRecentOriginal(id string) {
 		return
 	}
 	switch t.Action {
-	case "box_exec", "box_start", "box_restart", "box_stop", "box_update":
+	case "box_exec", "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename":
 	default:
 		return // complete Root journals are handled by the slower scan
 	}

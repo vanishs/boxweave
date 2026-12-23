@@ -14,13 +14,15 @@ import (
 )
 
 type volumeListInput struct {
-	File     *volumeFileQuery `json:"file,omitempty" jsonschema:"Required only for mode=files: bounded detached Volume file observation."`
-	BackupID string           `json:"backup_id,omitempty" jsonschema:"Exact managed backup ID; only with mode=backups and volume_id."`
-	BoxID    string           `json:"box_id,omitempty" jsonschema:"List only volumes attached to this exact owned Box (mode=list)."`
-	Mode     string           `json:"mode"`
-	VolumeID string           `json:"volume_id,omitempty"`
-	Cursor   string           `json:"cursor,omitempty"`
-	Limit    int              `json:"limit,omitempty"`
+	File       *volumeFileQuery `json:"file,omitempty" jsonschema:"Required only for mode=files: bounded detached Volume file observation."`
+	BackupID   string           `json:"backup_id,omitempty" jsonschema:"Exact managed backup ID; only with mode=backups and volume_id."`
+	BoxID      string           `json:"box_id,omitempty" jsonschema:"List only volumes attached to this exact owned Box (mode=list)."`
+	Name       string           `json:"name,omitempty" jsonschema:"Exact owned Volume name (mode=list); filtered before pagination."`
+	Attachment string           `json:"attachment,omitempty" jsonschema:"List filter attached or detached. Detached cannot combine with box_id."`
+	Mode       string           `json:"mode"`
+	VolumeID   string           `json:"volume_id,omitempty"`
+	Cursor     string           `json:"cursor,omitempty"`
+	Limit      int              `json:"limit,omitempty"`
 }
 
 type volumeView struct {
@@ -52,7 +54,7 @@ type volumeSnapshotView struct {
 type volumeApplyInput struct {
 	File           *volumeFileMutation `json:"file,omitempty" jsonschema:"Detached Volume file_create, file_mkdir, file_export, file_import or exclusive directory-tree copy; path and optional inline create content/permissions."`
 	SourceVolumeID string              `json:"source_volume_id,omitempty" jsonschema:"file_tree_copy: exact detached source Volume ID."`
-	Description    *string             `json:"description,omitempty" jsonschema:"Optional description (create, copy, update or snapshot_update), up to 512 UTF-8 bytes."`
+	Description    *string             `json:"description,omitempty" jsonschema:"Optional description (create, copy, snapshot_copy, update or snapshot_update), up to 512 UTF-8 bytes."`
 	mutationBase
 	Action     string `json:"action"`
 	ExpiresAt  string `json:"expires_at,omitempty" jsonschema:"Future RFC3339 expiry for snapshot_create, snapshot_update or backup_create; omitted retains native default/current value."`
@@ -63,7 +65,7 @@ type volumeApplyInput struct {
 	SizeGiB    int64  `json:"size_gib,omitempty"`
 	ArtifactID string `json:"artifact_id,omitempty" jsonschema:"Import: sealed volume_backup Artifact ID; file_import: sealed file Artifact ID."`
 	BackupID   string `json:"backup_id,omitempty" jsonschema:"Managed backup ID for backup_delete or optional named export; requires exact parent volume_id."`
-	SnapshotID string `json:"snapshot_id,omitempty" jsonschema:"Managed snapshot ID for snapshot_restore, snapshot_delete or snapshot_update. Requires the exact parent volume_id."`
+	SnapshotID string `json:"snapshot_id,omitempty" jsonschema:"Managed snapshot ID for snapshot_restore, snapshot_delete, snapshot_update or snapshot_copy. Requires the exact parent volume_id."`
 	ReadOnly   *bool  `json:"readonly,omitempty" jsonschema:"Attach only. Mount the volume read-only; omitted or false keeps the existing writable behavior."`
 }
 
@@ -79,8 +81,8 @@ func nativeVolumeAttachment(v *state.VolumeAttachment) *native.VolumeAttachment 
 }
 
 func (s *Service) registerVolumeTools(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List owned filesystem Volumes (optional Box attachment filter), or inspect detail/attachments/usage. snapshots/backups lists paged children; backups accepts backup_id for exact detail. files browses, reads or searches a detached Volume without a Box. Usage counters and selected shared pool space/Project allocations are bounded observations: missing is unknown, free pool space is not writable headroom, configured size is not quota proof.", Annotations: readToolAnnotations()}, s.listVolumes)
-	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem Volumes: create/copy, grow-only resize, update, attach/detach, delete; one attachment at a time. Copy/resize/update/delete, snapshots, backups, export and file actions require detached Volume. Box deletion retains Volume data; remove native backups before deleting Volume. snapshot_create/restore/delete/update manage snapshots and expiry; backup_create/delete manage portable Volume-only backups. export seals a volume_backup Artifact (optional backup_id; otherwise streams directly); import creates a fresh Volume from sealed archive. file_create (up to 64 KiB), file_mkdir, file_export to opaque Artifact and exclusive file_import from sealed file (up to 128 MiB); no overwrite or Host mount. file_tree_import/export/copy exclusively copy a directory tree among a detached Volume and a Box or another detached Volume, with the same byte/entry/depth caps as box_file_transfer copy_tree. Verified create/copy/import returns volume_id; child creates identify resources. Synchronous Incus effects may have no native_operation_id.", Annotations: mutationAnnotations(true)}, s.applyVolume)
+	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List owned filesystem Volumes (optional Box, name or attachment filter), or inspect detail/attachments/usage. snapshots/backups lists paged children; backups accepts backup_id for exact detail. files browses, reads or searches a detached Volume without a Box. Usage counters and selected shared pool space/Project allocations are bounded observations: missing is unknown, free pool space is not writable headroom, configured size is not quota proof.", Annotations: readToolAnnotations()}, s.listVolumes)
+	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem Volumes: create/copy/snapshot_copy, grow-only resize, update, attach/detach, delete; one attachment at a time. Copy/snapshot_copy/resize/update/delete, snapshots, backups, export and file actions require detached Volume. Box deletion retains Volume data; remove native backups before deleting Volume. snapshot_create/restore/delete/update manage snapshots and expiry; snapshot_copy creates a new independent Volume from a snapshot without changing the original. backup_create/delete manage portable Volume-only backups. export seals a volume_backup Artifact (optional backup_id; otherwise streams directly); import creates a fresh Volume from sealed archive. file_create (up to 64 KiB), file_mkdir, file_export to opaque Artifact and exclusive file_import from sealed file (up to 128 MiB); no overwrite or Host mount. file_tree_import/export/copy exclusively copy a directory tree among a detached Volume and a Box or another detached Volume, with the same byte/entry/depth caps as box_file_transfer copy_tree. Verified create/copy/snapshot_copy/import returns volume_id; child creates identify resources. Synchronous Incus effects may have no native_operation_id.", Annotations: mutationAnnotations(true)}, s.applyVolume)
 }
 
 func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in volumeListInput) (*mcp.CallToolResult, volumeListResult, error) {
@@ -94,8 +96,11 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.BackupID != "" && in.Mode != "backups" {
 		return nil, out, state.ErrInvalid
 	}
+	if in.Name != "" && (in.Mode != "list" || !state.ValidVolumeName(in.Name)) || in.Attachment != "" && (in.Mode != "list" || in.Attachment != "attached" && in.Attachment != "detached") || in.Attachment == "detached" && in.BoxID != "" {
+		return nil, out, state.ErrInvalid
+	}
 	if in.Mode == "files" {
-		if in.File == nil || in.BoxID != "" || in.BackupID != "" || in.Cursor != "" || in.Limit != 0 || in.VolumeID == "" {
+		if in.File == nil || in.BoxID != "" || in.BackupID != "" || in.Cursor != "" || in.Limit != 0 || in.VolumeID == "" || in.Name != "" || in.Attachment != "" {
 			return nil, out, state.ErrInvalid
 		}
 		out.File, err = s.observeVolumeFiles(ctx, principal, in.VolumeID, *in.File)
@@ -131,9 +136,9 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 				return nil, out, err
 			}
 		}
-		rows, out.NextCursor, err = s.Store.ListOwnedVolumesAttached(ctx, principal.Layer, in.Cursor, in.Limit, in.BoxID)
+		rows, out.NextCursor, err = s.Store.ListOwnedVolumesFiltered(ctx, principal.Layer, in.Cursor, in.Limit, in.BoxID, in.Name, in.Attachment)
 	case "backups":
-		if in.VolumeID == "" || in.BoxID != "" || in.BackupID != "" && (in.Cursor != "" || in.Limit != 0) {
+		if in.VolumeID == "" || in.BoxID != "" || in.Name != "" || in.Attachment != "" || in.BackupID != "" && (in.Cursor != "" || in.Limit != 0) {
 			return nil, out, state.ErrInvalid
 		}
 		volume, e := s.Store.OwnedVolume(ctx, principal.Layer, in.VolumeID)
@@ -184,7 +189,7 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 		out.Backups = &result
 		return privateReadReply(ctx, s, principal.TokenID, out)
 	case "snapshots":
-		if in.VolumeID == "" || in.BoxID != "" {
+		if in.VolumeID == "" || in.BoxID != "" || in.Name != "" || in.Attachment != "" {
 			return nil, out, state.ErrInvalid
 		}
 		volume, e := s.Store.OwnedVolume(ctx, principal.Layer, in.VolumeID)
@@ -225,7 +230,7 @@ func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in 
 		out.Snapshots = &result
 		return privateReadReply(ctx, s, principal.TokenID, out)
 	case "detail", "attachments", "usage":
-		if in.VolumeID == "" || in.Cursor != "" || in.Limit != 0 || in.BoxID != "" {
+		if in.VolumeID == "" || in.Cursor != "" || in.Limit != 0 || in.BoxID != "" || in.Name != "" || in.Attachment != "" {
 			return nil, out, state.ErrInvalid
 		}
 		var v state.OwnedVolume
@@ -279,7 +284,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	if err != nil {
 		return nil, state.Receipt{}, err
 	}
-	if !state.IsVolumeAction("volume_"+in.Action) || in.Description != nil && (len(*in.Description) > 512 || in.Action != "create" && in.Action != "copy" && in.Action != "import" && in.Action != "update" && in.Action != "snapshot_update") {
+	if !state.IsVolumeAction("volume_"+in.Action) || in.Description != nil && (len(*in.Description) > 512 || in.Action != "create" && in.Action != "copy" && in.Action != "snapshot_copy" && in.Action != "import" && in.Action != "update" && in.Action != "snapshot_update") {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
 	if in.Action == "create" && in.SizeGiB == 0 {
@@ -306,12 +311,12 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	resource := "volume:" + in.VolumeID
 	var claims []string
 	var box state.OwnedBox
-	if in.Action == "create" || in.Action == "copy" || in.Action == "import" {
+	if in.Action == "create" || in.Action == "copy" || in.Action == "snapshot_copy" || in.Action == "import" {
 		if !state.ValidVolumeName(in.Name) {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
 		resource = "volume-name:" + in.Name
-		if in.Action == "copy" {
+		if in.Action == "copy" || in.Action == "snapshot_copy" {
 			claims = append(claims, "volume:"+in.VolumeID)
 		}
 		if in.Action == "import" {
@@ -330,6 +335,18 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		claims = append(claims, "box:"+box.Name)
 		if in.Action == "file_tree_import" || in.Action == "file_tree_export" {
 			admitBox = ""
+		}
+		original, already, replayErr := s.replayEnvironment(ctx, req, "volume_"+in.Action, in.IdempotencyKey, admitBox, resource, in.WorkRef, in.AgentRef, intent, claims)
+		if replayErr != nil {
+			return nil, state.Receipt{}, replayErr
+		}
+		if already {
+			return &mcp.CallToolResult{}, original, nil
+		}
+		if box.State == "OWNED" {
+			if err = s.refusePausedBox(ctx, box); err != nil {
+				return nil, state.Receipt{}, err
+			}
 		}
 	}
 	if in.Action == "file_tree_copy" {
@@ -488,7 +505,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 			id, e := s.Native.ImportVolumeBackup(ctx, target, f, in.SizeGiB, in.Description, state.ArtifactMaxBytes)
 			nativeID = id
 			return id, preflightNative(e)
-		case "create", "copy":
+		case "create", "copy", "snapshot_copy":
 			pool := source.Pool
 			if in.Action == "create" {
 				var e error
@@ -496,13 +513,30 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 				if e != nil {
 					return "", preflightNative(e)
 				}
-			} else {
+			} else if in.Action == "copy" {
 				obs, e := s.Native.ObserveVolume(ctx, source, nil, false)
 				if e != nil {
 					return "", preflightNative(e)
 				}
 				copiedSize = obs.Size
 				if e := s.Store.RecordVolumeCopySize(ctx, r.ID, copiedSize); e != nil {
+					return "", state.PreDispatchError{Class: "VOLUME_PREPARATION_UNVERIFIED"}
+				}
+			} else {
+				owned, e := s.Store.OwnedVolumeSnapshot(ctx, principal.Layer, in.VolumeID, in.SnapshotID)
+				if e != nil {
+					return "", state.PreDispatchError{Class: "OWNED_VOLUME_SNAPSHOT_UNVERIFIED"}
+				}
+				snapshot = native.VolumeSnapshotIdentity{ID: owned.ID, CreatedAt: owned.CreatedAt}
+				obs, e := s.Native.ObserveVolumeSnapshotMetadata(ctx, source, snapshot)
+				if e != nil {
+					return "", preflightNative(e)
+				}
+				copiedSize = obs.ConfiguredSize
+				if copiedSize == "" {
+					return "", state.PreDispatchError{Class: "VOLUME_PREPARATION_UNVERIFIED"}
+				}
+				if e := s.Store.RecordVolumeSnapshotCopySize(ctx, r.ID, copiedSize); e != nil {
 					return "", state.PreDispatchError{Class: "VOLUME_PREPARATION_UNVERIFIED"}
 				}
 			}
@@ -512,6 +546,14 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 			}
 			if in.Action == "create" {
 				return syncResult(s.Native.CreateVolumeWithDescription(ctx, target, in.SizeGiB, in.Description))
+			}
+			if in.Action == "snapshot_copy" {
+				id, size, e := s.Native.CopyVolumeSnapshotWithDescription(ctx, source, snapshot, target, in.Description)
+				nativeID = id
+				if e == nil && size != "" && size != copiedSize {
+					return id, native.ErrUnverified
+				}
+				return id, preflightNative(e)
 			}
 			id, e := s.Native.CopyVolumeWithDescription(ctx, source, target, in.Description)
 			nativeID = id
@@ -607,10 +649,10 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 				return e
 			}
 			return s.Store.RecordVolumeIdentity(ctx, r.ID, nativeID, state.VolumeIdentityEvidence{Pool: target.Pool, CreatedAt: created})
-		case "create", "copy":
+		case "create", "copy", "snapshot_copy":
 			var created string
 			var e error
-			if in.Action == "copy" {
+			if in.Action == "copy" || in.Action == "snapshot_copy" {
 				created, e = s.Native.FinalizeCopiedVolume(ctx, target, nativeID, in.Description, copiedSize)
 			} else {
 				created, e = s.Native.VerifyNewVolumeWithDescription(ctx, target, nativeID, in.SizeGiB, in.Description)

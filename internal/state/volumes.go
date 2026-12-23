@@ -66,10 +66,18 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir", "volume_file_export", "volume_file_import", "volume_file_tree_import", "volume_file_tree_export", "volume_file_tree_copy":
+	case "volume_create", "volume_copy", "volume_snapshot_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir", "volume_file_export", "volume_file_import", "volume_file_tree_import", "volume_file_tree_export", "volume_file_tree_copy":
 		return true
 	}
 	return false
+}
+
+func newOwnedVolumeAction(action string) bool {
+	return action == "volume_create" || action == "volume_copy" || action == "volume_import" || action == "volume_snapshot_copy"
+}
+
+func asyncCopiedVolumeAction(action string) bool {
+	return action == "volume_copy" || action == "volume_import" || action == "volume_snapshot_copy"
 }
 
 func synchronousVolumeAction(action string) bool {
@@ -82,8 +90,8 @@ const volumeSyncAck = "VOL_NATIVE_SYNC_ACK"
 
 const ownedVolumeSelect = `SELECT o.id,o.layer,json_extract(o.safe_intent,'$.name'),e.safe_detail
  FROM operations o JOIN operation_events e ON e.operation_id=o.id
- WHERE o.action IN ('volume_create','volume_copy','volume_import') AND o.state='SUCCEEDED'
- AND ((o.action='volume_create' AND o.native_operation_id='' AND EXISTS(SELECT 1 FROM operation_events a WHERE a.operation_id=o.id AND a.state='VERIFYING' AND a.safe_detail='VOL_NATIVE_SYNC_ACK')) OR (o.action IN ('volume_copy','volume_import') AND length(o.native_operation_id)=36))
+ WHERE o.action IN ('volume_create','volume_copy','volume_import','volume_snapshot_copy') AND o.state='SUCCEEDED'
+ AND ((o.action='volume_create' AND o.native_operation_id='' AND EXISTS(SELECT 1 FROM operation_events a WHERE a.operation_id=o.id AND a.state='VERIFYING' AND a.safe_detail='VOL_NATIVE_SYNC_ACK')) OR (o.action IN ('volume_copy','volume_import','volume_snapshot_copy') AND length(o.native_operation_id)=36))
  AND json_valid(o.safe_intent) AND e.state='VERIFYING' AND substr(e.safe_detail,1,12)='VOL_CREATED:'
  AND NOT EXISTS(SELECT 1 FROM operations d WHERE d.layer=o.layer AND d.action='volume_delete'
  AND d.state='SUCCEEDED' AND d.resource_key='volume:'||o.id AND json_valid(d.safe_intent)
@@ -175,7 +183,13 @@ func (s *Store) ListOwnedVolumes(ctx context.Context, project, after string, lim
 	return s.ListOwnedVolumesAttached(ctx, project, after, limit, "")
 }
 func (s *Store) ListOwnedVolumesAttached(ctx context.Context, project, after string, limit int, boxID string) ([]OwnedVolume, string, error) {
-	if project == "" || (after != "" && !validHexID(after)) || limit < 0 || limit > 50 || (boxID != "" && !validActivityBoxID(boxID)) {
+	return s.ListOwnedVolumesFiltered(ctx, project, after, limit, boxID, "", "")
+}
+func (s *Store) ListOwnedVolumesFiltered(ctx context.Context, project, after string, limit int, boxID, name, attachment string) ([]OwnedVolume, string, error) {
+	if project == "" || (after != "" && !validHexID(after)) || limit < 0 || limit > 50 || (boxID != "" && !validActivityBoxID(boxID)) || (name != "" && !ValidVolumeName(name)) || (attachment != "" && attachment != "attached" && attachment != "detached") {
+		return nil, "", ErrInvalid
+	}
+	if boxID != "" && attachment == "detached" {
 		return nil, "", ErrInvalid
 	}
 	if limit == 0 {
@@ -188,9 +202,18 @@ func (s *Store) ListOwnedVolumesAttached(ctx context.Context, project, after str
 	defer tx.Rollback()
 	query := ownedVolumeSelect + " AND o.layer=? AND o.id>?"
 	args := []any{project, after}
+	if name != "" {
+		query += " AND json_extract(o.safe_intent,'$.name')=?"
+		args = append(args, name)
+	}
+	attachedSQL := `EXISTS (SELECT 1 FROM operations a WHERE a.rowid=(SELECT a2.rowid FROM operations a2 WHERE a2.layer=o.layer AND a2.action IN ('volume_attach','volume_detach') AND a2.state='SUCCEEDED' AND json_valid(a2.safe_intent) AND json_extract(a2.safe_intent,'$.volume_id')=o.id ORDER BY a2.rowid DESC LIMIT 1) AND a.action='volume_attach'`
 	if boxID != "" {
-		query += ` AND EXISTS (SELECT 1 FROM operations a WHERE a.rowid=(SELECT a2.rowid FROM operations a2 WHERE a2.layer=o.layer AND a2.action IN ('volume_attach','volume_detach') AND a2.state='SUCCEEDED' AND json_valid(a2.safe_intent) AND json_extract(a2.safe_intent,'$.volume_id')=o.id ORDER BY a2.rowid DESC LIMIT 1) AND a.action='volume_attach' AND a.box_uuid=? )`
+		query += " AND " + attachedSQL + " AND a.box_uuid=? )"
 		args = append(args, boxID)
+	} else if attachment == "attached" {
+		query += " AND " + attachedSQL + ")"
+	} else if attachment == "detached" {
+		query += " AND NOT " + attachedSQL + ")"
 	}
 	query += " ORDER BY o.id LIMIT ?"
 	args = append(args, limit+1)
@@ -263,7 +286,7 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 			return ErrInvalid
 		}
 	}
-	if a.Action == "volume_snapshot_delete" || a.Action == "volume_snapshot_restore" || a.Action == "volume_snapshot_update" {
+	if a.Action == "volume_snapshot_delete" || a.Action == "volume_snapshot_restore" || a.Action == "volume_snapshot_update" || a.Action == "volume_snapshot_copy" {
 		if !validHexID(in.SnapshotID) {
 			return ErrInvalid
 		}
@@ -278,7 +301,7 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 		return ErrInvalid
 	}
 	want := []string{}
-	isNew := a.Action == "volume_create" || a.Action == "volume_copy" || a.Action == "volume_import"
+	isNew := newOwnedVolumeAction(a.Action)
 	if a.Action == "volume_import" {
 		if !validHexID(in.ImportArtifactID) || in.VolumeID != "" || !resourcepolicy.ValidVolume(in.SizeGiB) {
 			return ErrInvalid
@@ -325,7 +348,10 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 		if a.Action == "volume_create" && !resourcepolicy.ValidVolume(in.SizeGiB) {
 			return ErrVolumeSizeInvalid
 		}
-		if a.Action == "volume_create" && in.VolumeID != "" || a.Action == "volume_copy" && in.SizeGiB != 0 {
+		if a.Action == "volume_create" && in.VolumeID != "" || (a.Action == "volume_copy" || a.Action == "volume_snapshot_copy") && in.SizeGiB != 0 {
+			return ErrInvalid
+		}
+		if a.Action == "volume_snapshot_copy" && in.VolumeID == "" {
 			return ErrInvalid
 		}
 		want = append(want, volumeNameClaim(in.Name))
@@ -471,7 +497,7 @@ func (s *Store) RecordVolumePreparation(ctx context.Context, id, pool string) er
 	}
 	defer tx.Rollback()
 	var n int
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND action IN ('volume_create','volume_copy','volume_import') AND state='DISPATCHING' AND native_operation_id=''", id).Scan(&n); err != nil || n != 1 {
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND action IN ('volume_create','volume_copy','volume_import','volume_snapshot_copy') AND state='DISPATCHING' AND native_operation_id=''", id).Scan(&n); err != nil || n != 1 {
 		return ErrState
 	}
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operation_events WHERE operation_id=? AND substr(safe_detail,1,13)='VOL_PREPARED:'", id).Scan(&n); err != nil || n != 0 {
@@ -497,10 +523,10 @@ func (s *Store) RecordVolumeIdentity(ctx context.Context, id, nativeID string, e
 	}
 	defer tx.Rollback()
 	var action, stored string
-	if err = tx.QueryRowContext(ctx, "SELECT action,native_operation_id FROM operations WHERE id=? AND action IN ('volume_create','volume_copy','volume_import') AND state='VERIFYING'", id).Scan(&action, &stored); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT action,native_operation_id FROM operations WHERE id=? AND action IN ('volume_create','volume_copy','volume_import','volume_snapshot_copy') AND state='VERIFYING'", id).Scan(&action, &stored); err != nil {
 		return err
 	}
-	if stored != nativeID || ((action == "volume_copy" || action == "volume_import") && !validEnvironmentNativeID(nativeID)) || (action == "volume_create" && nativeID != "") {
+	if stored != nativeID || (asyncCopiedVolumeAction(action) && !validEnvironmentNativeID(nativeID)) || (action == "volume_create" && nativeID != "") {
 		return ErrState
 	}
 	var n int

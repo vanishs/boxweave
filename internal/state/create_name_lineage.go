@@ -1,0 +1,207 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+const maxRenameLineage = 64
+
+// HistoricalCreateName returns the create-time Box name from the original
+// resource key. Current owned names may differ after a verified rename.
+func HistoricalCreateName(originalResource string) string {
+	name, ok := strings.CutPrefix(originalResource, "box:")
+	if !ok {
+		return ""
+	}
+	return name
+}
+
+func (b NativeNetworkBox) HistoricalCreateName() string {
+	if name := HistoricalCreateName(b.OriginalResource); name != "" {
+		return name
+	}
+	return b.Name
+}
+
+// CreateLineageCurrent reports whether the current owned name is the create
+// name or the end of a verified successful rename chain. Tests that build a
+// NativeNetworkBox without rename metadata still pass when names match.
+func (b NativeNetworkBox) CreateLineageCurrent() bool {
+	if b.NameLineageOK {
+		return true
+	}
+	return b.OriginalCount == 1 && b.OriginalResource == "box:"+b.Name
+}
+
+func createIntentBoxName(raw string) (string, bool) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal([]byte(raw), &in) != nil || in.Name == "" {
+		return "", false
+	}
+	return in.Name, true
+}
+
+func renameIntentNames(resource, raw, uuid string) (from, to string, ok bool) {
+	from, cut := strings.CutPrefix(resource, "box:")
+	if !cut || from == "" {
+		return "", "", false
+	}
+	var in struct {
+		BoxID string `json:"box_id"`
+		Name  string `json:"name"`
+	}
+	if json.Unmarshal([]byte(raw), &in) != nil || in.BoxID != uuid || in.Name == "" || in.Name == from {
+		return "", "", false
+	}
+	return from, in.Name, true
+}
+
+// createNameLineageOK verifies that currentName is the create-time name or
+// the result of successful box_rename operations. Create resource keys stay
+// historical; UUID remains the owned identity.
+func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName string) (bool, string, error) {
+	if project == "" || uuid == "" || incarnation == "" || currentName == "" {
+		return false, "", nil
+	}
+	var originals int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations WHERE layer=? AND action='box_create' AND box_uuid=? AND incarnation=?`, project, uuid, incarnation).Scan(&originals); err != nil {
+		return false, "", err
+	}
+	if originals != 1 {
+		return false, "", nil
+	}
+	var resource, intent string
+	if err := q.QueryRowContext(ctx, `SELECT resource_key,safe_intent FROM operations WHERE layer=? AND action='box_create' AND box_uuid=? AND incarnation=?`, project, uuid, incarnation).Scan(&resource, &intent); err != nil {
+		return false, "", err
+	}
+	createName, ok := createIntentBoxName(intent)
+	if !ok || resource != "box:"+createName {
+		return false, "", nil
+	}
+	if currentName == createName {
+		return true, createName, nil
+	}
+	expected := createName
+	for i := 0; i < maxRenameLineage; i++ {
+		var renameResource, renameIntent string
+		err := q.QueryRowContext(ctx, `SELECT resource_key,safe_intent FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_rename' AND state='SUCCEEDED' ORDER BY created_at, rowid LIMIT 1 OFFSET ?`, project, uuid, incarnation, i).Scan(&renameResource, &renameIntent)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, createName, nil
+		}
+		if err != nil {
+			return false, createName, err
+		}
+		from, to, valid := renameIntentNames(renameResource, renameIntent, uuid)
+		if !valid || from != expected {
+			return false, createName, nil
+		}
+		expected = to
+		if expected == currentName {
+			var extra int
+			if err = q.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_rename' AND state='SUCCEEDED'`, project, uuid, incarnation).Scan(&extra); err != nil {
+				return false, createName, err
+			}
+			return extra == i+1, createName, nil
+		}
+	}
+	return false, createName, nil
+}
+
+// CreateNameLineageAccepts reports whether currentName is reachable from the
+// historical create name through successful rename operations.
+func (s *Store) CreateNameLineageAccepts(ctx context.Context, project, uuid, incarnation, currentName, createName string) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, ErrInvalid
+	}
+	ok, historical, err := createNameLineageOK(ctx, s.db, project, uuid, incarnation, currentName)
+	if err != nil || !ok {
+		return false, err
+	}
+	return historical == createName, nil
+}
+
+// CreateNameLineageIncludes reports whether historicalName is the create name
+// or a later successful rename target on the verified chain that ends at
+// currentName. Clone originals keep the source name from clone time.
+func (s *Store) CreateNameLineageIncludes(ctx context.Context, project, uuid, incarnation, currentName, historicalName string) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, ErrInvalid
+	}
+	return createNameLineageIncludes(ctx, s.db, project, uuid, incarnation, currentName, historicalName)
+}
+
+func createNameLineageIncludes(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName, historicalName string) (bool, error) {
+	if historicalName == "" {
+		return false, nil
+	}
+	ok, createName, err := createNameLineageOK(ctx, q, project, uuid, incarnation, currentName)
+	if err != nil || !ok {
+		return false, err
+	}
+	if historicalName == currentName || historicalName == createName {
+		return true, nil
+	}
+	expected := createName
+	for i := 0; i < maxRenameLineage; i++ {
+		var renameResource, renameIntent string
+		err := q.QueryRowContext(ctx, `SELECT resource_key,safe_intent FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_rename' AND state='SUCCEEDED' ORDER BY created_at, rowid LIMIT 1 OFFSET ?`, project, uuid, incarnation, i).Scan(&renameResource, &renameIntent)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		from, to, valid := renameIntentNames(renameResource, renameIntent, uuid)
+		if !valid || from != expected {
+			return false, nil
+		}
+		expected = to
+		if expected == historicalName {
+			return true, nil
+		}
+		if expected == currentName {
+			return false, nil
+		}
+	}
+	return false, nil
+}
+
+// OriginalActorIntent returns the durable action and safe intent for an
+// Actor/key original. Missing originals are not an error.
+func (s *Store) OriginalActorIntent(ctx context.Context, layer, actor, key string) (string, []byte, bool, error) {
+	if s == nil || s.db == nil || layer == "" || actor == "" || len(key) < 16 || len(key) > 128 {
+		return "", nil, false, ErrInvalid
+	}
+	var action string
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT action,safe_intent FROM operations WHERE layer=? AND actor_id=? AND key_digest=?`, layer, actor, digest(key)).Scan(&action, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, false, nil
+	}
+	if err != nil {
+		return "", nil, false, err
+	}
+	return action, raw, true, nil
+}
+
+func ownedBoxCreateLineageOK(ctx context.Context, q credentialRowQuery, project, uuid string) (bool, error) {
+	var name, incarnation, state string
+	err := q.QueryRowContext(ctx, `SELECT name,incarnation,state FROM owned_boxes WHERE project=? AND uuid=?`, project, uuid).Scan(&name, &incarnation, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if state != "OWNED" && state != "DELETED" {
+		return false, nil
+	}
+	ok, _, err := createNameLineageOK(ctx, q, project, uuid, incarnation, name)
+	return ok, err
+}

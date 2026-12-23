@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -49,6 +50,26 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 		intent.CloneSourceID, intent.CloneSourceName = source.UUID, source.Name
 		intent.CloneSnapshotID = in.cloneSnapshotID
 		claims = append(claims, "box:"+source.Name)
+		if historical, ok, histErr := s.cloneReplaySourceName(ctx, principal, in.IdempotencyKey, intent, source); histErr != nil {
+			return nil, state.Receipt{}, histErr
+		} else if ok {
+			intent.CloneSourceName = historical
+			claims[len(claims)-1] = "box:" + historical
+		}
+	}
+	if in.cloneSourceID != "" {
+		original, already, replayErr := s.replayEnvironment(ctx, req, "box_create", in.IdempotencyKey, "", "box:"+in.Name, in.WorkRef, in.AgentRef, intent, claims)
+		if replayErr != nil {
+			return nil, state.Receipt{}, replayErr
+		}
+		if already {
+			return &mcp.CallToolResult{}, original, nil
+		}
+		if source.State == "OWNED" {
+			if err = s.refuseUnstoppedBox(ctx, source); err != nil {
+				return nil, state.Receipt{}, err
+			}
+		}
 	}
 	r, err := s.admitEnvironment(ctx, req, "box_create", in.IdempotencyKey, "", "box:"+in.Name, in.WorkRef, in.AgentRef, intent, claims)
 	if err != nil {
@@ -241,4 +262,55 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 	}
 	r, err = s.submitNative(r, effect, verify)
 	return &mcp.CallToolResult{}, r, err
+}
+
+func cloneIntentCallerFieldsMatch(prior, current state.ScopedCreateIntent) bool {
+	return prior.Schema == current.Schema && prior.Project == current.Project && prior.Bridge == current.Bridge &&
+		prior.Name == current.Name && prior.Start == current.Start && prior.Internet == current.Internet &&
+		prior.BootAutostart == current.BootAutostart && prior.CPU == current.CPU && prior.MemoryMiB == current.MemoryMiB &&
+		prior.DiskGiB == current.DiskGiB && prior.Image == current.Image && prior.ImageID == current.ImageID &&
+		prior.CloneSourceID == current.CloneSourceID && prior.CloneSnapshotID == current.CloneSnapshotID &&
+		prior.ImportArtifactID == current.ImportArtifactID && prior.Nesting == current.Nesting &&
+		bytes.Equal(prior.Options, current.Options) && equalStringPtr(prior.Description, current.Description) &&
+		mapsEqual(prior.UserMetadata, current.UserMetadata)
+}
+
+func equalStringPtr(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func mapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// cloneReplaySourceName keeps the clone-time source name on exact original
+// retry after a later source rename. Caller-visible clone fields must match.
+func (s *Service) cloneReplaySourceName(ctx context.Context, principal RequestPrincipal, key string, current state.ScopedCreateIntent, source state.OwnedBox) (string, bool, error) {
+	action, raw, found, err := s.Store.OriginalActorIntent(ctx, principal.Layer, principal.ActorID, key)
+	if err != nil || !found || action != "box_create" {
+		return "", false, err
+	}
+	var prior state.ScopedCreateIntent
+	if json.Unmarshal(raw, &prior) != nil || prior.CloneSourceName == "" || prior.CloneSourceName == source.Name {
+		return "", false, nil
+	}
+	if !cloneIntentCallerFieldsMatch(prior, current) {
+		return "", false, nil
+	}
+	ok, err := s.Store.CreateNameLineageIncludes(ctx, principal.Layer, source.UUID, source.Incarnation, source.Name, prior.CloneSourceName)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	return prior.CloneSourceName, true, nil
 }

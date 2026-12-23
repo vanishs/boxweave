@@ -243,8 +243,12 @@ func (s *Service) beginFileWorkflow(ctx context.Context, p RequestPrincipal, uui
 	if inc != "" && box.Incarnation != inc {
 		return scope, state.ErrNotFound
 	}
-	if _, _, err = s.Native.GetExactBox(ctx, box.Name, box.UUID); err != nil {
+	observed, _, err := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+	if err != nil {
 		return scope, err
+	}
+	if observed.NativeState == "Frozen" {
+		return scope, pausedBoxFailure()
 	}
 	stamp, err := s.Store.FileLifecycleStamp(ctx, box)
 	if err != nil {
@@ -284,6 +288,16 @@ func (q fileWorkflowScope) result(path, mode string) (workflowMap, error) {
 }
 func metadataMap(m native.GuestFileMetadata) workflowMap {
 	return workflowMap{"type": m.Type, "size": m.Size, "mode_bits": uint32(m.Mode), "mtime": m.ModTime.UTC().Format(time.RFC3339Nano)}
+}
+func metadataMapOwner(m native.GuestFileMetadata) workflowMap {
+	out := metadataMap(m)
+	if m.UID != nil {
+		out["uid"] = *m.UID
+	}
+	if m.GID != nil {
+		out["gid"] = *m.GID
+	}
+	return out
 }
 func (q fileWorkflowScope) link(p string, m native.GuestFileMetadata) *mcp.ResourceLink {
 	if m.Type != "file" {

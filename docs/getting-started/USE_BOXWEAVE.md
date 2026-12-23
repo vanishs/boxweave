@@ -49,7 +49,7 @@ This guide uses published v1.9.0 as its feature baseline. Independent Volume bac
 | Goal | Useful tools |
 | --- | --- |
 | Create and inspect | `box_create`, `box_list`, `box_get`, `box_wait_ready` |
-| Manage resources and power | `box_update`, `box_start`, `box_stop`, `box_delete` |
+| Manage resources and power | `box_update` (including stopped rename), `box_start` (including resume), `box_stop` (including pause; stopping a paused Box is immediate), `box_delete` |
 | Build and test | `box_exec`, `box_file_list`, `box_file_search`, `box_file_read`, `box_file_apply`, `box_file_transfer` |
 | Observe | `box_log_read`, `box_get`, `host_status` |
 | Reuse or preserve environments | `box_clone`, `box_snapshot_apply`, `box_backup_apply`, `box_import`, `box_rebuild`, `image_list`, `image_apply` |
@@ -65,7 +65,9 @@ Create, Clone or Import to describe a workspace, for example
 observed map using `box_get`; use the exact UUID for mutations. A
 `box_update` patch explicitly sets or removes keys without replacing the
 remaining metadata. `box_list` accepts `user_metadata_filter`, with exact
-case-sensitive AND matching and an empty filter value for key existence.
+case-sensitive AND matching and an empty filter value for key existence,
+plus optional exact `name` or `name_prefix`. `volume_list(mode=list)` can
+filter by exact Volume `name` or `attachment=attached|detached`.
 Follow `next_cursor` even when a page has no matches; a changed filter
 requires a fresh scan.
 

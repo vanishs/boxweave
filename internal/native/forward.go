@@ -406,7 +406,7 @@ func (r Reader) PreflightDependentDelete(ctx context.Context, name, uuid string,
 	if !nicPrivate(inst.ExpandedDevices) {
 		return ErrUnsafeNetwork
 	}
-	if inst.Status != "Running" && inst.Status != "Ready" && inst.Status != "Stopped" {
+	if inst.Status != "Running" && inst.Status != "Ready" && inst.Status != "Stopped" && inst.Status != "Frozen" {
 		return ErrNativeDependents
 	}
 	if inst.ExpandedConfig["security.protection.delete"] == "true" || inst.Config["security.protection.delete"] == "true" {

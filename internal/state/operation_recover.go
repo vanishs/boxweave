@@ -85,13 +85,13 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			return t, e
 		}
 	}
-	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_restart" || t.Action == "box_stop" || t.Action == "box_update" || t.Action == "box_rebuild") {
+	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_restart" || t.Action == "box_stop" || t.Action == "box_pause" || t.Action == "box_resume" || t.Action == "box_update" || t.Action == "box_rename" || t.Action == "box_rebuild") {
 		t.LifecycleBinding, t.LifecyclePinStatus, e = readLifecycleRecoveryPin(ctx, q, t)
 		if e != nil {
 			return t, e
 		}
 	}
-	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_stop") {
+	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_stop" || t.Action == "box_pause" || t.Action == "box_resume") {
 		all, err := boundPowerForwards(ctx, q, t.ID, t.Layer, t.UUID, t.Incarnation)
 		if err != nil || (len(all) != 0 && t.LifecyclePinStatus != "PINNED") {
 			t.LifecyclePinStatus = "CONFLICT"
@@ -463,12 +463,31 @@ func (s *Store) commitScopedRecovery(ctx context.Context, r RecoveryRequest, t R
 				return RecoveryRecord{}, ErrInvalid
 			}
 			e = finishVerifiedExecTx(ctx, tx, t.ID, box, t.NativeID, p.StdoutPath, p.StderrPath, *p.Exit, "UNKNOWN", "RECOVERY_EXEC_TERMINAL_NO_REPLAY")
-		case "box_start", "box_restart", "box_stop", "box_update":
+		case "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename":
 			if (t.LifecyclePinStatus != "PINNED" && t.LifecyclePinStatus != "LEGACY_UNPINNED") || p.LifecycleBinding != t.LifecycleBinding {
 				return RecoveryRecord{}, ErrResourceLocked
 			}
 			if t.PowerForwardJSON != "" && p.PowerForwardDigest != digest(t.PowerForwardJSON) {
 				return RecoveryRecord{}, ErrResourceLocked
+			}
+			if t.Action == "box_rename" {
+				var in struct {
+					BoxID string `json:"box_id"`
+					Name  string `json:"name"`
+				}
+				if json.Unmarshal([]byte(t.SafeIntent), &in) != nil || in.BoxID != t.UUID || in.Name == "" || in.Name == t.Name && t.Resource != "box:"+in.Name {
+					return RecoveryRecord{}, ErrInvalid
+				}
+				if t.Name != in.Name {
+					res, e := tx.ExecContext(ctx, `UPDATE owned_boxes SET name=? WHERE uuid=? AND project=? AND incarnation=? AND name=? AND state='OWNED'`, in.Name, t.UUID, t.Layer, t.Incarnation, t.Name)
+					if e != nil {
+						return RecoveryRecord{}, e
+					}
+					n, x := res.RowsAffected()
+					if x != nil || n != 1 {
+						return RecoveryRecord{}, ErrConflict
+					}
+				}
 			}
 			if parent != "" {
 				if e = recoveryClaimKeys(ctx, tx, t, []string{t.Resource, deleteParentKey(parent)}); e != nil {
@@ -580,8 +599,29 @@ func requireScopedRecoveryOriginal(t RecoveryTarget, p RecoveryProof) error {
 }
 
 // Shared read-only preconditions for the existing writer and D3 plan.
+func RecoveryBoxResourceMatches(t RecoveryTarget) bool {
+	if t.Name == "" || t.Resource == "" {
+		return false
+	}
+	if t.Action != "box_rename" {
+		return t.Resource == "box:"+t.Name
+	}
+	from, ok := strings.CutPrefix(t.Resource, "box:")
+	if !ok || from == "" {
+		return false
+	}
+	var in struct {
+		BoxID string `json:"box_id"`
+		Name  string `json:"name"`
+	}
+	if json.Unmarshal([]byte(t.SafeIntent), &in) != nil || in.BoxID != t.UUID || in.Name == "" || in.Name == from {
+		return false
+	}
+	return t.Name == from || t.Name == in.Name
+}
+
 func checkGenericRecoveryScopeTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, stream string) (string, error) {
-	if stream != "" || t.State != "UNKNOWN" || t.Released || t.Name == "" || t.Resource != "box:"+t.Name {
+	if stream != "" || t.State != "UNKNOWN" || t.Released || !RecoveryBoxResourceMatches(t) {
 		return "", ErrResourceLocked
 	}
 	if t.DependentDelete {

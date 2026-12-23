@@ -51,7 +51,16 @@ func (s *Store) RecordVolumeCopySize(ctx context.Context, id, size string) error
 	if size == "" || len(size) > 64 || strings.ContainsAny(size, "\x00\r\n") {
 		return ErrInvalid
 	}
-	return s.recordVolumePreparationEvent(ctx, id, "volume_copy", volumeCopySizePrefix+size, volumeCopySizePrefix)
+	return s.recordVolumeCopySizeAction(ctx, id, "volume_copy", size)
+}
+func (s *Store) RecordVolumeSnapshotCopySize(ctx context.Context, id, size string) error {
+	return s.recordVolumeCopySizeAction(ctx, id, "volume_snapshot_copy", size)
+}
+func (s *Store) recordVolumeCopySizeAction(ctx context.Context, id, action, size string) error {
+	if size == "" || len(size) > 64 || strings.ContainsAny(size, "\x00\r\n") {
+		return ErrInvalid
+	}
+	return s.recordVolumePreparationEvent(ctx, id, action, volumeCopySizePrefix+size, volumeCopySizePrefix)
 }
 
 func (s *Store) RecordVolumePolicy(ctx context.Context, id, policy string) error {
@@ -165,7 +174,7 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 		return ErrResourceLocked
 	}
 	var expected []string
-	newVolume := t.Action == "volume_create" || t.Action == "volume_copy" || t.Action == "volume_import"
+	newVolume := newOwnedVolumeAction(t.Action)
 	if newVolume {
 		if !ValidVolumeName(e.Intent.Name) || t.Resource != volumeNameClaim(e.Intent.Name) || !ValidVolumeName(e.TargetPool) {
 			return ErrResourceLocked
@@ -211,7 +220,7 @@ func finishVolumeRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p
 	if (t.Action == "volume_update" || t.Action == "volume_snapshot_update") && !validImageFingerprint(e.Policy) {
 		return ErrResourceLocked
 	}
-	if t.Action == "volume_copy" && (e.CopySize == "" || e.Pool != e.TargetPool) {
+	if (t.Action == "volume_copy" || t.Action == "volume_snapshot_copy") && (e.CopySize == "" || e.Pool != e.TargetPool) {
 		return ErrResourceLocked
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT resource_key,layer FROM operation_resource_claims WHERE operation_id=? ORDER BY resource_key", t.ID)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // readLifecycleRecoveryPin attaches the same durable static tuple required
@@ -32,7 +33,14 @@ func readLifecycleRecoveryPin(ctx context.Context, q credentialRowQuery, t Recov
 			return pin, "", e
 		}
 		if originalResource != t.Resource {
-			return pin, "CONFLICT", nil
+			current := strings.TrimPrefix(t.Resource, "box:")
+			ok, _, e := createNameLineageOK(ctx, q, t.Layer, t.UUID, t.Incarnation, current)
+			if e != nil {
+				return pin, "", e
+			}
+			if current == "" || t.Resource != "box:"+current || !ok {
+				return pin, "CONFLICT", nil
+			}
 		}
 		modern = staged || requiresVerifiedCreateBinding(intent)
 	}

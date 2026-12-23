@@ -15,8 +15,8 @@ import (
 // scan, not a native snapshot or an authorization grant. The filter itself
 // is hashed, not echoed in the cursor.
 type MetadataListScope struct {
-	Layer, Actor, Name, Status string
-	Filter                     map[string]string
+	Layer, Actor, Name, NamePrefix, Status string
+	Filter                                 map[string]string
 }
 type metadataListCursor struct{ After, Scope, MAC string }
 

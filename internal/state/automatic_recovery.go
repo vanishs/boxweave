@@ -25,7 +25,7 @@ func AutomaticRecoveryEligible(t RecoveryTarget) bool {
 		return t.ScopedPeer
 	case "box_exec":
 		return t.OwnedState == "OWNED" && t.UUID != "" && t.Incarnation == t.UUID
-	case "box_start", "box_restart", "box_stop", "box_update":
+	case "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename":
 		return t.OwnedState == "OWNED" && t.UUID != "" && t.Incarnation == t.UUID && t.LifecyclePinStatus == "PINNED"
 	default:
 		return false
@@ -64,7 +64,7 @@ func (s *Store) AutomaticRecoveryCandidates(ctx context.Context, project, after 
 	if e != nil {
 		return nil, e
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.id>? AND o.state='UNKNOWN' AND (o.native_operation_id!='' OR o.action='box_peer_set') AND o.updated_at<=? AND o.action IN ('box_create','box_delete','box_peer_set','box_exec','box_start','box_restart','box_stop','box_update') AND NOT (`+released+`) ORDER BY o.id LIMIT ?`, project, after, cutoff.UnixNano(), limit)
+	rows, e := tx.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.id>? AND o.state='UNKNOWN' AND (o.native_operation_id!='' OR o.action='box_peer_set') AND o.updated_at<=? AND o.action IN ('box_create','box_delete','box_peer_set','box_exec','box_start','box_restart','box_stop','box_pause','box_resume','box_update','box_rename') AND NOT (`+released+`) ORDER BY o.id LIMIT ?`, project, after, cutoff.UnixNano(), limit)
 	if e != nil {
 		return nil, e
 	}
