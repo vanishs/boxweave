@@ -79,7 +79,7 @@ func (r Reader) VerifyVolumeFile(ctx context.Context, v VolumeIdentity, p string
 		return ErrUnverified
 	}
 	after, err := engine.Stat(ctx, p)
-	if err != nil || after != meta {
+	if err != nil || !guestFileMetadataEqual(after, meta) {
 		return ErrUnverified
 	}
 	return nil

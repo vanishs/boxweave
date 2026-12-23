@@ -40,4 +40,15 @@ func TestGuestOwnerIDsFromSFTPStat(t *testing.T) {
 	if guestMetadataUnchanged(info, changed) {
 		t.Fatal("gid change must fail unchanged check")
 	}
+	first := guestMetadata(info)
+	second := guestMetadata(info)
+	if first == second {
+		t.Fatal("independent owner pointers must not compare equal as structs")
+	}
+	if !guestFileMetadataEqual(first, second) {
+		t.Fatal("same observed owners must compare equal by value")
+	}
+	if guestFileMetadataEqual(first, guestMetadata(changed)) {
+		t.Fatal("changed gid must not compare equal")
+	}
 }

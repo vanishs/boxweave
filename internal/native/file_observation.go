@@ -77,6 +77,21 @@ func guestMetadataUnchanged(before, after os.FileInfo) bool {
 		before.ModTime().Equal(after.ModTime()) && guestOwnerUnchanged(before, after)
 }
 
+func uint32PtrEqual(a, b *uint32) bool {
+	if (a == nil) != (b == nil) {
+		return false
+	}
+	return a == nil || *a == *b
+}
+
+// guestFileMetadataEqual compares observed metadata by value. UID/GID are
+// pointers, so struct inequality would treat two independent observations of
+// the same owner as a change.
+func guestFileMetadataEqual(a, b GuestFileMetadata) bool {
+	return a.Name == b.Name && a.Type == b.Type && a.Size == b.Size && a.Mode == b.Mode &&
+		a.ModTime.Equal(b.ModTime) && uint32PtrEqual(a.UID, b.UID) && uint32PtrEqual(a.GID, b.GID)
+}
+
 // Read exactly the observed prefix. No extra probe byte beyond the budget,
 // and no snapshot or fabricated whole-file digest.
 func digestGuestPrefix(reader io.Reader, size, limit int64) (GuestDigestObservation, error) {
