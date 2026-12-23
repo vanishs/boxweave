@@ -13,6 +13,17 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 	block := func() (View, state.RecoveryProof) {
 		return finishRecoveryObservation(v, state.RecoveryBlocked, "VOLUME_ORIGINAL_UNVERIFIED")
 	}
+	e := t.Volume
+	switch t.Action {
+	case "volume_file_tree_import", "volume_file_tree_copy", "volume_file_tree_export":
+		// SyncAck is recorded only after a completed copy. An interrupted
+		// tree copy therefore has no acknowledgement. Destination directory
+		// existence is still not proof that the exclusive copy finished.
+		if t.NativeID != "" {
+			return block()
+		}
+		return finishRecoveryObservation(v, state.RecoveryApproval, "FILE_TREE_POSTSTATE_UNPROVED")
+	}
 	n, ok := s.Native.(interface {
 		VerifyNewVolume(context.Context, native.VolumeIdentity, string, int64) (string, error)
 		ObserveVolume(context.Context, native.VolumeIdentity, *native.VolumeAttachment, bool) (native.VolumeObservation, error)
@@ -25,18 +36,13 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 	if !ok {
 		return block()
 	}
-	e := t.Volume
-	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore" || t.Action == "volume_file_create" || t.Action == "volume_file_mkdir" || t.Action == "volume_file_import" || t.Action == "volume_file_tree_import" || t.Action == "volume_file_tree_export" || t.Action == "volume_file_tree_copy"
+	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore" || t.Action == "volume_file_create" || t.Action == "volume_file_mkdir" || t.Action == "volume_file_import"
 	if sync && (!e.SyncAck || t.NativeID != "") || !sync && t.NativeID == "" {
 		return block()
 	}
 	source := native.VolumeIdentity{ID: e.Intent.VolumeID, Pool: e.Pool, CreatedAt: e.CreatedAt}
 	createdAt := ""
 	switch t.Action {
-	case "volume_file_tree_import", "volume_file_tree_copy", "volume_file_tree_export":
-		// Destination directory existence is not proof that the exclusive
-		// tree copy finished. Leave the original UNKNOWN for review.
-		return finishRecoveryObservation(v, state.RecoveryApproval, "FILE_TREE_POSTSTATE_UNPROVED")
 	case "volume_file_create", "volume_file_mkdir", "volume_file_import":
 		verifier, ok := s.Native.(interface {
 			VerifyVolumeFile(context.Context, native.VolumeIdentity, string, int64, string, int) error
