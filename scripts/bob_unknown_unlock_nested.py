@@ -232,8 +232,8 @@ def inspect_and_unlock(client, original_op, box_id, unlock_key, report, prefix):
     ev = ((evidence.get("activity") or evidence).get("evidence") or {})
     if ((ev.get("original") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
         refuse(prefix + " activity evidence still asked for host-local review after unlock")
-    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []):
-        refuse(prefix + " activity evidence still marked host-local review after unlock")
+    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []) or "PROTECTION_RETAINED_NO_REPLAY" in (ev.get("limitations") or []):
+        refuse(prefix + " activity evidence still marked protection retained after unlock")
     report[prefix + "_unknown_operation_id"] = original_op["operation_id"]
     report[prefix + "_unlock_operation_id"] = unlocked.get("operation_id")
     report["checks"][prefix + "_unlock"] = "PASS"
@@ -295,8 +295,8 @@ def unlock_and_check(client, original_op, box_id, unlock_key, follow_key, report
     ev = ((evidence.get("activity") or evidence).get("evidence") or {})
     if ((ev.get("original") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
         refuse(prefix + " activity evidence still asked for host-local review after unlock")
-    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []):
-        refuse(prefix + " activity evidence still marked host-local review after unlock")
+    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []) or "PROTECTION_RETAINED_NO_REPLAY" in (ev.get("limitations") or []):
+        refuse(prefix + " activity evidence still marked protection retained after unlock")
     status = call_ok(client, "host_status", {})
     for item in ((status.get("attention") or {}).get("items") or []):
         if item.get("operation_id") == original_op["operation_id"]:

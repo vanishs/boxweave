@@ -426,7 +426,7 @@ Agent 应报告实际结果，而不是仅仅告知请求已受理。命令失�
 - **复用已有工作：** 向客户端提供现有 Box 的身份信息，而不是每次都要求创建新环境。
 - **验证实际结果：** 检查 Box 就绪状态、真实命令输出和退出码，而不是只看 Operation 是否受理。
 - **保留数据：** 在替换或删除环境之前，确认是否需要备份根文件系统、独立 Volume 或可移植 Artifact。
-- **处理不确定操作：** 保留原 Operation ID 和资源声明。相应新版支持[经审查的本地恢复](docs/process/DOCTOR_RECOVER.md)，可以关闭符合条件的 Box 局部资源声明，同时保留原始 UNKNOWN 历史；经独立验证安全的无关工作可以继续。共享或无法验证的影响仍会阻止操作。
+- **处理不确定操作：** 保留原 Operation ID。先检查原件，后续还要继续时再[解锁](docs/design/UNKNOWN_UNLOCK.md)。解锁只拿掉防护，原件仍是 UNKNOWN，也不会改 Incus。证据足够时才可选结算。经独立验证安全的无关工作可以继续。
 - **维护控制器：** 使用[匹配且经过验证的发行版及经审查的维护流程](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)，之后刷新客户端的工具发现。Schema 10 / Layout v2 基线要求全新安装，不能从早期谱系升级进入；未来受支持的版本对需要同时验证升级和降级，历史路线不适用于跨基线操作。
 
 有关凭据管理、网络访问、容量、故障恢复及卸载，请参考 [管理员文档导航](docs/INDEX.md#use-boxweave)。

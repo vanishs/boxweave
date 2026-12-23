@@ -127,8 +127,9 @@ def require_released_history(client, operation_id, label, replay=None):
     original = ev.get("original") or {}
     if (original.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
         refuse(label + " activity evidence still asked for host-local review")
-    if "HOST_LOCAL_REVIEW_NO_REPLAY" in (ev.get("limitations") or []):
-        refuse(label + " activity evidence still marked host-local review")
+    limitations = ev.get("limitations") or []
+    if "HOST_LOCAL_REVIEW_NO_REPLAY" in limitations or "PROTECTION_RETAINED_NO_REPLAY" in limitations:
+        refuse(label + " activity evidence still marked protection retained")
 
 
 def find_unknown(client, box_id):

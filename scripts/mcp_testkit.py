@@ -475,7 +475,7 @@ class LoopbackMCP:
 
     def poll_operation(self, operation_id: str, *, seconds: float = 30,
                        interval: float = 0.5) -> dict[str, Any]:
-        """Read only. UNKNOWN is a terminal stop requiring host-local review."""
+        """Read only. A terminal UNKNOWN is not replayed; inspect the original, then unlock if later work must proceed."""
         if not (0 <= seconds <= 3600 and 0.01 <= interval <= 60):
             raise ValueError("poll budget/interval invalid")
         deadline = time.monotonic() + seconds

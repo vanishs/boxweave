@@ -286,7 +286,7 @@ The [historical detailed RC3–RC13 guide](https://github.com/vanishs/boxweave/b
 
 ### Scoped retirement (requires #182)
 
-Use the matching verified release/candidate wrapper and installed binary. Stop/delete all owned Boxes and revoke Peer/Forward claims through normal MCP operations first; settle outstanding originals using the supported recovery workflow. Current matching builds can review a complete exact owned drain (normal Peer/Forward, stop and Delete originals) before retirement; it refuses UNKNOWN, incomplete or foreign native inventory and missing original Project/Profile preimage. Review all destructive effects and preserve required backups first.
+Use the matching verified release/candidate wrapper and installed binary. Stop/delete all owned Boxes and revoke Peer/Forward claims through normal MCP operations first; settle outstanding originals using the supported recovery workflow. Current matching builds can review a complete exact owned drain (normal Peer/Forward, stop and Delete originals) before retirement; it refuses an unreleased UNKNOWN, incomplete or foreign native inventory and missing original Project/Profile preimage. An unlocked UNKNOWN stays historical evidence and is not itself a live drain lock. Review all destructive effects and preserve required backups first.
 
 ```sh
 sudo sh uninstall.sh --scoped --plan

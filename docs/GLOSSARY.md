@@ -18,7 +18,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **`/mcp`** | Single authenticated Streamable HTTP endpoint; local default `127.0.0.1:18650/mcp`, optionally tunneled with external HTTPS. |
 | **Bearer / management Actor** | Independently revocable credential granting full management of this controller's owned Boxes; no admin/viewer roles or application permission scopes. |
 | **Scoped Peer v2** | Current v1 network architecture with independent Box ACLs, bounded Root guard/lifecycle helpers and routine directional MCP grant/revoke. Not the legacy RC13 mode. |
-| **Doctor / Recover** | Local read-only diagnostic and evidence-bound reviewed settlement CLI entries; operation_recover also supports fixed reviewed Project repair and eligible UNKNOWN Create abandonment. No general remote host administration. |
+| **Doctor / Recover** | Local read-only diagnostic and evidence-bound recovery CLI entries; operation_recover also supports inspect, unlock, optional reconcile, fixed reviewed Project repair and eligible UNKNOWN Create abandonment. Unlock retires protection and leaves the original UNKNOWN. No general remote host administration. |
 | **Image / snapshot / backup** | Reusable owned root image, point-in-time owned root snapshot, or portable root-only backup; independent volumes have separate lifecycles. |
 | **Volume** | Independent custom filesystem storage with its own lifecycle, snapshots and, in v1.3.0, portable backups and detached file workflows on eligible hosts. |
 | **Artifact** | Controller-managed sealed portable data object; file, image, root backup or supported Volume backup. Not an arbitrary Host file or automatic client download. |
@@ -28,7 +28,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **Tracking ID** | Generated request correlation identifier, not the durable mutation identity. |
 | **Idempotency key** | Client-reusable mutation key; changing it after a timeout may duplicate native effects. |
 | **Operation ID / journal** | Original durable asynchronous write receipt, native evidence, status and bounded output; queried after reconnect. |
-| **UNKNOWN** | Native mutation's final state cannot yet be proved. Preserve its original identity; do not auto-retry. |
+| **UNKNOWN** | Native mutation's final state cannot yet be proved. Preserve its original identity; do not auto-retry. Unlock can retire that original's protection without changing the UNKNOWN result. |
 | **`service_ready`, `mcp_ready`** | Restricted actor/Incus API and MCP/SQLite **service installation** readiness; not proof of Box create ability. |
 | **`native.ready`, `doctor ready`** | Stronger native operation admission prerequisites; not Guest image, packet enforcement or quota proof. |
 | **`native-prepare`** | Separately reviewed root-local Project/Profile/exclusive-ACL preparation on **empty owned** Project, with digest and journal. |

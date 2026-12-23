@@ -59,7 +59,7 @@ native 还在跑也可以解锁。解锁不是停机，也不是回收。盒子�
 ## 谁能解锁
 
 - 远程 MCP：`operation_recover`，`mode=unlock`，带上原件 ID 和新的幂等键。
-- 本机 CLI：`boxweave recover --action unlock --operation <原件ID> --recovery-key <新键> --approve-local`。
+- 本机 CLI：`boxweave recover --action unlock --operation <原件ID> --recovery-key <新键> --approve-local -project <项目>`。
 
 两边调用同一笔解锁事务。远程 Actor 和本机 CLI 在这件事上是同一类能力。任何动作、任何 `error_class`、以前没见过的问题，都可以解。拒绝只应来自：看不到这条原件、它不是 UNKNOWN、缺幂等键、同一把键用在了不同意图上。
 
@@ -114,14 +114,13 @@ Schema 仍是 10。解锁记在现有 recovery 账本上，不新开一张表，
 
 ## 后续再优化
 
-这次已经做的简单理顺：未解锁 UNKNOWN 的收据下一步改为 inspect；inspect 之后若结果仍证明不了，下一步改为读证据，不再把本机复审当成默认下一步；使用路径写成“找原件 → inspect → 需要继续就 unlock → 看 leftover → 普通后续”。
+这次已经做的简单理顺：未解锁 UNKNOWN 的收据下一步改为 inspect；inspect 之后若结果仍证明不了，下一步改为读证据，不再把本机复审当成默认下一步；活动证据在未解锁时标 `PROTECTION_RETAINED_NO_REPLAY`，解锁后标结果仍不明；使用路径写成“找原件 → inspect → 需要继续就 unlock → 看 leftover → 普通后续”。
 
 UNKNOWN 出现后，产品里没有单独叫“还原现场”的机制。配套名字仍是 recovery。解锁不改 Incus。Agent 调查环境是使用上的核对。写出修复代码再升级，属于开发 BoxWeave 本身。
 
 留给下次的复杂工作：
 
 - 把 reconcile、discard_create、project_repair、本机收口按动作收成一份可选结算说明，不再散落在多份恢复文档里。
-- 活动证据在未解锁时仍可能带 `HOST_LOCAL_REVIEW_NO_REPLAY`。
 - 没有批量解锁。
 - 解锁不收养 Create 留下的机器；同名再建失败仍是名字或实物冲突。
 - Create、Delete、Peer、转发的结算证据规则仍然各不相同。

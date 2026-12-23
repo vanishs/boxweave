@@ -813,7 +813,7 @@ func readActivityEvidence(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 		if released {
 			ev.Limitations = append(ev.Limitations, "CLAIM_RELEASED_OUTCOME_UNKNOWN")
 		} else {
-			ev.Limitations = append(ev.Limitations, "HOST_LOCAL_REVIEW_NO_REPLAY")
+			ev.Limitations = append(ev.Limitations, "PROTECTION_RETAINED_NO_REPLAY")
 		}
 	}
 	return nil

@@ -244,8 +244,8 @@ leaving the object stuck with no cleanup path.
 1. Read interfaces. `box_activity_get` overview and evidence, plus
    diagnostic next actions, use the same released-protection reader as
    `operation_get`, `operation_list` and original replay. An unreleased
-   UNKNOWN still asks for host-local review. Unlocked evidence no longer
-   adds `HOST_LOCAL_REVIEW_NO_REPLAY`.
+   UNKNOWN still reports retained protection. Unlocked evidence reports
+   that the original outcome remains unknown.
 2. Shared reader. Receipt next actions stay centralized in
    `receiptNextAction`. Activity scans rewrite after closing rows because
    SQLite allows one connection.

@@ -685,7 +685,8 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		}
 	}
 	// Multi-resource locks are checked in the SAME SQLite admission
-	// transaction. UNKNOWN claims remain latched until reviewed release.
+	// transaction. Unreleased UNKNOWN claims stay latched until unlock
+	// or another reviewed protection release.
 	for _, key := range claims {
 		if e := admissionBlock(ctx, tx, `SELECT CASE WHEN o.layer=c.layer THEN o.id ELSE '' END,o.state FROM operation_resource_claims c
             JOIN operations o ON o.id=c.operation_id WHERE c.layer=? AND c.resource_key=?

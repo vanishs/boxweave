@@ -27,7 +27,7 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | First Box, build/test, persistent storage, network and interrupted work | [Practical project recipes](getting-started/PROJECT_RECIPES.md), [usage guide](getting-started/USE_BOXWEAVE.md), [optional product Skills](getting-started/AGENT_SKILLS.md) |
 | Publish trusted Host data to a Box (Layout v2) | [Host Shares](getting-started/HOST_SHARES.md) |
 | Upgrade or retire a controller | [Existing installations](getting-started/MANUAL_INSTALL.md#existing-installations) |
-| Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
+| Diagnose or recover interrupted work | [Doctor/Recover](process/DOCTOR_RECOVER.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [UNKNOWN and unlock](design/UNKNOWN_UNLOCK.md), [optional diagnostic Skill](getting-started/AGENT_SKILLS.md) |
 | Follow concrete tool sequences for Box, Exec, files, Volume and Artifact workflows | [MCP workflow examples](getting-started/MCP_WORKFLOWS.md) |
 | Compare release capabilities and identify the new clean-install baseline | [Release compatibility](getting-started/RELEASE_COMPATIBILITY.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
@@ -42,7 +42,7 @@ Choose the row matching the requested change. Start from the relevant source or 
 | --- | --- | --- |
 | Ordinary code change | [Develop BoxWeave](development/README.md), affected package/tests | [Workflow](development/AGENT_WORKFLOW.md), [lab tools](development/LAB_TOOLS.md), [quality gates](process/QUALITY_GATES.md) |
 | MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [exact JSON](design/MCP_SCHEMA.json), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md), [optional MCP development skill](../.agents/skills/boxweave-mcp-development/SKILL.md) |
-| Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md) |
+| Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [UNKNOWN and unlock](design/UNKNOWN_UNLOCK.md) |
 | Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md) as applicable |
 | Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |
 | Database schema or persisted data evolution | [State](../internal/state), [forward upgrade](../internal/install) | [Executable paired migration example](../tests/schema_evolution/README.md), [E3a schema evolution](development/SCHEMA_EVOLUTION_PLAN.md), [versioning](process/VERSIONING.md#upgrade-compatibility-is-separate) |

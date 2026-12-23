@@ -405,6 +405,18 @@ func TestUnlockUnknownRewritesActivityReaders(t *testing.T) {
 	if err != nil || evidence.Evidence == nil || evidence.Evidence.Original.NextAction.Kind != "INSPECT_RECOVERY" {
 		t.Fatalf("unreleased evidence: %+v %v", evidence.Evidence, err)
 	}
+	retained := false
+	for _, limitation := range evidence.Evidence.Limitations {
+		if limitation == "HOST_LOCAL_REVIEW_NO_REPLAY" {
+			t.Fatalf("unreleased evidence still asked for host-local review: %+v", evidence.Evidence.Limitations)
+		}
+		if limitation == "PROTECTION_RETAINED_NO_REPLAY" {
+			retained = true
+		}
+	}
+	if !retained {
+		t.Fatalf("unreleased evidence missing retained protection: %+v", evidence.Evidence.Limitations)
+	}
 	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-activity-release-key"}); err != nil {
 		t.Fatal(err)
 	}
@@ -429,8 +441,8 @@ func TestUnlockUnknownRewritesActivityReaders(t *testing.T) {
 		t.Fatalf("unlocked evidence next action: %+v %v", evidence.Evidence, err)
 	}
 	for _, limitation := range evidence.Evidence.Limitations {
-		if limitation == "HOST_LOCAL_REVIEW_NO_REPLAY" {
-			t.Fatalf("unlocked evidence still asked for host-local review: %+v", evidence.Evidence.Limitations)
+		if limitation == "HOST_LOCAL_REVIEW_NO_REPLAY" || limitation == "PROTECTION_RETAINED_NO_REPLAY" {
+			t.Fatalf("unlocked evidence still treated protection as retained: %+v", evidence.Evidence.Limitations)
 		}
 	}
 }
