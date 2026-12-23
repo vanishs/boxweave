@@ -17,6 +17,7 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		VerifyNewVolume(context.Context, native.VolumeIdentity, string, int64) (string, error)
 		ObserveVolume(context.Context, native.VolumeIdentity, *native.VolumeAttachment, bool) (native.VolumeObservation, error)
 		VerifyVolumeSize(context.Context, native.VolumeIdentity, int64) error
+		VerifyCopiedVolumeSnapshotsAbsent(context.Context, native.VolumeIdentity) error
 		VerifyVolumeAbsent(context.Context, native.VolumeIdentity) error
 		VerifyVolumeAttachment(context.Context, native.VolumeIdentity, native.VolumeAttachment, bool, string, string) error
 		VerifyPinnedDeleteNIC(context.Context, string, string, string, string, string, string, string) error
@@ -97,6 +98,11 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		if t.Action == "volume_copy" || t.Action == "volume_snapshot_copy" || e.DescriptionPresent {
 			obs, err := n.ObserveVolume(ctx, target, nil, false)
 			if err != nil || (t.Action == "volume_copy" || t.Action == "volume_snapshot_copy") && (e.CopySize == "" || obs.Size != e.CopySize) || e.DescriptionPresent && (obs.Description == nil || *obs.Description != e.DescriptionValue) {
+				return block()
+			}
+		}
+		if t.Action == "volume_copy" || t.Action == "volume_snapshot_copy" {
+			if err := n.VerifyCopiedVolumeSnapshotsAbsent(ctx, target); err != nil {
 				return block()
 			}
 		}

@@ -401,6 +401,9 @@ func (r Reader) finalizeCopiedVolume(ctx context.Context, target VolumeIdentity,
 	if v.CreatedAt.IsZero() || len(v.UsedBy) != 0 || copiedSize != nil && v.Config["size"] != *copiedSize {
 		return "", ErrUnverified
 	}
+	if err = copiedVolumeHasNoSnapshots(c, target, v.Name); err != nil {
+		return "", err
+	}
 	target.CreatedAt = v.CreatedAt.UTC().Format(time.RFC3339Nano)
 	if description != nil {
 		if err = correctCopiedVolumeDescription(c, r.Project, target, v, etag, *description); err != nil {
@@ -498,6 +501,35 @@ func (r Reader) ResizeVolume(ctx context.Context, identity VolumeIdentity, size 
 	put := v.Writable()
 	put.Config["size"] = fmt.Sprintf("%dGiB", size)
 	return c.UpdateStoragePoolVolume(identity.Pool, "custom", v.Name, put, etag)
+}
+
+func copiedVolumeHasNoSnapshots(c incus.InstanceServer, target VolumeIdentity, nativeName string) error {
+	if nativeName == "" {
+		nativeName = volumeNativeName(target.ID)
+	}
+	names, err := c.GetStoragePoolVolumeSnapshotNames(target.Pool, "custom", nativeName)
+	if err != nil {
+		return err
+	}
+	if len(names) != 0 {
+		return ErrUnverified
+	}
+	return nil
+}
+
+// VerifyCopiedVolumeSnapshotsAbsent confirms a copied Volume did not inherit
+// native snapshot history. Copy uses VolumeOnly; snapshot_copy cannot, so this
+// postcondition is required before the new Volume is recorded as independent.
+func (r Reader) VerifyCopiedVolumeSnapshotsAbsent(ctx context.Context, target VolumeIdentity) error {
+	c, err := r.confined(ctx)
+	if err != nil {
+		return err
+	}
+	v, _, err := exactVolume(c, r.Project, target)
+	if err != nil {
+		return err
+	}
+	return copiedVolumeHasNoSnapshots(c, target, v.Name)
 }
 
 func (r Reader) VerifyVolumeSize(ctx context.Context, identity VolumeIdentity, size int64) error {

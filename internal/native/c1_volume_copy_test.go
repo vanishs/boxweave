@@ -12,6 +12,8 @@ type c1VolumeCopyFake struct {
 	volume  api.StorageVolume
 	etag    string
 	updates int
+	snaps   []string
+	snapErr error
 }
 
 func (f *c1VolumeCopyFake) GetProject(name string) (*api.Project, string, error) {
@@ -20,6 +22,12 @@ func (f *c1VolumeCopyFake) GetProject(name string) (*api.Project, string, error)
 func (f *c1VolumeCopyFake) GetStoragePoolVolume(pool, kind, name string) (*api.StorageVolume, string, error) {
 	v := f.volume
 	return &v, f.etag, nil
+}
+func (f *c1VolumeCopyFake) GetStoragePoolVolumeSnapshotNames(pool, kind, name string) ([]string, error) {
+	if pool != "default" || kind != "custom" || name != f.volume.Name {
+		return nil, ErrUnverified
+	}
+	return append([]string(nil), f.snaps...), f.snapErr
 }
 func (f *c1VolumeCopyFake) UpdateStoragePoolVolume(pool, kind, name string, put api.StorageVolumePut, etag string) error {
 	if pool != "default" || kind != "custom" || name != f.volume.Name || etag != f.etag {
@@ -53,5 +61,17 @@ func TestC1VolumeCopyDescriptionFinalization(t *testing.T) {
 		if err := finalizeCopiedVolumeDescription(f, "user-1", id, ""); err == nil || f.updates != 0 {
 			t.Fatal("unverified target written", err, f)
 		}
+	}
+}
+
+func TestCopiedVolumeHasNoSnapshots(t *testing.T) {
+	id := VolumeIdentity{ID: "0123456789abcdef0123456789abcdef", Pool: "default"}
+	f := &c1VolumeCopyFake{volume: api.StorageVolume{Name: volumeNativeName(id.ID)}}
+	if err := copiedVolumeHasNoSnapshots(f, id, f.volume.Name); err != nil {
+		t.Fatal(err)
+	}
+	f.snaps = []string{f.volume.Name + "/bw-volsnap-leftover"}
+	if err := copiedVolumeHasNoSnapshots(f, id, f.volume.Name); err == nil {
+		t.Fatal("copied volume with snapshot history accepted")
 	}
 }
