@@ -188,6 +188,34 @@ class PreparedEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             a.quality_check([check,{**check,"id":2,"status":"in_progress","conclusion":None}],SOURCE)
 
+    def test_wait_quality_check_pending_then_passed(self):
+        pending={"name":"quality-gate","head_sha":SOURCE,"app":{"id":15368},"id":1,
+                 "status":"in_progress","conclusion":None}
+        passed={**pending,"status":"completed","conclusion":"success"}
+        reads=iter([[pending],[passed]])
+        sleeps=[]
+        result=a.wait_quality_check(lambda: next(reads),SOURCE,seconds=60,interval=5,
+                                    sleep=sleeps.append,clock=lambda: 0)
+        self.assertEqual(result["check_id"],1)
+        self.assertEqual(sleeps,[5])
+
+    def test_wait_quality_check_failed_does_not_wait(self):
+        failed={"name":"quality-gate","head_sha":SOURCE,"app":{"id":15368},"id":1,
+                "status":"completed","conclusion":"failure"}
+        sleeps=[]
+        with self.assertRaisesRegex(ValueError,"quality-gate not passed"):
+            a.wait_quality_check(lambda: [failed],SOURCE,seconds=60,interval=5,
+                                 sleep=sleeps.append,clock=lambda: 0)
+        self.assertEqual(sleeps,[])
+
+    def test_wait_quality_check_timeout_stays_pending(self):
+        pending={"name":"quality-gate","head_sha":SOURCE,"app":{"id":15368},"id":1,
+                 "status":"in_progress","conclusion":None}
+        clock=iter([0,0,10])
+        with self.assertRaisesRegex(ValueError,"quality-gate still pending"):
+            a.wait_quality_check(lambda: [pending],SOURCE,seconds=10,interval=5,
+                                 sleep=lambda _delay: None,clock=lambda: next(clock))
+
     def test_history_only_same_tree_and_known_step(self):
         run={**self.run,"path":a.REGRESSION_WORKFLOW,"status":"completed","conclusion":"success"}
         job={**self.jobs[0],"name":a.REGRESSION_JOB,"steps":[good_step(a.REGRESSION_STEP)]}

@@ -245,8 +245,8 @@ def plan_main():
     else:
         policy.require(head(root)==claim["source"],"native selection source changed")
         independent_advance(root,claim["source"],reader.protected_head())
-    from release_acceptance import quality_check
-    quality_check(fetch.quality_checks(api,claim["source"]),claim["source"])
+    from release_acceptance import wait_quality_check
+    wait_quality_check(lambda: fetch.quality_checks(api,claim["source"]),claim["source"])
     # Do not silently replace an accepted report. Explicit digest-pinned
     # supersession requires invalid old evidence and a new full acceptance.
     previous=current_reference(row)
