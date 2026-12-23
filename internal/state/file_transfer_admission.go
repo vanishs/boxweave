@@ -32,6 +32,9 @@ type transferOriginal struct {
 func validTransferRef(r TransferRef) bool {
 	return r.BoxID != "" && len(r.BoxID) <= 64 && len(r.Path) > 1 && len(r.Path) <= 512 && r.Path[0] == '/'
 }
+func overlappingTransferPaths(a, b string) bool {
+	return a == b || len(a) > len(b) && a[:len(b)+1] == b+"/" || len(b) > len(a) && b[:len(a)+1] == a+"/"
+}
 func (r TransferRequest) plan() (int64, int64) {
 	chunk, attempts := r.ChunkBytes, r.MaxRangeAttempts
 	if chunk == 0 {
@@ -56,6 +59,9 @@ func (r TransferRequest) valid() bool {
 		return validHexID(r.ArtifactID) && r.Source == zero && validTransferRef(r.Destination) && r.TransferID == "" && r.Size == 0 && r.Offset == 0 && r.SHA256 == ""
 	case "copy":
 		return validTransferRef(r.Source) && validTransferRef(r.Destination) && r.TransferID == "" && r.Size == 0 && r.Offset == 0 && r.SHA256 == ""
+	case "copy_tree":
+		return validTransferRef(r.Source) && validTransferRef(r.Destination) && r.TransferID == "" && r.Size == 0 && r.Offset == 0 && r.SHA256 == "" &&
+			!(r.Source.BoxID == r.Destination.BoxID && overlappingTransferPaths(r.Source.Path, r.Destination.Path))
 	case "begin":
 		return r.Source == zero && validTransferRef(r.Destination) && r.TransferID == "" && r.Offset == 0 && r.Size >= 0 && r.Size <= TransferMaxBytes && validTransferPlan(r.Size, chunk, attempts) && validTransferHex(r.SHA256, 64) && (r.Size != 0 || r.SHA256 == hashTransferBytes(nil))
 	case "chunk":
@@ -74,7 +80,7 @@ func transferAdmission(a Admission, i transferOriginal) (Admission, error) {
 	a.Incarnation = i.Destination.Incarnation
 	a.ResourceKey = "box:" + i.Destination.Name
 	a.ResourceKeys = []string{"box:" + i.Destination.UUID}
-	if i.Request.Mode == "copy" {
+	if i.Request.Mode == "copy" || i.Request.Mode == "copy_tree" {
 		if i.Source.Project != a.Layer || i.Source.State != "OWNED" || i.Source.UUID != i.Request.Source.BoxID || i.Destination.UUID != i.Request.Destination.BoxID {
 			return Admission{}, ErrInvalid
 		}

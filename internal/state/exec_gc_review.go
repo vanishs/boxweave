@@ -52,7 +52,8 @@ func readExecGCReview(ctx context.Context, q credentialRowQuery, opID, stream st
 	}
 	if r.State != "REVIEW_REQUIRED" || opState != "SUCCEEDED" || ownedState != "OWNED" ||
 		action != "box_exec" || r.Project == "" || r.BoxUUID == "" || r.Incarnation == "" ||
-		!exactExecGCPath(r.Name, r.NativeOperationID, stream, r.Path) {
+		!exactExecGCPath(r.Name, r.NativeOperationID, stream, r.Path) &&
+			!IsAttachedExecPath(r.OperationID, stream, r.Path) {
 		return ExecGCReview{}, ErrState
 	}
 	return r, nil

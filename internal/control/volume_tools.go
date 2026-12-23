@@ -50,15 +50,16 @@ type volumeSnapshotView struct {
 }
 
 type volumeApplyInput struct {
-	File        *volumeFileMutation `json:"file,omitempty" jsonschema:"Detached Volume file_create, file_mkdir, file_export or file_import; path and optional inline create content/permissions."`
-	Description *string             `json:"description,omitempty" jsonschema:"Optional description (create, copy, update or snapshot_update), up to 512 UTF-8 bytes."`
+	File           *volumeFileMutation `json:"file,omitempty" jsonschema:"Detached Volume file_create, file_mkdir, file_export, file_import or exclusive directory-tree copy; path and optional inline create content/permissions."`
+	SourceVolumeID string              `json:"source_volume_id,omitempty" jsonschema:"file_tree_copy: exact detached source Volume ID."`
+	Description    *string             `json:"description,omitempty" jsonschema:"Optional description (create, copy, update or snapshot_update), up to 512 UTF-8 bytes."`
 	mutationBase
 	Action     string `json:"action"`
 	ExpiresAt  string `json:"expires_at,omitempty" jsonschema:"Future RFC3339 expiry for snapshot_create, snapshot_update or backup_create; omitted retains native default/current value."`
 	Name       string `json:"name,omitempty"`
 	VolumeID   string `json:"volume_id,omitempty"`
-	BoxID      string `json:"box_id,omitempty"`
-	Path       string `json:"path,omitempty"`
+	BoxID      string `json:"box_id,omitempty" jsonschema:"attach/detach: exact target Box UUID. file_tree_import/export: exact owned Box UUID."`
+	Path       string `json:"path,omitempty" jsonschema:"attach: absolute guest mount path. file_tree_import: source Box directory. file_tree_export: destination Box directory. file_tree_copy: source Volume directory."`
 	SizeGiB    int64  `json:"size_gib,omitempty"`
 	ArtifactID string `json:"artifact_id,omitempty" jsonschema:"Import: sealed volume_backup Artifact ID; file_import: sealed file Artifact ID."`
 	BackupID   string `json:"backup_id,omitempty" jsonschema:"Managed backup ID for backup_delete or optional named export; requires exact parent volume_id."`
@@ -79,7 +80,7 @@ func nativeVolumeAttachment(v *state.VolumeAttachment) *native.VolumeAttachment 
 
 func (s *Service) registerVolumeTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "volume_list", Description: "List owned filesystem Volumes (optional Box attachment filter), or inspect detail/attachments/usage. snapshots/backups lists paged children; backups accepts backup_id for exact detail. files browses, reads or searches a detached Volume without a Box. Usage counters and selected shared pool space/Project allocations are bounded observations: missing is unknown, free pool space is not writable headroom, configured size is not quota proof.", Annotations: readToolAnnotations()}, s.listVolumes)
-	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem Volumes: create/copy, grow-only resize, update, attach/detach, delete; one attachment at a time. Copy/resize/update/delete, snapshots, backups, export and file actions require detached Volume. Box deletion retains Volume data; remove native backups before deleting Volume. snapshot_create/restore/delete/update manage snapshots and expiry; backup_create/delete manage portable Volume-only backups. export seals a volume_backup Artifact (optional backup_id; otherwise streams directly); import creates a fresh Volume from sealed archive. file_create (up to 64 KiB), file_mkdir, file_export to opaque Artifact and exclusive file_import from sealed file (up to 128 MiB); no overwrite or Host mount. Verified create/copy/import returns volume_id; child creates identify resources. Synchronous Incus effects may have no native_operation_id.", Annotations: mutationAnnotations(true)}, s.applyVolume)
+	addStrictTool(server, &mcp.Tool{Name: "volume_apply", Description: "Manage independent filesystem Volumes: create/copy, grow-only resize, update, attach/detach, delete; one attachment at a time. Copy/resize/update/delete, snapshots, backups, export and file actions require detached Volume. Box deletion retains Volume data; remove native backups before deleting Volume. snapshot_create/restore/delete/update manage snapshots and expiry; backup_create/delete manage portable Volume-only backups. export seals a volume_backup Artifact (optional backup_id; otherwise streams directly); import creates a fresh Volume from sealed archive. file_create (up to 64 KiB), file_mkdir, file_export to opaque Artifact and exclusive file_import from sealed file (up to 128 MiB); no overwrite or Host mount. file_tree_import/export/copy exclusively copy a directory tree among a detached Volume and a Box or another detached Volume, with the same byte/entry/depth caps as box_file_transfer copy_tree. Verified create/copy/import returns volume_id; child creates identify resources. Synchronous Incus effects may have no native_operation_id.", Annotations: mutationAnnotations(true)}, s.applyVolume)
 }
 
 func (s *Service) listVolumes(ctx context.Context, req *mcp.CallToolRequest, in volumeListInput) (*mcp.CallToolResult, volumeListResult, error) {
@@ -297,7 +298,7 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		in.ExpiresAt = t.Format(time.RFC3339)
 		expiry = &t
 	}
-	intent := state.VolumeIntent{Description: in.Description, ExpiresAt: in.ExpiresAt, Name: in.Name, VolumeID: in.VolumeID, BoxID: in.BoxID, Path: in.Path, SizeGiB: in.SizeGiB, SnapshotID: in.SnapshotID, BackupID: in.BackupID, ImportArtifactID: in.ArtifactID, ReadOnly: in.ReadOnly != nil && *in.ReadOnly}
+	intent := state.VolumeIntent{Description: in.Description, ExpiresAt: in.ExpiresAt, Name: in.Name, VolumeID: in.VolumeID, BoxID: in.BoxID, Path: in.Path, SizeGiB: in.SizeGiB, SnapshotID: in.SnapshotID, BackupID: in.BackupID, ImportArtifactID: in.ArtifactID, SourceVolumeID: in.SourceVolumeID, ReadOnly: in.ReadOnly != nil && *in.ReadOnly}
 	payload, err := prepareVolumeFileMutation(in, &intent)
 	if err != nil {
 		return nil, state.Receipt{}, err
@@ -320,14 +321,27 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 	if in.Action == "file_import" {
 		claims = append(claims, "artifact:"+in.ArtifactID)
 	}
-	if in.Action == "attach" || in.Action == "detach" {
+	admitBox := in.BoxID
+	if in.Action == "attach" || in.Action == "detach" || in.Action == "file_tree_import" || in.Action == "file_tree_export" {
 		box, err = s.Store.EnvironmentBoxHistory(ctx, principal.Layer, in.BoxID)
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
 		claims = append(claims, "box:"+box.Name)
+		if in.Action == "file_tree_import" || in.Action == "file_tree_export" {
+			admitBox = ""
+		}
 	}
-	r, err := s.admitEnvironment(ctx, req, "volume_"+in.Action, in.IdempotencyKey, in.BoxID, resource, in.WorkRef, in.AgentRef, intent, claims)
+	if in.Action == "file_tree_copy" {
+		if in.SourceVolumeID == "" {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		if in.SourceVolumeID != in.VolumeID {
+			claims = append(claims, "volume:"+in.SourceVolumeID)
+		}
+		admitBox = ""
+	}
+	r, err := s.admitEnvironment(ctx, req, "volume_"+in.Action, in.IdempotencyKey, admitBox, resource, in.WorkRef, in.AgentRef, intent, claims)
 	if err != nil {
 		return nil, r, err
 	}
@@ -395,6 +409,37 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 			source, prior = volumeIdentity(v), nativeVolumeAttachment(v.Attachment)
 		}
 		switch in.Action {
+		case "file_tree_import", "file_tree_export", "file_tree_copy":
+			if err := s.Store.RequireActiveTokenID(ctx, principal.TokenID); err != nil {
+				return "", state.PreDispatchError{Class: "VOLUME_FILE_AUTHORIZATION_UNVERIFIED"}
+			}
+			auth := func() error { return s.Store.RequireActiveTokenID(ctx, principal.TokenID) }
+			var e error
+			switch in.Action {
+			case "file_tree_import":
+				_, e = s.Native.CopyBoxTreeToVolume(ctx, box.Name, box.UUID, intent.Path, source, intent.FilePath, auth)
+			case "file_tree_export":
+				_, e = s.Native.CopyVolumeTreeToBox(ctx, source, intent.FilePath, box.Name, box.UUID, intent.Path, auth)
+			default:
+				srcVol, err := s.Store.OwnedVolume(ctx, principal.Layer, intent.SourceVolumeID)
+				if err != nil || srcVol.Attachment != nil {
+					return "", state.PreDispatchError{Class: "OWNED_VOLUME_UNVERIFIED"}
+				}
+				_, e = s.Native.CopyVolumeTree(ctx, volumeIdentity(srcVol), source, intent.Path, intent.FilePath, auth)
+			}
+			if errors.Is(e, native.ErrGuestFileExists) {
+				return "", state.PreDispatchError{Class: "SFTP_EXCLUSIVE_TARGET_EXISTS"}
+			}
+			if errors.Is(e, native.ErrGuestTreeTooLarge) {
+				return "", state.PreDispatchError{Class: "SFTP_TRANSFER_SIZE_LIMIT"}
+			}
+			if errors.Is(e, native.ErrGuestFilePreDispatchDenied) {
+				return "", state.PreDispatchError{Class: "SFTP_VOLUME_FILE_PREFLIGHT_DENIED"}
+			}
+			if e != nil {
+				return "", e
+			}
+			return "", state.ErrVolumeSyncAck
 		case "file_create", "file_mkdir", "file_import":
 			if err := s.Store.RequireActiveTokenID(ctx, principal.TokenID); err != nil {
 				return "", state.PreDispatchError{Class: "VOLUME_FILE_AUTHORIZATION_UNVERIFIED"}
@@ -550,6 +595,10 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		switch in.Action {
 		case "file_import":
 			return s.Native.VerifyVolumeFile(ctx, source, intent.FilePath, fileArtifact.Size, fileArtifact.SHA256, 0)
+		case "file_tree_import", "file_tree_copy":
+			return s.Native.VolumeFiles(source).DirectoryExists(ctx, intent.FilePath)
+		case "file_tree_export":
+			return s.Native.BoxFiles(box.Name, box.UUID).DirectoryExists(ctx, intent.Path)
 		case "file_create", "file_mkdir":
 			return s.Native.VerifyVolumeFile(ctx, source, intent.FilePath, intent.FileBytes, intent.FileSHA256, intent.FilePermissions)
 		case "import":

@@ -136,6 +136,18 @@ func TestS5A2DomainProofMatrix(t *testing.T) {
 			w.op.Metadata = map[string]any{"return": float64(127), "output": map[string]any{"1": "/1.0/instances/owned/logs/exec-output/exec_" + nu + ".stdout", "2": "/1.0/instances/owned/logs/exec-output/exec_" + nu + ".stderr"}}
 		}, "SETTLE", "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
 		{"Exec missing metadata", func(t *state.RecoveryTarget, w *witness) { t.Action = "box_exec" }, "APPROVAL_REQUIRED", "EXEC_TERMINAL_EVIDENCE_UNPROVED"},
+		{"Attached exec verified", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_exec"
+			t.SafeIntent = `{"mode":"attached"}`
+			w.op.StatusCode = api.Success
+			w.op.Metadata = map[string]any{"return": float64(0)}
+		}, "SETTLE", "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED"},
+		{"Attached exec wait timeout", func(t *state.RecoveryTarget, w *witness) {
+			t.Action = "box_exec"
+			t.SafeIntent = `{"mode":"attached"}`
+			w.op.StatusCode = api.Failure
+			w.op.Err = "Timed out waiting for websockets to connect"
+		}, "APPROVAL_REQUIRED", "NATIVE_EXEC_WAIT_FOR_WS_TIMEOUT"},
 		{"released", func(t *state.RecoveryTarget, w *witness) { t.Released = true }, "NOT_REQUIRED", "ORIGINAL_ALREADY_REVIEWED_RELEASED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

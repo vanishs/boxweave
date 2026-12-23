@@ -17,7 +17,8 @@ type volumeFileMutation struct {
 
 // The persisted intent records only byte count and digest, never payload.
 func prepareVolumeFileMutation(in volumeApplyInput, intent *state.VolumeIntent) ([]byte, error) {
-	if in.Action != "file_create" && in.Action != "file_mkdir" && in.Action != "file_export" && in.Action != "file_import" {
+	if in.Action != "file_create" && in.Action != "file_mkdir" && in.Action != "file_export" && in.Action != "file_import" &&
+		in.Action != "file_tree_import" && in.Action != "file_tree_export" && in.Action != "file_tree_copy" {
 		if in.File != nil {
 			return nil, state.ErrInvalid
 		}
@@ -27,6 +28,12 @@ func prepareVolumeFileMutation(in volumeApplyInput, intent *state.VolumeIntent) 
 		return nil, state.ErrInvalid
 	}
 	intent.FilePath = in.File.Path
+	if in.Action == "file_tree_import" || in.Action == "file_tree_export" || in.Action == "file_tree_copy" {
+		if in.File.ContentText != nil || in.File.ContentBase64 != "" || in.File.Permissions != nil || !validWorkflowPath(in.Path) {
+			return nil, state.ErrInvalid
+		}
+		return nil, nil
+	}
 	if in.Action != "file_create" {
 		if in.File.ContentText != nil || in.File.ContentBase64 != "" || in.File.Permissions != nil {
 			return nil, state.ErrInvalid

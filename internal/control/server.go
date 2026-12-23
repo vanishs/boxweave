@@ -67,6 +67,7 @@ func (w *privateMCPWriter) Unwrap() http.ResponseWriter {
 
 type Service struct {
 	automaticRecoveryEnabled bool
+	attachedExecs            sync.Map
 	reviewedDiscardInFlight  sync.Map
 	reviewedDiscardCall      func(context.Context, state.RecoveryRequest, state.Receipt) (state.RecoveryRecord, error)
 	reviewedProjectCall      func(context.Context, state.ProjectRepairRequest, state.Receipt) (install.ReviewedProjectRepairResult, error)
@@ -79,6 +80,7 @@ type Service struct {
 
 type HostStatus struct {
 	GPUInventory            *native.GPUInventory          `json:"gpu_inventory,omitempty"`
+	HostResources           *native.HostResourceSummary   `json:"host_resources,omitempty"`
 	StageCapacityStatus     string                        `json:"stage_capacity_status"`
 	StageCapacity           *state.StageCapacityReport    `json:"stage_capacity,omitempty"`
 	TrackingID              string                        `json:"tracking_id"`
@@ -260,7 +262,7 @@ func (s *Service) Handler() http.Handler {
 			return result, err
 		}
 	})
-	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. native.host_apparmor reports this controller process AppArmor observation; native.project_permissions reports nesting and lowlevel. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. No foreign inventory.", Annotations: readToolAnnotations()},
+	addStrictTool(server, &mcp.Tool{Name: "host_status", Description: "Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. native.host_apparmor reports this controller process AppArmor observation; native.project_permissions reports nesting and lowlevel. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. host_resources is a redacted CPU/memory/disk/NIC summary of this controller host; nested controllers may observe the outer host. Serials, MACs, UUIDs, WWNs and firmware serials are omitted. No foreign inventory.", Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, HostStatus, error) {
 			principal, err := s.requestPrincipal(req)
 			if err != nil {
@@ -270,6 +272,8 @@ func (s *Service) Handler() http.Handler {
 			result := s.Status(ctx)
 			gpu := s.Native.ReadGPUInventory(ctx)
 			result.GPUInventory = &gpu
+			resources := s.Native.ReadHostResources(ctx)
+			result.HostResources = &resources
 			id, err := newTrackingID()
 			if err != nil {
 				return nil, HostStatus{}, errors.New("TRACKING_UNAVAILABLE")

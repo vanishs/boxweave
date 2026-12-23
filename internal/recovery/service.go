@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/endpoint"
@@ -118,12 +120,28 @@ func ObserveCreate(ctx context.Context, n Observer, name, id string) (native.Box
 	return box, obs, nil
 }
 func ObserveGC(ctx context.Context, n Observer, r state.ExecGCReview) (string, error) {
+	return ObserveGCWithArchive(ctx, n, "", r)
+}
+
+func ObserveGCWithArchive(ctx context.Context, n Observer, archiveDir string, r state.ExecGCReview) (string, error) {
 	box, _, e := n.GetExactBox(ctx, r.Name, r.BoxUUID)
 	if e != nil {
 		return "", e
 	}
 	if box.UUID != r.BoxUUID || box.Project != r.Project {
 		return "", native.ErrNotOwned
+	}
+	if state.IsAttachedExecPath(r.OperationID, r.Stream, r.Path) {
+		if archiveDir == "" {
+			return "", native.ErrUnverified
+		}
+		path := filepath.Join(archiveDir, "attached", r.OperationID+"."+r.Stream)
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			return "NATIVE_MISSING", nil
+		} else if err != nil {
+			return "", err
+		}
+		return "NATIVE_PRESENT", nil
 	}
 	_, _, e = n.ReadRecordedOutput(ctx, r.Path, 0, 1)
 	if errors.Is(e, native.ErrRecordedOutputUnavailable) {
@@ -294,7 +312,11 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			return finish(state.RecoveryBlocked, "GC_REVIEW_NOT_AVAILABLE")
 		}
 		v.ClaimProtection = "GC_REVIEW_RETAINED"
-		observed, e := ObserveGC(ctx, s.Native, gc)
+		archive := ""
+		if s.Store != nil {
+			archive = s.Store.ExecArchiveDir()
+		}
+		observed, e := ObserveGCWithArchive(ctx, s.Native, archive, gc)
 		if e != nil {
 			return finish(state.RecoveryBlocked, "GC_NATIVE_OBSERVATION_UNVERIFIED")
 		}
@@ -463,9 +485,29 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	}
 	v.NativeObservation = "NATIVE_TERMINAL"
 	if t.Action == "box_exec" {
-		ev, e := native.ExecEvidenceFromFinal(op)
-		if e != nil || !native.ExecEvidenceMatchesOriginal(ev, t.Name, t.NativeID) {
-			return finish(state.RecoveryApproval, "EXEC_TERMINAL_EVIDENCE_UNPROVED")
+		attached := false
+		var saved struct {
+			Mode string `json:"mode"`
+		}
+		if json.Unmarshal([]byte(t.SafeIntent), &saved) == nil && saved.Mode == "attached" {
+			attached = true
+		}
+		var ev native.ExecEvidence
+		if attached {
+			if native.IsWaitForWSTimeout(op) {
+				return finish(state.RecoveryApproval, "NATIVE_EXEC_WAIT_FOR_WS_TIMEOUT")
+			}
+			ev, e = native.ExecAttachedEvidenceFromFinal(op)
+			if e != nil {
+				return finish(state.RecoveryApproval, "EXEC_TERMINAL_EVIDENCE_UNPROVED")
+			}
+			ev.StdoutPath = state.AttachedExecPath(t.ID, "stdout")
+			ev.StderrPath = state.AttachedExecPath(t.ID, "stderr")
+		} else {
+			ev, e = native.ExecEvidenceFromFinal(op)
+			if e != nil || !native.ExecEvidenceMatchesOriginal(ev, t.Name, t.NativeID) {
+				return finish(state.RecoveryApproval, "EXEC_TERMINAL_EVIDENCE_UNPROVED")
+			}
 		}
 		// Repeat exact native identity after observing terminal. Recorded paths
 		// and exit are not proof that output bytes remain accessible.

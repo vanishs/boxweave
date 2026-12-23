@@ -116,7 +116,8 @@ type startBoxInput struct {
 
 type stopBoxInput struct {
 	operateBoxInput
-	TimeoutSeconds *int `json:"timeout_seconds,omitempty" jsonschema:"Positive graceful stop timeout in seconds, 1 through 600; omitted defaults to 30."`
+	TimeoutSeconds *int  `json:"timeout_seconds,omitempty" jsonschema:"Positive graceful stop timeout in seconds, 1 through 600; omitted defaults to 30. Forbidden with force=true."`
+	Force          *bool `json:"force,omitempty" jsonschema:"Immediate forced stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds."`
 }
 
 type updateBoxInput struct {
@@ -144,6 +145,7 @@ type execBoxInput struct {
 	GuestGID       uint32            `json:"guest_gid,omitempty"`
 	Environment    map[string]string `json:"env,omitempty"`
 	TimeoutMS      int               `json:"timeout_ms,omitempty"`
+	Mode           string            `json:"mode,omitempty" jsonschema:"recorded (default) or attached. attached holds WaitForWS sockets, allows live output reads and cancel, and does not survive controller restart."`
 	WorkRef        string            `json:"work_ref,omitempty"`
 	AgentRef       string            `json:"agent_ref,omitempty"`
 }
@@ -503,10 +505,16 @@ func settleOriginalCreateWithNativeFailure(ctx context.Context, budget time.Dura
 }
 
 func (s *Service) submitNative(r state.Receipt, effect state.NativeEffect, verify state.VerifyEffect) (state.Receipt, error) {
+	return s.submitNativeBudget(r, effect, verify, 15*time.Minute)
+}
+
+func (s *Service) submitNativeBudget(r state.Receipt, effect state.NativeEffect, verify state.VerifyEffect, budget time.Duration) (state.Receipt, error) {
 	if r.Duplicate {
 		return r, nil
 	}
-	if err := s.worker().Submit(r.ID, effect, verify); err != nil {
+	w := s.worker()
+	w.Budget = budget
+	if err := w.Submit(r.ID, effect, verify); err != nil {
 		// Do not resubmit by creating a new native key if the first worker
 		// scheduling attempt is uncertain. The persisted receipt remains.
 		return r, err
@@ -608,9 +616,9 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			}
 			return s.operateBoxPower(ctx, req, in.operateBoxInput, action)
 		})
-	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Gracefully stop a running Box, interrupting workloads. timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout.", Annotations: mutationAnnotations(true)},
+	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Stop a running Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. Success is observed Stopped; existing forward and peer fences remain.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in stopBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
-			return s.operateBoxPowerTimeout(ctx, req, in.operateBoxInput, "box_stop", in.TimeoutSeconds)
+			return s.operateBoxPowerStop(ctx, req, in.operateBoxInput, "box_stop", in.TimeoutSeconds, in.Force)
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
@@ -710,10 +718,14 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		s.operateBoxDelete)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_exec",
-		Description: "Execute argv asynchronously inside a Box, not on the Host; no implicit shell. Upload larger scripts as files. Poll operation_get for guest exit evidence; read stdout/stderr with operation_output_get (format=text for UTF-8). Operation SUCCEEDED is not proof of exit code 0. If guest output shows apparmor_parser exit 243, keep the error. Do not disable Host AppArmor. Warn the user before any inner daemon AppArmor change.",
+		Description: "Execute argv asynchronously inside a Box, not on the Host; no implicit shell. Default mode records output after the command ends. mode=attached holds the command sockets so operation_output_get can read growing output and operation_cancel can stop a running command. Upload larger scripts as files. Poll operation_get for guest exit evidence; read stdout/stderr with operation_output_get (format=text for UTF-8). Operation SUCCEEDED is not proof of exit code 0. If guest output shows apparmor_parser exit 243, keep the error. Do not disable Host AppArmor. Warn the user before any inner daemon AppArmor change.",
 		Annotations: effectAnnotations(true, true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in execBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
+				return nil, state.Receipt{}, err
+			}
+			mode, err := execMode(in.Mode)
+			if err != nil {
 				return nil, state.Receipt{}, err
 			}
 			if f, reason := native.ExecInputIssue(execSpec(in)); f != "" {
@@ -731,7 +743,8 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 				BoxID              string `json:"box_id"`
 				GuestCommandDigest string `json:"guest_command_digest"`
 				TimeoutMS          int    `json:"timeout_ms"`
-			}{in.BoxID, hex.EncodeToString(hash[:]), in.TimeoutMS}
+				Mode               string `json:"mode,omitempty"`
+			}{in.BoxID, hex.EncodeToString(hash[:]), in.TimeoutMS, mode}
 			original, already, err := s.replayNative(ctx, req, "box_exec", in.IdempotencyKey,
 				in.BoxID, in.WorkRef, in.AgentRef, intent)
 			if err != nil {
@@ -749,6 +762,9 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 				"box:"+box.Name, in.WorkRef, in.AgentRef, intent)
 			if err != nil {
 				return nil, state.Receipt{}, err
+			}
+			if mode == "attached" {
+				return s.submitAttachedExec(r, box, spec)
 			}
 			var nativeID string
 			effect := func(ctx context.Context) (string, error) {
@@ -815,13 +831,20 @@ func (s *Service) operateBoxPower(ctx context.Context, req *mcp.CallToolRequest,
 	return s.operateBoxPowerTimeout(ctx, req, in, action, nil)
 }
 func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolRequest, in operateBoxInput, action string, timeout *int) (*mcp.CallToolResult, state.Receipt, error) {
+	return s.operateBoxPowerStop(ctx, req, in, action, timeout, nil)
+}
+func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequest, in operateBoxInput, action string, timeout *int, force *bool) (*mcp.CallToolResult, state.Receipt, error) {
 	if _, err := s.requestPrincipal(req); err != nil {
 		return nil, state.Receipt{}, err
+	}
+	if force != nil && !*force {
+		force = nil
 	}
 	intent := struct {
 		BoxID          string `json:"box_id"`
 		TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
-	}{in.BoxID, timeout}
+		Force          *bool  `json:"force,omitempty"`
+	}{in.BoxID, timeout, force}
 	original, already, err := s.replayNative(ctx, req, action, in.IdempotencyKey,
 		in.BoxID, in.WorkRef, in.AgentRef, intent)
 	if err != nil {
@@ -831,7 +854,13 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 		return &mcp.CallToolResult{}, original, nil
 	}
 	seconds := 30
-	if timeout != nil {
+	forced := force != nil && *force
+	if forced {
+		if action != "box_stop" || timeout != nil {
+			return nil, state.Receipt{}, state.ErrInvalid
+		}
+		seconds = 0
+	} else if timeout != nil {
 		if action != "box_stop" || *timeout < 1 || *timeout > 600 {
 			return nil, state.Receipt{}, state.ErrInvalid
 		}
@@ -885,7 +914,7 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 				return "", state.PreDispatchError{Class: "LAN_POWER_PREFLIGHT_UNVERIFIED"}
 			}
 		}
-		id, e := s.Native.SetPowerWithForwards(ctx, box.Name, box.UUID, power, seconds, retained, pin)
+		id, e := s.Native.SetPowerWithForwards(ctx, box.Name, box.UUID, power, seconds, forced, retained, pin)
 		nativeID = id
 		return id, preflightNative(e)
 	}

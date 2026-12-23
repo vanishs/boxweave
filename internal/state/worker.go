@@ -60,10 +60,16 @@ type Worker struct {
 // Execute is started in its own goroutine by the internal worker, never on
 // the inbound MCP context. S1 exposes no mutation tool; S2 will supply typed effects.
 func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEffect) {
-	if w.Budget <= 0 {
-		w.Budget = 2 * time.Minute
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if w.Budget < 0 {
+		ctx, cancel = context.WithCancel(context.Background())
+	} else {
+		if w.Budget <= 0 {
+			w.Budget = 2 * time.Minute
+		}
+		ctx, cancel = context.WithTimeout(context.Background(), w.Budget)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), w.Budget)
 	defer cancel()
 	if err := w.Store.Claim(ctx, operationID); err != nil {
 		return

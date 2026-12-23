@@ -159,6 +159,7 @@ func configureFileWorkflowSchema(name string, s *jsonschema.Schema) {
 			s.Properties[k].Pattern = pattern
 		}
 		add("copy", "source destination idempotency_key", "work_ref agent_ref")
+		add("copy_tree", "source destination idempotency_key", "work_ref agent_ref")
 		add("from_artifact", "artifact_id destination idempotency_key", "work_ref agent_ref")
 		b := add("begin", "destination size sha256 idempotency_key", "work_ref agent_ref chunk_bytes max_range_attempts")
 		positiveFileField(b, "chunk_bytes", 1, float64(state.TransferChunkBytes))

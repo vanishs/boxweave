@@ -204,7 +204,7 @@ func performGCRecovery(ctx context.Context, store *state.Store, a recoverArgs) e
 		return errors.New("recorded native log belongs to another Project")
 	}
 	reader := native.Reader{Socket: a.Socket, Project: a.Project}
-	observed, err := recovery.ObserveGC(ctx, reader, r)
+	observed, err := recovery.ObserveGCWithArchive(ctx, reader, store.ExecArchiveDir(), r)
 	if err != nil {
 		return fmt.Errorf("original GC observation refused: %w", err)
 	}

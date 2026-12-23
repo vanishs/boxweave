@@ -31,7 +31,7 @@ type fileTransferInput struct {
 }
 
 func transferNativeError(e error) error {
-	if errors.Is(e, native.ErrGuestTransferTooLarge) {
+	if errors.Is(e, native.ErrGuestTransferTooLarge) || errors.Is(e, native.ErrGuestTreeTooLarge) {
 		return state.PreDispatchError{Class: "SFTP_TRANSFER_SIZE_LIMIT"}
 	}
 	if errors.Is(e, native.ErrGuestFilePreDispatchDenied) && errors.Is(e, state.ErrRevoked) {
@@ -46,7 +46,7 @@ func transferNativeError(e error) error {
 	return e
 }
 func (s *Service) registerFileTransfer(server *mcp.Server) {
-	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: fmt.Sprintf("Copy a guest file, publish a sealed file Artifact (from_artifact), or upload via begin/chunk/commit/abort. Exclusive creation; no overwrite, atomic visibility or native fsync guarantee. Check the begin Operation with operation_get for verified progress. For an unlocked UNKNOWN transfer, abort eligible staging; do not resume or commit. Download with box_file_read. File limit %d bytes, chunks up to %d bytes; default chunk/range limits %d/%d.", state.TransferMaxBytes, state.TransferChunkBytes, state.TransferDefaultChunkBytes, state.TransferMaxAttempts), Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_file_transfer", Description: fmt.Sprintf("Copy a guest file or exclusive directory tree (copy_tree), publish a sealed file Artifact (from_artifact), or upload via begin/chunk/commit/abort. Exclusive creation; no overwrite, atomic visibility or native fsync guarantee. copy_tree copies regular files and directories only, with a %d-byte / %d-entry / depth %d cap. Check the begin Operation with operation_get for verified progress. For an unlocked UNKNOWN transfer, abort eligible staging; do not resume or commit. Download with box_file_read. File limit %d bytes, chunks up to %d bytes; default chunk/range limits %d/%d.", native.MaxGuestTreeBytes, native.MaxGuestTreeEntries, native.MaxGuestTreeDepth, state.TransferMaxBytes, state.TransferChunkBytes, state.TransferDefaultChunkBytes, state.TransferMaxAttempts), Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in fileTransferInput) (*mcp.CallToolResult, state.Receipt, error) {
 		p, e := s.requestPrincipal(req)
 		if e != nil {
 			return nil, state.Receipt{}, e
@@ -92,8 +92,8 @@ func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a 
 	if e := s.Store.RequireActiveTokenID(ctx, p.TokenID); e != nil {
 		return state.Receipt{}, e
 	}
-	if (r.Mode == "copy" && !validWorkflowPath(r.Source.Path)) ||
-		((r.Mode == "copy" || r.Mode == "begin" || r.Mode == "from_artifact") && !validWorkflowPath(r.Destination.Path)) {
+	if ((r.Mode == "copy" || r.Mode == "copy_tree") && !validWorkflowPath(r.Source.Path)) ||
+		((r.Mode == "copy" || r.Mode == "copy_tree" || r.Mode == "begin" || r.Mode == "from_artifact") && !validWorkflowPath(r.Destination.Path)) {
 		return state.Receipt{}, state.ErrInvalid
 	}
 	if r.Mode == "chunk" {
@@ -115,12 +115,12 @@ func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a 
 		return old, nil
 	}
 	var src, dst state.OwnedBox
-	if r.Mode == "copy" || r.Mode == "begin" || r.Mode == "from_artifact" {
+	if r.Mode == "copy" || r.Mode == "copy_tree" || r.Mode == "begin" || r.Mode == "from_artifact" {
 		dst, e = s.readOwnedFor(ctx, p, r.Destination.BoxID)
 		if e != nil {
 			return state.Receipt{}, e
 		}
-		if r.Mode == "copy" {
+		if r.Mode == "copy" || r.Mode == "copy_tree" {
 			src, e = s.readOwnedFor(ctx, p, r.Source.BoxID)
 			if e != nil {
 				return state.Receipt{}, e
@@ -147,6 +147,10 @@ func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a 
 		return rec, nil
 	}
 	copyEffect := func(ctx context.Context, src state.OwnedBox, sref state.TransferRef, dst state.OwnedBox, dref state.TransferRef) (int64, string, error) {
+		if r.Mode == "copy_tree" {
+			result, e := s.Native.CopyGuestTree(ctx, src.Name, src.UUID, sref.Path, dst.Name, dst.UUID, dref.Path, func() error { return s.Store.CheckFileTransferDispatch(ctx, rec.ID) })
+			return result.Bytes, result.SHA256, transferNativeError(e)
+		}
 		result, e := s.Native.CopyGuestFile(ctx, src.Name, src.UUID, sref.Path, dst.Name, dst.UUID, dref.Path, func() error { return s.Store.CheckFileTransferDispatch(ctx, rec.ID) })
 		return result.Bytes, result.SHA256, transferNativeError(e)
 	}

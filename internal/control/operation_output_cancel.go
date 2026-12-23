@@ -62,7 +62,7 @@ type cancelOperationResult struct {
 func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_output_get",
-		Description: "Read original Exec stdout/stderr/both with independent raw-byte offsets; follow next_offset per stream. tail returns verified whole-stream end or explicitly bounded prefix. Up to 16 MiB while exact Box exists; after Delete a private 7-day archive is capped at 1 MiB per stream. Missing/expired/truncated output is explicit. format=text falls back losslessly to base64; command_success uses recorded exit_code.",
+		Description: "Read original Exec stdout/stderr/both with independent raw-byte offsets; follow next_offset per stream. Recorded mode becomes readable after the command ends. Attached mode can be read while the command is still running. tail returns verified whole-stream end or explicitly bounded prefix. Up to 16 MiB while exact Box exists; after Delete a private 7-day archive is capped at 1 MiB per stream. Missing/expired/truncated output is explicit. format=text falls back losslessly to base64; command_success uses recorded exit_code.",
 		Annotations: readToolAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in operationOutputInput) (*mcp.CallToolResult, operationOutputResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -120,7 +120,7 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 
 	addStrictTool(server, &mcp.Tool{
 		Name:        "operation_cancel",
-		Description: "Request cancellation before dispatch: an ADMITTED Operation or box_wait_ready still OBSERVING without a native ID. Cannot stop running Exec or native work, or unlock UNKNOWN. Check the cancellation operation_id separately from target_operation_id.",
+		Description: "Request cancellation before dispatch: an ADMITTED Operation or box_wait_ready still OBSERVING without a native ID. A running attached box_exec can be stopped while this controller still holds its sockets: SIGTERM, then SIGKILL if needed. Success means the original command ended with an observed exit. Running recorded Exec, native work after restart, and UNKNOWN stay unsupported. Check the cancellation operation_id separately from target_operation_id.",
 		Annotations: mutationAnnotations(true),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in cancelOperationInput) (*mcp.CallToolResult, cancelOperationResult, error) {
 		principal, err := s.requestPrincipal(req)
@@ -142,23 +142,47 @@ func (s *Service) registerOperationOutputCancel(server *mcp.Server) {
 			return nil, cancelOperationResult{}, err
 		}
 		effect := func(ctx context.Context) (string, error) {
-			if target.State != "ADMITTED" && !(target.Action == state.ReadinessAction && target.State == "OBSERVING") {
-				return "", state.PreDispatchError{Class: "ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED"}
+			current, err := s.Store.GetScopedOperation(ctx, principal.Layer, principal.ActorID, target.ID)
+			if err != nil {
+				return "", err
 			}
-			if err := s.Store.CancelQueued(ctx, principal.Layer, target.ID); err != nil {
-				return "", state.PreDispatchError{Class: "ORIGINAL_NOT_QUEUED_CANCEL_UNSUPPORTED"}
+			if current.State == "ADMITTED" || (current.Action == state.ReadinessAction && current.State == "OBSERVING") {
+				if err := s.Store.CancelQueued(ctx, principal.Layer, current.ID); err != nil {
+					return "", state.PreDispatchError{Class: "ORIGINAL_NOT_QUEUED_CANCEL_UNSUPPORTED"}
+				}
+				return "", state.ErrNoNativeChange
 			}
-			return "", state.ErrNoNativeChange
+			if current.Action == "box_exec" && (current.State == "DISPATCHING" || current.State == "RUNNING" || current.State == "VERIFYING") {
+				intent, intentErr := s.Store.OperationSafeIntent(ctx, principal.Layer, current.ID)
+				if intentErr != nil || !attachedExecIntent(intent) {
+					return "", state.PreDispatchError{Class: "ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED"}
+				}
+				if err := s.waitAttachedStop(ctx, principal.Layer, principal.ActorID, current.ID); err != nil {
+					var pre state.PreDispatchError
+					if errors.As(err, &pre) {
+						return "", pre
+					}
+					return "", err
+				}
+				return "", state.ErrNoNativeChange
+			}
+			return "", state.PreDispatchError{Class: "ORIGINAL_ALREADY_DISPATCHED_CANCEL_UNSUPPORTED"}
 		}
 		verify := func(ctx context.Context) error {
 			got, err := s.Store.GetScopedOperation(ctx, principal.Layer, principal.ActorID, target.ID)
 			if err != nil {
 				return err
 			}
-			if got.State != "CANCELLED" || got.NativeOperationID != "" {
-				return errors.New("original queued cancellation unverified")
+			if got.State == "CANCELLED" && got.NativeOperationID == "" {
+				return nil
 			}
-			return nil
+			if got.Action == "box_exec" && got.State == "SUCCEEDED" {
+				out, outErr := s.Store.ExecOutput(ctx, got.ID)
+				if outErr == nil && out.ExitCode != nil {
+					return nil
+				}
+			}
+			return errors.New("original cancellation unverified")
 		}
 		r, err = s.submitNative(r, effect, verify)
 		return &mcp.CallToolResult{}, cancelOperationResult{
@@ -219,6 +243,9 @@ func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrin
 		code, category, msg := "OUTPUT_NOT_RECORDED", "OUTPUT", "Original output metadata is not recorded; inspect the original receipt."
 		if !operationTerminal(original.State) {
 			code, category, msg = "OUTPUT_PENDING", "NORMAL_WAIT", "Original is in progress; poll before reading output."
+			if intent, intentErr := s.Store.OperationSafeIntent(ctx, principal.Layer, original.ID); intentErr == nil && attachedExecIntent(intent) {
+				msg = "Attached output is not ready yet; poll operation_get, then retry operation_output_get."
+			}
 		}
 		if original.State == "UNKNOWN" {
 			code, category, msg = "OUTPUT_EFFECT_UNVERIFIED", "EFFECT_UNVERIFIED", "Original outcome is unknown; inspect recovery without replay."
@@ -237,6 +264,9 @@ func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrin
 	path := out.StdoutPath
 	if in.Stream == "stderr" {
 		path = out.StderrPath
+	}
+	if state.IsAttachedExecPath(original.ID, in.Stream, path) {
+		return s.readAttachedOperationOutput(ctx, principal, original, out, in, path)
 	}
 	tracking, err := newTrackingID()
 	if err != nil {
@@ -348,4 +378,93 @@ func (s *Service) readOperationOutput(ctx context.Context, principal RequestPrin
 	result.NextOffset = in.Offset
 	return privateReadReply(ctx, s, principal.TokenID, result)
 
+}
+
+func (s *Service) readAttachedOperationOutput(ctx context.Context, principal RequestPrincipal, original state.Receipt, out state.NativeReadSnapshot, in operationOutputInput, path string) (*mcp.CallToolResult, operationOutputPage, error) {
+	tracking, err := newTrackingID()
+	if err != nil {
+		return nil, operationOutputPage{}, err
+	}
+	result := operationOutputPage{TrackingID: tracking, OperationID: original.ID,
+		Stream: in.Stream, Offset: in.Offset, Truncated: out.Truncated, ExitCode: out.ExitCode, Availability: "available"}
+	if out.ExitCode != nil {
+		ok := *out.ExitCode == 0
+		result.CommandSuccess = &ok
+	}
+	gcState, err := s.Store.ExecGCStreamState(ctx, original.ID, in.Stream)
+	if err != nil {
+		return nil, operationOutputPage{}, err
+	}
+	if gcState == "EXPIRED" {
+		result.Ended, result.NextOffset = true, in.Offset
+		result.Availability = "expired"
+		result.UnavailableReason = "RETENTION_EXPIRED_VERIFIED"
+		return privateReadReply(ctx, s, principal.TokenID, result)
+	}
+	if out.ObservedAt > 0 && out.ExitCode != nil && time.Now().UnixNano()-out.ObservedAt >= state.ExecRetention.Nanoseconds() {
+		result.Ended, result.NextOffset = true, in.Offset
+		result.Availability = "expired"
+		result.UnavailableReason = "RETENTION_WINDOW_ELAPSED"
+		return privateReadReply(ctx, s, principal.TokenID, result)
+	}
+	if in.Offset == native.MaxRecordedOutputBytes {
+		result.Ended, result.Truncated = true, true
+		result.NextOffset = in.Offset
+		return privateReadReply(ctx, s, principal.TokenID, result)
+	}
+	data, offset, truncated, found, readErr := s.readAttachedExecOutput(original.ID, in.Stream, in.Offset, in.Limit, in.Tail)
+	if in.Tail {
+		result.Offset = offset
+	}
+	if readErr == nil && found {
+		result.Source = "attached"
+		result.ContentBase64, result.Text, result.Format, result.FormatFallback = outputEncoding(data, in.Format)
+		result.NextOffset = result.Offset + int64(len(data))
+		running := !operationTerminal(original.State)
+		if in.Tail {
+			if running || truncated || out.Truncated {
+				result.TailScope = "bounded_prefix"
+				result.Truncated = result.Truncated || truncated || out.Truncated
+			} else {
+				result.TailScope = "whole_stream"
+			}
+			result.Ended = !running
+		} else {
+			atEOF := result.NextOffset >= native.MaxRecordedOutputBytes || int64(len(data)) < in.Limit
+			result.Ended = !running && atEOF
+			if result.NextOffset >= native.MaxRecordedOutputBytes {
+				result.Ended, result.Truncated = true, true
+			}
+		}
+		result.Truncated = result.Truncated || truncated || out.Truncated
+		return privateReadReply(ctx, s, principal.TokenID, result)
+	}
+	if readErr != nil && !errors.Is(readErr, native.ErrRecordedOutputUnavailable) {
+		return nil, operationOutputPage{}, readErr
+	}
+	archive, ended, archiveTruncated, archiveFound, archiveErr := s.readExecArchive(original.ID, in.Stream, in.Offset, in.Limit)
+	if in.Tail {
+		archive, result.Offset, archiveTruncated, archiveFound, archiveErr = s.readExecArchiveTail(original.ID, in.Stream, in.Limit)
+		ended = operationTerminal(original.State)
+		if archiveTruncated || out.Truncated {
+			result.TailScope = "bounded_prefix"
+		} else {
+			result.TailScope = "whole_stream"
+		}
+	}
+	if archiveErr != nil {
+		return nil, operationOutputPage{}, archiveErr
+	}
+	if archiveFound {
+		result.Source = "archive"
+		result.ContentBase64, result.Text, result.Format, result.FormatFallback = outputEncoding(archive, in.Format)
+		result.NextOffset = result.Offset + int64(len(archive))
+		result.Ended = ended && operationTerminal(original.State)
+		result.Truncated = result.Truncated || archiveTruncated
+		return privateReadReply(ctx, s, principal.TokenID, result)
+	}
+	result.Availability, result.UnavailableReason, result.Ended = "unavailable", "ATTACHED_OUTPUT_MISSING", operationTerminal(original.State)
+	result.NextOffset = in.Offset
+	_ = path
+	return privateReadReply(ctx, s, principal.TokenID, result)
 }

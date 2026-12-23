@@ -21,6 +21,7 @@ type operationDiagnostic struct {
 	OutputMetadata string           `json:"output_metadata"`
 	StdoutRecorded bool             `json:"stdout_recorded"`
 	StderrRecorded bool             `json:"stderr_recorded"`
+	ExecMode       string           `json:"exec_mode,omitempty"`
 	Summary        string           `json:"summary,omitempty"`
 }
 
@@ -75,7 +76,17 @@ func buildOperationDiagnostic(r state.Receipt, waited bool) operationDiagnostic 
 
 func (s *Service) readOperationDiagnostic(ctx context.Context, r state.Receipt, waited bool) operationDiagnostic {
 	d := buildOperationDiagnostic(r, waited)
-	if r.Action != "box_exec" || r.State != "SUCCEEDED" {
+	if r.Action != "box_exec" {
+		return d
+	}
+	if intent, err := s.Store.OperationSafeIntent(ctx, "", r.ID); err == nil {
+		if attachedExecIntent(intent) {
+			d.ExecMode = "attached"
+		} else {
+			d.ExecMode = "recorded"
+		}
+	}
+	if r.State != "SUCCEEDED" {
 		return d
 	}
 	// Terminal metadata and SUCCEEDED are atomically finalized. Never infer

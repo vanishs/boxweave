@@ -38,7 +38,7 @@ func settleTransferTransitionTx(ctx context.Context, tx *sql.Tx, id, next string
 		return ErrState
 	}
 	r := i.Request
-	if r.Mode == "copy" || r.Mode == "from_artifact" {
+	if r.Mode == "copy" || r.Mode == "copy_tree" || r.Mode == "from_artifact" {
 		return nil
 	}
 	target := r.TransferID
@@ -81,7 +81,7 @@ func (s *Store) finishTransfer(ctx context.Context, id string, i transferOrigina
 	}
 	r := i.Request
 	switch r.Mode {
-	case "copy":
+	case "copy", "copy_tree":
 		e = verifyTransferOwnedTx(ctx, tx, i.Source)
 	case "from_artifact":
 		var obj Artifact

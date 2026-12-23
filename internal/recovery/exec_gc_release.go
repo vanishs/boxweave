@@ -35,7 +35,11 @@ func (s Service) observeGCReview(ctx context.Context, id, stream string) (state.
 		r.BoxUUID != t.UUID || r.Incarnation != t.Incarnation || r.Name != t.Name || r.NativeOperationID != t.NativeID {
 		return t, r, "", state.ErrConflict
 	}
-	observed, e := ObserveGC(ctx, s.Native, r)
+	archive := ""
+	if s.Store != nil {
+		archive = s.Store.ExecArchiveDir()
+	}
+	observed, e := ObserveGCWithArchive(ctx, s.Native, archive, r)
 	return t, r, observed, e
 }
 func (s Service) ReviewGCRelease(ctx context.Context, actor, id, stream string) (GCReleaseReview, error) {
