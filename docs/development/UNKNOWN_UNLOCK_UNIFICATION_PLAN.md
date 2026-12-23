@@ -77,7 +77,9 @@ Schema 10 still unique-indexes non-REVOKED listeners. A later ordinary
 forward create on that listener, or Delete of the leftover Box, revokes
 the protection-released leftover so the listener slot can be reused. The
 original stays UNKNOWN. Unlock itself still does not rewrite the leftover
-row.
+row. After that ordinary revoke, uninstall and offline archive keep the
+REVOKED leftover as history. A REVOKED row whose original create already
+succeeded still needs the matching successful delete proof.
 
 ## Mid-plan correction: delete still requires a stopped Box
 

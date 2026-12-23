@@ -328,6 +328,49 @@ func TestUnlockUnknownPeerGrantDoesNotBlockRetirement(t *testing.T) {
 	}
 }
 
+func TestUnlockUnknownForwardDoesNotBlockRetirement(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	a := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-forward-retire-original", RequestID: "unlock-forward-retire", Action: "endpoint_forward_create", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, ResourceKeys: []string{"box:" + box.UUID, "listener:tcp:127.0.0.1:18084"}}
+	a = testNetworkForward(a, "tcp", "127.0.0.1", 18084, 18084)
+	orig, err := s.AdmitScoped(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_FORWARD_RETIRE_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.ExecContext(ctx, `UPDATE forward_claims SET state='PENDING' WHERE operation_id=?`, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-forward-retire-release"}); err != nil {
+		t.Fatal(err)
+	}
+	n3DeleteOwned(t, s, box, token)
+	var leftover string
+	if err = s.db.QueryRowContext(ctx, `SELECT state FROM forward_claims WHERE operation_id=?`, orig.ID).Scan(&leftover); err != nil || leftover != "REVOKED" {
+		t.Fatalf("delete did not retire unlocked leftover forward: %s %v", leftover, err)
+	}
+	for i := 2; i <= 3; i++ {
+		peer, e := s.OwnedBox(ctx, box.Project, fmt.Sprintf("11111111-1111-4111-8111-%012d", i))
+		if e != nil {
+			t.Fatal(e)
+		}
+		n3DeleteOwned(t, s, peer, token)
+	}
+	s.auditReadOnly = true
+	if _, err = s.ReadScopedRetirementLedger(ctx, box.Project, "incusbr-1001"); err != nil {
+		t.Fatal("unlocked leftover forward still blocked retirement", err)
+	}
+	got, err := s.Get(ctx, orig.ID)
+	if err != nil || got.State != "UNKNOWN" {
+		t.Fatalf("forward original changed: %+v %v", got, err)
+	}
+}
+
 func TestUnlockUnknownRewritesActivityReaders(t *testing.T) {
 	ctx := context.Background()
 	s, box, token := n3ScopedOwnedFixture(t)
