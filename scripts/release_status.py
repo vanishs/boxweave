@@ -76,6 +76,7 @@ REASONS={
     "original artifact download failed":("READ_UNAVAILABLE","The original archive could not be downloaded; absence is not established."),
     "incomplete Actions inventory":("READ_UNAVAILABLE","The Actions inventory is incomplete; no proof may be inferred."),
     "required exact-source quality-gate not passed":("VALIDATION_FAILED","The latest required exact-source quality check is not successful."),
+    "required exact-source quality-gate still pending":("VALIDATION_FAILED","The required exact-source quality check did not finish within the wait budget."),
     "protected v1 advanced; no new publication effects":("VALIDATION_FAILED","Protected v1 changed; review compatible controller recovery."),
     "prepared source changed":("VALIDATION_FAILED","The prepared source no longer matches the protected controller."),
     "protected controller or candidate source changed":("VALIDATION_FAILED","Controller or candidate identity changed."),

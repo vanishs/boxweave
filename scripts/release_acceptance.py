@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import time
 
 import release_artifact_fetch as fetch
 import release_build_claim as claims
@@ -67,6 +68,34 @@ def quality_check(checks,source):
           and x.get("app",{}).get("id")==15368]
     newest=max(rows,key=lambda x:x["id"])
     return {"check_id":newest["id"],"app_id":15368,"source":source,"conclusion":"success"}
+
+
+# Merge-commit quality-gate can still be running when native-plan starts.
+# Pending is not a failed check; only a completed non-success or an exhausted
+# wait budget refuses selection. The native-plan job timeout remains 20 minutes.
+QUALITY_WAIT_SECONDS=900
+QUALITY_POLL_SECONDS=30
+
+
+def wait_quality_check(read_checks,source,*,seconds=QUALITY_WAIT_SECONDS,interval=QUALITY_POLL_SECONDS,
+                       sleep=time.sleep,clock=time.monotonic):
+    policy.require(type(seconds) in (int,float) and seconds>=0
+                   and type(interval) in (int,float) and interval>=0,
+                   "invalid quality-gate wait budget")
+    deadline=clock()+seconds
+    last=None
+    while True:
+        checks=read_checks()
+        state=check_quality(checks,source)
+        if state=="passed":
+            return quality_check(checks,source)
+        policy.require(state=="waiting","required exact-source quality-gate not passed")
+        if last!="waiting":
+            print("QUALITY_GATE_WAIT waiting",flush=True)
+            last="waiting"
+        remaining=deadline-clock()
+        policy.require(remaining>0,"required exact-source quality-gate still pending")
+        sleep(min(interval,remaining))
 
 
 def report(claim,seal,crosswalk,quality):
