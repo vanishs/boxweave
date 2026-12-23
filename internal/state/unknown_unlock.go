@@ -28,15 +28,15 @@ func unknownUnlockSQL() string {
 )`
 }
 
-// unlockedUnknownPeerSQL is true for a leftover UNKNOWN peer grant whose
-// original already has a valid protection-release witness. Unlock does not
-// rewrite the grant row; later work must not treat that history as a lock.
+// unlockedUnknownPeerSQL is true for a leftover peer grant whose original
+// already has a valid protection-release witness. Interrupt can leave the
+// row PENDING rather than UNKNOWN; unlock still does not rewrite it.
 func unlockedUnknownPeerSQL(released string) string {
 	return unlockedUnknownPeerAliasSQL(released, "peer_grants")
 }
 
 func unlockedUnknownPeerAliasSQL(released, alias string) string {
-	return alias + `.status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=` + alias + `.operation_id AND (` + released + `))`
+	return alias + `.status IN ('UNKNOWN','PENDING') AND EXISTS(SELECT 1 FROM operations o WHERE o.id=` + alias + `.operation_id AND (` + released + `))`
 }
 
 func unlockedUnknownForwardSQL(released string) string {
@@ -44,7 +44,7 @@ func unlockedUnknownForwardSQL(released string) string {
 }
 
 func unlockedUnknownForwardAliasSQL(released, alias string) string {
-	return alias + `.state='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=` + alias + `.operation_id AND (` + released + `))`
+	return alias + `.state IN ('UNKNOWN','PENDING') AND EXISTS(SELECT 1 FROM operations o WHERE o.id=` + alias + `.operation_id AND (` + released + `))`
 }
 
 func unknownUnlockAdmission(r RecoveryRequest) (Admission, error) {

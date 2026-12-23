@@ -60,11 +60,11 @@ a copied `/usr/local/bin/boxweave`.
 ## Mid-plan correction: leftover UNKNOWN peer and forward rows
 
 Unlock does not rewrite `peer_grants` or `forward_claims`. After a peer or
-forward original is unlocked, those rows can remain `UNKNOWN`. Grant,
-revoke, delete, drain and offline inventory still treated any `UNKNOWN`
-grant or forward as a live fence. Those readers now ignore a leftover
-`UNKNOWN` network row only when its original has the same protection-
-release witness. An unreleased or orphan `UNKNOWN` grant still blocks.
+forward original is unlocked, those rows can remain `UNKNOWN` or `PENDING`.
+A live interrupt often leaves the leftover row `PENDING`. Grant, revoke,
+delete, drain and offline inventory now ignore a leftover `UNKNOWN` or
+`PENDING` network row only when its original has the same protection-
+release witness. An unreleased or orphan leftover grant still blocks.
 
 ## Mid-plan correction: delete still requires a stopped Box
 
@@ -249,7 +249,9 @@ leaving the object stuck with no cleanup path.
 4. Tests. Focused Go tests cover the readers and the Artifact/transfer
    history path. Nested acceptance checks activity readers after unlock.
    Remaining installed nested proof uses a fresh lab because same-version
-   different-build upgrade is refused.
+   different-build upgrade is refused. A live Peer interrupt on lab
+   `unknown-unlock-l1g` left the grant row `PENDING` after unlock; later
+   readers must treat that leftover the same as leftover `UNKNOWN`.
 5. Usage edges, no product expansion. Unlock stays one original at a time.
    Unlock does not adopt a leftover Create instance. Same-version
    different-build upgrade stays refused. Published outer L0 cannot unlock

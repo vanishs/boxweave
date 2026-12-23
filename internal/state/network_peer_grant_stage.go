@@ -139,7 +139,7 @@ func (s *Store) StagePeerGrant(ctx context.Context, original string) error {
 		}
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM peer_grants WHERE project=?
- AND (status='PENDING' OR (status='UNKNOWN' AND NOT (`+unlockedUnknownPeerSQL(released)+`)))`, layer).Scan(&busy); err != nil || busy != 0 {
+ AND status IN ('PENDING','UNKNOWN') AND NOT (`+unlockedUnknownPeerSQL(released)+`)`, layer).Scan(&busy); err != nil || busy != 0 {
 		return ErrResourceLocked
 	}
 	// Re-grant of an EXACT previously revoked incarnation is permitted; old

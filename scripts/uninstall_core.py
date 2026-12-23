@@ -515,9 +515,9 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
         peer_live = "status NOT IN ('REVOKED')"
         forward_live = "state NOT IN ('REVOKED')"
         if unlock_ready and "operation_id" in sqlite_columns(conn, "peer_grants"):
-            peer_live += " AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||peer_grants.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
+            peer_live += " AND NOT (status IN ('UNKNOWN','PENDING') AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||peer_grants.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
         if unlock_ready and "operation_id" in sqlite_columns(conn, "forward_claims"):
-            forward_live += " AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||forward_claims.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
+            forward_live += " AND NOT (state IN ('UNKNOWN','PENDING') AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||forward_claims.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
         for table, condition in (
             ("peer_grants", peer_live),
             ("forward_claims", forward_live),

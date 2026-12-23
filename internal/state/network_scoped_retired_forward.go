@@ -25,7 +25,7 @@ func scopedRetiredForwardInvalidSQL(released string) string {
           AND EXISTS (SELECT 1 FROM operations d WHERE d.id=f.operation_id AND d.layer=f.project AND d.box_uuid=f.box_uuid AND d.incarnation=f.incarnation
            AND d.action='endpoint_forward_delete' AND d.state='SUCCEEDED' AND d.native_operation_id!=''
            AND d.resource_key='box:'||b.name AND json_valid(d.safe_intent) AND json_extract(d.safe_intent,'$.forward_id')=f.forward_id))
-       OR (f.state='UNKNOWN' AND EXISTS (SELECT 1 FROM operations o WHERE o.id=f.operation_id AND (` + released + `)))))
+       OR (f.state IN ('UNKNOWN','PENDING') AND EXISTS (SELECT 1 FROM operations o WHERE o.id=f.operation_id AND (` + released + `)))))
  )`
 }
 

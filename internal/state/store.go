@@ -719,7 +719,7 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		var peers, forwards int
 		peerSQL := "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status!='REVOKED' " +
 			"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))" +
-			" AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=peer_grants.operation_id AND (" + released + ")))"
+			" AND NOT (" + unlockedUnknownPeerSQL(released) + ")"
 		// Confirmed directional grants do not recycle native IPs. Keep start,
 		// restart, stop, internet and other Box updates usable while a grant is
 		// active; still fence those actions when a peer original is unresolved.
@@ -727,12 +727,12 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		if a.Action == "box_update" || a.Action == "box_start" || a.Action == "box_restart" || a.Action == "box_stop" {
 			peerSQL = "SELECT COUNT(*) FROM peer_grants WHERE project=? AND status NOT IN ('REVOKED','CONFIRMED') " +
 				"AND ((source_uuid=? AND source_incarnation=?) OR (target_uuid=? AND target_incarnation=?))" +
-				" AND NOT (status='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=peer_grants.operation_id AND (" + released + ")))"
+				" AND NOT (" + unlockedUnknownPeerSQL(released) + ")"
 		}
 		err = tx.QueryRowContext(ctx,
 			"SELECT ("+peerSQL+"),"+
 				"(SELECT COUNT(*) FROM forward_claims WHERE project=? AND box_uuid=? AND state!='REVOKED'"+
-				" AND NOT (state='UNKNOWN' AND EXISTS(SELECT 1 FROM operations o WHERE o.id=forward_claims.operation_id AND ("+released+"))))",
+				" AND NOT ("+unlockedUnknownForwardSQL(released)+"))",
 			a.Layer, a.BoxUUID, a.Incarnation, a.BoxUUID, a.Incarnation,
 			a.Layer, a.BoxUUID).Scan(&peers, &forwards)
 		if err != nil {

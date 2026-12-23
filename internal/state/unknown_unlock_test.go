@@ -196,6 +196,50 @@ func TestUnlockUnknownPeerGrantDoesNotKeepFence(t *testing.T) {
 	}
 }
 
+func TestUnlockUnknownPendingPeerGrantDoesNotKeepFence(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	peer, err := s.OwnedBox(ctx, box.Project, "11111111-1111-4111-8111-000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"source_box_id": box.UUID, "target_box_id": peer.UUID, "allow": true})
+	orig, err := s.AdmitScoped(ctx, Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-pending-peer-original-key", RequestID: "unlock-pending-peer", Action: "box_peer_set", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw, ResourceKeys: []string{"box:" + box.Name, "box:" + peer.Name}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_PENDING_PEER_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.ExecContext(ctx, `INSERT INTO peer_grants(project,source_uuid,source_incarnation,target_uuid,target_incarnation,desired,status,operation_id)
+ VALUES(?,?,?,?,?,1,'PENDING',?)`, box.Project, box.UUID, box.Incarnation, peer.UUID, peer.Incarnation, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	stopRaw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	stop := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-pending-peer-stop-before", RequestID: "unlock-pending-peer-stop-before", Action: "box_stop", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: stopRaw}
+	if _, err = s.AdmitScoped(ctx, stop); err == nil {
+		t.Fatal("unreleased UNKNOWN pending peer grant did not fence stop")
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-pending-peer-release-key"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AdmitScoped(ctx, stop); err != nil {
+		t.Fatalf("unlocked UNKNOWN pending peer grant still fenced stop: %v", err)
+	}
+	view, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "issues", Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, issue := range view.Issues {
+		if issue.Reason == "PEER_LEDGER_UNRESOLVED" && issue.OperationID == orig.ID {
+			t.Fatalf("unlocked pending peer grant still listed as a blocker: %+v", view.Issues)
+		}
+	}
+}
+
 func TestUnlockUnknownDoesNotBlockDrainOrRetirement(t *testing.T) {
 	ctx := context.Background()
 	s, box, token := n3ScopedOwnedFixture(t)
@@ -338,5 +382,49 @@ func TestUnlockUnknownRewritesActivityReaders(t *testing.T) {
 		if limitation == "HOST_LOCAL_REVIEW_NO_REPLAY" {
 			t.Fatalf("unlocked evidence still asked for host-local review: %+v", evidence.Evidence.Limitations)
 		}
+	}
+}
+
+func TestUnlockUnknownForwardClaimDoesNotKeepFence(t *testing.T) {
+	ctx := context.Background()
+	s, box, token := n3ScopedOwnedFixture(t)
+	a := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-forward-original-key", RequestID: "unlock-forward", Action: "endpoint_forward_create", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, ResourceKeys: []string{"box:" + box.UUID, "listener:tcp:127.0.0.1:18081"}}
+	a = testNetworkForward(a, "tcp", "127.0.0.1", 18081, 18081)
+	orig, err := s.AdmitScoped(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Claim(ctx, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Unknown(ctx, orig.ID, "DISPATCHING", "NEVER_SEEN_FORWARD_CLASS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.ExecContext(ctx, `UPDATE forward_claims SET state='PENDING' WHERE operation_id=?`, orig.ID); err != nil {
+		t.Fatal(err)
+	}
+	stopRaw, _ := json.Marshal(map[string]string{"box_id": box.UUID})
+	stop := Admission{Layer: box.Project, ActorID: token, TokenID: token, Key: "unlock-forward-stop-before", RequestID: "unlock-forward-stop-before", Action: "box_stop", ResourceKey: "box:" + box.Name, BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: stopRaw}
+	if _, err = s.AdmitScoped(ctx, stop); err == nil {
+		t.Fatal("unreleased UNKNOWN forward claim did not fence stop")
+	}
+	if _, err = s.UnlockUnknown(ctx, RecoveryRequest{Layer: box.Project, ActorID: token, TokenID: token, OriginalID: orig.ID, Key: "unlock-forward-release-key"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AdmitScoped(ctx, stop); err != nil {
+		t.Fatalf("unlocked UNKNOWN forward claim still fenced stop: %v", err)
+	}
+	view, err := s.ReadActivity(ctx, ActivityQuery{Layer: box.Project, Requester: token, View: "issues", Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, issue := range view.Issues {
+		if issue.Reason == "FORWARD_DEPENDENCY" && issue.OperationID == orig.ID {
+			t.Fatalf("unlocked UNKNOWN forward claim still listed as a blocker: %+v", view.Issues)
+		}
+	}
+	got, err := s.Get(ctx, orig.ID)
+	if err != nil || got.State != "UNKNOWN" {
+		t.Fatalf("forward original changed: %+v %v", got, err)
 	}
 }
