@@ -12,7 +12,7 @@ Use the current [repository guidance](../AGENTS.md) and relevant source.
 
 ### Nested development is a normal workflow
 
-Start with [Develop BoxWeave](../docs/development/README.md) for source, environment and candidate setup. Use the [development autonomy](../AGENTS.md#development-autonomy) and [layer-relative nesting](../docs/design/NESTING.md) guidance. No separate harness approval is needed for ordinary authorized lab work.
+Start with [Develop BoxWeave](../docs/development/README.md) for source, environment and candidate setup. Use the [development autonomy](../AGENTS.md#development-autonomy), [nested BoxWeave](../docs/getting-started/NESTED_BOXWEAVE.md), [layer-relative nesting](../docs/design/NESTING.md) and [nested test results](../docs/verification/NESTED_BOXWEAVE_RESULTS.md) guidance. No separate harness approval is needed for ordinary authorized lab work.
 
 ### Separate current work from historical learning
 

@@ -1,6 +1,6 @@
 # Development environment and recovery
 
-Read for workspace selection, prerequisite failures or nested development. The [developer guide](../../../../docs/development/README.md), [nesting contract](../../../../docs/design/NESTING.md) and [installer guide](../../../../docs/getting-started/MANUAL_INSTALL.md) own current product instructions.
+Read for workspace selection, prerequisite failures or nested development. The [developer guide](../../../../docs/development/README.md), [nested BoxWeave](../../../../docs/getting-started/NESTED_BOXWEAVE.md), [nesting contract](../../../../docs/design/NESTING.md), [nested test results](../../../../docs/verification/NESTED_BOXWEAVE_RESULTS.md) and [installer guide](../../../../docs/getting-started/MANUAL_INSTALL.md) own current product instructions.
 
 Prefer a suitable existing owned Box (BoxWeave-on-BoxWeave); create an isolated checkout/worktree rather than replace retained work. Confirm controller layer, exact Box UUID, guest readiness, path, HEAD, dirty state and actual tools. `scripts/bob_lab_identity.py` can record the guest or checkout observation. Plan exclusive helper delivery with `scripts/bob_lab_delivery.py`. For an empty nested Incus host, use `scripts/bob_nested_host_setup.sh` rather than a one-off package script; see [lab tools](../../../../docs/development/LAB_TOOLS.md). The inner controller's host is relative to that controller; no inherited outer-host authority. Local Git, VM, CI or remote-only GitHub review are valid when simpler.
 
