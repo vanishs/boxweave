@@ -111,6 +111,14 @@ class DiscoveryTests(unittest.TestCase):
             ("交付后权限", "tool.lab-identity"),
             ("就绪证明", "tool.lab-ready"),
             ("check census", "tool.ci-schedule"),
+            ("CI 检查汇总", "tool.ci-schedule"),
+            ("check-runs", "tool.ci-schedule"),
+            ("UNKNOWN 解锁验收", "tool.lab-unknown-unlock"),
+            ("unknown unlock acceptance", "tool.lab-unknown-unlock"),
+            ("解锁后回执", "tool.lab-activity"),
+            ("REVIEWED_RELEASED", "tool.lab-activity"),
+            ("MCP 描述对比", "tool.mcp-catalog-diff"),
+            ("MCP catalog diff", "tool.mcp-catalog-diff"),
         )
         for text, expected in cases:
             with self.subTest(text=text):

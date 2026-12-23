@@ -39,6 +39,12 @@ class BobTests(unittest.TestCase):
         routes = {row["id"]: row for row in data["routes"]}
         for name, entry in (("local-composition", "scripts/bob_local.py"),
                             ("mcp-workflow", "scripts/mcp_workflow.py"),
+                            ("mcp-catalog-diff", "scripts/mcp_catalog_diff.py"),
+                            ("lab-unlock-accept", "scripts/bob_unknown_unlock_accept.py"),
+                            ("lab-unlock-nested", "scripts/bob_unknown_unlock_nested.py"),
+                            ("lab-unlock-parent-stop", "scripts/bob_unknown_unlock_parent_stop_lab.py"),
+                            ("lab-unlock-resource", "scripts/bob_unknown_unlock_resource.py"),
+                            ("lab-unlock-network", "scripts/bob_unknown_unlock_network.py"),
                             ("native-preflight", "scripts/ci_native_preflight.py"),
                             ("lab-identity", "scripts/bob_lab_identity.py"),
                             ("lab-pin", "scripts/bob_candidate_pin.py"),
