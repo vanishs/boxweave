@@ -161,13 +161,13 @@ func verifyShareLineage(r nativePeerFreshJournalRecord, ledger state.NativeNetwo
 	owned := map[string]bool{}
 	expected := []string{}
 	for _, b := range ledger.Boxes {
-		if owned[b.UUID] || b.Incarnation != b.UUID || !b.VerifiedCreateOwnership() || b.OriginalResource != "box:"+b.Name || b.BindingCount != 1 || b.BindingState != "PINNED" || b.Bridge != r.Bridge || b.FenceCount != 2 || b.FenceIPv4 != 1 || b.FenceIPv6 != 1 {
+		if owned[b.UUID] || b.Incarnation != b.UUID || !b.VerifiedCreateOwnership() || !b.CreateLineageCurrent() || b.BindingCount != 1 || b.BindingState != "PINNED" || b.Bridge != r.Bridge || b.FenceCount != 2 || b.FenceIPv4 != 1 || b.FenceIPv6 != 1 {
 			return errors.New("SHARES_VIEW_LINEAGE_UNVERIFIED")
 		}
 		owned[b.UUID] = true
 		rec, err := read(b.OriginalID)
 		binding := state.VerifiedCreateBinding{Bridge: b.Bridge, ACL: b.ACL, MAC: b.MAC, IPv4: b.IPv4, IPv6: b.IPv6}
-		if err != nil || !scopedLifecycleValid(rec) || rec.Kind != "CREATE" || rec.Status != "VERIFIED" || rec.OriginalID != b.OriginalID || rec.Project != r.Project || rec.HostSHA256 != r.HostSHA256 || rec.GuardSHA256 != r.GuardSHA256 || rec.Name != b.Name || rec.UUID != b.UUID || rec.Binding != binding {
+		if err != nil || !scopedLifecycleValid(rec) || rec.Kind != "CREATE" || rec.Status != "VERIFIED" || rec.OriginalID != b.OriginalID || rec.Project != r.Project || rec.HostSHA256 != r.HostSHA256 || rec.GuardSHA256 != r.GuardSHA256 || rec.Name != b.HistoricalCreateName() || rec.UUID != b.UUID || rec.Binding != binding {
 			return errors.New("SHARES_VIEW_LINEAGE_UNVERIFIED")
 		}
 		if rec.Shares {

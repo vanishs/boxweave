@@ -325,6 +325,9 @@ require a Stopped Box and refuse earlier with `BOX_REQUIRES_STOPPED` or
 `box_update.name` renames a stopped Box. The UUID stays the owned identity.
 Rename cannot combine with other update fields, requires the new name to be
 free, and keeps historical operation resource keys on the previous name.
+Later lifecycle, pin, share and delete checks follow the UUID plus the
+verified rename chain to the current name. Exact original replay still
+returns the original receipt after a later rename.
 
 `volume_apply` supports `snapshot_create` (exact detached `volume_id`),
 `snapshot_restore` and `snapshot_delete` (exact detached `volume_id` and

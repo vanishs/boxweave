@@ -1,0 +1,106 @@
+package state
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+)
+
+func TestCreateNameLineageAfterRename(t *testing.T) {
+	ctx := context.Background()
+	s, a, create, _, target := n3OwnedCreateForRepair(t)
+	ok, name, err := createNameLineageOK(ctx, s.db, a.Layer, target.UUID, target.Incarnation, "alpha")
+	if err != nil || !ok || name != "alpha" {
+		t.Fatal(ok, name, err)
+	}
+	box, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, box, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	ok, _, err = createNameLineageOK(ctx, s.db, a.Layer, target.UUID, target.Incarnation, "beta")
+	if err != nil || ok {
+		t.Fatal("rename without a successful rename original accepted", ok, err)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta", a.Layer, a.ActorID, a.TokenID, "rename-beta-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	ok, name, err = createNameLineageOK(ctx, s.db, a.Layer, target.UUID, target.Incarnation, "beta")
+	if err != nil || !ok || name != "alpha" {
+		t.Fatal(ok, name, err)
+	}
+	pin, status, err := readLifecycleRecoveryPin(ctx, s.db, RecoveryTarget{Layer: a.Layer, UUID: target.UUID, Incarnation: target.Incarnation, Resource: "box:beta"})
+	if err != nil || status != "PINNED" || pin.IPv4 == "" {
+		t.Fatal(pin, status, err)
+	}
+	if _, status, err = readLifecycleRecoveryPin(ctx, s.db, RecoveryTarget{Layer: a.Layer, UUID: target.UUID, Incarnation: target.Incarnation, Resource: "box:gamma"}); err != nil || status != "CONFLICT" {
+		t.Fatal("unrelated name accepted as current pin resource", status, err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = validateDeleteAdmission(ctx, tx, Admission{Layer: a.Layer, BoxUUID: target.UUID, Incarnation: target.Incarnation, ResourceKey: "box:beta"}); err != nil {
+		tx.Rollback()
+		t.Fatal("delete admission still requires the historical create name", err)
+	}
+	tx.Rollback()
+	ledger, err := s.ReadNativeNetworkLedger(ctx, a.Layer)
+	if err != nil || len(ledger.Boxes) != 1 || !ledger.Boxes[0].CreateLineageCurrent() || ledger.Boxes[0].HistoricalCreateName() != "alpha" || ledger.Boxes[0].Name != "beta" {
+		t.Fatal(ledger, err)
+	}
+	if got := n3NetworkIssuesForBox(t, s, a, target.UUID); len(got) != 0 {
+		t.Fatal("renamed Box reported as lineage mismatch", got)
+	}
+	if _, err = s.db.Exec("UPDATE operations SET resource_key='box:tampered' WHERE id=?", create.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := n3NetworkIssuesForBox(t, s, a, target.UUID)
+	if len(got) != 1 || got[0].Reason != "NETWORK_CREATE_LINEAGE_MISMATCH" {
+		t.Fatal("tampered create resource hidden", got)
+	}
+}
+
+func TestReplayAfterRenameKeepsOriginalReceipt(t *testing.T) {
+	ctx := context.Background()
+	s, a, _, _, target := n3OwnedCreateForRepair(t)
+	box, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, box, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta", a.Layer, a.ActorID, a.TokenID, "rename-beta-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	stopIntent := []byte(`{"box_id":"` + target.UUID + `"}`)
+	stop, err := s.AdmitScoped(ctx, Admission{Layer: a.Layer, ActorID: a.ActorID, TokenID: a.TokenID, Key: "rename-replay-stop-key-01", RequestID: "stop", Action: "box_stop", ResourceKey: "box:beta", ResourceKeys: []string{"box:" + target.UUID}, BoxUUID: target.UUID, Incarnation: target.Incarnation, SafeIntent: stopIntent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, renamed, "gamma"); err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := s.Replay(ctx, Admission{Layer: a.Layer, ActorID: a.ActorID, TokenID: a.TokenID, Key: "rename-replay-stop-key-01", Action: "box_stop", ResourceKey: "box:gamma", ResourceKeys: []string{"box:" + target.UUID}, BoxUUID: target.UUID, Incarnation: target.Incarnation, SafeIntent: stopIntent})
+	if err != nil || !replayed.Duplicate || replayed.ID != stop.ID {
+		t.Fatal("exact original replay after rename failed", replayed, err)
+	}
+	again, err := s.AdmitScoped(ctx, Admission{Layer: a.Layer, ActorID: a.ActorID, TokenID: a.TokenID, Key: "rename-replay-stop-key-01", RequestID: "stop-retry", Action: "box_stop", ResourceKey: "box:gamma", ResourceKeys: []string{"box:" + target.UUID}, BoxUUID: target.UUID, Incarnation: target.Incarnation, SafeIntent: stopIntent})
+	if err != nil || !again.Duplicate || again.ID != stop.ID {
+		t.Fatal("exact original admission after rename failed", again, err)
+	}
+	if _, err = s.Replay(ctx, Admission{Layer: a.Layer, ActorID: a.ActorID, TokenID: a.TokenID, Key: "rename-replay-stop-key-01", Action: "box_stop", ResourceKey: "box:gamma", ResourceKeys: []string{"box:" + target.UUID}, BoxUUID: target.UUID, Incarnation: target.Incarnation, SafeIntent: []byte(`{"box_id":"ffffffffffffffffffffffffffffffff"}`)}); err == nil {
+		t.Fatal("different intent replayed original")
+	}
+}

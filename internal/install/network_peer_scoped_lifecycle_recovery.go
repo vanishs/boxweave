@@ -79,7 +79,8 @@ func nativeScopedLifecycleRecover(ctx context.Context, db *state.Store, id, acti
 				return zero, e
 			}
 			created, e := nativeScopedCreateReceipt(p.CreateID)
-			if e != nil || created.HostSHA256 != r.HostSHA256 || created.GuardSHA256 != r.GuardSHA256 || created.Project != r.Project || created.UUID != p.Box.UUID || created.Name != p.Box.Name || created.Binding != p.Binding || p.NativeID != rec.NativeID || p.Box.UUID != rec.UUID || p.Box.Name != rec.Name || p.Binding != rec.Binding || rec.Start || rec.Internet || rec.BootAutostart {
+			lineageOK, lineageErr := db.CreateNameLineageAccepts(ctx, p.Box.Project, p.Box.UUID, p.Box.Incarnation, p.Box.Name, created.Name)
+			if e != nil || lineageErr != nil || !lineageOK || created.HostSHA256 != r.HostSHA256 || created.GuardSHA256 != r.GuardSHA256 || created.Project != r.Project || created.UUID != p.Box.UUID || created.Binding != p.Binding || p.NativeID != rec.NativeID || p.Box.UUID != rec.UUID || p.Box.Name != rec.Name || p.Binding != rec.Binding || rec.Start || rec.Internet || rec.BootAutostart {
 				return zero, errors.New("scoped Delete original differs from completed journal")
 			}
 			if _, _, e = own.GetInstance(rec.Name); !api.StatusErrorCheck(e, http.StatusNotFound) {

@@ -350,7 +350,7 @@ func nativeScopedLifecycleInventoryAt(ctx context.Context, dir string, c incus.I
 			continue
 		}
 		acl, err := peerscope.ACLName(r.Project, r.Bridge, b.UUID)
-		if err != nil || b.Incarnation != b.UUID || b.OriginalResource != "box:"+b.Name || b.OriginalCount != 1 || !b.OriginalProof || b.BindingCount != 1 || b.BindingState != "PINNED" || b.Bridge != r.Bridge || b.ACL != acl || b.FenceCount != 2 || b.FenceIPv4 != 1 || b.FenceIPv6 != 1 || expected[acl] {
+		if err != nil || b.Incarnation != b.UUID || !b.CreateLineageCurrent() || b.OriginalCount != 1 || !b.OriginalProof || b.BindingCount != 1 || b.BindingState != "PINNED" || b.Bridge != r.Bridge || b.ACL != acl || b.FenceCount != 2 || b.FenceIPv4 != 1 || b.FenceIPv6 != 1 || expected[acl] {
 			return errors.New("scoped ledger lineage or ACL mismatch")
 		}
 		inst, _, err := own.GetInstance(b.Name)

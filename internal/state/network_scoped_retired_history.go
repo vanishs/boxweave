@@ -48,7 +48,7 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 	var resource, actor, token, nativeID, createState string
 	err := tx.QueryRowContext(ctx, `SELECT c.id,c.safe_intent,c.resource_key,c.actor_id,c.token_id,c.native_operation_id,c.state FROM operations c
  WHERE c.layer=? AND c.box_uuid=? AND c.incarnation=? AND c.action='box_create' AND c.state IN ('SUCCEEDED','FAILED')`, project, h.UUID, h.Incarnation).Scan(&h.CreateID, &raw, &resource, &actor, &token, &nativeID, &createState)
-	if err != nil || !validHexID(h.CreateID) || actor == "" || token == "" || nativeID == "" || resource != "box:"+h.Name {
+	if err != nil || !validHexID(h.CreateID) || actor == "" || token == "" || nativeID == "" {
 		return zero, ErrResourceLocked
 	}
 	var intent ScopedCreateIntent
@@ -56,7 +56,8 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 		return zero, ErrResourceLocked
 	}
 	canonical, e := json.Marshal(intent)
-	if e != nil || !bytes.Equal(canonical, raw) || intent.Schema != 2 || intent.Project != project || intent.Bridge != bridge || intent.Name != h.Name {
+	lineageOK, _, lineageErr := createNameLineageOK(ctx, tx, project, h.UUID, h.Incarnation, h.Name)
+	if e != nil || lineageErr != nil || !lineageOK || !bytes.Equal(canonical, raw) || intent.Schema != 2 || intent.Project != project || intent.Bridge != bridge || resource != "box:"+intent.Name {
 		return zero, ErrResourceLocked
 	}
 	var n int
@@ -67,7 +68,7 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 	if !b.valid() {
 		return zero, ErrResourceLocked
 	}
-	keys := append([]string{"box:" + h.Name}, b.reservationKeys()...)
+	keys := append([]string{"box:" + intent.Name}, b.reservationKeys()...)
 	// The exact additional claims are derived from the canonical original,
 	// never from the mutable current image inventory. Images and source Boxes
 	// may be deleted independently of this retained network identity.
@@ -81,18 +82,19 @@ func scopedRetiredOriginals(ctx context.Context, tx *sql.Tx, project, bridge str
 		keys = append(keys, imageClaim(intent.ImageID))
 	}
 	if intent.CloneSourceID != "" || intent.CloneSourceName != "" {
-		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceID == h.UUID || intent.CloneSourceName == h.Name {
+		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceID == h.UUID || intent.CloneSourceName == "" {
 			return zero, ErrResourceLocked
 		}
 		source, err := readEnvironmentBox(ctx, tx, project, intent.CloneSourceID)
-		if err != nil || source.Name != intent.CloneSourceName || source.Incarnation != source.UUID || (source.State != "OWNED" && source.State != "DELETED") {
+		ok, historical, lineageErr := createNameLineageOK(ctx, tx, project, source.UUID, source.Incarnation, source.Name)
+		if err != nil || lineageErr != nil || !ok || historical != intent.CloneSourceName || source.Incarnation != source.UUID || (source.State != "OWNED" && source.State != "DELETED") {
 			return zero, ErrResourceLocked
 		}
 		image, err := readHistoricalImage(ctx, tx, project, h.CreateID)
 		if err != nil || image.SourceBoxID != source.UUID || image.SourceSnapshotID != intent.CloneSnapshotID {
 			return zero, ErrResourceLocked
 		}
-		keys = append(keys, "box:"+source.Name, imageClaim(h.CreateID))
+		keys = append(keys, "box:"+intent.CloneSourceName, imageClaim(h.CreateID))
 	}
 	if intent.ImportArtifactID != "" {
 		if intent.Image != "" || intent.ImageID != "" || intent.CloneSourceID != "" || intent.CloneSourceName != "" || !validHexID(intent.ImportArtifactID) {

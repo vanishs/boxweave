@@ -204,7 +204,7 @@ func checkOfflineCurrentInventory(inv ScopedNetworkAuditLedger, l MaintenanceLed
 	}
 	for i, b := range inv.Boxes {
 		n := l.Network.Boxes[i]
-		if n.UUID != b.UUID || n.Incarnation != b.Incarnation || n.Name != b.Name || n.OriginalResource != "box:"+b.Name ||
+		if n.UUID != b.UUID || n.Incarnation != b.Incarnation || n.Name != b.Name || !n.CreateLineageCurrent() ||
 			!n.OriginalProof || n.OriginalCount != 1 || n.BindingCount != 1 || n.BindingState != "PINNED" ||
 			n.Bridge != bridge || n.ACL != b.ACL || n.MAC != b.MAC || n.IPv4 != b.IPv4 || n.IPv6 != b.IPv6 ||
 			n.FenceCount != 2 || n.FenceIPv4 != 1 || n.FenceIPv6 != 1 {

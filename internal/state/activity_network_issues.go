@@ -7,7 +7,20 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere s
 	query := `SELECT reason,original,box_uuid,resource,state,at_ns FROM (
 	 SELECT CASE
 	   WHEN (SELECT COUNT(*) FROM operations z WHERE z.layer=b.project AND z.action='box_create' AND z.box_uuid=b.uuid AND z.incarnation=b.incarnation AND z.rowid<=?)>1
-	     OR (o.id IS NOT NULL AND (o.resource_key!='box:'||b.name OR o.state!='SUCCEEDED'))
+	     OR (o.id IS NOT NULL AND (o.state!='SUCCEEDED' OR (o.resource_key!='box:'||b.name AND NOT EXISTS (
+	       WITH RECURSIVE chain(name, depth) AS (
+	         SELECT substr(o.resource_key, 5), 0
+	         UNION ALL
+	         SELECT json_extract(rn.safe_intent,'$.name'), chain.depth+1
+	         FROM chain
+	         JOIN operations rn ON rn.layer=b.project AND rn.box_uuid=b.uuid AND rn.incarnation=b.incarnation
+	           AND rn.action='box_rename' AND rn.state='SUCCEEDED' AND rn.rowid<=?
+	           AND rn.resource_key='box:'||chain.name
+	           AND json_extract(rn.safe_intent,'$.box_id')=b.uuid
+	         WHERE chain.depth<64
+	       )
+	       SELECT 1 FROM chain WHERE name=b.name
+	     ))))
 	     THEN 'NETWORK_CREATE_LINEAGE_MISMATCH'
 	   WHEN n.box_uuid IS NULL AND EXISTS(SELECT 1 FROM network_bindings x WHERE x.project=b.project AND x.box_uuid=b.uuid)
 	     THEN 'NETWORK_BINDING_IDENTITY_MISMATCH'
@@ -36,7 +49,7 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere s
 	 LEFT JOIN operations o ON o.id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(z.id) ELSE NULL END FROM operations z
 	   WHERE z.layer=b.project AND z.action='box_create' AND z.box_uuid=b.uuid AND z.incarnation=b.incarnation AND z.rowid<=?)
 	 WHERE b.project=? AND b.state='OWNED'`
-	args := []any{watermark, watermark, q.Layer}
+	args := []any{watermark, watermark, watermark, q.Layer}
 	if q.BoxUUID != "" {
 		query += " AND b.uuid=?"
 		args = append(args, q.BoxUUID)

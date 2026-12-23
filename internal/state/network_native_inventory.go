@@ -11,7 +11,7 @@ import (
 type NativeNetworkBox struct {
 	UUID, Incarnation, Name, OriginalID, OriginalState, OriginalResource string
 	OriginalCount, BindingCount                                          int
-	OriginalProof                                                        bool
+	OriginalProof, NameLineageOK                                         bool
 	NIC, Bridge, ACL, MAC, IPv4, IPv6, BindingState                      string
 	FenceCount, FenceIPv4, FenceIPv6                                     int
 }
@@ -164,6 +164,11 @@ func readNativeNetworkLedgerTx(ctx context.Context, tx *sql.Tx, project string) 
 			binding := VerifiedCreateBinding{v.Bridge, v.ACL, v.MAC, v.IPv4, v.IPv6}
 			v.OriginalProof = valid && requireCreateBindingReservation(ctx, tx, v.OriginalID, project, binding) == nil
 		}
+		ok, _, e := createNameLineageOK(ctx, tx, project, v.UUID, v.Incarnation, v.Name)
+		if e != nil {
+			return NativeNetworkLedger{}, e
+		}
+		v.NameLineageOK = ok
 	}
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM network_bindings n WHERE n.project=? AND n.state!='RELEASED' AND
  NOT EXISTS(SELECT 1 FROM owned_boxes b WHERE b.project=n.project AND b.uuid=n.box_uuid AND

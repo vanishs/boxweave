@@ -83,7 +83,7 @@ func (s *Service) readNativeNetworkActivity(ctx context.Context, p RequestPrinci
 func DiagnosticNetworkExpected(ledger state.NativeNetworkLedger) []native.NetworkScanExpected {
 	expected := make([]native.NetworkScanExpected, 0, len(ledger.Boxes))
 	for _, b := range ledger.Boxes {
-		exact := b.VerifiedCreateOwnership() && b.OriginalResource == "box:"+b.Name &&
+		exact := b.VerifiedCreateOwnership() && b.CreateLineageCurrent() &&
 			b.BindingCount == 1 && b.BindingState == "PINNED" && b.NIC == "eth0" &&
 			b.Bridge != "" && b.ACL != "" && b.MAC != "" && b.IPv4 != "" && b.IPv6 != ""
 		expected = append(expected, native.NetworkScanExpected{
@@ -126,7 +126,7 @@ func projectNativeNetworkIssues(ledger state.NativeNetworkLedger, scan native.Ne
 		switch {
 		case b.OriginalCount > 1:
 			add(b.UUID, b.OriginalID, "NETWORK_CREATE_LINEAGE_DUPLICATE", "INSPECT_EVIDENCE")
-		case b.OriginalCount == 1 && (!b.VerifiedCreateOwnership() || b.OriginalResource != "box:"+b.Name):
+		case b.OriginalCount == 1 && (!b.VerifiedCreateOwnership() || !b.CreateLineageCurrent()):
 			add(b.UUID, b.OriginalID, "NETWORK_CREATE_LINEAGE_CONFLICT", "INSPECT_EVIDENCE")
 		case b.OriginalCount == 0 && b.BindingCount == 0:
 			add(b.UUID, "", "NETWORK_LEGACY_UNPINNED_NATIVE_UNVERIFIED", "INSPECT_EVIDENCE")

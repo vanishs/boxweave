@@ -592,7 +592,15 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 	if err == nil {
 		// Omitted optional labels do not erase the original attribution.
 		// Explicitly contradicting a prior label always conflicts.
-		if priorHash != intentHash ||
+		ok := priorHash == intentHash
+		if !ok {
+			var renameErr error
+			ok, renameErr = replayDigestAcceptsRename(ctx, tx, found.ID, a.Layer, a, claims, found.Action, found.BoxUUID, found.Incarnation, priorIntent)
+			if renameErr != nil {
+				return Receipt{}, renameErr
+			}
+		}
+		if !ok ||
 			(a.WorkRef != "" && a.WorkRef != found.WorkRef) ||
 			(a.AgentRef != "" && a.AgentRef != found.AgentRef) {
 			return Receipt{}, ErrConflict

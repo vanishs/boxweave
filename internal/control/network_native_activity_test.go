@@ -59,6 +59,17 @@ func TestN3NetworkNativeAuditTypedScopeAndNoAdoption(t *testing.T) {
 		t.Fatal("unproved failed original accepted")
 	}
 	b.OriginalProof, b.OriginalState = true, "SUCCEEDED"
+	b.Name, b.NameLineageOK = "renamed", true
+	ledger.Boxes[0] = b
+	if !DiagnosticNetworkExpected(ledger)[0].HasPin {
+		t.Fatal("renamed Box lost exact pin")
+	}
+	b.NameLineageOK = false
+	ledger.Boxes[0] = b
+	if DiagnosticNetworkExpected(ledger)[0].HasPin {
+		t.Fatal("unverified rename accepted as current pin")
+	}
+	b.Name, b.NameLineageOK = "alpha", false
 	b.BindingCount = 0
 	ledger.Boxes[0] = b
 	missing := projectNativeNetworkIssues(ledger, native.NetworkScanResult{Project: "user-1001", Issues: []native.NetworkScanIssue{{BoxID: b.UUID, Reason: "NATIVE_DB_PIN_UNVERIFIED"}}}, b.UUID)
