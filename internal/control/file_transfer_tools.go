@@ -139,6 +139,16 @@ func (s *Service) submitFileTransfer(ctx context.Context, p RequestPrincipal, a 
 			return state.Receipt{}, state.ErrState
 		}
 	}
+	if dst.UUID != "" {
+		if e = s.refusePausedBox(ctx, dst); e != nil {
+			return state.Receipt{}, e
+		}
+	}
+	if src.UUID != "" {
+		if e = s.refusePausedBox(ctx, src); e != nil {
+			return state.Receipt{}, e
+		}
+	}
 	rec, e := s.Store.AdmitFileTransfer(ctx, a, r, src, dst)
 	if e != nil {
 		return state.Receipt{}, e

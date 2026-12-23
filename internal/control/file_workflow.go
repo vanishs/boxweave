@@ -243,8 +243,12 @@ func (s *Service) beginFileWorkflow(ctx context.Context, p RequestPrincipal, uui
 	if inc != "" && box.Incarnation != inc {
 		return scope, state.ErrNotFound
 	}
-	if _, _, err = s.Native.GetExactBox(ctx, box.Name, box.UUID); err != nil {
+	observed, _, err := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+	if err != nil {
 		return scope, err
+	}
+	if observed.NativeState == "Frozen" {
+		return scope, pausedBoxFailure()
 	}
 	stamp, err := s.Store.FileLifecycleStamp(ctx, box)
 	if err != nil {

@@ -807,6 +807,9 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if err != nil {
 				return nil, state.Receipt{}, err
 			}
+			if err = s.refusePausedBox(ctx, box); err != nil {
+				return nil, state.Receipt{}, err
+			}
 			spec := execSpec(in)
 			r, err := s.admitNative(ctx, req, "box_exec", in.IdempotencyKey, box.UUID, box.Incarnation,
 				"box:"+box.Name, in.WorkRef, in.AgentRef, intent)

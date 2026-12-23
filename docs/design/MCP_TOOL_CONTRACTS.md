@@ -62,6 +62,7 @@ Legacy successful structured responses are preserved. An MCP tool error has `isE
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
 - `UNKNOWN_BLOCKER`: inspect the exact original through `operation_recover`. Unlock retires protection without settling or replaying. No implicit replay.
 - Capacity, name conflicts, dependency review and native preconditions have distinct or conservatively bounded codes. Missing or foreign identities remain non-enumerating.
+- `BOX_PAUSED` / `RESOURCE_PRECONDITION` / `NOT_ADMITTED`: the owned Box is Frozen. Resume or stop it before Exec, guest files, snapshots or new forwards. Exact original replay is unchanged.
 - `host_status.peer_mode` reports the installed architecture; the current runtime supports only Scoped v2. Readiness and attention are bounded observations; historical modes require their matching installed contract, not a current fallback. `operation_get.diagnostic` and `recovery_navigation` preserve original IDs. SAFE_RECOVER can point to evidence-bound reconciliation; local approval and unsupported paths do not become remote effects.
 
 The handler checks UTF-8 byte length before admission, in addition to advertised schema character bounds. See [H4A acceptance](../history/development/PR188_H4A_BOX_ACCEPTANCE.md).
@@ -308,9 +309,12 @@ over from the previous boot.
 
 `box_stop(mode=pause)` is durable `box_pause` and freezes a running Box.
 `box_start(mode=resume)` is durable `box_resume` and unfreezes a paused Box.
-Success is observed Frozen or Running. Exec, guest/Volume files and new
-forwards are refused while Frozen. `box_stop` without pause can stop a
-Frozen Box. Pause/resume keep the same Forward rules as ordinary start/stop.
+Success is observed Frozen or Running. Exec, guest files and new
+forwards are refused while Frozen with `BOX_PAUSED` / `NOT_ADMITTED`
+before a new Operation is recorded. Exact original replay still returns
+the original receipt. `box_stop` without pause can stop a
+Frozen Box. Pause/resume keep the same Forward rules as ordinary start/stop,
+including LAN preflight that treats a Frozen Box as a live private NIC.
 
 `box_update.name` renames a stopped Box. The UUID stays the owned identity.
 Rename cannot combine with other update fields, requires the new name to be
@@ -332,7 +336,7 @@ adopted. There is no implicit snapshot deletion on volume delete.
 
 ### Root snapshots, backups, import and independent artifacts (P4)
 
-- `box_snapshot_apply(action=create/delete/restore, box_id, snapshot_id, name, expires_at)`: create uses a stopped or running, stateless detached-root source and is crash-consistent; Frozen Boxes are refused. name and RFC3339 expiry are optional create-only inputs. Successful create original is snapshot_id. Delete/restore identify the exact owned child; disk-only restore still requires a stopped Box and retains current Box UUID and policy. No attached independent volumes or stateful restore. `box_get(view=snapshots, box_id, cursor, limit)` lists managed children, observed availability and root-only coverage; detail=true is not combined with this view.
+- `box_snapshot_apply(action=create/delete/restore, box_id, snapshot_id, name, expires_at)`: create uses a stopped or running, stateless detached-root source and is crash-consistent; Frozen Boxes are refused with `BOX_PAUSED` before admission. name and RFC3339 expiry are optional create-only inputs. Successful create original is snapshot_id. Delete/restore identify the exact owned child; disk-only restore still requires a stopped Box and retains current Box UUID and policy. No attached independent volumes or stateful restore. `box_get(view=snapshots, box_id, cursor, limit)` lists managed children, observed availability and root-only coverage; detail=true is not combined with this view.
 - `box_backup_apply(action=create/export/delete, box_id, backup_id, name, expires_at)`: create a portable root-only instance backup (zstd when the prepared Project sets backups.compression_algorithm=zstd (the absent-only preparation default); gzip for other settings, preserving the historical managed gzip choice); successful create original is backup_id. Export produces an independent sealed artifact whose ID is the export original; it survives backup and source deletion. No source snapshots or independent volume data. `box_get(view=backups)` lists managed children as above. Native snapshot/backup mutations retain native receipts; export is a verified synchronous stream, not a fabricated native operation ID.
 - `artifact_apply(action=begin/chunk/commit/abort/delete)`: begin declares kind (instance_backup, image, volume_backup or file; file upload limit 128 MiB), size in bytes and full lowercase SHA-256; the original ID is artifact_id. Chunk takes artifact_id, exact next offset, size, SHA-256 and canonical content_base64. Commit verifies complete digest; abort removes open staging; delete removes sealed bytes. Every mutation requires an idempotency key. Seal is not native archive-format validation. Limits: 2 GiB per artifact, 8 GiB reserved per layer, 16 objects, 8192 ranges, 1 MiB per upload chunk. Controller accounting is not physical quota enforcement.
 

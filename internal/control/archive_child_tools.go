@@ -105,6 +105,27 @@ func (s *Service) applyArchiveChild(ctx context.Context, req *mcp.CallToolReques
 	if e != nil {
 		return nil, zero, e
 	}
+	work, agent, e := boundedWorkLabels(req, base.WorkRef, base.AgentRef)
+	if e != nil {
+		return nil, zero, e
+	}
+	safe, e := safeIntentJSON(opAction, in)
+	if e != nil {
+		return nil, zero, e
+	}
+	if previous, replayErr := s.Store.Replay(ctx, state.Admission{
+		Layer: p.Layer, ActorID: p.ActorID, TokenID: p.TokenID, Key: base.IdempotencyKey, Action: opAction,
+		BoxUUID: box.UUID, Incarnation: box.UUID, ResourceKey: "box:" + box.Name, SafeIntent: safe, WorkRef: work, AgentRef: agent,
+	}); replayErr == nil {
+		return &mcp.CallToolResult{}, previous, nil
+	} else if !errors.Is(replayErr, state.ErrNotFound) {
+		return nil, zero, replayErr
+	}
+	if kind == "snapshot" && box.State == "OWNED" {
+		if e = s.refusePausedBox(ctx, box); e != nil {
+			return nil, zero, e
+		}
+	}
 	r, e := s.admitEnvironment(ctx, req, opAction, base.IdempotencyKey, box.UUID, "box:"+box.Name, base.WorkRef, base.AgentRef, in, nil)
 	if e != nil {
 		return nil, r, e

@@ -44,6 +44,13 @@ func TestPR178ExactKernelPortsOnlyOwnedRunningBoxVeths(t *testing.T) {
 	if err := nativePeerGuardKernelPortsExactAt(context.Background(), root, bridge, claims, obs); err != nil {
 		t.Fatal("stopped Box must not be assigned a live bridge port:", err)
 	}
+	frozenRoot, frozenClaims, frozenObs, frozenBridge := pr178PortFixture(t)
+	paused := frozenObs["pr178-a"]
+	paused.Instance.Status = "Frozen"
+	frozenObs["pr178-a"] = paused
+	if err := nativePeerGuardKernelPortsExactAt(context.Background(), frozenRoot, frozenBridge, frozenClaims, frozenObs); err != nil {
+		t.Fatal("Frozen Box must keep its live bridge port:", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := nativePeerGuardKernelPortsExactAt(ctx, root, bridge, claims, obs); !errors.Is(err, context.Canceled) {

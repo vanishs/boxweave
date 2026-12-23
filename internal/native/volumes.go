@@ -615,7 +615,7 @@ func (r Reader) PrepareVolumeAttachment(ctx context.Context, identity VolumeIden
 	if err != nil {
 		return "", err
 	}
-	if inst.Type != "container" || (inst.Status != "Stopped" && inst.Status != "Running") || !nicPrivate(inst.ExpandedDevices) {
+	if inst.Type != "container" || (inst.Status != "Stopped" && inst.Status != "Running" && inst.Status != "Ready") || !nicPrivate(inst.ExpandedDevices) {
 		return "", ErrNativeUnsupported
 	}
 	v, _, err := exactVolume(c, r.Project, identity)
