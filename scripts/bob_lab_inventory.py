@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classify owned Boxes, files and parked UNKNOWN originals from saved list receipts."""
+"""Classify owned Boxes, files and UNKNOWN navigation hints from saved lists."""
 from __future__ import annotations
 
 import argparse
@@ -8,9 +8,10 @@ from pathlib import Path
 import re
 import sys
 
+from bob_unknown_evidence import OID, unknown_route
+
 BOX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-OID = re.compile(r"[0-9a-f]{32}")
 
 
 def load_json(path):
@@ -74,6 +75,7 @@ def classify(boxes=None, operations=None, prefix=None, files=None):
             if row.get("state") == "UNKNOWN":
                 unknown.append({
                     "operation_id": oid,
+                    "next_check": unknown_route(row),
                     "action": row.get("action"),
                     "box_id": row.get("box_id") or row.get("box_uuid"),
                     "work_ref": row.get("work_ref"),

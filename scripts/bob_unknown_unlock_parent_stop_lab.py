@@ -43,6 +43,7 @@ HOST_SCRIPTS = (
     "bob_lab_image.sh",
     "bob_inner_token.sh",
     "mcp_testkit.py",
+    "bob_unknown_evidence.py",
     "bob_unknown_unlock_parent_stop.py",
 )
 
@@ -74,7 +75,7 @@ def install_nested_controller(src, project, host, expect_commit, report):
         incus_push(project, host, installer, "/root/unknown-unlock-src/scripts/install_core.py", "0644")
     for rel in HOST_SCRIPTS:
         mode = "0755" if rel.endswith(".sh") or rel.endswith(".py") else "0644"
-        source = Path(__file__).resolve().parent / rel if rel == "bob_unknown_unlock_parent_stop.py" else src / "scripts" / rel
+        source = (Path(__file__).resolve().parent if rel.startswith("bob_unknown_") else src / "scripts") / rel
         if not source.is_file():
             refuse("nested delivery missing " + rel)
         incus_push(project, host, source, "/root/unknown-unlock-src/scripts/" + rel, mode)

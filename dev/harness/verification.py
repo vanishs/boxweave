@@ -17,6 +17,7 @@ CHECKS = {
     "bwdev": ("python", "dev/harness/check_runner.py", "test_bwdev*.py"),
     "scope": ("python", "dev/harness/check_runner.py", "test_ci_change_scope.py"),
     "bob-fixtures": ("python", "dev/harness/check_runner.py", "test_bob_*.py"),
+    "mcp-catalog-fixtures": ("python", "dev/harness/check_runner.py", "test_mcp_catalog_*.py"),
     "installer-wrapper-fixture": ("python", "dev/harness/check_runner.py", "test_install_wrapper_generation.py"),
     "schema-evolution-demo-fixture": ("python", "dev/harness/check_runner.py", "test_schema_evolution_demo.py"),
     "uninstaller-fixture": ("python", "dev/harness/check_runner.py", "test_uninstall_core.py"),
@@ -145,14 +146,17 @@ def recommended_checks(paths):
         recommendations.append("recovery-fixture")
     if paths is not None:
         changed = set(paths)
-        # Restrict family matches to top-level Python source/test modules.
+        # Restrict family matches to top-level scripts and test modules.
         # A document or historical path with the same name is not an input.
         modules = {p for p in changed if p.count("/") == 1 and p.endswith(".py")
                    and p.startswith("scripts/")}
         if (any(p.startswith(("scripts/bob_", "scripts/test_bob_")) for p in modules)
+                or any(p.count("/") == 1 and p.startswith("scripts/bob_") and p.endswith(".sh") for p in changed)
                 or changed.intersection(CI_FIXTURE_INPUTS["installer-wrapper-fixture"] |
                                         CI_FIXTURE_INPUTS["uninstaller-fixture"])):
             recommendations.append("bob-fixtures")
+        if any(p.startswith(("scripts/mcp_catalog_", "scripts/test_mcp_catalog_")) for p in modules):
+            recommendations.append("mcp-catalog-fixtures")
         if (any(p.startswith(("scripts/release_", "scripts/test_release_")) for p in modules)
                 or changed.intersection({"scripts/v1_stable_gate.py", "scripts/v1_release_manifest.py",
                                          "scripts/ci_read_metrics.py"})):

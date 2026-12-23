@@ -26,12 +26,6 @@ def load_json(path):
     return value
 
 
-def operation_state(receipt):
-    if isinstance(receipt.get("operation"), dict):
-        return receipt["operation"].get("state"), receipt.get("operation_id") or receipt["operation"].get("operation_id")
-    return receipt.get("state"), receipt.get("operation_id")
-
-
 def pack(*, item, commit, box_id, operation_id, guest_exit, identity, operation,
          claimed=None, product_head=None, installed_commit=None,
          hosted_digest=None, installed_digest=None):
@@ -55,15 +49,28 @@ def pack(*, item, commit, box_id, operation_id, guest_exit, identity, operation,
         raise ValueError("guest exit code required")
     if claimed is not None and claimed not in CLAIMS:
         raise ValueError("claimed verdict must be PASS, FAIL, OPEN or BLOCKED")
-    state, oid = operation_state(operation)
-    if oid not in (None, operation_id):
+    op = operation.get("operation", operation)
+    if (not isinstance(op, dict) or op.get("operation_id") != operation_id
+            or operation.get("operation_id", operation_id) != operation_id):
         raise ValueError("original operation mismatch")
+    state = op.get("state")
+    if op.get("box_uuid", box_id) != box_id or op.get("box_id", box_id) != box_id:
+        raise ValueError("original Box mismatch")
     expected_commit = installed_commit or commit
     if installed_commit is not None and product_head is None:
         product_head = commit if commit != installed_commit else installed_commit
     if installed_commit is not None and commit not in {installed_commit, product_head}:
         raise ValueError("evidence commit must be the installed commit or product HEAD")
     gaps = []
+    if operation.get("isError") is True:
+        gaps.append("mcp_error")
+    for source in (op, operation.get("diagnostic", {})):
+        if not isinstance(source, dict):
+            raise ValueError("invalid operation diagnostic")
+        recorded = source.get("guest_exit_code", guest_exit)
+        if type(recorded) is not int or recorded != guest_exit:
+            gaps.append("guest_exit_mismatch")
+            break
     if identity.get("verdict") != "MATCH":
         gaps.append("identity")
     if state == "UNKNOWN":

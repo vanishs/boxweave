@@ -43,6 +43,10 @@ class OptimizeTests(unittest.TestCase):
         for query, expected in (("BDH优化", True), ("BDH optimization", True),
                                 ("不要BDH优化", False), ("Please explain BDH optimization", False),
                                 ('quoted "BDH optimization"', False), ("CI failure", False),
+                                ("BDH优化，只针对BOB是什么意思？", False),
+                                ("BDH优化，不要执行", False), ("BDH优化，只调查不修改，之后合并", False),
+                                ("BDH optimization, BOB only, for another repository", False),
+                                ("BDH optimization, read-only?", False),
                                 ("calendar", False)):
             with self.subTest(query=query):
                 result, code = context.run(argparse.Namespace(query=query, path=[], all=False,
@@ -51,6 +55,47 @@ class OptimizeTests(unittest.TestCase):
                 self.assertEqual(any(a["id"] == "skill.bdh-optimize" for a in result["assets"]), expected)
                 self.assertIn("not authorization", result["note"])
 
+    def test_scoped_lookup_preserves_constraints_without_unrelated_routes(self):
+        for query, hint in (
+                ("BDH优化，只针对BOB", {"focus": "只针对bob"}),
+                ("BDH优化，重点降低Token消耗", {"focus": "重点降低token消耗"}),
+                ("BDH优化，重点降低 Token 消耗。", {"focus": "重点降低 token 消耗"}),
+                ("BDH优化，只调查不修改", {"constraint": "READ_ONLY"}),
+                ("BDH 优化：只优化 Skills，只调查，不修改", {"focus": "只优化 skills", "constraint": "READ_ONLY"}),
+                ("BDH optimization, BOB only, read-only", {"focus": "bob only", "constraint": "READ_ONLY"}),
+                ("BDH optimization: investigate only", {"constraint": "READ_ONLY"})):
+            with self.subTest(query=query):
+                result, code = context.run(argparse.Namespace(query=query, path=[], all=False,
+                                                               limit=5, compact=True), ROOT)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"], [
+                    {"id": "skill.bdh-optimize", "paths": [SKILL], "status": "Explicit"}])
+                self.assertEqual(result["optimization_hint"], hint)
+                self.assertIn("not authorization", result["note"])
+
+    def test_optimizer_is_discoverable_but_explicit_in_both_entries(self):
+        for path in (SKILL, SKILL.replace(".agents/", ".claude/")):
+            name, description = context.skill_header(ROOT / path)
+            self.assertEqual(name, "boxweave-bdh-optimization")
+            self.assertIn("BDH优化", description)
+            self.assertIn("explicit", description.lower())
+            self.assertNotIn("disable-model-invocation: true", (ROOT / path).read_text())
+
+    def test_development_helpers_still_need_individual_declarations(self):
+        paths = ["scripts/bob_lab_receipt.py", "scripts/bob_lab_build.sh",
+                 "scripts/test_bob_unknown_evidence.py", "scripts/mcp_catalog_diff.py",
+                 "scripts/test_mcp_catalog_diff.py", "scripts/ci_run_report.py",
+                 "scripts/ci_read_metrics.py", "scripts/dev_summary.sh", "scripts/test_dev_summary.py",
+                 "docs/development/LAB_TOOLS.md", "docs/development/CI_DEVELOPER_TOOLS.md"]
+        for path in paths:
+            self.write(path, "fixture\n")
+        result, failed = scope.review(self.root, self.base, paths)
+        self.assertFalse(failed)
+        self.assertEqual(result["changed_paths"], sorted(paths))
+        result, failed = scope.review(self.root, self.base, paths[1:])
+        self.assertTrue(failed)
+        self.assertEqual(result["findings"], [{"path": paths[0], "reason": "OUTSIDE_DECLARED_SCOPE"}])
+
     def test_current_scope_allows_canonical_and_protects_retired_assets(self):
         self.assertTrue(scope.allowed_path(SKILL))
         self.assertTrue(scope.allowed_path(".agents/skills/boxweave-bdh-optimization/references/optimization.md"))
@@ -58,6 +103,10 @@ class OptimizeTests(unittest.TestCase):
         for path in (*scope.RETAINED_IMPLEMENTATIONS, "AGENTS.md", "dev/BOOTSTRAP.md",
                      "dev/legacy/p1/cli.py", "dev/learning/BDH-L012/00000001.json",
                      ".github/workflows/quality-gate.yml", "internal/install/stage.go",
+                     "scripts/ci_change_scope.py", "scripts/pr191_s2_ci_gate.py",
+                     "scripts/install_core.py", "scripts/release_plan.py", "scripts/other.py",
+                     "scripts/bob_*.py", "scripts/bob_lab/fixture.py", "scripts/dev_../release.py",
+                     "docs/development/AGENT_WORKFLOW.md", "docs/history/scripts/bob_lab.py",
                      ".agents/skills/boxweave-bdh-optimization/references/AGENTS.md"):
             with self.subTest(path=path):
                 self.assertFalse(scope.allowed_path(path))

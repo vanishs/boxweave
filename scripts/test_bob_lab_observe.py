@@ -275,6 +275,17 @@ class InventoryAndEvidenceTests(unittest.TestCase):
         self.assertEqual(paged["verdict"], "INCOMPLETE")
         self.assertEqual(paged["next_cursor"], "more-activity")
 
+    def test_evidence_binds_saved_original_before_claiming_pass(self):
+        args = dict(item="exec", commit="b" * 40, box_id=BOX, operation_id=OID,
+                    guest_exit=0, identity={"verdict": "MATCH"}, claimed="PASS")
+        for row in ({"state": "SUCCEEDED"}, {"operation_id": "b" * 32},
+                    {"operation_id": OID, "box_uuid": "other"}):
+            with self.assertRaises(ValueError):
+                pack(**args, operation=dict(operation_id=OID, operation=row))
+        for conflict in (dict(diagnostic={"guest_exit_code": 1}), dict(isError=True)):
+            result = pack(**args, operation=dict(operation_id=OID, state="SUCCEEDED", **conflict))
+            self.assertEqual(result["verdict"], "OPEN")
+
     def test_evidence_refuses_unsupported_pass(self):
         identity = check(observe(), expect_sha256=None)
         identity["verdict"] = "MISMATCH"

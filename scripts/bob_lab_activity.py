@@ -13,7 +13,8 @@ from pathlib import Path
 import re
 import sys
 
-OID = re.compile(r"[0-9a-f]{32}")
+from bob_unknown_evidence import OID, RELEASED, UNVERIFIED, protection, unknown_route
+
 BOX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -30,7 +31,7 @@ def load_json(path):
 def activity_body(receipt):
     if isinstance(receipt.get("activity"), dict):
         return receipt["activity"]
-    if receipt.get("source") or receipt.get("coverage") or "operations" in receipt:
+    if receipt.get("source") or receipt.get("coverage") or "operations" in receipt or "evidence" in receipt:
         return receipt
     raise ValueError("saved box_activity_get receipt required")
 
@@ -40,21 +41,36 @@ def classify(receipt):
     cursor = body.get("next_cursor") or receipt.get("next_cursor")
     truncated = body.get("truncated") is True
     attention = body.get("attention_complete")
-    operations = body.get("operations") if isinstance(body.get("operations"), list) else []
-    issues = body.get("issues") if isinstance(body.get("issues"), list) else []
+    operations = body.get("operations", [])
+    issues = body.get("issues", [])
+    if not isinstance(operations, list) or not isinstance(issues, list):
+        raise ValueError("activity lists required")
     native = body.get("native_network") if isinstance(body.get("native_network"), dict) else None
-    unknown = []
+    unknown, history = [], []
+    evidence = body.get("evidence")
+    if evidence is not None:
+        if not isinstance(evidence, dict) or not isinstance(evidence.get("original"), dict) or operations:
+            raise ValueError("single activity evidence original required")
+        operations = [evidence["original"]]
     for row in operations:
         if not isinstance(row, dict):
             raise ValueError("activity operation record required")
         oid = row.get("operation_id")
         if oid is not None and (not isinstance(oid, str) or not OID.fullmatch(oid)):
             raise ValueError("original operation ID required")
-        if row.get("state") == "UNKNOWN" and oid:
-            unknown.append({
+        if row.get("state") == "UNKNOWN":
+            route = unknown_route(row)
+            claim = protection(evidence, evidence=True) if evidence else UNVERIFIED
+            if evidence and claim == UNVERIFIED:
+                route = "RECHECK_ORIGINAL"
+            # A list hint directs the next read, but cannot verify protection.
+            target = history if claim == RELEASED or route == "READ_EVIDENCE" else unknown
+            target.append({
                 "operation_id": oid,
                 "action": row.get("action"),
                 "box_id": row.get("box_id") or row.get("box_uuid"),
+                "next_check": route,
+                "claim_protection": claim,
             })
     recorded_issues = []
     for row in issues:
@@ -77,6 +93,8 @@ def classify(receipt):
         gaps.append("attention_incomplete")
     if unknown:
         gaps.append("unknown")
+    if history and not evidence:
+        gaps.append("history_needs_evidence")
     if recorded_issues:
         gaps.append("issues")
     if native is not None:
@@ -87,7 +105,7 @@ def classify(receipt):
     incomplete = bool(cursor or truncated or attention is not True)
     if unknown:
         verdict = "BLOCKED"
-    elif incomplete or recorded_issues:
+    elif incomplete or recorded_issues or (history and not evidence):
         verdict = "INCOMPLETE" if incomplete else "OPEN"
     else:
         verdict = "COMPLETE"
@@ -99,6 +117,7 @@ def classify(receipt):
         "truncated": truncated,
         "next_cursor": cursor,
         "unknown": unknown,
+        "unknown_history": history,
         "issues": recorded_issues,
         "native_network": native,
         "gaps": gaps,

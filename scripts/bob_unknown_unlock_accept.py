@@ -15,29 +15,12 @@ import subprocess
 import sys
 import time
 
+from bob_unknown_evidence import require_interrupted, require_released_history, require_succeeded, wait_operation
 from mcp_testkit import LoopbackMCP, MCPError, MCPToolError, token_from_receipt, token_receipt_id
 
 
 def refuse(message):
     raise ValueError(message)
-
-
-def wait_operation(client, operation_id, seconds=90):
-    deadline = time.monotonic() + seconds
-    last = None
-    while time.monotonic() < deadline:
-        last = client.call("operation_get", {"operation_id": operation_id, "wait_ms": 2000}).structured
-        state = (last.get("operation") or {}).get("state")
-        if state in ("SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"):
-            return last
-    return last
-
-
-def require_succeeded(receipt, label):
-    op = (receipt or {}).get("operation") or receipt or {}
-    if op.get("state") != "SUCCEEDED":
-        refuse("%s ended as %s/%s" % (label, op.get("state"), op.get("error_class") or ""))
-    return op
 
 
 def wait_service(timeout=60):
@@ -78,73 +61,6 @@ def expect_blocker(client, name, arguments):
             refuse("expected UNKNOWN_BLOCKER, got " + str(code or exc))
         return exc.diagnostic
     refuse("conflicting work was admitted before unlock")
-
-
-def listed_unknown(client, operation_id):
-    cursor = ""
-    while True:
-        args = {"state": "UNKNOWN", "limit": 50}
-        if cursor:
-            args["cursor"] = cursor
-        page = client.call("operation_list", args).structured.get("page") or {}
-        for item in page.get("operations") or []:
-            if item.get("operation_id") == operation_id:
-                return item
-        cursor = page.get("next_cursor") or ""
-        if not cursor:
-            refuse("UNKNOWN original missing from operation_list")
-
-
-def require_released_history(client, operation_id, label, replay=None):
-    got = client.call("operation_get", {"operation_id": operation_id}).structured
-    got_op = got.get("operation") or {}
-    if got_op.get("state") != "UNKNOWN":
-        refuse(label + " original left UNKNOWN")
-    if (got_op.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(label + " operation_get still asked for host-local review")
-    listed = listed_unknown(client, operation_id)
-    if (listed.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(label + " operation_list still asked for host-local review")
-    if replay is not None:
-        replay_op = replay.get("operation") or replay
-        if replay_op.get("operation_id") != operation_id or replay_op.get("state") != "UNKNOWN":
-            refuse(label + " same-key replay did not return the original UNKNOWN")
-        if (replay_op.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-            refuse(label + " same-key replay still asked for host-local review")
-    overview = client.call("box_activity_get", {"view": "overview", "limit": 50}).structured
-    activity = overview.get("activity") or overview
-    found = None
-    for item in activity.get("operations") or []:
-        if item.get("operation_id") == operation_id:
-            found = item
-            break
-    if found is None:
-        refuse(label + " unlocked original missing from activity overview")
-    if (found.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(label + " activity overview still asked for host-local review")
-    evidence = client.call("box_activity_get", {"view": "evidence", "operation_id": operation_id}).structured
-    ev = ((evidence.get("activity") or evidence).get("evidence") or {})
-    original = ev.get("original") or {}
-    if (original.get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(label + " activity evidence still asked for host-local review")
-    limitations = ev.get("limitations") or []
-    if "HOST_LOCAL_REVIEW_NO_REPLAY" in limitations or "PROTECTION_RETAINED_NO_REPLAY" in limitations:
-        refuse(label + " activity evidence still marked protection retained")
-
-
-def find_unknown(client, box_id):
-    page = client.call("operation_list", {"state": "UNKNOWN", "limit": 50}).structured.get("page") or {}
-    items = page.get("operations") or []
-    matches = [item for item in items if item.get("box_uuid") == box_id or item.get("box_id") == box_id]
-    cursor = page.get("next_cursor") or ""
-    while cursor and not matches:
-        page = client.call("operation_list", {"state": "UNKNOWN", "limit": 50, "cursor": cursor}).structured.get("page") or {}
-        items = page.get("operations") or []
-        matches.extend(item for item in items if item.get("box_uuid") == box_id or item.get("box_id") == box_id)
-        cursor = page.get("next_cursor") or ""
-    if len(matches) != 1:
-        refuse("expected exactly one UNKNOWN for the inner box")
-    return matches[0]
 
 
 def main(argv=None):
@@ -237,15 +153,7 @@ def main(argv=None):
     # Reconnect after the controller restart. The original token remains valid.
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         original = wait_operation(client, sleep_id, 30)
-        original_op = original.get("operation") or {}
-        if original_op.get("state") != "UNKNOWN":
-            # Restart may settle the original if the native exec already ended.
-            found = find_unknown(client, box_id)
-            sleep_id = found["operation_id"]
-            original = client.call("operation_get", {"operation_id": sleep_id}).structured
-            original_op = original.get("operation") or {}
-        if original_op.get("state") != "UNKNOWN":
-            refuse("controller restart did not leave an UNKNOWN original")
+        original_op = require_interrupted(original, sleep_id, box_id)
         report["unknown_operation_id"] = original_op["operation_id"]
         report["unknown_error_class"] = original_op.get("error_class")
         report["checks"]["unknown_produced"] = "PASS"
@@ -259,6 +167,8 @@ def main(argv=None):
         })
         protection = ((inspect.get("diagnosis") or inspect.get("recovery_navigation") or {})
                       .get("claim_protection"))
+        if protection != "RETAINED":
+            refuse("inspect before unlock was not RETAINED")
         report["inspect_protection_before"] = protection
 
         expect_blocker(client, "box_exec", {
@@ -285,12 +195,8 @@ def main(argv=None):
         if after_diag.get("claim_protection") != "REVIEWED_RELEASED" or after_diag.get("disposition") != "NOT_REQUIRED":
             refuse("inspect after unlock still required recovery")
         report["checks"]["inspect_after_unlock"] = "PASS"
-        after = client.call("operation_get", {"operation_id": original_op["operation_id"]}).structured
-        after_op = after.get("operation") or {}
-        if after_op.get("state") != "UNKNOWN":
-            refuse("unlock settled the original UNKNOWN")
+        require_released_history(client, sleep_id, "MCP unlock", unlock_id=unlocked.get("operation_id"), box_id=box_id)
         report["checks"]["original_stays_unknown"] = "PASS"
-        require_released_history(client, original_op["operation_id"], "MCP unlock")
         report["checks"]["mcp_list_get_released"] = "PASS"
 
         follow = call_ok(client, "box_exec", {
@@ -308,10 +214,8 @@ def main(argv=None):
             "timeout_ms": 120000,
             "idempotency_key": "unknown-unlock-inner-sleep-" + run,
         })
-        replay_op = replay.get("operation") or replay
-        if replay_op.get("operation_id") != original_op["operation_id"] or replay_op.get("state") != "UNKNOWN":
-            refuse("same-key replay did not return the original UNKNOWN")
-        require_released_history(client, original_op["operation_id"], "MCP replay", replay=replay)
+        require_released_history(client, sleep_id, "MCP replay", unlock_id=unlocked.get("operation_id"),
+                                 box_id=box_id, replay=replay)
         report["checks"]["same_key_replay"] = "PASS"
 
         after_native = native_box(args.box_name, args.project)
@@ -355,14 +259,7 @@ def main(argv=None):
 
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
         cli_original = wait_operation(client, cli_sleep_id, 30)
-        cli_op = cli_original.get("operation") or {}
-        if cli_op.get("state") != "UNKNOWN":
-            found = find_unknown(client, box_id)
-            cli_sleep_id = found["operation_id"]
-            cli_original = client.call("operation_get", {"operation_id": cli_sleep_id}).structured
-            cli_op = cli_original.get("operation") or {}
-        if cli_op.get("state") != "UNKNOWN":
-            refuse("second controller restart did not leave an UNKNOWN original")
+        cli_op = require_interrupted(cli_original, cli_sleep_id, box_id)
         report["cli_unknown_operation_id"] = cli_op["operation_id"]
         expect_blocker(client, "box_stop", {
             "box_id": box_id,
@@ -384,11 +281,9 @@ def main(argv=None):
     report["checks"]["cli_unlock"] = "PASS"
 
     with LoopbackMCP(token=token, timeout=30, allow_mutations=True) as client:
-        after_cli = client.call("operation_get", {"operation_id": cli_op["operation_id"]}).structured
-        if (after_cli.get("operation") or {}).get("state") != "UNKNOWN":
-            refuse("CLI unlock settled the original UNKNOWN")
+        require_released_history(client, cli_sleep_id, "CLI unlock",
+                                 unlock_id=report["cli_unlock_operation_id"], box_id=box_id)
         report["checks"]["cli_original_stays_unknown"] = "PASS"
-        require_released_history(client, cli_op["operation_id"], "CLI unlock")
         report["checks"]["cli_list_get_released"] = "PASS"
         follow = call_ok(client, "box_exec", {
             "box_id": box_id,

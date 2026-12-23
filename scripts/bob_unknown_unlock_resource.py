@@ -31,6 +31,7 @@ from bob_unknown_unlock_nested import (
     wait_operation,
     wait_service,
 )
+from bob_unknown_evidence import require_released_history
 from mcp_testkit import LoopbackMCP, MCPError, MCPToolError, token_from_receipt, token_receipt_id
 
 STATE = Path("/var/lib/boxweave/state")
@@ -194,11 +195,7 @@ def unlock_history(client, original, key, label):
     reply = unlocked.get("diagnosis") or {}
     if reply.get("disposition") != "UNKNOWN_UNLOCKED":
         refuse(label + " unlock did not retire protection")
-    got = call_ok(client, "operation_get", {"operation_id": original["operation_id"]})
-    if (got.get("operation") or {}).get("state") != "UNKNOWN":
-        refuse(label + " unlock settled the original UNKNOWN")
-    if ((got.get("operation") or {}).get("next_action") or {}).get("kind") == "HOST_LOCAL_REVIEW":
-        refuse(label + " operation_get still asked for host-local review")
+    require_released_history(client, original["operation_id"], label, unlock_id=unlocked.get("operation_id"))
     return unlocked
 
 

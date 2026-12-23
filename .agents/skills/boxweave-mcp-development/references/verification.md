@@ -15,6 +15,8 @@ If make is unavailable, the equivalent existing commands are `python3 scripts/mc
 
 The [catalog generator tests](../../../../scripts/test_mcp_catalog_docs.py) check exact nested metadata, drift, invalid captures and non-mutating check behavior. For example, changing an advertised input bound requires the actual strict schema and runtime validator to agree; test old/new boundary cases, regenerate both outputs and compare with the original source. A deliberate change to a strict constraint can be breaking even with the same tool count.
 
+For a wording change, run `python3 scripts/mcp_catalog_diff.py --before "$BASE_SHA" --after "$HEAD_SHA"` with two full, reviewed local commits. It runs the authenticated source fixture in temporary worktrees. Review the changed tools, total prose characters and first paragraph of server instructions (512 UTF-8 bytes maximum). Exit 0 means `UNCHANGED` or `WORDING_ONLY`, 1 means structural differences, 2 means no usable comparison. Unknown metadata, data literals, array order and server versions remain structural. A wording-only result is not behavioral, installed or release compatibility proof.
+
 ## Behavioral and client evidence
 
 - Select existing tests in [internal/control](../../../../internal/control), e.g. strict input and SDK handshake tests for registration, UX tests for byte bounds/output integrity, domain tests for actual behavior, operation/authorization tests for original effects or refusal. Prefer the exact affected assertion and a positive plus relevant negative case. Use a full required check when applicable.
