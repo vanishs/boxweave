@@ -353,7 +353,7 @@ def classify_transfer(receipt, expect_id=None):
     progress = receipt.get("transfer_progress")
     if not isinstance(progress, dict):
         raise ValueError("saved transfer_progress receipt required")
-    transfer_id = progress.get("transfer_id") or oid
+    transfer_id = progress.get("transfer_id", oid)
     if oid is not None and oid != transfer_id:
         raise ValueError("original transfer mismatch")
     if expect_id is not None:
@@ -394,6 +394,10 @@ def classify_transfer(receipt, expect_id=None):
     if state in FINAL and state != "SUCCEEDED":
         result.update(action="STOP_TERMINAL", reason=state)
         return result
+    # Legacy saved summaries omit both stage and snapshot fields.
+    if stage is not None and "snapshot_matches_operation" not in progress:
+        result.update(action="POLL_ORIGINAL", reason="SNAPSHOT_UNVERIFIED")
+        return result
     if stage == "COMMITTED" and state == "SUCCEEDED" and blocked in (None, "", "STAGE_RELEASED", "TRANSFER_NOT_OPEN"):
         result.update(action="VERIFY_DEST", reason=stage)
         return result
@@ -406,7 +410,14 @@ def classify_transfer(receipt, expect_id=None):
     if (blocked and blocked != "AWAITING_COMMIT") or (stage and stage != "OPEN"):
         result.update(action="STOP_ORIGINAL", reason=blocked or stage)
         return result
+    if stage == "OPEN" and state != "SUCCEEDED":
+        result.update(action="POLL_ORIGINAL", reason="BEGIN_NOT_VERIFIED")
+        return result
     if next_range is not None:
+        offset, length = next_range.get("offset"), next_range.get("length")
+        if (blocked or type(offset) is not int or offset < 0 or offset != progress.get("verified_prefix_bytes")
+                or type(length) is not int or length < 1):
+            raise ValueError("invalid or conflicting transfer range")
         result.update(action="RESUME_ORIGINAL", reason="NEXT_RANGE", next_range=next_range)
         return result
     if blocked == "AWAITING_COMMIT":

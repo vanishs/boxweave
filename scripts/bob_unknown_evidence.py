@@ -4,6 +4,7 @@ A list row is only a navigation hint. An unlock witness additionally needs
 consistent original, evidence and separate recovery receipt reads.
 """
 import re
+import time
 
 OID = re.compile(r"[0-9a-f]{32}")
 RELEASED = "REVIEWED_RELEASED"
@@ -15,6 +16,21 @@ RETAIN_LIMIT = "PROTECTION_RETAINED_NO_REPLAY"
 
 def _object(value):
     return value if isinstance(value, dict) else {}
+
+
+def wait_operation(client, operation_id, seconds=120):
+    """Require the exact terminal receipt, not the last in-flight observation."""
+    if not isinstance(operation_id, str) or not OID.fullmatch(operation_id):
+        raise ValueError("exact operation ID required")
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        view = client.call("operation_get", {"operation_id": operation_id, "wait_ms": 2000}).structured
+        op = _object(view.get("operation"))
+        if view.get("operation_id") != operation_id or op.get("operation_id") != operation_id:
+            raise ValueError("operation_get returned a different original")
+        if op.get("state") in ("SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"):
+            return view
+    raise ValueError("terminal receipt not observed: " + operation_id)
 
 
 def require_succeeded(receipt, label):

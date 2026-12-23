@@ -82,19 +82,10 @@ def expect_blocked(client, name, arguments, label):
 
 
 def activity_clear(client, operation_id, reason, label):
-    cursor = ""
-    while True:
-        arguments = {"view": "issues", "limit": 50}
-        if cursor:
-            arguments["cursor"] = cursor
-        issues = client.call("box_activity_get", arguments).structured
-        page = issues.get("activity") or issues
-        for item in page.get("issues") or []:
-            if item.get("operation_id") == operation_id and item.get("reason") == reason:
-                refuse(label + " unlocked leftover still listed as a live issue")
-        cursor = page.get("next_cursor") or ""
-        if not cursor:
-            break
+    # Let the page cap raise instead of silently stopping at the item budget.
+    for item in client.walk_activity("issues", limit=50, max_pages=20, max_items=1001):
+        if item.get("operation_id") == operation_id and item.get("reason") == reason:
+            refuse(label + " unlocked leftover still listed as a live issue")
 
 
 def main(argv=None):

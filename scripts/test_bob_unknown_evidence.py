@@ -6,7 +6,7 @@ import bob_lab_activity as activity
 import bob_lab_receipt as receipt
 from bob_unknown_evidence import (
     RELEASED, RELEASE_LIMIT, RETAINED, UNVERIFIED,
-    require_interrupted, require_released_history, require_succeeded,
+    require_interrupted, require_released_history, require_succeeded, wait_operation,
 )
 from mcp_testkit import LoopbackMCP, MCPProtocolError
 
@@ -88,6 +88,15 @@ class UnknownEvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 require_interrupted(sample, oid, box)
 
+    def test_wait_requires_exact_terminal_original(self):
+        saved = Saved()
+        self.assertEqual(wait_operation(saved, ORIGINAL), saved.original)
+        with self.assertRaisesRegex(ValueError, "terminal receipt"):
+            wait_operation(saved, ORIGINAL, seconds=0)
+        saved.original["operation"]["operation_id"] = UNLOCK
+        with self.assertRaisesRegex(ValueError, "different original"):
+            wait_operation(saved, ORIGINAL)
+
     def test_positive_history_across_empty_first_pages(self):
         def check(saved):
             require_released_history(saved, ORIGINAL, "fixture", unlock_id=UNLOCK,
@@ -136,3 +145,14 @@ class UnknownEvidenceTests(unittest.TestCase):
             self.assertEqual(receipt.classify_transfer(sample)["action"], expected)
             progress["snapshot_matches_operation"] = False
             self.assertEqual(receipt.classify_transfer(sample)["action"], "POLL_ORIGINAL")
+
+    def test_resume_needs_matching_progress(self):
+        progress = dict(transfer_id=ORIGINAL, state="OPEN", verified_prefix_bytes=8,
+                        next_range=dict(offset=8, length=8))
+        sample = dict(operation_id=ORIGINAL, state="SUCCEEDED", transfer_progress=progress)
+        self.assertEqual(receipt.classify_transfer(sample)["action"], "POLL_ORIGINAL")
+        progress["snapshot_matches_operation"] = True
+        self.assertEqual(receipt.classify_transfer(sample)["action"], "RESUME_ORIGINAL")
+        progress["next_range"]["offset"] = 0
+        with self.assertRaises(ValueError):
+            receipt.classify_transfer(sample)

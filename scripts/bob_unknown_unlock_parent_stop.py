@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 import time
 
-from bob_unknown_evidence import require_interrupted, require_released_history, require_succeeded
+from bob_unknown_evidence import require_interrupted, require_released_history, require_succeeded, wait_operation
 from mcp_testkit import LoopbackMCP, MCPError, MCPToolError, token_from_receipt, token_receipt_id
 
 
@@ -24,17 +24,6 @@ STATE = Path("/root/unknown-unlock-parent-stop-state.json")
 
 def refuse(message):
     raise ValueError(message)
-
-
-def wait_operation(client, operation_id, seconds=120):
-    deadline = time.monotonic() + seconds
-    last = None
-    while time.monotonic() < deadline:
-        last = client.call("operation_get", {"operation_id": operation_id, "wait_ms": 2000}).structured
-        state = (last.get("operation") or {}).get("state")
-        if state in ("SUCCEEDED", "FAILED", "CANCELLED", "UNKNOWN", "TIMED_OUT"):
-            return last
-    return last
 
 
 def wait_service(timeout=90):
