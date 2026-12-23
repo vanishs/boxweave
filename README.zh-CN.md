@@ -82,8 +82,9 @@ flowchart TB
 | 连接 ChatGPT、Codex、Claude Code 或其他 MCP 客户端 | [连接指南](docs/getting-started/CONNECT_MCP.md) |
 | 开发软件、预览服务、分析数据或保留成果 | [实用项目工作流](docs/getting-started/PROJECT_RECIPES.md) |
 | 确认已安装版本真正支持哪些功能 | [版本兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md) · [已验证的 Stable 发行版](CURRENT_STABLE_RELEASE.md) |
+| 在 Box 内再运行一套 BoxWeave | [嵌套 BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md) |
 
-**版本提示：** 当前源码定义 `scoped-evolution-v1` 全新安装兼容谱系，采用 Schema 10 / Layout v2 和 Endpoint Forward。v1.7.0 及以前版本不属于该谱系，即使数据格式编号一致。该谱系尚不代表已正式发布的版本；未来受支持的版本对须独立验证升级和降级。参见[发行版兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md)。
+**版本提示：** 已发布的稳定版 [v1.9.0](CURRENT_STABLE_RELEASE.md) 使用 `scoped-evolution-v1` 全新安装谱系，采用 Schema 10 / Layout v2 和 Endpoint Forward。v1.8.0 是该谱系的首个正式发行版。v1.7.0 及以前版本不属于该谱系，即使数据格式编号一致。未来受支持的版本对须独立验证升级和降级。参见[发行版兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md)。
 
 ## 为什么选择 BoxWeave？
 
@@ -118,14 +119,14 @@ Agent 会发现当前可用的 MCP Tools，并结合 Box 内的常规 Linux 软�
 | 类别 | 典型操作 |
 | --- | --- |
 | 计算资源 | 选择支持的 Linux 镜像，创建 Box，配置 CPU、内存和根磁盘大小，检查就绪状态，停止或重启 Box。 |
-| 工作环境组织（相应新版） | 设置、筛选不含秘密信息的实例本地键值元数据，跨项目和会话定位合适的 Box。 |
+| 工作环境组织 | 设置、筛选不含秘密信息的实例本地键值元数据，跨项目和会话定位合适的 Box。 |
 | 命令执行 | 在 Box 内运行命令，按支持情况指定工作目录、环境变量、用户和超时；读取 stdout、stderr 及记录的退出结果。 |
 | 文件访问 | 浏览、搜索、读取文件，创建文件和目录；较大的数据可以使用原生传输能力或 Box 内的工具处理。 |
 | 环境复用 | 克隆现有环境，创建可重复使用的私有镜像，使用支持的根文件系统备份、导入及重建功能。 |
 | 存储 | 挂载独立 Volume（存储卷），使数据独立于 Box 的根文件系统保留。v1.3.0 新增可移植 Volume 备份及未挂载 Volume 的直接文件访问。 |
 | Host Shares（Layout v2） | 可信宿主机管理员可向新 Box 的只读 `/mnt/shares` 发布选定文件或挂载目录；MCP 不接受任意宿主机路径。[使用指南](docs/getting-started/HOST_SHARES.md)。 |
 | 网络连接 | 控制 Box 的互联网访问，显式授予单向 Peer 访问。新基线的 Endpoint Forward 可将自有 Box 的 TCP / UDP / Unix 服务映射到获准的宿主机监听端点或私有受管 Unix Socket。[网络指南](docs/design/NETWORK.md#native-forwarding)。 |
-| GPU 与嵌套 | 在满足原生环境要求的宿主机和相应版本上，配置支持的共享 GPU 或运行嵌套容器工作负载，并验证实际运行情况。 |
+| GPU 与嵌套 | 在满足原生环境要求的宿主机和相应版本上，配置支持的共享 GPU、运行嵌套容器，或在 Box 内再安装一套 BoxWeave，并验证实际运行情况。详见 [嵌套 BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md)。 |
 | 任务接续 | 通过持久化 Operation ID 查询原操作，检查实际执行结果及有限保留的命令输出，对支持的中断操作进行恢复。 |
 
 完整 API 见 [MCP 工具目录](docs/design/MCP_TOOLS.md) 和 [接口契约](docs/design/MCP_TOOL_CONTRACTS.md)。请以实际安装的 Server 所发现的工具及参数为准；开发分支可能包含尚未正式发布的功能。
@@ -275,7 +276,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-两条连接路径各有独立的授权和用途。Web Box → API Box → 数据库 Box 的箭头分别表示显式获准的 Peer 方向，并非默认私有连通或按端口 ACL。TCP / UDP / Unix Endpoint Forward 属于新源码基线，请检查已安装 Tools。可以让 Agent 连接私有控制器，而不对外发布应用；也可以对外提供 Box 内的某项服务，而不公开 MCP 端点。对于远程 MCP 客户端，应根据客户端实际运行的位置选择连接方式；对于 Box 内的服务，应单独配置 [应用端口映射](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside)。这两种情况都不需要向 Agent 提供通用宿主机 Shell。
+两条连接路径各有独立的授权和用途。Web Box → API Box → 数据库 Box 的箭头分别表示显式获准的 Peer 方向，并非默认私有连通或按端口 ACL。TCP / UDP / Unix Endpoint Forward 属于已发布的 v1.9.0，请检查已安装 Tools。可以让 Agent 连接私有控制器，而不对外发布应用；也可以对外提供 Box 内的某项服务，而不公开 MCP 端点。对于远程 MCP 客户端，应根据客户端实际运行的位置选择连接方式；对于 Box 内的服务，应单独配置 [应用端口映射](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside)。这两种情况都不需要向 Agent 提供通用宿主机 Shell。
 
 ### 数据与工作环境的生命周期
 
@@ -431,9 +432,11 @@ Agent 应报告实际结果，而不是仅仅告知请求已受理。命令失�
 
 有关凭据管理、网络访问、容量、故障恢复及卸载，请参考 [管理员文档导航](docs/INDEX.md#use-boxweave)。
 
-## BoxWeave-on-BoxWeave
+## 嵌套 BoxWeave
 
-嵌套环境主要用于基础设施开发和验证；详情见[嵌套运行环境兼容性](docs/design/NESTING.md)和[开发指南](docs/development/README.md)。各层独立认证，不提供自动跨层编排。
+一个 Box 可以再承载一套完整的 BoxWeave 控制器。在合适的宿主机上，这是面向用户和开发的独立安装路径：内层有自己的 Incus、凭据和 MCP 端点。已发布的 v1.9.0 实验里，默认路径可以把第一层嵌套控制器装起来。再往下取决于实际的 Incus、AppArmor 和 Project 条件；一次记录在案的实验路径做到了 L5 安装 BoxWeave、L6 只作为容器，但没有做到每一层独立的 AppArmor 隔离。
+
+请先看 [嵌套 BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md)。[设计说明](docs/design/NESTING.md) 解释各层归属和安全边界。[测试结果](docs/verification/NESTED_BOXWEAVE_RESULTS.md) 记录实际验证到的深度，之后还会继续追加。各层独立认证，不提供自动跨层编排。
 
 ## BoxWeave 适合你的项目吗？
 
@@ -459,7 +462,7 @@ MCP 是管理通道；应用流量和独立外部服务有各自的访问策略�
 
 ### 确认已安装版本
 
-[版本兼容性指南](docs/getting-started/RELEASE_COMPATIBILITY.md) 保留历史功能比较并说明新的全新安装谱系。[当前稳定版发布记录](CURRENT_STABLE_RELEASE.md) 标明实际已发布版本及经过验证的发行文件。在使用 Endpoint Forward、Host Shares、GPU、Volume 可移植备份、Artifact 交付或用户元数据前，请检查已安装的 host_status、工具发现结果及匹配版本文档。工具数量不变并不代表接口不变。发行版发布也不意味着所有宿主机、客户端、网络及工作负载都已完成兼容性验证。
+[版本兼容性指南](docs/getting-started/RELEASE_COMPATIBILITY.md) 保留历史功能比较，并说明已发布的 Schema 10 / Layout v2 谱系。[当前稳定版发布记录](CURRENT_STABLE_RELEASE.md) 标明实际已发布版本及经过验证的发行文件。在使用 Endpoint Forward、Host Shares、GPU、Volume 可移植备份、Artifact 交付、用户元数据或嵌套 BoxWeave 前，请检查已安装的 host_status、工具发现结果及匹配版本文档。工具数量不变并不代表接口不变。发行版发布也不意味着所有宿主机、客户端、网络及工作负载都已完成兼容性验证。
 
 更多产品范围和能力边界，请参阅 [产品介绍与 FAQ](docs/product/PRODUCT.md)。
 
@@ -470,6 +473,7 @@ MCP 是管理通道；应用流量和独立外部服务有各自的访问策略�
 | 了解 BoxWeave，判断是否适合自己 | [产品介绍与 FAQ](docs/product/PRODUCT.md) |
 | 安装、连接或维护 BoxWeave | [快速入门](docs/getting-started/QUICK_START.md)、[安装指南](docs/getting-started/MANUAL_INSTALL.md)、[MCP 连接指南](docs/getting-started/CONNECT_MCP.md) |
 | 使用 Box 开展自己的项目 | [实用项目工作流](docs/getting-started/PROJECT_RECIPES.md)、[使用指南](docs/getting-started/USE_BOXWEAVE.md)、[MCP 工作流示例](docs/getting-started/MCP_WORKFLOWS.md) |
+| 在 Box 内再运行 BoxWeave | [嵌套 BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md)、[测试结果](docs/verification/NESTED_BOXWEAVE_RESULTS.md) |
 | 了解准确的能力与安全边界 | [MCP 工具目录](docs/design/MCP_TOOLS.md)、[接口契约](docs/design/MCP_TOOL_CONTRACTS.md)、[安全机制](docs/design/SECURITY.md) |
 | 查看已发布或已验证的功能 | [稳定版发行信息](CURRENT_STABLE_RELEASE.md)、[当前状态及验证范围](docs/STATUS.md)、[验收说明](docs/verification/ACCEPTANCE.md) |
 | 参与 BoxWeave 自身的开发 | [开发者指南](docs/development/README.md)、[内部架构与组件说明](docs/design/ARCHITECTURE.md)、[贡献指南](CONTRIBUTING.md) |

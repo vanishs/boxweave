@@ -2,11 +2,11 @@
 
 For a new deployment, start with the [quick start](QUICK_START.md). This page is the detailed operator reference: host preparation, verified installation, forward upgrade, OAuth, and maintenance. The [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the verified stable release and exact assets. Use the documentation, wrapper and binary from the exact matching release. See [current status](../STATUS.md) and [release compatibility](RELEASE_COMPATIBILITY.md). This guide combines shared operator procedures with current source-specific contracts. Use the exact matching release for installation; historical examples are not authorization to cross a new compatibility boundary.
 
-**Already running BoxWeave?** First check the [compatibility boundary](RELEASE_COMPATIBILITY.md#newer-source-contract-not-a-published-release-claim). The Schema 10 / Layout v2 clean baseline refuses pre-baseline upgrades and downgrades. Use [reviewed maintenance](#forward-only-controller-upgrade-new-baseline) only for an eligible matching pair. Do not run fresh installation over an existing controller or discard data to satisfy a check. Historical release scripts retain their own scope.
+**Already running BoxWeave?** First check the [published compatibility boundary](RELEASE_COMPATIBILITY.md#published-schema-10--layout-v2-lineage). The Schema 10 / Layout v2 clean baseline refuses pre-baseline upgrades and downgrades. Use [reviewed maintenance](#forward-only-controller-upgrade-new-baseline) only for an eligible matching pair. Do not run fresh installation over an existing controller or discard data to satisfy a check. Historical release scripts retain their own scope.
 
 ## 1. Prepare the Host
 
-The host is the environment where this installation runs. For [BoxWeave-on-BoxWeave](../design/NESTING.md), it may be an authorized development Box running its own Incus. Local operator review/apply procedures run there, not on the physical parent. Use the granted lab scope and preserve unrelated consumers; actual installer checks remain the same.
+The host is the environment where this installation runs. It may be a physical machine or a [nested Box](NESTED_BOXWEAVE.md) that will run its own Incus. Local operator review/apply procedures run there, not on the physical parent. Preserve unrelated consumers; actual installer checks remain the same. Nested Incus still needs a usable storage pool and managed bridge on that host. `security.nesting` alone does not prove those capabilities or independent per-depth AppArmor isolation. See [functional nesting and per-depth security](../design/NESTING.md#functional-nesting-and-per-depth-security).
 
 Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (documented 7.5+ baseline; RC21 observed 7.6 and 7.7; verify actual target prerequisites). Incus must already be installed and initialized with a storage pool and managed bridge. The BoxWeave distribution wrapper does not install or initialize Incus for you.
 
@@ -147,7 +147,7 @@ SHA256 to its reviewed digest.
 
 For a published release, follow the [preview and installation commands](QUICK_START.md#2-preview-and-install).
 
-For a fresh installation of this LAN candidate, review one non-bridge interface and its
+For a fresh installation of published v1.8.0 or later, review one non-bridge interface and its
 routes. Set UPLINK to that interface. Set PROTECTED to a comma-separated list
 of canonical IPv4 and IPv6 prefixes for **all** protected destinations behind
 that exit. Use an empty value only on a verified ordinary LAN with no such
@@ -387,7 +387,7 @@ substitute a historical procedure or treat these fixture results as
 authority for a particular Host. See [consolidation acceptance](../history/development/CONSOLIDATION_ACCEPTANCE.md)
 and [historical H5](../history/development/PR188_H5_DELIVERY.md).
 
-### Nested lifecycle compatibility (candidate)
+### Nested lifecycle compatibility
 
 The following released compatibility contract is limited to the exact verified native policy; the historical heading preserves existing links.
 
@@ -449,7 +449,7 @@ updated retirement implementation for installations containing this artifact.
 
 ### Forward-only controller upgrade (new baseline)
 
-**LAN maintenance in the source candidate.** Use the newer wrapper in both directions. Layout v2 and `scoped-evolution-v1`
+**LAN maintenance on the published baseline.** Use the matching wrapper in both directions. Layout v2 and `scoped-evolution-v1`
 are required. Both builds normally declare `scoped-lan-v1`. The sole exception
 is v1.7.1 from commit `05448a92d4e7e9566dc49215b4142c944ef205e5` with schema 10
 paired with a newer schema 10 LAN build. Verify the release binary separately.
@@ -463,7 +463,7 @@ before the ordinary stop. Revoking and creating a replacement changes
 the original identity. A retained confirmed Peer on an already stopped
 Box can also block ordinary start after downgrade to v1.7.1. Plan for
 that limitation before choosing to downgrade. Do not substitute an out-of-band Incus stop for
-that refusal. After the LAN candidate is installed, a confirmed Peer grant
+that refusal. After the published LAN baseline is installed, a confirmed Peer grant
 no longer blocks stop or autostart-off. On a pinned Box, ordinary stop and
 start can retain confirmed TCP/UDP Forwards between Host loopback and
 guest loopback. All live Forwards must qualify. Set autostart off before
@@ -528,10 +528,11 @@ profile, bridge, ACL and inventory checks. Unrelated drift is not accepted.
 This observation-only compatibility does not change retirement approval.
 
 
-The current development foundation uses Schema 10, Layout 2 and lineage
-`scoped-evolution-v1`. Its first formal release is a fresh-install boundary;
-v1.7.0 and earlier are excluded. This is not a claim of a new published release. Only explicitly recognized
-post-baseline source/target pairs are eligible for reviewed maintenance.
+The published Schema 10 / Layout 2 lineage is `scoped-evolution-v1`.
+v1.8.0 was the first published release of that fresh-install boundary;
+v1.9.0 is the current stable. v1.7.0 and earlier are excluded. Only
+explicitly recognized post-baseline source/target pairs are eligible for
+reviewed maintenance. A published version number alone does not qualify a pair.
 The migration framework and historical schema definitions remain available
 for future engineering, not as permission to migrate pre-baseline ledgers.
 Unproved or shared effects and incomplete originals remain blockers.
@@ -555,7 +556,7 @@ sudo sh install.sh --upgrade --plan --version "$RELEASE"
 sudo sh install.sh --upgrade --interactive --version "$RELEASE"
 ```
 
-The plan is read-only with temporary verified candidate acquisition. The wrapper prints the source/target, review digest, blockers and Project. Review them before entering the displayed terminal confirmation; no approval is inferred. An eligible exact same build is a verified no-op. A downgrade without explicit `--downgrade`, equal-version different build, unknown lineage, incomplete original or conflicting flags refuses. The new development coordinator admits reviewed same-schema downgrades with an exact target and explicit intent; the newer source remains the transaction coordinator until completion. Changed-schema, project and delivery-unit downgrade routes require separate compatibility proof. This is development behavior, not a published-release compatibility claim.
+The plan is read-only with temporary verified candidate acquisition. The wrapper prints the source/target, review digest, blockers and Project. Review them before entering the displayed terminal confirmation; no approval is inferred. An eligible exact same build is a verified no-op. A downgrade without explicit `--downgrade`, equal-version different build, unknown lineage, incomplete original or conflicting flags refuses. A matching coordinator admits reviewed same-schema downgrades with an exact target and explicit intent; the newer installed coordinator remains in charge until completion. Changed-schema, project and delivery-unit downgrade routes require separate compatibility proof. Check the installed pair; publication of v1.8.0 and v1.9.0 does not by itself qualify every transition.
 
 For automation without a trusted interactive terminal, preserve the exact host and upgrade review digests printed by the plan:
 

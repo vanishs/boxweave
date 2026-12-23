@@ -8,6 +8,7 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **Agent / MCP client** | ChatGPT or another coding client that calls typed MCP Tools; usually runs **outside** a Box. |
 | **Box** | Exact native UUID-registered, **BoxWeave-owned Linux Incus container**; never synonymous with any host container or VM. |
 | **Host / layer (L0, L1, L2, …)** | Host is relative to the controller: the physical L0 machine or a containing Box at any supported depth. Host-local means inside that controller's own host. See [nesting](design/NESTING.md). |
+| **Nested BoxWeave / BoxWeave-on-BoxWeave** | An independent BoxWeave controller installed inside an authorized Box. Each layer keeps its own Incus, credentials and MCP endpoint. `security.nesting` does not prove nested Incus or per-depth AppArmor isolation. See [user guide](getting-started/NESTED_BOXWEAVE.md) and [results](verification/NESTED_BOXWEAVE_RESULTS.md). |
 | **Controller** | Single Go runtime, local CLI, policy and durable SQLite state for one confined Incus Project. |
 | **Incus** | Operator-managed daemon/API implementing guest lifecycle, native network/storage and Exec. |
 | **Project** | Incus-scoped namespace; the service user is confined to `user-<UID>` through the non-admin Incus socket, not simply a query selector. |

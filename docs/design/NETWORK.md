@@ -2,7 +2,7 @@
 
 BoxWeave manages exact owned Boxes in a restricted Incus Project. Private peer access is denied by default; internet access is independently controlled, including while a confirmed directional Peer grant is active. No arbitrary IP/CIDR/port ACL or host firewall editor. See [security](SECURITY.md), [MCP contracts](MCP_TOOL_CONTRACTS.md) and [installation modes](../getting-started/MANUAL_INSTALL.md).
 
-## Fresh LAN boundary candidate
+## Published LAN boundary
 
 Internet-enabled Boxes may initiate unicast traffic to ordinary private LAN
 services as well as the WAN over the reviewed exit. Disabling internet disables
@@ -108,7 +108,7 @@ An exact instance-owned non-NAT Incus proxy publishes an owned Box service to it
 | UDP | Not supported | Supported | Not supported |
 | Managed Unix stream | Supported | Supported | Supported |
 
-These are native supported endpoint pairs on the new source contract, not
+These are native supported endpoint pairs on published v1.9.0, not
 a promise that arbitrary applications understand the resulting transport.
 A compatible Host process can consume a managed Unix listener without
 requesting a user-chosen Host socket path. For a TCP browser preview,

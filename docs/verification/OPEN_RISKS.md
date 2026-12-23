@@ -10,8 +10,8 @@ See [status](../STATUS.md) and [acceptance](ACCEPTANCE.md). Original risk regist
 | RC13 retirement | Active Peer/Forward, original legacy Root unit/journals, native drift, incomplete/unverified artifacts can block retirement. Use matching old uninstaller, then newer purge only after COMPLETE. |
 | Reinstall | Same-Host Legacy-to-Scoped purge/reinstall passed CI, not actual operator Host or every legacy artifact; no automatic migration/bridge resize. |
 | Scoped maintenance | See [current installation/upgrade and retirement contract](../getting-started/MANUAL_INSTALL.md#existing-installations). Exact stable L1 forward upgrade passed; other target eligibility and physical postflight remain separate. |
-| Nesting | Conditional native compatibility; stronger hostile per-depth isolation not established or mandatory stable feature. |
-| Recovery | Partial or unverified native originals remain UNKNOWN/BLOCKED; no generic unlock or replay. |
+| Nesting | Conditional native compatibility. `security.nesting` does not prove nested Incus or per-depth AppArmor isolation. Stronger hostile per-depth isolation is not established. See [nested test results](NESTED_BOXWEAVE_RESULTS.md). |
+| Recovery | Partial or unverified native originals remain UNKNOWN/BLOCKED. Unlock retires protection without settling or replaying the original. No generic replay. |
 | Files/auth | Conditional replace/delete unsupported; verify actual authenticated OAuth/refresh and discovery on target; anonymous 401 is not OAuth PASS. |
 
 Never mark unsupported risks PASS by deleting evidence, weakening policy or repeating a possibly dispatched effect.

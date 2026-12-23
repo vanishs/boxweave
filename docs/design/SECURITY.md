@@ -1,6 +1,6 @@
 # Security and ownership — small fixed policy
 
-**Fresh LAN candidate.** Treat every device on the approved exit as reachable
+**Published LAN boundary.** Treat every device on the approved exit as reachable
 by an internet-enabled Box unless independently protected. Inventory remote
 workloads and tunnels sharing that path before approval and before changing
 routes. The static prefix list cannot discover new routed workloads. Keep
