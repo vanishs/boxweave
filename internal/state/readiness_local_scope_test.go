@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -146,5 +147,48 @@ func TestP287AutomaticRecoveryIndependentLocalOriginals(t *testing.T) {
 	mustUnknownTest(t, e)
 	if !replay.Receipt.Duplicate || replay.Receipt.ID != firstResult.Receipt.ID {
 		t.Fatal(replay)
+	}
+}
+
+func TestReadinessIndependentUnknownCopyTree(t *testing.T) {
+	ctx := context.Background()
+	s, source, token := n3ScopedOwnedFixture(t)
+	dest, e := s.OwnedBox(ctx, source.Project, "11111111-1111-4111-8111-000000000002")
+	mustUnknownTest(t, e)
+	other, e := s.OwnedBox(ctx, source.Project, "11111111-1111-4111-8111-000000000003")
+	mustUnknownTest(t, e)
+	req := TransferRequest{
+		Mode:        "copy_tree",
+		Source:      TransferRef{BoxID: source.UUID, Path: "/root/tree-src"},
+		Destination: TransferRef{BoxID: dest.UUID, Path: "/root/tree-dst"},
+	}
+	orig, e := s.AdmitFileTransfer(ctx, Admission{
+		Layer: source.Project, ActorID: token, TokenID: token,
+		Key: "restart-copy-tree-original", RequestID: "copy-tree",
+	}, req, source, dest)
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, orig.ID))
+	mustUnknownTest(t, s.Unknown(ctx, orig.ID, "DISPATCHING", "PROCESS_RESTART_OR_LOST_ACK"))
+
+	in := ReadinessIntent{BoxID: other.UUID, Checks: []string{"exec"}, TimeoutSeconds: 60}
+	raw, _ := json.Marshal(in)
+	probe, e := s.AdmitScoped(ctx, Admission{
+		Layer: other.Project, ActorID: token, TokenID: token, Key: "restart-copy-tree-ready-probe",
+		RequestID: "ready", Action: ReadinessAction, ResourceKey: "box:" + other.Name,
+		BoxUUID: other.UUID, Incarnation: other.Incarnation, SafeIntent: raw,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.ClaimReadiness(ctx, probe.ID))
+
+	same := ReadinessIntent{BoxID: dest.UUID, Checks: []string{"exec"}, TimeoutSeconds: 60}
+	sameRaw, _ := json.Marshal(same)
+	blocked, e := s.AdmitScoped(ctx, Admission{
+		Layer: dest.Project, ActorID: token, TokenID: token, Key: "restart-copy-tree-same-box-probe",
+		RequestID: "same", Action: ReadinessAction, ResourceKey: "box:" + dest.Name,
+		BoxUUID: dest.UUID, Incarnation: dest.Incarnation, SafeIntent: sameRaw,
+	})
+	mustUnknownTest(t, e)
+	if e = s.ClaimReadiness(ctx, blocked.ID); !errors.Is(e, ErrResourceLocked) {
+		t.Fatalf("same-box wait_ready ignored copy_tree UNKNOWN: %v", e)
 	}
 }
