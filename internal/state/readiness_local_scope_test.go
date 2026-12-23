@@ -78,6 +78,39 @@ func TestP287ReadinessIndependentLocalOriginals(t *testing.T) {
 	}
 }
 
+func TestReadinessIndependentRestartedAttachedExec(t *testing.T) {
+	ctx := t.Context()
+	s, first, token := n3ScopedOwnedFixture(t)
+	second, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000002")
+	mustUnknownTest(t, e)
+	raw, _ := json.Marshal(struct {
+		BoxID              string `json:"box_id"`
+		GuestCommandDigest string `json:"guest_command_digest"`
+		TimeoutMS          int    `json:"timeout_ms"`
+		Mode               string `json:"mode,omitempty"`
+	}{first.UUID, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0, "attached"})
+	orig, e := s.AdmitScoped(ctx, Admission{Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-attached-exec-original", RequestID: "attached", Action: "box_exec", ResourceKey: "box:" + first.Name, BoxUUID: first.UUID, Incarnation: first.Incarnation, SafeIntent: raw})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, orig.ID))
+	mustUnknownTest(t, s.NativeAck(ctx, orig.ID, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"))
+	mustUnknownTest(t, s.Unknown(ctx, orig.ID, "VERIFYING", "PROCESS_RESTART_OR_LOST_ACK"))
+	in := ReadinessIntent{BoxID: second.UUID, Checks: []string{"running"}, TimeoutSeconds: 60}
+	probeRaw, _ := json.Marshal(in)
+	probe, e := s.AdmitScoped(ctx, Admission{Layer: second.Project, ActorID: token, TokenID: token, Key: "restart-attached-ready-probe", RequestID: "ready", Action: ReadinessAction, ResourceKey: "box:" + second.Name, BoxUUID: second.UUID, Incarnation: second.Incarnation, SafeIntent: probeRaw})
+	mustUnknownTest(t, e)
+	sample := NewReadinessSample(in)
+	sample.Running = "ready"
+	sample.CheckedAt = time.Now().UnixNano()
+	mustUnknownTest(t, s.SaveReadiness(ctx, probe.ID, "OBSERVING", "SUCCEEDED", "", sample))
+	same := ReadinessIntent{BoxID: first.UUID, Checks: []string{"running"}, TimeoutSeconds: 60}
+	sameRaw, _ := json.Marshal(same)
+	blocked, e := s.AdmitScoped(ctx, Admission{Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-attached-same-box-probe", RequestID: "same", Action: ReadinessAction, ResourceKey: "box:" + first.Name, BoxUUID: first.UUID, Incarnation: first.Incarnation, SafeIntent: sameRaw})
+	mustUnknownTest(t, e)
+	if e = s.SaveReadiness(ctx, blocked.ID, "OBSERVING", "SUCCEEDED", "", sample); !errors.Is(e, ErrResourceLocked) {
+		t.Fatalf("same-box wait_ready ignored attached UNKNOWN: %v", e)
+	}
+}
+
 func TestP287AutomaticRecoveryIndependentLocalOriginals(t *testing.T) {
 	ctx := t.Context()
 	s, first, token := n3ScopedOwnedFixture(t)

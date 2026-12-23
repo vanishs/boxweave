@@ -34,6 +34,27 @@ func maintenanceLocalIntent(action string, raw []byte, uuid string) MaintenanceI
 		return ImpactUnproven
 	}
 	switch action {
+	case "box_exec":
+		var intent struct {
+			BoxID              string `json:"box_id"`
+			GuestCommandDigest string `json:"guest_command_digest"`
+			TimeoutMS          int    `json:"timeout_ms"`
+			Mode               string `json:"mode,omitempty"`
+		}
+		if json.Unmarshal(raw, &intent) != nil || intent.BoxID != uuid || !scopedPeerSHA(intent.GuestCommandDigest) {
+			return ImpactUnproven
+		}
+		if intent.TimeoutMS != 0 && (intent.TimeoutMS < 1000 || intent.TimeoutMS > 900000) {
+			return ImpactUnproven
+		}
+		if intent.Mode != "" && intent.Mode != "attached" {
+			return ImpactUnproven
+		}
+		canonical, err := json.Marshal(intent)
+		if err != nil || !bytes.Equal(raw, canonical) {
+			return ImpactUnproven
+		}
+		return ImpactBoxLocal
 	case "box_start", "box_stop", "box_restart", "box_pause", "box_resume":
 		var intent struct {
 			BoxID          string `json:"box_id"`
@@ -235,7 +256,12 @@ func readLocalOriginalScopeTx(ctx context.Context, tx *sql.Tx, project, id strin
 			return zero, ErrResourceLocked
 		}
 	} else {
-		if t.ErrorClass != "POSTCONDITION_UNVERIFIED" || !validActivityBoxID(t.NativeID) {
+		if !validActivityBoxID(t.NativeID) {
+			return zero, ErrResourceLocked
+		}
+		switch t.ErrorClass {
+		case "POSTCONDITION_UNVERIFIED", "PROCESS_RESTART_OR_LOST_ACK":
+		default:
 			return zero, ErrResourceLocked
 		}
 		var n int

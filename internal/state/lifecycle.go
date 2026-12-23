@@ -233,8 +233,33 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 			return ErrInvalid
 		}
 	}
+	var resourceKey string
+	var err error
+	if err = tx.QueryRowContext(ctx, "SELECT resource_key FROM operations WHERE id=? AND action='box_exec' AND layer=? AND box_uuid=? AND incarnation=?", operationID, box.Project, box.UUID, box.Incarnation).Scan(&resourceKey); err != nil {
+		return err
+	}
 	if !validExecOutputPaths(operationID, box.Name, nativeID, stdoutPath, stderrPath) {
-		return ErrInvalid
+		from := HistoricalCreateName(resourceKey)
+		includes := false
+		if from != "" && from != box.Name {
+			includes, err = createNameLineageIncludes(ctx, tx, box.Project, box.UUID, box.Incarnation, box.Name, from)
+			if err != nil {
+				return err
+			}
+		}
+		if !includes || !validExecOutputPaths(operationID, from, nativeID, stdoutPath, stderrPath) {
+			return ErrInvalid
+		}
+	}
+	if resourceKey != "box:"+box.Name {
+		from := HistoricalCreateName(resourceKey)
+		includes, lineageErr := createNameLineageIncludes(ctx, tx, box.Project, box.UUID, box.Incarnation, box.Name, from)
+		if lineageErr != nil {
+			return lineageErr
+		}
+		if from == "" || !includes {
+			return ErrState
+		}
 	}
 
 	// A terminal ACK for a foreign operation or prior incarnation cannot
@@ -248,7 +273,7 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 		AND EXISTS (SELECT 1 FROM owned_boxes
 			WHERE uuid=? AND project=? AND name=? AND incarnation=? AND state='OWNED')`,
 		now, operationID, expectedPhase, box.Project, box.UUID, box.Incarnation,
-		"box:"+box.Name, nativeID,
+		resourceKey, nativeID,
 		box.UUID, box.Project, box.Name, box.Incarnation)
 	if err != nil {
 		return err

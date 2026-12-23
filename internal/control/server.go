@@ -385,6 +385,7 @@ func (s *Service) ListenAndServe() error {
 		return errors.New("refusing to run MCP service as root")
 	}
 	s.automaticRecoveryEnabled = true
+	s.persistRestartedAttachedExecEvidence()
 	server := &http.Server{Addr: s.Listener, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 16}
 	gcCtx, gcCancel := context.WithCancel(context.Background())
 	defer gcCancel()

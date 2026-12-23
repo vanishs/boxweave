@@ -213,7 +213,10 @@ sockets: SIGTERM, then SIGKILL if the command is still running. Cancel
 success means the original command ended with a trusted exit code; the
 original stays SUCCEEDED with that exit, not CANCELLED. If attached
 observation fails while this controller still holds the sockets, it
-attempts SIGKILL before dropping the session. Running recorded
+attempts SIGKILL before dropping the session. After controller restart,
+startup records a still-present native terminal exit for attached Exec
+while that Incus receipt exists. Later inspect can settle from that
+persisted attached exit after the receipt expires. Running recorded
 Exec, missing attached sockets after controller restart, native work and
 UNKNOWN stay unsupported. Cancel cannot roll back guest side effects or
 unlock UNKNOWN.
@@ -265,7 +268,7 @@ Verify the whole Agent create/read/file/async recovery/fix/retest cycle, file ra
 
 ### Readiness source contract (2026-11-20)
 
-`box_wait_ready(box_id,idempotency_key,checks?,timeout_seconds?,work_ref?,agent_ref?)` admits a bounded OBSERVING original without holding the ordinary Box lock; checks running/exec/ipv4/ipv6, default running+exec, 1..600 seconds (default 300). Poll `operation_get.readiness`. Per-check status, deadline, observed guest exit and explicit ready only after proof. Fixed native timeout-bounded Exec, no recorded streams/user argv. UNKNOWN if probe receipt uncertain, TIMED_OUT on elapsed deadline without uncertain effect. No automatic replay. See current S4-C checkpoint.
+`box_wait_ready(box_id,idempotency_key,checks?,timeout_seconds?,work_ref?,agent_ref?)` admits a bounded OBSERVING original without holding the ordinary Box lock; checks running/exec/ipv4/ipv6, default running+exec, 1..600 seconds (default 300). Poll `operation_get.readiness`. Per-check status, deadline, observed guest exit and explicit ready only after proof. Fixed native timeout-bounded Exec, no recorded streams/user argv. UNKNOWN if probe receipt uncertain, TIMED_OUT on elapsed deadline without uncertain effect. A proved Box-local UNKNOWN on a distinct pinned Box, including `box_exec`, does not fence readiness of an unrelated Box. Same-Box UNKNOWN still blocks. No automatic replay. See current S4-C checkpoint.
 
 ## MCP-native file Resources (P2)
 

@@ -42,6 +42,38 @@ func (s *Service) reconcileRecentOriginal(id string) {
 	}
 }
 
+// Capture attached Exec terminal evidence while the Incus receipt still
+// exists after a controller restart. Inspect remains read-only; this
+// writer path only records the already-observed guest exit.
+func (s *Service) persistRestartedAttachedExecEvidence() {
+	if s.Store == nil || s.Native.Project == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ids, err := s.Store.UnknownAttachedExecIDs(ctx, s.Native.Project, 32)
+	if err != nil {
+		return
+	}
+	observer := s.recoveryObserver(s.Native.Project)
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		t, e := s.Store.ReadRecoveryTarget(ctx, s.Native.Project, id)
+		if e != nil {
+			continue
+		}
+		observer.PersistAttachedTerminalIfPresent(ctx, t)
+		attempt, stop := context.WithTimeout(ctx, 8*time.Second)
+		settled, e := observer.AutomaticReconcile(attempt, id)
+		stop()
+		if e == nil && settled {
+			slog.InfoContext(ctx, "automatic_recovery_settled", "operation_id", id)
+		}
+	}
+}
+
 func (s *Service) automaticRecoveryLoop(ctx context.Context) {
 	ticker := time.NewTicker(automaticRecoveryInterval)
 	defer ticker.Stop()

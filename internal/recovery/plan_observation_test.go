@@ -16,6 +16,9 @@ type planReadFixture struct {
 	reads, checks int
 }
 
+func (f *planReadFixture) ExecOutput(context.Context, string) (state.NativeReadSnapshot, error) {
+	return state.NativeReadSnapshot{}, state.ErrNotFound
+}
 func (f *planReadFixture) ReadRecoveryTarget(context.Context, string, string) (state.RecoveryTarget, error) {
 	f.reads++
 	t := f.target

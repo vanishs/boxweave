@@ -331,6 +331,37 @@ func TestS5A2RecoveryBindDoesNotUnlockOrInventNativeAck(t *testing.T) {
 		t.Fatalf("original lost claims: %d %v", n, e)
 	}
 }
+func TestRecoveryExecSettlesAfterRename(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	r, target := recoveryOriginalMode(t, s, "box_exec", true)
+	box, e := s.OwnedBox(ctx, target.Layer, target.UUID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.RenameOwnedBox(ctx, box, "renamed"); e != nil {
+		t.Fatal(e)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "renamed"})
+	if _, e = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-owned-exec", target.Layer, r.ActorID, r.TokenID, "rename-owned-exec-key", "box_rename", "digest", intent, "box:owned", target.UUID, target.Incarnation, "native-rename"); e != nil {
+		t.Fatal(e)
+	}
+	target, e = s.ReadRecoveryTarget(ctx, r.Layer, target.ID)
+	if e != nil || target.Name != "renamed" || target.Resource != "box:owned" || !target.NameLineageOK {
+		t.Fatal(target, e)
+	}
+	p := recoverProof(target)
+	exit := 0
+	p.Exit = &exit
+	p.StdoutPath = AttachedExecPath(target.ID, "stdout")
+	p.StderrPath = AttachedExecPath(target.ID, "stderr")
+	got, e := s.CommitScopedRecovery(ctx, r, target, p)
+	if e != nil || got.Disposition != "SETTLED" {
+		t.Fatalf("%+v %v", got, e)
+	}
+}
+
 func TestS5A2RecoveryExecEvidenceAndDeleteAtomic(t *testing.T) {
 	// Scoped Delete atomicity has its dedicated witness TestP1ScopedDeleteCompletedRecoveryAtomic.
 	ctx := context.Background()

@@ -86,7 +86,7 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			return t, e
 		}
 	}
-	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_start" || t.Action == "box_restart" || t.Action == "box_stop" || t.Action == "box_pause" || t.Action == "box_resume" || t.Action == "box_update" || t.Action == "box_rename" || t.Action == "box_rebuild") {
+	if t.State == "UNKNOWN" && t.OwnedState == "OWNED" && (t.Action == "box_exec" || t.Action == "box_start" || t.Action == "box_restart" || t.Action == "box_stop" || t.Action == "box_pause" || t.Action == "box_resume" || t.Action == "box_update" || t.Action == "box_rename" || t.Action == "box_rebuild") {
 		t.LifecycleBinding, t.LifecyclePinStatus, e = readLifecycleRecoveryPin(ctx, q, t)
 		if e != nil {
 			return t, e

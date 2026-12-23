@@ -3,9 +3,10 @@ package state
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
-// A local power/metadata original cannot affect the probe of a distinct
+// A local power/metadata/exec original cannot affect the probe of a distinct
 // pinned Box when both claim and network dependency scopes are proved.
 // This is conflict isolation only, not evidence of original outcome or
 // permission to dispatch on the original Box.
@@ -22,8 +23,7 @@ func independentReadinessLocalOriginal(ctx context.Context, tx *sql.Tx, project,
 		return false
 	}
 	for _, box := range []struct{ uuid, inc, resource string }{{uuid, inc, resource}, {t.UUID, t.Incarnation, t.Resource}} {
-		var owned int
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=? AND state='OWNED' AND 'box:'||name=?", project, box.uuid, box.inc, box.resource).Scan(&owned); err != nil || owned != 1 {
+		if !ownedBoxResourceLineageTx(ctx, tx, project, box.uuid, box.inc, box.resource) {
 			return false
 		}
 		peer, fwd, bind, fence, err := countDeleteDependencies(ctx, tx, project, box.uuid)
@@ -45,6 +45,22 @@ func independentReadinessLocalOriginal(ctx context.Context, tx *sql.Tx, project,
  AND a.nic='eth0' AND b.nic='eth0' AND a.state='PINNED' AND b.state='PINNED'
  AND a.acl<>b.acl AND a.mac<>b.mac AND a.ipv4<>b.ipv4 AND a.ipv6<>b.ipv6`, project, t.UUID, t.Incarnation, uuid, inc).Scan(&disjoint)
 	return err == nil && disjoint == 1
+}
+
+func ownedBoxResourceLineageTx(ctx context.Context, tx *sql.Tx, project, uuid, inc, resource string) bool {
+	var name string
+	if err := tx.QueryRowContext(ctx, "SELECT name FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=? AND state='OWNED'", project, uuid, inc).Scan(&name); err != nil || name == "" {
+		return false
+	}
+	if resource == "box:"+name {
+		return true
+	}
+	from, ok := strings.CutPrefix(resource, "box:")
+	if !ok || from == "" {
+		return false
+	}
+	includes, err := createNameLineageIncludes(ctx, tx, project, uuid, inc, name, from)
+	return err == nil && includes
 }
 
 // Read the complete bounded blocking set before consulting typed proofs.
