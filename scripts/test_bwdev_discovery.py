@@ -197,6 +197,35 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
         self.assertEqual(query("install plan")[0]["assets"], [])
 
+    def test_nested_boxweave_navigation(self):
+        nested_paths = [
+            "docs/getting-started/NESTED_BOXWEAVE.md",
+            "docs/design/NESTING.md",
+            "docs/verification/NESTED_BOXWEAVE_RESULTS.md",
+        ]
+        for text in ("nested BoxWeave", "BoxWeave-on-BoxWeave", "nested test results",
+                     "嵌套 BoxWeave", "嵌套BoxWeave", "嵌套测试结果"):
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], "knowledge.nesting")
+                self.assertEqual(result["assets"][0]["paths"], nested_paths)
+                self.assertNotIn("skill.bdh-optimize", [a["id"] for a in result["assets"]])
+        for text in ("host_apparmor", "apparmor_profile", "nested AppArmor", "嵌套 AppArmor"):
+            with self.subTest(text=text):
+                result, code = query(text)
+                self.assertEqual(code, 0)
+                self.assertEqual(result["assets"][0]["id"], "skill.boxweave-diagnostics")
+                self.assertIn("knowledge.nesting", [a["id"] for a in result["assets"]])
+        self.assertEqual(query("MCP nesting")[0]["assets"][0]["id"], "knowledge.mcp-contracts")
+        self.assertIn("knowledge.nesting", [a["id"] for a in query("MCP nesting")[0]["assets"]])
+        self.assertEqual(query("nested lab tools")[0]["assets"][0]["id"], "tool.lab-identity")
+        self.assertEqual(query("嵌套实验工具")[0]["assets"][0]["id"], "tool.lab-identity")
+        self.assertEqual(query("嵌套主机")[0]["assets"][0]["id"], "tool.nested-host")
+        self.assertEqual(query("exact-nesting-host")[0]["assets"][0]["id"], "tool.nested-host")
+        self.assertEqual(query("nested test results for another repository")[0]["assets"], [])
+        self.assertEqual(query("AppArmor")[0]["assets"], [])
+
     def test_independent_volume_navigation(self):
         for text in ("volume_list files", "volume_list mode=backups",
                      "volume_apply file_export", "volume_apply backup_create",
