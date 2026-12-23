@@ -192,3 +192,146 @@ func TestReadinessIndependentUnknownCopyTree(t *testing.T) {
 		t.Fatalf("same-box wait_ready ignored copy_tree UNKNOWN: %v", e)
 	}
 }
+
+func probeReadiness(t *testing.T, s *Store, box OwnedBox, token, key string) error {
+	t.Helper()
+	in := ReadinessIntent{BoxID: box.UUID, Checks: []string{"exec"}, TimeoutSeconds: 60}
+	raw, _ := json.Marshal(in)
+	probe, err := s.AdmitScoped(context.Background(), Admission{
+		Layer: box.Project, ActorID: token, TokenID: token, Key: key,
+		RequestID: "ready", Action: ReadinessAction, ResourceKey: "box:" + box.Name,
+		BoxUUID: box.UUID, Incarnation: box.Incarnation, SafeIntent: raw,
+	})
+	if err != nil {
+		return err
+	}
+	return s.ClaimReadiness(context.Background(), probe.ID)
+}
+
+func TestReadinessIndependentUnknownRename(t *testing.T) {
+	ctx := context.Background()
+	s, first, token := n3ScopedOwnedFixture(t)
+	second, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000002")
+	mustUnknownTest(t, e)
+	third, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000003")
+	mustUnknownTest(t, e)
+	renameIntent, _ := json.Marshal(map[string]string{"box_id": first.UUID, "name": "n3-history-renamed"})
+	rename, e := s.AdmitScoped(ctx, Admission{
+		Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-rename-original",
+		RequestID: "rename", Action: "box_rename", ResourceKey: "box:" + first.Name,
+		ResourceKeys: []string{"box:n3-history-renamed"}, BoxUUID: first.UUID, Incarnation: first.Incarnation,
+		SafeIntent: renameIntent,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, rename.ID))
+	mustUnknownTest(t, s.Unknown(ctx, rename.ID, "DISPATCHING", "PROCESS_RESTART_OR_LOST_ACK"))
+	if e = probeReadiness(t, s, third, token, "restart-rename-ready-probe"); e != nil {
+		t.Fatalf("unrelated wait_ready blocked by rename UNKNOWN: %v", e)
+	}
+	if e = probeReadiness(t, s, first, token, "restart-rename-same-box-probe"); !errors.Is(e, ErrResourceLocked) {
+		t.Fatalf("same-box wait_ready ignored rename UNKNOWN: %v", e)
+	}
+	if _, e = s.db.Exec("INSERT INTO operation_resource_claims(operation_id,layer,resource_key) VALUES(?,?,?)", rename.ID, first.Project, "box:foreign"); e != nil {
+		t.Fatal(e)
+	}
+	if e = probeReadiness(t, s, second, token, "restart-rename-extra-claim-probe"); !errors.Is(e, ErrResourceLocked) {
+		t.Fatalf("extra rename claim was treated as independent: %v", e)
+	}
+}
+
+func TestReadinessIndependentUnknownVolumeTree(t *testing.T) {
+	ctx := context.Background()
+	s, first, token := n3ScopedOwnedFixture(t)
+	second, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000002")
+	mustUnknownTest(t, e)
+	third, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000003")
+	mustUnknownTest(t, e)
+	volRaw, _ := json.Marshal(VolumeIntent{Name: "treevol", SizeGiB: 1})
+	created, e := s.AdmitScoped(ctx, Admission{
+		Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-tree-volume-create",
+		RequestID: "vol", Action: "volume_create", ResourceKey: volumeNameClaim("treevol"), SafeIntent: volRaw,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, created.ID))
+	mustUnknownTest(t, s.RecordVolumePreparation(ctx, created.ID, "pool"))
+	mustUnknownTest(t, s.RecordVolumeSyncAck(ctx, created.ID))
+	mustUnknownTest(t, s.RecordVolumeIdentity(ctx, created.ID, "", VolumeIdentityEvidence{Pool: "pool", CreatedAt: "2026-11-30T00:00:00Z"}))
+	mustUnknownTest(t, s.Verified(ctx, created.ID))
+	treeRaw, _ := json.Marshal(VolumeIntent{VolumeID: created.ID, BoxID: second.UUID, Path: "/root/tree-src", FilePath: "/data/tree-dst"})
+	tree, e := s.AdmitScoped(ctx, Admission{
+		Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-volume-tree-original",
+		RequestID: "tree", Action: "volume_file_tree_import", ResourceKey: volumeClaim(created.ID),
+		ResourceKeys: []string{"box:" + second.Name}, SafeIntent: treeRaw,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, tree.ID))
+	mustUnknownTest(t, s.Unknown(ctx, tree.ID, "DISPATCHING", "PROCESS_RESTART_OR_LOST_ACK"))
+	if e = probeReadiness(t, s, third, token, "restart-volume-tree-ready-probe"); e != nil {
+		t.Fatalf("unrelated wait_ready blocked by volume tree UNKNOWN: %v", e)
+	}
+	if e = probeReadiness(t, s, second, token, "restart-volume-tree-same-box-probe"); !errors.Is(e, ErrResourceLocked) {
+		t.Fatalf("same-box wait_ready ignored volume tree UNKNOWN: %v", e)
+	}
+}
+
+func TestReadinessIndependentUnknownSnapshotCopy(t *testing.T) {
+	ctx := context.Background()
+	s, first, token := n3ScopedOwnedFixture(t)
+	third, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000003")
+	mustUnknownTest(t, e)
+	volRaw, _ := json.Marshal(VolumeIntent{Name: "snapvol", SizeGiB: 1})
+	created, e := s.AdmitScoped(ctx, Admission{
+		Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-snap-volume-create",
+		RequestID: "vol", Action: "volume_create", ResourceKey: volumeNameClaim("snapvol"), SafeIntent: volRaw,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, created.ID))
+	mustUnknownTest(t, s.RecordVolumePreparation(ctx, created.ID, "pool"))
+	mustUnknownTest(t, s.RecordVolumeSyncAck(ctx, created.ID))
+	mustUnknownTest(t, s.RecordVolumeIdentity(ctx, created.ID, "", VolumeIdentityEvidence{Pool: "pool", CreatedAt: "2026-11-30T00:00:00Z"}))
+	mustUnknownTest(t, s.Verified(ctx, created.ID))
+	snapRaw, _ := json.Marshal(VolumeIntent{VolumeID: created.ID})
+	snap, e := s.AdmitScoped(ctx, Admission{
+		Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-snap-create",
+		RequestID: "snap", Action: volumeSnapshotCreate, ResourceKey: volumeClaim(created.ID), SafeIntent: snapRaw,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, snap.ID))
+	mustUnknownTest(t, s.NativeAck(ctx, snap.ID, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"))
+	mustUnknownTest(t, s.RecordVolumeSnapshotIdentity(ctx, snap.ID, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "2026-11-30T00:00:00Z"))
+	mustUnknownTest(t, s.Verified(ctx, snap.ID))
+	copyRaw, _ := json.Marshal(VolumeIntent{Name: "fromsnap", VolumeID: created.ID, SnapshotID: snap.ID})
+	copied, e := s.AdmitScoped(ctx, Admission{
+		Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-snapshot-copy-original",
+		RequestID: "copy", Action: "volume_snapshot_copy", ResourceKey: volumeNameClaim("fromsnap"),
+		ResourceKeys: []string{volumeClaim(created.ID)}, SafeIntent: copyRaw,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, copied.ID))
+	mustUnknownTest(t, s.Unknown(ctx, copied.ID, "DISPATCHING", "PROCESS_RESTART_OR_LOST_ACK"))
+	if e = probeReadiness(t, s, third, token, "restart-snapshot-copy-ready-probe"); e != nil {
+		t.Fatalf("unrelated wait_ready blocked by snapshot_copy UNKNOWN: %v", e)
+	}
+}
+
+func TestReadinessIndependentUnknownBoxSnapshot(t *testing.T) {
+	ctx := context.Background()
+	s, first, token := n3ScopedOwnedFixture(t)
+	third, e := s.OwnedBox(ctx, first.Project, "11111111-1111-4111-8111-000000000003")
+	mustUnknownTest(t, e)
+	raw, _ := json.Marshal(map[string]string{"box_id": first.UUID})
+	snap, e := s.AdmitScoped(ctx, Admission{
+		Layer: first.Project, ActorID: token, TokenID: token, Key: "restart-box-snapshot-original",
+		RequestID: "snap", Action: "snapshot_create", ResourceKey: "box:" + first.Name,
+		BoxUUID: first.UUID, Incarnation: first.Incarnation, SafeIntent: raw,
+	})
+	mustUnknownTest(t, e)
+	mustUnknownTest(t, s.Claim(ctx, snap.ID))
+	mustUnknownTest(t, s.Unknown(ctx, snap.ID, "DISPATCHING", "PROCESS_RESTART_OR_LOST_ACK"))
+	if e = probeReadiness(t, s, third, token, "restart-box-snapshot-ready-probe"); e != nil {
+		t.Fatalf("unrelated wait_ready blocked by snapshot_create UNKNOWN: %v", e)
+	}
+	if e = probeReadiness(t, s, first, token, "restart-box-snapshot-same-box-probe"); !errors.Is(e, ErrResourceLocked) {
+		t.Fatalf("same-box wait_ready ignored snapshot_create UNKNOWN: %v", e)
+	}
+}
