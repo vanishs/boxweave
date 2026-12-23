@@ -194,7 +194,7 @@ func verifyBH018FinalCut(ctx context.Context, s *mcp.ClientSession, original ori
 			must(err != nil || out != nil && out.IsError,
 				"UNKNOWN original disclosed an uncommitted output receipt: "+stream)
 		}
-		must(str(item(observed, "next_action"), "kind") == "HOST_LOCAL_REVIEW",
+		must(str(item(observed, "next_action"), "kind") == "INSPECT_RECOVERY",
 			"UNKNOWN lost safe human-review next action")
 		different := args()
 		different["box_id"] = original.BoxUUID
@@ -305,7 +305,7 @@ func main() {
 		must(str(observed, "state") == "UNKNOWN" && str(observed, "native_operation_id") == original.NativeOperationID,
 			"restart failed to preserve exact native op ID and lock UNKNOWN")
 		next := item(observed, "next_action")
-		must(str(next, "kind") == "HOST_LOCAL_REVIEW", "UNKNOWN suggested a dangerous retry")
+		must(str(next, "kind") == "INSPECT_RECOVERY", "UNKNOWN suggested a dangerous retry")
 		in := args()
 		in["box_id"] = original.BoxUUID
 		replayed := call(ctx, s, "box_exec", in)

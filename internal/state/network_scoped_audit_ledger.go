@@ -78,6 +78,15 @@ func (s *DiagnosticSnapshot) ReadScopedColdRetirementLedger(ctx context.Context,
 	return s.store.readScopedRetirementLedger(ctx, project, bridge)
 }
 
+// ReadScopedColdTerminalPeerPolicy reads the same exclusive copy used by
+// cold retirement, including unlocked leftover grants as history.
+func (s *DiagnosticSnapshot) ReadScopedColdTerminalPeerPolicy(ctx context.Context, project, bridge string) (ScopedTerminalPeerPolicy, error) {
+	if s == nil || s.store == nil || s.Capture != "SQLITE_EXCLUSIVE_COLD_COPY" {
+		return ScopedTerminalPeerPolicy{}, ErrDiagnosticBusy
+	}
+	return s.store.ReadScopedTerminalPeerPolicy(ctx, project, bridge)
+}
+
 func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge string) (ScopedNetworkAuditLedger, error) {
 	var zero ScopedNetworkAuditLedger
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -99,14 +108,14 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 	// The complete retired lineage has already been checked above. Keep
 	// the exact reviewed history in the Root retirement digest as well.
 	ledger.ReviewedUpdates = history.Originals
-	localClosed, err := reviewedLocalClosurePredicate(ctx, tx)
+	released, err := effectiveClaimReleasedPredicate(ctx, tx)
 	if err != nil {
 		return zero, err
 	}
 	// The full history projection above has already required exact owned
 	// retirement lineage for every exception. SQL also refuses any foreign
 	// or orphaned claim.
-	closed := "(" + reviewedContainedUpdateReleasedSQL + ") OR (" + localClosed + ")"
+	closed := released
 
 	// A retirement is not an ordinary live network audit. Require all
 	// resources and original operations to have settled. Historical retained
@@ -118,8 +127,8 @@ func (s *Store) readScopedRetirementLedger(ctx context.Context, project, bridge 
 		"SELECT count(*) FROM operations o WHERE layer!=? OR (state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') AND NOT (" + closed + "))",
 		"SELECT count(*) FROM network_bindings WHERE project!=? OR state!='RELEASED'",
 		"SELECT count(*) FROM network_address_fences WHERE project!=? OR state!='RELEASED'",
-		"SELECT count(*) FROM peer_grants WHERE project!=? OR status!='REVOKED'",
-		"SELECT count(*) FROM forward_claims WHERE project!=? OR state!='REVOKED'",
+		"SELECT count(*) FROM peer_grants WHERE project!=? OR (status!='REVOKED' AND NOT (" + unlockedUnknownPeerSQL(closed) + "))",
+		"SELECT count(*) FROM forward_claims WHERE project!=? OR (state!='REVOKED' AND NOT (" + unlockedUnknownForwardSQL(closed) + "))",
 		"SELECT count(*) FROM operation_resource_claims c LEFT JOIN operations o ON o.id=c.operation_id WHERE c.layer!=? OR o.id IS NULL OR o.layer!=c.layer OR (o.state NOT IN ('SUCCEEDED','FAILED','CANCELLED','TIMED_OUT') AND NOT (" + closed + "))",
 	} {
 		var n int

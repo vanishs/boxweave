@@ -20,7 +20,7 @@ Use only the matching available tool definitions; names below are navigation exa
 
 ## Interpret the evidence
 
-A running Box may not be ready; an admitted Operation may not be finished. Use the original receipt, supported readiness/status reads and complete relevant output. A read wait expiring is not a guest timeout. An UNKNOWN effect needs original-effect reconciliation, not a different key or route. Use installed-version recovery semantics for any reviewed recovery.
+A running Box may not be ready; an admitted Operation may not be finished. Use the original receipt, supported readiness/status reads and complete relevant output. A read wait expiring is not a guest timeout. An UNKNOWN effect needs the original receipt, inspect, and unlock if later work must proceed. Reconcile only when independent proof exists. Do not use a different key or route. Use installed-version recovery semantics for any reviewed recovery.
 
 A configured resource size, Project budget or reported available filesystem space is not proof of physical allocation. Missing/partial or unavailable observations remain unknown. If a capacity or access refusal occurs, retain the original evidence; do not automatically resize, clean up, change host policy or retry.
 

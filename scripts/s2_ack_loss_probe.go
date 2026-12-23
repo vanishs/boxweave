@@ -107,7 +107,7 @@ func checkUnknown(ctx context.Context, s *mcp.ClientSession, id string) map[stri
 		case "UNKNOWN":
 			require(field(seen, "native_operation_id") == "" &&
 				field(seen, "error_class") == "NATIVE_OUTCOME_AMBIGUOUS" &&
-				field(child(seen, "next_action"), "kind") == "HOST_LOCAL_REVIEW",
+				field(child(seen, "next_action"), "kind") == "INSPECT_RECOVERY",
 				"ACK-loss original lacked safe UNKNOWN lock or lied about native ID")
 			return seen
 		case "FAILED", "SUCCEEDED", "CANCELLED":
@@ -325,7 +325,7 @@ func checkPostreadLocked(ctx context.Context, s *mcp.ClientSession, original sav
 		if state == "UNKNOWN" {
 			require(field(observed, "native_operation_id") != "" &&
 				field(observed, "error_class") == "POSTCONDITION_UNVERIFIED" &&
-				field(child(observed, "next_action"), "kind") == "HOST_LOCAL_REVIEW",
+				field(child(observed, "next_action"), "kind") == "INSPECT_RECOVERY",
 				"accepted native Update lost postread but no original native ID/UNKNOWN receipt")
 			break
 		}

@@ -98,10 +98,16 @@ func (o MaintenanceOriginal) ReviewedUpdateRetirementHistory() bool {
 	return o.Action == "box_update" && o.State == "UNKNOWN" && o.ClaimProtection == "REVIEWED_RELEASED" && o.Claims == 1 && o.NativeReceipt && o.ReviewedContainedUpdate && o.RetirementScope == ReviewedUpdateRetirementScope && scopedPeerSHA(o.ReviewedUpdateRetirementSHA256) && o.BoxUUID != "" && o.BoxUUID == o.Incarnation
 }
 
+// UnlockedUnknownHistory is a generic unlock witness. The original stays
+// UNKNOWN; retirement and drain must not treat that history as a live lock.
+func (o MaintenanceOriginal) UnlockedUnknownHistory() bool {
+	return o.State == "UNKNOWN" && o.UnknownUnlocked && o.ClaimProtection == "REVIEWED_RELEASED"
+}
+
 // The ordinary drain still requires all *other* originals to be settled.
 func (l MaintenanceLedger) HasUnsettledRetirementOriginals() bool {
 	for _, o := range l.Originals {
-		if !o.ReviewedUpdateRetirementHistory() && !o.ReviewedLocalRetirementHistory() {
+		if !o.ReviewedUpdateRetirementHistory() && !o.ReviewedLocalRetirementHistory() && !o.UnlockedUnknownHistory() {
 			return true
 		}
 	}

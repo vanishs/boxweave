@@ -17,7 +17,7 @@ Start with `host_status` and the original Operation in MCP when the controller i
 
 | Situation | Recommended path |
 | --- | --- |
-| Lost response or UNKNOWN original | `operation_get`, then `operation_recover` inspect/reconcile where supported; use the existing original and review evidence. |
+| Lost response or UNKNOWN original | `operation_get`, then `operation_recover` inspect. Unlock if later work must proceed; it retires protection without settling. Then handle leftover state with ordinary operations. Reconcile only when independent proof exists. |
 | Fixed Project capability drift | MCP project_repair_plan/apply; local recover --project-repair for offline repair. |
 | Abandon eligible UNKNOWN plain Create | MCP discard_create_plan/apply; local recover --discard-create. |
 | Retained Exec GC hold | MCP gc_release_plan/apply; local gc-inspect/challenge/release when stopped. |
@@ -98,9 +98,11 @@ boxweave service user. Prefer MCP for ordinary managed-Box work.
   Historical failures and retained tombstones are not necessarily blockers.
 
 For an UNKNOWN original, inspect the existing MCP `operation_recover`
-with mode `inspect`. Its independently authorized reconcile route is
-preferred when supported. Host-local repair requires the appropriate
-local authority; do not give the Agent general Host access.
+with mode `inspect`. If later work must proceed, unlock that original.
+Unlock retires protection only; the original stays UNKNOWN and Incus is
+unchanged. Reconcile remains optional when independent proof exists.
+Host-local repair requires the appropriate local authority; do not give
+the Agent general Host access.
 
 ## Candidate PR #213: interrupted Stage and activation
 
@@ -223,7 +225,8 @@ Obtain a fresh supported review when the evidence changes. Continue
 independent authorized diagnosis and repairs without adding project-level
 approval steps. Required caller authority, scope and durable-effect checks
 remain applicable; do not force settlement through SQL edits, blind native
-replay, blanket unlock or unrelated changes.
+replay, unlocking an unrelated original, treating unlock as settlement,
+or unrelated changes.
 Current compatible Scoped installations support reviewed forward upgrade.
 The Schema 9 candidate also supports the separate [explicit reviewed downgrade
 to published v1.4.0](../getting-started/MANUAL_INSTALL.md#explicit-reviewed-schema-downgrade)

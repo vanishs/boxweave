@@ -248,7 +248,7 @@ func readArtifact(ctx context.Context, q artifactQuery, project, id string) (Art
 			a.State = "SEALED"
 			a.Final = &TransferFinal{Kind: "commit", OperationID: op}
 		case "artifact_abort", "artifact_delete":
-			if detail != artifactRemoveEvidence || (action == "artifact_abort" && a.State != "OPEN") || (action == "artifact_delete" && a.State != "SEALED") {
+			if detail != artifactRemoveEvidence || (action == "artifact_abort" && a.State != "OPEN" && a.State != "UNKNOWN") || (action == "artifact_delete" && a.State != "SEALED" && a.State != "UNKNOWN") {
 				return Artifact{}, ErrState
 			}
 			a.State = "REMOVED"
@@ -330,11 +330,23 @@ func validateArtifactAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission) e
 		}
 	case "artifact_abort":
 		if obj.State != "OPEN" {
-			return ErrState
+			ok, relErr := artifactHasReleasedUnknown(ctx, tx, a.Layer, in.ArtifactID)
+			if relErr != nil {
+				return relErr
+			}
+			if obj.State != "UNKNOWN" || !ok {
+				return ErrState
+			}
 		}
 	case "artifact_delete":
 		if obj.State != "SEALED" {
-			return ErrState
+			ok, relErr := artifactHasReleasedUnknown(ctx, tx, a.Layer, in.ArtifactID)
+			if relErr != nil {
+				return relErr
+			}
+			if obj.State != "UNKNOWN" || !ok {
+				return ErrState
+			}
 		}
 	}
 	return nil

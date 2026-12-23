@@ -201,7 +201,7 @@ def assert_update_locked(c, original, request, project, preserve_native):
                           uuid, uuid, before[0][0][6], "NATIVE_ACK_DURABILITY_UNVERIFIED")]
     assert before[1] == [(project, "box:" + NAME)] and not before[3]
     assert not any(row[1] in ("VERIFYING", "SUCCEEDED") for row in before[2])
-    assert original["next_action"]["kind"] == "HOST_LOCAL_REVIEW"
+    assert original["next_action"]["kind"] == "INSPECT_RECOVERY"
     assert not os.path.lexists(ROOT / ("op-" + oid))
     diag = c.call("operation_recover", {"operation_id": oid, "mode": "inspect"}).structured
     assert diag["diagnosis"]["claim_protection"] == "RETAINED" and not diag["native_retried"]

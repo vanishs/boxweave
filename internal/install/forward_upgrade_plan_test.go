@@ -129,6 +129,19 @@ func TestForwardNativeObservationReasons(t *testing.T) {
 	}
 }
 
+func TestForwardUnlockedUnknownDoesNotBlockUpgrade(t *testing.T) {
+	o := state.MaintenanceOriginal{ID: strings.Repeat("a", 32), Action: "box_start", State: "UNKNOWN", ClaimProtection: "REVIEWED_RELEASED", Claims: 1}
+	l := state.MaintenanceLedger{Originals: []state.MaintenanceOriginal{o}}
+	if !forwardRetainableCreate(l, "") || len(forwardBlockingOriginals(l)) != 0 {
+		t.Fatal("unlocked UNKNOWN still blocked upgrade")
+	}
+	o.ClaimProtection = "RETAINED"
+	l.Originals[0] = o
+	if forwardRetainableCreate(l, "") || len(forwardBlockingOriginals(l)) != 1 {
+		t.Fatal("retained UNKNOWN did not block upgrade")
+	}
+}
+
 func TestForwardRetainedCreateReview(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	o := state.MaintenanceOriginal{ID: id, Action: "box_create", State: "UNKNOWN", NativeReceipt: true, Claims: 5, ClaimProtection: "RETAINED"}

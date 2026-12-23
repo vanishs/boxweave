@@ -195,7 +195,7 @@ func main() {
 		"independent native original marker/UUID/Project/Stopped state missing")
 	uuid := observed.UUID
 	next, _ := pending["next_action"].(map[string]any)
-	ensure(next != nil && stringField(next, "kind") == "HOST_LOCAL_REVIEW",
+	ensure(next != nil && stringField(next, "kind") == "INSPECT_RECOVERY",
 		"failed final receipt improperly advertised automatic retry")
 	var bound, evidence, unexpected int
 	err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM owned_boxes
@@ -259,7 +259,7 @@ os.chmod(sys.argv[2],0o600)`, filepath.Join(dir, "ledger.sqlite"), copyDB)
 	ensure(errors.Is(err, state.ErrResourceLocked), "modern pinned Create accepted obsolete UUID-only binding")
 	copyOriginal, err := copyStore.Get(ctx, originalID)
 	ensure(err == nil && copyOriginal.State == "UNKNOWN" && copyOriginal.BoxUUID == "" &&
-		copyOriginal.NativeOperationID == nativeID && copyOriginal.NextAction.Kind == "HOST_LOCAL_REVIEW",
+		copyOriginal.NativeOperationID == nativeID && copyOriginal.NextAction.Kind == "INSPECT_RECOVERY",
 		"legacy UUID-only refusal changed original UNKNOWN or its native ACK")
 
 	var pinClaims int

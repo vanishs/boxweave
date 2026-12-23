@@ -165,7 +165,7 @@ func main() {
 				"lost ACK improperly settled original mutation")
 		}
 		require(field(op, "state") == "UNKNOWN" && field(op, "box_uuid") == x.BoxID &&
-			field(op, "native_operation_id") == "" && field(child(op, "next_action"), "kind") == "HOST_LOCAL_REVIEW",
+			field(op, "native_operation_id") == "" && field(child(op, "next_action"), "kind") == "INSPECT_RECOVERY",
 			"lost native ACK did not persist original UNKNOWN/box identity")
 		if scoped {
 			require(field(op, "tracking_id") == x.ActionTracking, "tracking changed")

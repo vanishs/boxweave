@@ -57,7 +57,7 @@ func TestPR177D3ReviewDigestAndRefusals(t *testing.T) {
 		t.Fatal("no original proof", q)
 	}
 	for _, change := range []func(*state.DiagnosticOriginal){
-		func(x *state.DiagnosticOriginal) { x.Target.Layer = "user-1002" }, func(x *state.DiagnosticOriginal) { x.Target.UUID = "other" }, func(x *state.DiagnosticOriginal) { x.Target.State = "DISPATCHING" }, func(x *state.DiagnosticOriginal) { x.Target.Released = true },
+		func(x *state.DiagnosticOriginal) { x.Target.Layer = "user-1002" }, func(x *state.DiagnosticOriginal) { x.Target.UUID = "other" }, func(x *state.DiagnosticOriginal) { x.Target.State = "DISPATCHING" }, func(x *state.DiagnosticOriginal) { x.Target.Released = true }, func(x *state.DiagnosticOriginal) { x.Target.ProtectionReleased = true },
 	} {
 		q := NewRecoverPlan(r, i.ID, 0, now)
 		x := o

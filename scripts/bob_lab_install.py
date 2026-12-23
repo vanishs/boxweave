@@ -43,17 +43,20 @@ def refuse_unverified(binary, expect_commit):
     return commit
 
 
-def copied_binary(pin, expect_commit):
+def copied_binary(pin, expect_commit, mode="fresh"):
     if not INSTALLED.is_file():
+        return False
+    commit = build_commit(INSTALLED)
+    if commit in (None, "", "unverified") or not service_active("boxweave.service"):
+        return True
+    # Upgrade starts from the currently installed controller, which must
+    # remain a real service install. It is not required to already match
+    # the new candidate digest.
+    if mode == "upgrade":
         return False
     identity = check(observe(binary=INSTALLED), expect_sha256=pin["binary"]["sha256"],
                      expect_build_commit=expect_commit)
-    commit = build_commit(INSTALLED)
-    if commit in (None, "", "unverified"):
-        return True
-    if identity["verdict"] != "MATCH" or not service_active("boxweave.service"):
-        return True
-    return False
+    return identity["verdict"] != "MATCH"
 
 
 def parse_plan(text):
@@ -122,7 +125,7 @@ def prepare(args):
         raise ValueError("candidate pin mismatch")
     pin, _ = load_pin(args.pin)
     refuse_unverified(Path(pin["binary"]["path"]), args.expect_commit)
-    if copied_binary(pin, args.expect_commit):
+    if copied_binary(pin, args.expect_commit, args.mode):
         raise ValueError("copied binary is not an installed controller")
     return pin
 

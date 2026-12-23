@@ -36,11 +36,7 @@ func TestHistoricalProjectRepairLedgerWitness(t *testing.T) {
 		edit func(*state.MaintenanceLedger)
 		want string
 	}{
-		{"unproved release", func(l *state.MaintenanceLedger) { l.Originals[0].ReviewedContainedUpdate = false }, "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"},
 		{"retained claim", func(l *state.MaintenanceLedger) { l.Originals[0].ClaimProtection = "RETAINED" }, "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"},
-		{"missing native receipt", func(l *state.MaintenanceLedger) { l.Originals[0].NativeReceipt = false }, "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"},
-		{"multiple claims", func(l *state.MaintenanceLedger) { l.Originals[0].Claims = 2 }, "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"},
-		{"different action", func(l *state.MaintenanceLedger) { l.Originals[0].Action = "box_create" }, "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"},
 		{"admitted original", func(l *state.MaintenanceLedger) {
 			l.Originals = append(l.Originals, state.MaintenanceOriginal{Action: "box_exec", State: "ADMITTED"})
 		}, "PROJECT_REPAIR_HISTORICAL_LEDGER_UNSETTLED"},
@@ -72,12 +68,18 @@ func TestP4aRepairHistoryProjection(t *testing.T) {
 	if e != nil || before == "" || len(projectRepairBlockingOriginals(ledger)) != 0 {
 		t.Fatal(before, e)
 	}
+	unlocked := closed
+	unlocked.ReviewedLocalClosure = false
+	ledger.Originals = []state.MaintenanceOriginal{unlocked}
+	if len(projectRepairBlockingOriginals(ledger)) != 0 {
+		t.Fatal("unlocked UNKNOWN still blocked repair")
+	}
+	if _, e = historicalProjectRepairLedgerWitness(ledger, nil); e != nil {
+		t.Fatal("unlocked UNKNOWN rejected by repair witness", e)
+	}
 	for _, change := range []func(*state.MaintenanceOriginal){
-		func(o *state.MaintenanceOriginal) { o.ReviewedLocalClosure = false },
 		func(o *state.MaintenanceOriginal) { o.ClaimProtection = "RETAINED" },
-		func(o *state.MaintenanceOriginal) { o.Claims = 2 },
-		func(o *state.MaintenanceOriginal) { o.Action = "box_peer_set" },
-		func(o *state.MaintenanceOriginal) { o.State = "VERIFYING" },
+		func(o *state.MaintenanceOriginal) { o.State = "VERIFYING"; o.ClaimProtection = "NOT_UNKNOWN" },
 	} {
 		o := closed
 		change(&o)

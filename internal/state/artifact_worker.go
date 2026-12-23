@@ -145,7 +145,13 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 			return s.finishArtifact(ctx, id, action, artifactSealEvidence)
 		case "artifact_abort", "artifact_delete":
 			if (action == "artifact_abort" && obj.State != "OPEN") || (action == "artifact_delete" && obj.State != "SEALED") {
-				return ErrState
+				ok, relErr := artifactHasReleasedUnknown(ctx, s.db, project, in.ArtifactID)
+				if relErr != nil {
+					return relErr
+				}
+				if obj.State != "UNKNOWN" || !ok {
+					return ErrState
+				}
 			}
 			f, e := openTransferStage(root, obj.ID, obj.identity, os.O_RDONLY)
 			if e != nil {

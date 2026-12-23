@@ -104,11 +104,11 @@ func checkRecoveryPeerTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget, p Re
 	var n int
 	e = tx.QueryRowContext(ctx, `SELECT count(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>?
  AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING')
- AND (o.action='box_peer_set' OR NOT (`+released+`))`, t.Layer, t.ID, parent).Scan(&n)
+ AND NOT (`+released+`)`, t.Layer, t.ID, parent).Scan(&n)
 	if e != nil || n != 0 {
 		return ErrResourceLocked
 	}
-	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM peer_grants WHERE project=? AND operation_id<>? AND status IN ('PENDING','UNKNOWN')", t.Layer, t.ID).Scan(&n); e != nil || n != 0 {
+	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM peer_grants WHERE project=? AND operation_id<>? AND status IN ('PENDING','UNKNOWN') AND NOT ("+unlockedUnknownPeerSQL(released)+")", t.Layer, t.ID).Scan(&n); e != nil || n != 0 {
 		return ErrResourceLocked
 	}
 	if e = tx.QueryRowContext(ctx, "SELECT count(*) FROM exec_output_gc WHERE project=? AND state IN ('DELETE_SENT','REVIEW_REQUIRED')", t.Layer).Scan(&n); e != nil || n != 0 {

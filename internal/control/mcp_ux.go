@@ -53,14 +53,15 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 				}
 			}
 		}
-		if name == "box_create" {
+		switch name {
+		case "box_create":
 			s.Properties["image"].Description = "Local or supported official catalog image; omit all source fields for the default image."
 			s.Properties["image_id"].Description = "Owned Image ID; alternative to image or artifact_id."
 			s.Properties["artifact_id"].Description = "Sealed portable archive ID; alternative to image or image_id."
-			s.Properties["start"].Description = "Defaults to true."
 			s.Properties["internet"].Description = "Allows WAN and ordinary LAN access via the reviewed exit. Defaults to true for image creation, false for archive import."
-		}
-		if name == "box_update" {
+		case "box_clone", "box_import":
+			s.Properties["internet"].Description = "WAN and ordinary LAN access defaults to false; not inherited from the source."
+		case "box_update":
 			s.Properties["internet"].Description = "Omit to preserve. Explicit false disables WAN and ordinary LAN access. A confirmed directional Peer grant does not block this update."
 		}
 	case "box_exec":
@@ -85,11 +86,13 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["timeout_ms"].OneOf = []*jsonschema.Schema{{Type: "integer", Minimum: &zero, Maximum: &zero}, {Type: "integer", Minimum: &minimum, Maximum: &maximum}}
 		s.Properties["timeout_ms"].Description = fmt.Sprintf("0 uses default; otherwise %d..%d ms.", native.MinExecTimeoutMS, native.MaxExecTimeoutMS)
 	case "operation_recover":
-		s.Properties["operation_id"].Description = "Exact authorized original; empty for project_repair_plan/apply only."
-		s.Properties["stream"].Description = "Original Exec stream for GC inspection or GC release plan/apply."
-		s.Properties["review_sha256"].Description = "Exact matching reviewed plan digest for *_apply; omit for inspect, reconcile and *_plan."
+		s.Properties["operation_id"].Description = "Original Operation ID, not the recovery attempt ID. Pass an empty string only for project_repair_plan/apply."
+		s.Properties["stream"].Description = "Original Exec stream: required for gc_release_plan/apply, optional for inspect/reconcile, otherwise omit."
+		s.Properties["review_sha256"].Description = "Exact reviewed plan digest for *_apply only; omit otherwise."
+		s.Properties["mode"].Description = "inspect and *_plan are read-only: omit idempotency_key, work_ref and agent_ref. unlock, reconcile and *_apply require their own key."
 	case "operation_get":
 		bounds("wait_ms", 0, 20000)
+		s.Properties["wait_ms"].Description = "Shared polling budget in milliseconds. Omit or use 0 for an immediate read. Timeout does not cancel the Operation."
 		one, max := 1, operationGetMaxBatch
 		s.Properties["operation_ids"].MinItems = &one
 		s.Properties["operation_ids"].MaxItems = &max

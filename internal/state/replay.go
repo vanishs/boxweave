@@ -52,7 +52,7 @@ func (s *Store) Replay(ctx context.Context, a Admission) (Receipt, error) {
 		return Receipt{}, ErrConflict
 	}
 	r.Duplicate = true
-	r.NextAction = nextAction(r.State, r.Action, r.ID)
+	r.NextAction = receiptNextAction(ctx, s.db, r.State, r.Action, r.ID)
 	decorateOperationResources(&r, raw)
 	return r, nil
 }

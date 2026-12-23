@@ -426,7 +426,7 @@ For a browser-authorized MCP connection, configure the [OAuth password and exact
 - **Reuse work:** give the client the existing Box identity instead of requesting a new one each time.
 - **Verify real results:** check guest readiness and actual command output/exit status, not just an accepted Operation receipt.
 - **Preserve data:** decide whether root data, independent volumes or portable Artifacts need backup before replacement or deletion.
-- **Handle uncertain work:** preserve original Operation IDs and claims. On matching newer builds, [reviewed local recovery](docs/process/DOCTOR_RECOVER.md) can close eligible Box-local claims while retaining the historical UNKNOWN; unrelated work can continue when independently safe. Shared or unproved effects still block.
+- **Handle uncertain work:** preserve the original Operation ID. Inspect it, then [unlock](docs/design/UNKNOWN_UNLOCK.md) if later work must proceed. Unlock retires protection; the original stays UNKNOWN and Incus is unchanged. Reconcile is optional when independent proof exists. Unrelated work can continue when independently safe.
 - **Maintain the controller:** use [matching verified releases and reviewed maintenance](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline), then refresh client discovery. The Schema 10 / Layout v2 baseline requires a clean install, not an upgrade from an earlier lineage. Future supported release pairs must prove both upgrade and downgrade; older historical routes do not apply across the baseline.
 
 For credentials, network access, capacity, recovery and retirement, use the [operator documentation map](docs/INDEX.md#use-boxweave).

@@ -169,13 +169,14 @@ func stageScopedPeerOriginalTx(ctx context.Context, tx *sql.Tx, id string) error
 	var busy int
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.id<>? AND o.id<>?
   AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
-  AND (o.action='box_peer_set' OR NOT (`+released+`))`, i.Project, id, parent).Scan(&busy)
+  AND NOT (`+released+`)`, i.Project, id, parent).Scan(&busy)
 	if e != nil || busy != 0 {
 		return ErrResourceLocked
 	}
 	rows, e = tx.QueryContext(ctx, `SELECT source_uuid,source_incarnation,target_uuid,
   target_incarnation,source_ipv4,target_ipv4,source_ipv6,target_ipv6,
-  desired,status,operation_id,COALESCE(last_verified_operation_id,'')
+  desired,status,operation_id,COALESCE(last_verified_operation_id,''),
+  CASE WHEN `+unlockedUnknownPeerSQL(released)+` THEN 1 ELSE 0 END
   FROM peer_grants WHERE project=? ORDER BY source_uuid,target_uuid`, i.Project)
 	if e != nil {
 		return e
@@ -184,12 +185,15 @@ func stageScopedPeerOriginalTx(ctx context.Context, tx *sql.Tx, id string) error
 	total := 0
 	for rows.Next() {
 		var p PeerGrantBinding
-		var desired int
+		var desired, unlocked int
 		var state, original, verified string
 		if e = rows.Scan(&p.SourceUUID, &p.SourceIncarnation, &p.TargetUUID, &p.TargetIncarnation,
 			&p.SourceIPv4, &p.TargetIPv4, &p.SourceIPv6, &p.TargetIPv6,
-			&desired, &state, &original, &verified); e != nil {
+			&desired, &state, &original, &verified, &unlocked); e != nil {
 			break
+		}
+		if unlocked == 1 {
+			continue
 		}
 		a, okA := owners[p.SourceUUID]
 		b, okB := owners[p.TargetUUID]

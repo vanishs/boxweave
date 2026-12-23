@@ -15,7 +15,7 @@ func deleteLocalSiblingsTx(ctx context.Context, tx *sql.Tx, project, uuid, inc, 
 	if err != nil {
 		return nil, err
 	}
-	blockers := `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND (o.action='box_peer_set' OR NOT (` + released + `))`
+	blockers := `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (` + released + `)`
 	blocked := admissionBlock(ctx, tx, blockers, project, parent)
 	if blocked == nil {
 		return nil, nil
@@ -50,11 +50,7 @@ func deleteLocalSiblingsTx(ctx context.Context, tx *sql.Tx, project, uuid, inc, 
 	// In the exceptional path read the complete unsettled set, even historical
 	// generic releases and readiness observations. Never filter away an
 	// unproven effect. A single scope/lineage mismatch denies the new route.
-	localClosed, err := reviewedLocalClosurePredicate(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') AND NOT ((`+localClosed+`) OR (`+reviewedContainedUpdateReleasedSQL+`)) ORDER BY o.id LIMIT 129`, project, parent)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id FROM operations o WHERE o.layer=? AND o.id<>? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') AND NOT (`+released+`) ORDER BY o.id LIMIT 129`, project, parent)
 	if err != nil {
 		return nil, err
 	}

@@ -211,6 +211,10 @@ func (p *RecoverPlan) SetOriginal(o state.DiagnosticOriginal) bool {
 		p.Block("SCOPED_ORIGINAL_CREDENTIAL_NOT_ACTIVE")
 		return false
 	}
+	if t.ProtectionReleased {
+		p.Block("ORIGINAL_PROTECTION_ALREADY_RELEASED")
+		return false
+	}
 	if t.Released {
 		p.Block("ORIGINAL_REVIEWED_RELEASE_OR_NETWORK_REVIEW_REQUIRED")
 		return false

@@ -39,6 +39,10 @@ func readArtifactReservation(ctx context.Context, q artifactQuery, project strin
 	// Preserve conservative maximum reservations for exports with missing
 	// size evidence. Do not coerce malformed or absent begin sizes into zero,
 	// or let one negative row offset other valid outstanding reservations.
+	released, err := effectiveClaimReleasedPredicate(ctx, q)
+	if err != nil {
+		return 0, 0, err
+	}
 	e := q.QueryRowContext(ctx, `WITH reserved AS (
  SELECT b.action, CASE WHEN b.action='artifact_begin' THEN json_extract(b.safe_intent,'$.size')
  WHEN b.state='SUCCEEDED' THEN COALESCE((SELECT json_extract(substr(e.safe_detail,17),'$.size') FROM operation_events e
@@ -48,7 +52,8 @@ func readArtifactReservation(ctx context.Context, q artifactQuery, project strin
  AND b.state NOT IN ('FAILED','CANCELLED') AND NOT EXISTS(
  SELECT 1 FROM operations d JOIN operation_events e ON e.operation_id=d.id
  WHERE d.layer=b.layer AND d.resource_key='artifact:'||b.id AND d.action IN ('artifact_abort','artifact_delete')
- AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED'))
+ AND d.state='SUCCEEDED' AND e.state='SUCCEEDED' AND e.safe_detail='ARTIFACT_REMOVED')
+ AND NOT (`+unlockedUnknownArtifactSQL(released)+`))
  SELECT count(*),COALESCE(sum(size),0),
  COALESCE(sum(CASE WHEN typeof(size)='integer' AND size BETWEEN CASE WHEN action IN ('artifact_from_file','volume_file_export') THEN 0 ELSE 1 END AND ? THEN 0 ELSE 1 END),0)
  FROM reserved`, ArtifactMaxBytes, TransferMaxBytes, ArtifactMaxBytes, project, ArtifactMaxBytes).Scan(&count, &size, &invalid)

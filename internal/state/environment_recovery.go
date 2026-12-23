@@ -81,7 +81,11 @@ func finishEnvironmentRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 		if t.UUID != "" || t.Incarnation != "" || !validHexID(t.Environment.ImageID) || t.Resource != imageClaim(t.Environment.ImageID) || p.Environment != t.Environment {
 			return ErrResourceLocked
 		}
-		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, t.Layer, t.ID, t.Resource); err != nil {
+		released, e := effectiveClaimReleasedPredicate(ctx, tx)
+		if e != nil {
+			return e
+		}
+		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, t.Layer, t.ID, t.Resource); err != nil {
 			return err
 		}
 	} else if t.Action == "image_promote" {
@@ -89,7 +93,11 @@ func finishEnvironmentRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 		if t.UUID != "" || t.Incarnation != "" || e.ImageID != t.ID || !validPromotionSource(e.CatalogAlias, e.SourceFingerprint) || t.Resource != catalogImageClaim(e.SourceFingerprint) || p.Environment.ImageID != e.ImageID || p.Environment.CatalogAlias != e.CatalogAlias || p.Environment.SourceFingerprint != e.SourceFingerprint || p.Environment.Fingerprint == e.SourceFingerprint || p.Environment.Policy != "" {
 			return ErrResourceLocked
 		}
-		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, t.Layer, t.ID, t.Resource); err != nil {
+		released, predErr := effectiveClaimReleasedPredicate(ctx, tx)
+		if predErr != nil {
+			return predErr
+		}
+		if err := admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, t.Layer, t.ID, t.Resource); err != nil {
 			return err
 		}
 		detail = imageEvidencePrefix + t.NativeID + ":" + p.Environment.Fingerprint
@@ -104,7 +112,11 @@ func finishEnvironmentRecoveryTx(ctx context.Context, tx *sql.Tx, t RecoveryTarg
 		if e != nil || obj.State != "SEALED" {
 			return ErrResourceLocked
 		}
-		if e = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')`, t.Layer, t.ID, t.Resource); e != nil {
+		released, predErr := effectiveClaimReleasedPredicate(ctx, tx)
+		if predErr != nil {
+			return predErr
+		}
+		if e = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o JOIN operation_resource_claims c ON c.operation_id=o.id WHERE o.layer=? AND o.id<>? AND c.resource_key=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, t.Layer, t.ID, t.Resource); e != nil {
 			return e
 		}
 		detail = imageEvidencePrefix + t.NativeID + ":" + p.Environment.Fingerprint

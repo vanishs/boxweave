@@ -56,6 +56,7 @@ type MaintenanceOriginal struct {
 	ReviewedUpdateRetirementSHA256 string `json:"reviewed_update_retirement_sha256,omitempty"`
 	ReviewedLocalClosure           bool   `json:"reviewed_local_closure,omitempty"`
 	ReviewedContainedUpdate        bool   `json:"reviewed_contained_update,omitempty"`
+	UnknownUnlocked                bool   `json:"unknown_unlocked,omitempty"`
 	RetirementScope                string `json:"retirement_scope,omitempty"`
 	BoxUUID                        string `json:"box_uuid,omitempty"`
 	Incarnation                    string `json:"incarnation,omitempty"`
@@ -248,14 +249,15 @@ func readMaintenanceLedgerBudget(ctx context.Context, tx *sql.Tx, project, exclu
  WHEN o.state!='UNKNOWN' THEN 'NOT_UNKNOWN'
  WHEN (`+released+`) THEN 'REVIEWED_RELEASED'
  ELSE 'RETAINED' END, CASE WHEN `+reviewedContainedUpdateReleasedSQL+` THEN 1 ELSE 0 END,
- CASE WHEN `+localClosed+` THEN 1 ELSE 0 END
+ CASE WHEN `+localClosed+` THEN 1 ELSE 0 END,
+ CASE WHEN `+unknownUnlockSQL()+` THEN 1 ELSE 0 END
  FROM operations o WHERE o.layer=? AND o.id<>? AND (o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN','OBSERVING') ) ORDER BY o.id`, project, exclusion)
 	if e != nil {
 		return zero, e
 	}
 	for rows.Next() {
 		var v MaintenanceOriginal
-		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims, &v.ClaimProtection, &v.ReviewedContainedUpdate, &v.ReviewedLocalClosure); e != nil {
+		if e = rows.Scan(&v.ID, &v.Action, &v.State, &v.BoxUUID, &v.Incarnation, &v.NativeReceipt, &v.Claims, &v.ClaimProtection, &v.ReviewedContainedUpdate, &v.ReviewedLocalClosure, &v.UnknownUnlocked); e != nil {
 			break
 		}
 		if !validHexID(v.ID) {

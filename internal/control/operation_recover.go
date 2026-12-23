@@ -31,7 +31,11 @@ type operationRecoverResult struct {
 
 func (s *Service) registerRecoveryTool(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "operation_recover",
-		Description: "Inspect an exact authorized original (read-only) or reconcile with verified original native/journal/post-state proof. Scoped Create/Delete need original native ID and completed Root lifecycle journal; scoped Peer needs Root journal and policy proof; pinned lifecycle verifies NIC identity; endpoint forwarding needs native success and dependency proof. An eligible failed-Start Create can settle FAILED with independently proved stopped ownership, never SUCCEEDED or native replay. FAILED alone is not ownership proof. Unsupported or incomplete effects remain UNKNOWN. Inspect unknown_incident and recovery_navigation; LOCAL_REVIEW_CONTAINED_UNKNOWN requires Host-local Doctor/Recover for contained power or metadata-only Update, not remote reconcile. Read-only *_plan modes: project_repair (operation_id empty), discard_create (exact abandoned Create), gc_release (original Exec stream/Actor/native observation). *_apply requires matching review_sha256 and its own key: repair only reviewed policy, discard explicitly abandons Create and may delete verified stopped quarantine, GC release frees only the reviewed claim despite uncertain original DELETE (never retries DELETE or infers expiry). project_repair_apply uses empty operation_id. Mutating modes admit separate recovery/review Operations, not completion; inspect/plan admit none. Repeat identical reviewed request after uncertainty to observe/settle, never replay native effects or blanket unlock.",
+		Description: "Check or recover one authorized Operation. inspect is read-only: review the original and its evidence. " +
+			"unlock takes an UNKNOWN operation_id and its own idempotency_key. It only removes that original's protection; the original stays UNKNOWN. It never changes Incus, stops, reverses or repeats work. Check remaining resources before continuing. " +
+			"reconcile records success or failure only when proved. Neither reconcile nor Host-local LOCAL_REVIEW_CONTAINED_UNKNOWN is required to unlock. " +
+			"Special cases: preview with read-only *_plan, then explicitly approve *_apply with matching review_sha256 and a separate key. project_repair fixes reviewed policy only; discard_create abandons a Create and may delete its verified stopped quarantine instance; gc_release frees only the reviewed Exec stream claim (never retries DELETE or infers expiry). " +
+			"Mutating modes admit separate recovery/review Operations. The returned operation_id identifies the attempt, not the original. Never replay the original effect.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in operationRecoverInput) (*mcp.CallToolResult, operationRecoverResult, error) {
 			principal, e := s.requestPrincipal(req)
@@ -109,6 +113,19 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 				result.NextAction = &state.NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: attempt.ID}
 				return privateReadReply(ctx, s, principal.TokenID, result)
 			}
+			if in.Mode == "unlock" {
+				if in.Stream != "" || in.ReviewSHA256 != "" {
+					return nil, operationRecoverResult{}, state.ErrInvalid
+				}
+				rec, e := s.Store.UnlockUnknown(ctx, state.RecoveryRequest{Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, OriginalID: in.OperationID, Key: in.IdempotencyKey, WorkRef: in.WorkRef, AgentRef: in.AgentRef})
+				if e != nil {
+					return nil, operationRecoverResult{}, e
+				}
+				result := operationRecoverResult{ReviewedAttempt: &rec.Receipt, OperationID: rec.Receipt.ID}
+				result.View = recovery.View{OriginalID: in.OperationID, OriginalState: "UNKNOWN", Disposition: rec.Disposition, Reason: rec.Reason, NativeObservation: "NOT_CHECKED", EvidenceSource: "SQLITE_DURABLE", ClaimProtection: "REVIEWED_RELEASED"}
+				result.NextAction = &state.NextAction{Kind: "READ_ORIGINAL", Tool: "operation_get", OperationID: in.OperationID}
+				return privateReadReply(ctx, s, principal.TokenID, result)
+			}
 			if in.ReviewSHA256 != "" {
 				return nil, operationRecoverResult{}, state.ErrInvalid
 			}
@@ -154,13 +171,10 @@ func (s *Service) registerRecoveryTool(server *mcp.Server) {
 				case "SAFE_RECOVER":
 					next = state.NextAction{Kind: "RECONCILE_ORIGINAL", Tool: "operation_recover", OperationID: out.View.OriginalID, Mode: "reconcile"}
 				case state.RecoveryApproval:
-					next = state.NextAction{Kind: "LOCAL_REVIEW_REQUIRED", OperationID: out.View.OriginalID}
-					switch out.View.OriginalAction {
-					case "box_start", "box_stop", "box_restart", "box_update":
-						if out.View.Reason == "ORIGINAL_NATIVE_ACK_MISSING" || out.View.Reason == "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE" {
-							next.Kind = "LOCAL_REVIEW_CONTAINED_UNKNOWN"
-						}
-					}
+					// Unproved UNKNOWN stays inspectable. Unlock is the
+					// ordinary way to continue work; contained-local close
+					// remains an optional Host-local leaf, not the next step.
+					next = state.NextAction{Kind: "READ_EVIDENCE", Tool: "box_activity_get", OperationID: out.View.OriginalID, View: "evidence"}
 					if in.Stream != "" && out.View.Reason == "GC_RELEASE_REQUIRES_APPROVAL_NO_EXPIRY_INFERENCE" {
 						next = state.NextAction{Kind: "REVIEW_GC_RELEASE", Tool: "operation_recover", OperationID: in.OperationID, Mode: "gc_release_plan", Stream: in.Stream}
 					}

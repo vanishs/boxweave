@@ -133,6 +133,18 @@ unproved effects still refuse. These maintenance and independent Delete paths do
 the original claim. See [maintenance](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)
 and [Delete contract](MCP_TOOL_CONTRACTS.md#delete-lifecycle-and-remote-failure-visibility).
 
+`operation_recover mode=unlock` retires protection for any UNKNOWN
+original. Unlock writes a separate receipt, leaves the original UNKNOWN,
+and does not change Incus. After unlock, later work must not fail because
+of that historical original. CLI unlock uses the same store transaction.
+There is no separate product "restore the scene" step: leftover native
+state, if any, is handled by later ordinary operations. Reconcile remains
+optional settlement when independent proof exists. An unreleased UNKNOWN
+receipt next action is inspect. After inspect, an unproved original
+points to evidence; unlock remains a separate explicit request. Later
+work can consolidate specialized settlement leaves without making them
+required to continue.
+
 Existing operation_recover modes provide reviewed fixed installed Project
 capability repair and explicitly approved abandoned UNKNOWN Create discard.
 A discard is a separate reviewed action, not a successful original Create.
@@ -165,11 +177,23 @@ that history cannot be represented losslessly. See the matching
 [operator procedure](../process/DOCTOR_RECOVER.md#candidate-287-close-a-contained-local-unknown-without-settling-history)
 and [maintenance guide](../getting-started/MANUAL_INSTALL.md#explicit-reviewed-schema-downgrade).
 
-## Historical privileged manual UNKNOWN recovery decision (not a current Scoped fallback)
+## Historical privileged manual UNKNOWN recovery decision
 
-When an exact mutating native outcome remains ambiguous, hold its Box/port/peer claim and preserve the original `UNKNOWN` receipt. A protected **host-local** recovery flow may inspect the original Operation and exact resource/identity snapshot, issue a short-lived one-use challenge, and require a second explicit operator confirmation/reason before **releasing only that local claim with a durable audit entry**. The original Operation outcome, Tracking ID and idempotency key never change solely because the lock was released. This is **not** retry, cancellation, postcondition success, automated rollback or native resource adoption. Abort on altered snapshots or audit-write failure. Do not expose force-unlock on MCP or introduce a general lease management API.
+This section preserves the earlier host-local challenge procedure for
+reference. Current recovery uses authenticated MCP
+`operation_recover mode=unlock` or matching CLI unlock, as described
+above. Current unlock retires protection only: the original stays
+UNKNOWN, and Incus is unchanged.
 
-See [minimal local recovery procedure](../process/UNKNOWN_MANUAL_RECOVERY.md) for confirmed sequence, negative tests and reference to earlier main code/evidence.
+The historical flow held the Box/port/peer claim, preserved the original
+`UNKNOWN` receipt, inspected the original snapshot, issued a short-lived
+one-use challenge, and required a second explicit operator confirmation
+before releasing only that local claim with a durable audit entry. The
+original outcome, Tracking ID and idempotency key stayed unchanged after
+that release. Apply current commands from the matching installed help.
+A general lease management API remains outside this design.
+
+See [current UNKNOWN recovery](../process/UNKNOWN_MANUAL_RECOVERY.md).
 
 ## High-risk cases
 

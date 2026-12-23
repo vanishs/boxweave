@@ -141,7 +141,7 @@ Use file list/stat/tree and bounded filename, text or regex search; inspect comp
 
 For a regular file within the existing transfer limit, prefer native same-controller copy or file Artifact operations over relaying base64 through your MCP client. For an operator-authorized local download of a sealed file Artifact, see [Artifact handoff](ARTIFACT_HANDOFF.md). Choose the destination explicitly: the MCP export_local action and the native CLI deliver to the controller Host, while the optional Python client copies to its own local machine. They do not automatically deliver to a chat client or cross a nested layer. For staged uploads, honor the negotiated next_range, digest and remaining attempt budget; if the remaining slots cannot complete the upload, inspect the original and safely abort rather than retry futile chunks. For data pages, next_offset is provided only when another starting offset is admissible; offset_limit does not mean EOF. A partial prefix digest or a single log page SHA-256 is not a complete file/log digest. Live observations may change between requests.
 
-Inspect host_status.stage_capacity_status and stage_capacity before large staging work. UNVERIFIED means the ledger observation failed, not zero reserved space. The Artifact reservation is Project-scoped; unreleased file-transfer stages have controller-wide accounting. Filesystem available-byte observations can refer to the same backing filesystem: never add them or treat them as allocated capacity. A stage capacity refusal may require storage review or exact eligible cleanup, not waiting for a resource lock. UNKNOWN reservations remain protected. See the installed contract for current file/archive bounds.
+Inspect host_status.stage_capacity_status and stage_capacity before large staging work. UNVERIFIED means the ledger observation failed, not zero reserved space. The Artifact reservation is Project-scoped; unreleased file-transfer stages have controller-wide accounting. Filesystem available-byte observations can refer to the same backing filesystem: never add them or treat them as allocated capacity. A stage capacity refusal may require storage review or exact eligible cleanup, not waiting for a resource lock. Unreleased UNKNOWN reservations remain protected. After unlock, an unverified Artifact or transfer is history and no longer occupies a live reservation; abort or Artifact delete is leftover cleanup. See the installed contract for current file/archive bounds.
 
 Exclusive create, mkdir and ordered batch_create are supported; partial effects are recorded and not rolled back. Conditional replace/delete is unsupported, and literal preview is read-only. Use guest Git or Exec for normal edits. Stopped ordinary rootfs access depends on matching ready storage and actual confined native file admission; do not assume every backend or lifecycle state supports every file operation.
 
@@ -201,14 +201,22 @@ Choose an explicit LAN/public bind only when needed and authorized. A forwarded 
 | Original still ADMITTED, RUNNING or VERIFYING | Read the original status with a bounded wait; do not submit a duplicate. |
 | Original SUCCEEDED but Exec exit is nonzero | Read stdout/stderr and the actual exit code; debug the guest program. |
 | Original FAILED | Inspect the proven failure and any partial effects before deciding on a new task. |
-| Original UNKNOWN | Preserve the original ID and inspect supported recovery; do not replay the native effect. |
+| Original UNKNOWN | Preserve the original ID. Inspect it, then unlock if later work must proceed. Do not replay the native effect. |
 | Resource busy | Identify the exact affected original and wait or use the supported recovery route; do not remove locks manually. |
 
 For exact tool argument examples, see [MCP workflow examples](MCP_WORKFLOWS.md).
 
 Find the original Operation ID using `operation_list` or `box_activity_get`. Read its status with `operation_get` and original Exec output with `operation_output_get`. Output retention is bounded.
 
-An UNKNOWN operation means its final effect could not yet be proved; it is not a Box power state. Let supported automatic reconciliation work, or inspect the exact original using `operation_recover`. Use supported reviewed recovery modes only for eligible operations and their original evidence. Supported reviewed recovery also includes fixed Project repair and explicit abandonment of an eligible UNKNOWN Create; consult the current recovery contract. Do not blindly replay, erase or adopt an uncertain effect. For installed-service, authorization or offline recovery issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md).
+An UNKNOWN operation means its final effect could not yet be proved; it is not a Box power state. Follow this path:
+
+1. Find the original with `operation_list` or `box_activity_get`, then read it with `operation_get`.
+2. Inspect it with `operation_recover` `mode=inspect`.
+3. If later work must proceed, unlock that original with `operation_recover` `mode=unlock` and a new idempotency key. Unlock retires protection only. The original stays UNKNOWN. Unlock does not change Incus, replay the effect, or settle the result.
+4. After unlock, look at leftover Boxes, files, Artifacts, Peer grants or forwards with ordinary reads. Handle leftovers with ordinary Stop, Delete, abort, delete or a later grant. Those later operations do not rewrite the original UNKNOWN.
+5. Reconcile only when independent proof exists. Reviewed discard, Project repair and contained-local close remain optional specialized leaves.
+
+Do not blindly replay, erase or adopt an uncertain effect. For installed-service, authorization or offline recovery issues, follow [Doctor and Recover](../process/DOCTOR_RECOVER.md). See also [UNKNOWN and unlock](../design/UNKNOWN_UNLOCK.md).
 
 Matching newer builds also permit a narrowly verified pinned-only Delete of
 an independent stopped Box when other stopped pinned Boxes retain eligible

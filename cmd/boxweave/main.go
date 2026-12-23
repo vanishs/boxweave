@@ -159,7 +159,7 @@ func run() error {
 	approveMigration := f.Bool("approve-native-migrate", false, "explicit local root approval for the exact old/new native daemon version and host")
 	ackNativeDowntime := f.Bool("acknowledge-native-downtime", false, "accept exact native daemon stop/restart on a verified zero-consumer host")
 
-	recoveryAction := f.String("action", "", "explicit scoped Exec log review: gc-inspect|gc-challenge|gc-release")
+	recoveryAction := f.String("action", "", "explicit scoped Exec log review: gc-inspect|gc-challenge|gc-release, or unlock")
 	recoveryStream := f.String("stream", "", "original stdout|stderr only for locally reviewed Exec log GC")
 	recoveryKey := f.String("recovery-key", "", "distinct durable key for the safe reconcile action")
 	recoveryOperation := f.String("operation", "", "exact original UNKNOWN operation ID")
@@ -487,6 +487,11 @@ func run() error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
+	}
+	if command == "recover" && *recoveryAction == "unlock" {
+		return recoverUnlockCLI(recoverArgs{DB: *db, Socket: *socket, Project: *project, ServiceUser: *serviceUser,
+			Action: *recoveryAction, Operation: *recoveryOperation, Reviewer: *recoveryReviewer, RecoveryKey: *recoveryKey,
+			Approved: *approveLocal})
 	}
 	if command == "recover" {
 		return recoverLocal(recoverArgs{DB: *db, Socket: *socket, Project: *project, ServiceUser: *serviceUser,

@@ -329,6 +329,7 @@ func readActivityOverview(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	if err != nil {
 		return err
 	}
+	rewriteReceiptNextActions(ctx, tx, out.Operations)
 	if out.Truncated {
 		last := out.Operations[len(out.Operations)-1]
 		cursor.AtNS, cursor.OriginalID = last.CreatedAt, last.ID
@@ -401,7 +402,8 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 		"COALESCE(o.id,''),p.source_uuid," +
 		"'peer:'||p.source_uuid||'/'||p.source_incarnation||'/'||p.target_uuid||'/'||p.target_incarnation," +
 		"p.status,0 FROM peer_grants p LEFT JOIN operations o ON o.id=CASE WHEN p.operation_id!='' THEN p.operation_id ELSE p.last_verified_operation_id END" +
-		" AND o.layer=p.project AND o.rowid<=? WHERE p.project=? AND p.status IN ('PENDING','UNKNOWN','CONFIRMED')"
+		" AND o.layer=p.project AND o.rowid<=? WHERE p.project=? AND p.status IN ('PENDING','UNKNOWN','CONFIRMED')" +
+		" AND NOT (" + unlockedUnknownPeerAliasSQL(released, "p") + ")"
 	peerArgs := []any{cursor.MaxRowID, q.Layer}
 	if q.BoxUUID != "" {
 		peer += " AND (p.source_uuid=? OR p.target_uuid=?)"
@@ -426,7 +428,8 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 
 	forward := "SELECT 'FORWARD_DEPENDENCY',COALESCE(o.id,''),f.box_uuid,'forward:'||f.forward_id," +
 		"f.state,0 FROM forward_claims f LEFT JOIN operations o ON o.id=f.operation_id" +
-		" AND o.layer=f.project AND o.rowid<=? WHERE f.project=? AND f.state!='REVOKED'"
+		" AND o.layer=f.project AND o.rowid<=? WHERE f.project=? AND f.state!='REVOKED'" +
+		" AND NOT (" + unlockedUnknownForwardAliasSQL(released, "f") + ")"
 	forwardArgs := []any{cursor.MaxRowID, q.Layer}
 	if q.BoxUUID != "" {
 		forward += " AND f.box_uuid=?"
@@ -641,6 +644,7 @@ func readActivityEvidence(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	if err != nil {
 		return err
 	}
+	rec.NextAction = receiptNextAction(ctx, tx, rec.State, rec.Action, rec.ID)
 	ev := &ActivityEvidence{
 		Original: rec, Events: []ActivityEvent{}, Reviews: []ActivityReview{},
 		ResourceKeys: []string{}, GC: []ActivityGC{}, Peers: []ActivityPeer{},
@@ -802,7 +806,15 @@ func readActivityEvidence(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 		ev.Limitations = append(ev.Limitations, "PEER_LINK_NOT_RECORDED_OR_SUPERSEDED")
 	}
 	if rec.State == "UNKNOWN" {
-		ev.Limitations = append(ev.Limitations, "HOST_LOCAL_REVIEW_NO_REPLAY")
+		released, relErr := originalProtectionReleasedQuery(ctx, tx, rec.ID)
+		if relErr != nil {
+			return relErr
+		}
+		if released {
+			ev.Limitations = append(ev.Limitations, "CLAIM_RELEASED_OUTCOME_UNKNOWN")
+		} else {
+			ev.Limitations = append(ev.Limitations, "PROTECTION_RETAINED_NO_REPLAY")
+		}
 	}
 	return nil
 }

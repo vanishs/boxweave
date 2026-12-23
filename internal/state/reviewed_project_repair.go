@@ -70,11 +70,7 @@ func readProjectRepairReservation(ctx context.Context, tx *sql.Tx, r ProjectRepa
 // observer still checks exact native inventory, current guard, policy and
 // review binding before any write. A damaged closure stays a blocker.
 func projectRepairClosedPredicate(ctx context.Context, q credentialRowQuery) (string, error) {
-	local, err := reviewedLocalClosurePredicate(ctx, q)
-	if err != nil {
-		return "", err
-	}
-	return "((" + local + ") OR (" + reviewedContainedUpdateReleasedSQL + "))", nil
+	return effectiveClaimReleasedPredicate(ctx, q)
 }
 
 // ReviewedProjectRepairHistory is a projection of the same two supported

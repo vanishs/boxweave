@@ -110,6 +110,52 @@ func TestS5A2HTTPRecoveryRefusesCrossLayerAndUntrustedApproval(t *testing.T) {
 	if e != nil || g.State != "UNKNOWN" || g.ErrorClass != "TEST_ORIGINAL_UNKNOWN" {
 		t.Fatalf("original changed %+v %v", g, e)
 	}
+	unlocked, ok := call(s, map[string]any{"operation_id": original.ID, "mode": "unlock", "idempotency_key": "unlock-http-original-key-001"})
+	if !ok {
+		t.Fatal("unlock failed")
+	}
+	if unlocked["diagnosis"].(map[string]any)["claim_protection"] != "REVIEWED_RELEASED" {
+		t.Fatalf("unlock protection %+v", unlocked)
+	}
+	g, e = st.Get(ctx, original.ID)
+	if e != nil || g.State != "UNKNOWN" {
+		t.Fatalf("unlock settled original %+v %v", g, e)
+	}
+	after, ok := call(s, map[string]any{"operation_id": original.ID, "mode": "inspect"})
+	if !ok {
+		t.Fatal("inspect after unlock failed")
+	}
+	afterDiag := after["diagnosis"].(map[string]any)
+	if afterDiag["claim_protection"] != "REVIEWED_RELEASED" || afterDiag["disposition"] != "NOT_REQUIRED" || afterDiag["reason"] != "ORIGINAL_PROTECTION_RELEASED" || after["recovery"] != nil {
+		t.Fatalf("inspect after unlock still required recovery %+v", after)
+	}
+	gotOriginal, e := s.CallTool(ctx, &mcp.CallToolParams{Name: "operation_get", Arguments: map[string]any{"operation_id": original.ID}})
+	if e != nil || gotOriginal == nil || gotOriginal.IsError {
+		t.Fatal("unlocked original get failed")
+	}
+	origView := b4MCPData(t, gotOriginal, e)
+	origReceipt := origView["operation"].(map[string]any)
+	origNav := origView["recovery_navigation"].(map[string]any)
+	if origReceipt["state"] != "UNKNOWN" || origNav["claim_protection"] != "REVIEWED_RELEASED" {
+		t.Fatalf("unlocked original get %+v", origView)
+	}
+	if origReceipt["next_action"].(map[string]any)["kind"] == "HOST_LOCAL_REVIEW" ||
+		origView["diagnostic"].(map[string]any)["next_action"].(map[string]any)["kind"] == "INSPECT_RECOVERY" {
+		t.Fatalf("unlocked original still demanded recovery %+v", origView)
+	}
+	unlockID, _ := unlocked["operation_id"].(string)
+	gotUnlock, e := s.CallTool(ctx, &mcp.CallToolParams{Name: "operation_get", Arguments: map[string]any{"operation_id": unlockID}})
+	if e != nil || gotUnlock == nil || gotUnlock.IsError {
+		t.Fatal("unlock receipt get failed")
+	}
+	unlockNav := b4MCPData(t, gotUnlock, e)["recovery_navigation"].(map[string]any)
+	if unlockNav["disposition"] != "UNKNOWN_UNLOCKED" {
+		t.Fatalf("unlock receipt navigation %+v", unlockNav)
+	}
+	again, ok = call(s, map[string]any{"operation_id": original.ID, "mode": "unlock", "idempotency_key": "unlock-http-already-released-key"})
+	if !ok || again["diagnosis"].(map[string]any)["disposition"] != "ORIGINAL_PROTECTION_ALREADY_RELEASED" {
+		t.Fatalf("already released unlock %+v", again)
+	}
 }
 
 func TestP1RecoveryWitnessModeExclusive(t *testing.T) {

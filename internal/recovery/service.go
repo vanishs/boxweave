@@ -95,7 +95,7 @@ func base(t state.RecoveryTarget, stream string) View {
 	v := View{OriginalID: t.ID, OriginalAction: t.Action, OriginalState: t.State, BoxID: t.UUID, Incarnation: t.Incarnation, OriginalNativeID: t.NativeID, ClaimProtection: "NOT_UNKNOWN", NativeObservation: "NOT_CHECKED", EvidenceSource: "SQLITE_DURABLE", GCStream: stream}
 	if t.State == "UNKNOWN" {
 		v.ClaimProtection = "RETAINED"
-		if t.Released && !protectedNetworkRecovery(t) {
+		if t.ProtectionReleased || (t.Released && !protectedNetworkRecovery(t)) {
 			v.ClaimProtection = "REVIEWED_RELEASED"
 		}
 	}
@@ -143,14 +143,15 @@ func (s Service) projectIncident(ctx context.Context, t state.RecoveryTarget, v 
 	if err != nil {
 		return err
 	}
-	if nav.OriginalState != t.State || nav.UpdatedAt != t.UpdatedAt || (!t.Released && nav.ClaimProtection == "REVIEWED_RELEASED") {
+	if nav.OriginalState != t.State || nav.UpdatedAt != t.UpdatedAt {
 		return state.ErrConflict
 	}
 	v.UnknownIncident = nav.UnknownIncident
 	if v.GCStream == "" {
-		// Retain existing specialized network/lifecycle/domain refusal
-		// even if a legacy generic audit claims release.
-		if protectedNetworkRecovery(t) && t.Released {
+		// Unlock retires protection for every action, including network
+		// originals. A leftover legacy RELEASED row on a network original
+		// still does not count unless the unified predicate agrees.
+		if protectedNetworkRecovery(t) && t.Released && nav.ClaimProtection != "REVIEWED_RELEASED" {
 			v.ClaimProtection = "RETAINED"
 			return nil
 		}
@@ -176,7 +177,23 @@ func (s Service) Inspect(ctx context.Context, id, stream string) (Result, error)
 	if err := s.projectIncident(ctx, t, &v); err != nil {
 		return Result{}, err
 	}
+	projectReleasedInspect(t, stream, &v)
 	return Result{View: v}, nil
+}
+
+// projectReleasedInspect reports that protection is already gone. Observe
+// still computes optional settlement proof so an explicit later reconcile
+// can prove SUCCEEDED or FAILED without treating unlock as settlement.
+func projectReleasedInspect(t state.RecoveryTarget, stream string, v *View) {
+	if stream != "" || t.State != "UNKNOWN" || v == nil {
+		return
+	}
+	if t.ProtectionReleased || (t.Released && v.ClaimProtection == "REVIEWED_RELEASED") {
+		v.ClaimProtection = "REVIEWED_RELEASED"
+		v.Disposition = state.RecoveryNotNeeded
+		v.Reason = "ORIGINAL_PROTECTION_RELEASED"
+		v.ProposedAction = ""
+	}
 }
 func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result, error) {
 	if s.ReadStore != nil || s.Store == nil || r.Review != nil || r.GCReviewSHA256 != "" {

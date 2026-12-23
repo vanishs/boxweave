@@ -14,16 +14,20 @@ import (
 
 // serverContinuityInstructions appears in the official MCP initialize result.
 // Keep the first paragraph independently useful if a client truncates hints.
-const serverContinuityInstructions = "BoxWeave is self-hosted Linux infrastructure for AI agents. It manages owned resources only within its configured Incus Project. Mutating requests admit durable Operations, not completed tasks. Use a distinct idempotency_key (16..128 UTF-8 bytes) per logical mutation; reuse only for exact retries. After interruption, find originals with operation_list and inspect with operation_get before another effect. UNKNOWN or missing records never justify new-key retries.\n" +
-	"Discover current capabilities with tools/list and host_status. A Box is an isolated Linux container; Images provide root filesystems, independent Volumes retain data beyond Box deletion, and Artifacts stage sealed portable data. Host refers to the current controller's host, not the guest or an outer layer. Use exact owned IDs from lists or verified created resources. Follow next_cursor even on empty pages; partial/unavailable observations are not absence or success. Schema ranges, defaults and conditional modes govern requests; runtime validation and authorization still apply.\n" +
-	"Choose the least-effect tool: box_list and box_get for identity/state; box_wait_ready for guest readiness; box_exec for guest commands, operation_output_get for original output. Operation SUCCEEDED does not guarantee guest exit 0; native Running is not readiness. For files, use box_file_list/read/search, exclusive box_file_apply, larger box_file_transfer, or sealed Artifact conversions. File read and browse results are inline by default; eligible resource links are optional. Follow raw-byte offsets; do not treat a partial digest as whole-file proof.\n" +
-	"Use box_peer_set for directional private Box access and endpoint_forward_create/list/delete for owned service publication to the current Host (TCP/UDP/Unix stream). Host listeners default private; external IP binds need explicit authorization and Host policy. Unix listeners use managed Host paths, never arbitrary paths or reverse publication. Check actual application reachability separately from native identity.\n" +
-	"Poll operation_get for original receipts, diagnostic and next_action. RESOURCE_BUSY is normal: poll the exact original. UNKNOWN_BLOCKER requires operation_recover inspect; follow recovery_navigation and box_activity_get evidence. Reconcile settles only proved original effects; reviewed plan/apply modes are separate requests and may require approval. Never blindly retry or unlock UNKNOWN. work_ref and agent_ref are correlation labels, not authorization or Agent identity; Actors cannot borrow another Actor's idempotency identity.\n" +
-	"box_activity_get provides bounded ledger activity and read-only native_network comparison, not atomic or root/global trust proof. Cursor pages recheck scope and may require restart on drift. Capacity, readiness and native observations are not permission or allocation guarantees. Tool annotations describe possible effects, not authorization. BoxWeave records Operations, not Agent plans, conversation history, Git checkpoints or unrecorded work."
+const serverContinuityInstructions = `BoxWeave provides self-hosted Linux containers for AI agents. Manage only owned resources in the configured Incus Project. Admitting a durable Operation does not mean the work is done. Use a distinct idempotency_key (16..128 UTF-8 bytes) per change; reuse it only for exact retries. After interruption, check the original ID with operation_get or find it with operation_list first. UNKNOWN or missing records never justify a new-key retry.
+Resources: a Box runs the guest. An Image supplies its root filesystem. Box snapshots, backups and clones exclude independent Volumes; back them up separately. Volumes survive Box deletion. Artifacts carry files and archives. Host means this controller's host, not the guest or an outer layer.
+Discovery: use tools/list and host_status for capabilities, box_list and box_get for exact owned IDs and current state. Follow next_cursor even on empty pages; restart pagination if scope changes. Partial or unavailable results do not prove absence or success. Observed capacity is not a reservation. Tool hints do not grant permission.
+Operations: poll operation_get for progress, diagnostic and next_action. A polling timeout or disconnect does not mean work stopped. Check results after SUCCEEDED and partial effects after FAILED. RESOURCE_BUSY and UNKNOWN_BLOCKER mean the new request was not admitted. For RESOURCE_BUSY, wait for the blocking Operation. Unrelated work can continue.
+UNKNOWN means the outcome is unproved, not necessarily blocked. For UNKNOWN_BLOCKER, use operation_recover mode=inspect on the blocking ID. Check recovery_navigation and box_activity_get evidence. If protection still blocks work, you can explicitly choose mode=unlock. It leaves the original UNKNOWN and does not stop, undo or repeat work. Check actual resources before continuing. Optional mode=reconcile requires proof of the original outcome.
+Guest: Running is not readiness; use box_wait_ready. Run commands with box_exec and read output with operation_output_get. Operation SUCCEEDED does not guarantee guest exit 0.
+Files: use box_file_list/read/search, box_file_apply for new files and box_file_transfer for larger uploads. Reads are inline by default; resource links are optional. Follow raw-byte offsets and verified progress. A range digest covers only that range. Sealing an Artifact verifies bytes, not importability. Unlocking an UNKNOWN upload does not make it resumable.
+Network: internet controls WAN and ordinary LAN access. box_peer_set grants directional private Box access. Use endpoint_forward_create/list/delete to publish a service to this Host (TCP/UDP/Unix stream). Listeners default private; external IPs require explicit authorization and Host policy. Unix listeners use managed Host paths only; no reverse publication. Verify application reachability separately.
+Nesting: a Box can host another controller. security.nesting alone proves neither working nested Incus nor independent AppArmor isolation at each layer. Check Project permissions, UID/GID maps, storage, networking, enforcement and actual child startup. Diagnose failures on this version; never weaken Host or ancestor protection or use privileged guests as a workaround.
+History: box_activity_get is a bounded record, not an atomic or global view. work_ref and agent_ref are labels, not identity or authority. Actors cannot reuse another Actor's idempotency identity. BoxWeave records Operations, not Agent plans, conversations or Git checkpoints.`
 
 // Each mutating tool still includes a short reminder for clients that omit
 // initialize instructions; the server enforces original-key/UNKNOWN safety.
-const mutationContinuityHint = " Use one idempotency_key per mutation; reuse for exact retries. Inspect the original Operation if uncertain."
+const mutationContinuityHint = " Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation."
 
 // addStrictTool derives the public schema from the same typed Go input used by
 // the official MCP SDK. Its default object schema otherwise permits extra
@@ -109,7 +113,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		mode.Enum = []any{"create", "mkdir", "batch_create"}
 	}
 	if tool.Name == "operation_recover" {
-		schema.Properties["mode"].Enum = []any{"inspect", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply", "gc_release_plan", "gc_release_apply"}
+		schema.Properties["mode"].Enum = []any{"inspect", "unlock", "reconcile", "project_repair_plan", "project_repair_apply", "discard_create_plan", "discard_create_apply", "gc_release_plan", "gc_release_apply"}
 		schema.Properties["stream"].Enum = []any{"stdout", "stderr"}
 	}
 	if tool.Name == "operation_output_get" {
@@ -140,7 +144,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		if tool.Name == "operation_recover" {
 			key.MinLength = nil
 		}
-		key.Description = "16..128 UTF-8 bytes; one key per mutation, reuse only for identical intent."
+		key.Description = "16..128 UTF-8 bytes; reuse only for exact retries."
 		if tool.Name == "operation_recover" {
 			key.Description += " Omit (or empty for compatibility) for read-only inspect or plan."
 		}
@@ -164,7 +168,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 				var z Out
 				return nil, z, newToolFailure(tool.Name, state.ErrInvalid)
 			}
-			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan" || args.Mode == "gc_release_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "reconcile" || args.Mode == "discard_create_apply" || args.Mode == "project_repair_apply" || args.Mode == "gc_release_apply"))) {
+			if (args.Key != nil && !(tool.Name == "operation_recover" && (args.Mode == "inspect" || args.Mode == "project_repair_plan" || args.Mode == "discard_create_plan" || args.Mode == "gc_release_plan") && *args.Key == "") && (len(*args.Key) < 16 || len(*args.Key) > 128)) || (args.Key == nil && (tool.Name != "operation_recover" || (args.Mode == "unlock" || args.Mode == "reconcile" || args.Mode == "discard_create_apply" || args.Mode == "project_repair_apply" || args.Mode == "gc_release_apply"))) {
 				var z Out
 				return nil, z, keyToolFailure()
 			}

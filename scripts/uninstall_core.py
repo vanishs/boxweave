@@ -411,6 +411,17 @@ def cold_sqlite_copy(dbpath, *, volatile_shm=False):
         raise UninstallError("OFFLINE_SQLITE_EPOCH_CHANGED")
 
 
+def sqlite_columns(conn, table):
+    return {row[1] for row in conn.execute("PRAGMA table_info(" + table + ")")}
+
+
+def unlock_witness_ready(conn):
+    ops = sqlite_columns(conn, "operations")
+    audit = sqlite_columns(conn, "recovery_audit")
+    return ({"id", "layer", "action", "state", "resource_key"} <= ops and
+            {"operation_id", "decision"} <= audit)
+
+
 def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_shm=False):
     """A read-only snapshot; never import a v4/v5 DB into a new controller."""
     if checked_file(dbpath, "file") is None:
@@ -449,11 +460,23 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
         unresolved = 0
         historical = []
         historical_released_other = []
+        unlock_ready = unlock_witness_ready(conn)
         for op, layer, box, state, native in conn.execute(
                 "SELECT id,layer,box_uuid,state,native_operation_id FROM operations ORDER BY id"):
             operation_hash.update(canonical([op, layer, box, state, native]) + b"\n")
             operation_count += 1
             if state not in TERMINAL:
+                # Unlock retires protection without rewriting UNKNOWN.
+                # Historical unlocked originals stay in the ledger hash and
+                # do not keep uninstall or drain blocked.
+                if state == "UNKNOWN" and unlock_ready and conn.execute(
+                        """SELECT 1 FROM recovery_audit a
+                           JOIN operations r ON r.layer=? AND r.action='operation_recover'
+                             AND r.resource_key='unlock:'||a.operation_id AND r.state='SUCCEEDED'
+                           WHERE a.operation_id=? AND a.decision='UNKNOWN_UNLOCKED' LIMIT 1""",
+                        (layer, op)).fetchone():
+                    historical_released_other.append([op, box, "", 0, "UNKNOWN_UNLOCKED", ""])
+                    continue
                 # A reviewed UNKNOWN is never rewritten to SUCCEEDED/FAILED.
                 # For full retirement, exact successful *later* Box Delete
                 # and an earlier local release audit must prove that no live
@@ -489,9 +512,15 @@ def inspect_sqlite(dbpath, guided=False, cold=False, *, scoped=False, volatile_s
         boxes = [dict(uuid=u, project=p, name=n, state=s)
                  for u, p, n, s in conn.execute(
                      "SELECT uuid,project,name,state FROM owned_boxes WHERE deleted_at=0 ORDER BY uuid")]
+        peer_live = "status NOT IN ('REVOKED')"
+        forward_live = "state NOT IN ('REVOKED')"
+        if unlock_ready and "operation_id" in sqlite_columns(conn, "peer_grants"):
+            peer_live += " AND NOT (status IN ('UNKNOWN','PENDING') AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||peer_grants.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=peer_grants.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
+        if unlock_ready and "operation_id" in sqlite_columns(conn, "forward_claims"):
+            forward_live += " AND NOT (state IN ('UNKNOWN','PENDING') AND EXISTS(SELECT 1 FROM recovery_audit a JOIN operations r ON r.action='operation_recover' AND r.resource_key='unlock:'||forward_claims.operation_id AND r.state='SUCCEEDED' WHERE a.operation_id=forward_claims.operation_id AND a.decision='UNKNOWN_UNLOCKED'))"
         for table, condition in (
-            ("peer_grants", "status NOT IN ('REVOKED')"),
-            ("forward_claims", "state NOT IN ('REVOKED')"),
+            ("peer_grants", peer_live),
+            ("forward_claims", forward_live),
             ("network_address_fences", "state NOT IN ('RELEASED')"),
             ("exec_output_gc", "state NOT IN ('REVIEWED_RELEASED','EXPIRED')" if guided else "state NOT IN ('REVIEWED_RELEASED')"),
         ):
@@ -1971,8 +2000,8 @@ def scoped_offline_review(plan):
     if len(ids) != len(originals) or len(ids - historical) != sql["unresolved_operations"]:
         raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
     for x in originals:
-        if reviewed_update_retirement_history(x) or reviewed_local_retirement_history(x):
-            if x["box_uuid"] not in owners and x["id"] not in historical:
+        if reviewed_update_retirement_history(x) or reviewed_local_retirement_history(x) or unlocked_unknown_history(x):
+            if x.get("box_uuid") and x["box_uuid"] not in owners and x["id"] not in historical:
                 raise UninstallError("SCOPED_OFFLINE_ORIGINAL_SCOPE_DRIFT")
             continue
         ack = x.get("native_receipt") is True and (
@@ -3852,6 +3881,11 @@ def reviewed_local_retirement_history(row):
             bool(VALID_SHA.fullmatch(row.get("reviewed_local_retirement_sha256") or "")))
 
 
+def unlocked_unknown_history(row):
+    return (row.get("state") == "UNKNOWN" and row.get("claim_protection") == "REVIEWED_RELEASED" and
+            bool(re.fullmatch(r"[a-f0-9]{32}", row.get("id") or "")))
+
+
 def scoped_drain_scope(report):
     l = report["ledger"]
     n = report["native"]
@@ -3870,6 +3904,20 @@ def scoped_drain_scope(report):
             key=lambda row: row["id"])
     local_history = [row for row in l.get("nonterminal_or_unknown_originals", [])
                      if reviewed_local_retirement_history(row)]
+    unlocked_history = [row for row in l.get("nonterminal_or_unknown_originals", [])
+                        if unlocked_unknown_history(row) and not reviewed_update_retirement_history(row)
+                        and not reviewed_local_retirement_history(row)]
+    unlocked_ids = {row["id"] for row in unlocked_history}
+    scope["peers"] = [p for p in scope["peers"]
+                      if not (p.get("state") == "UNKNOWN" and p.get("original") in unlocked_ids)]
+    scope["forwards"] = [f for f in scope["forwards"]
+                         if not (f.get("state") == "UNKNOWN" and f.get("original") in unlocked_ids)]
+    if unlocked_history:
+        scope.setdefault("reviewed_updates", []).extend(
+            {"id": row["id"], "box_uuid": row.get("box_uuid") or "",
+             "proof": "UNKNOWN_UNLOCKED", "typed_unlock": True}
+            for row in unlocked_history)
+        scope["reviewed_updates"].sort(key=lambda row: row["id"])
     if local_history:
         scope.setdefault("reviewed_updates", []).extend(
             {"id": row["id"], "box_uuid": row["box_uuid"],
@@ -4568,9 +4616,13 @@ def offline_scope_blockers(report, preview):
         blockers.append("OFFLINE_EXACT_LEASE_PROOF_UNVERIFIED")
     if n.get("base_acl_config") != "RECORDED_PREIMAGE_MATCH":
         blockers.append("OFFLINE_LEGACY_ACL_DELTA_REQUIRES_PROOF")
-    if any(p["state"] != "REVOKED" for p in l.get("peers", [])):
+    unlocked_ids = {row["id"] for row in l.get("nonterminal_or_unknown_originals", [])
+                    if unlocked_unknown_history(row)}
+    if any(p["state"] != "REVOKED" and not (p.get("state") == "UNKNOWN" and p.get("original") in unlocked_ids)
+           for p in l.get("peers", [])):
         blockers.append("OFFLINE_PEER_POLICY_REQUIRES_PROOF")
-    if any(f["state"] != "REVOKED" for f in l.get("forwards", [])):
+    if any(f["state"] != "REVOKED" and not (f.get("state") == "UNKNOWN" and f.get("original") in unlocked_ids)
+           for f in l.get("forwards", [])):
         blockers.append("OFFLINE_FORWARD_POLICY_REQUIRES_PROOF")
     if l.get("legacy_pending_retirements") or l.get("legacy_compactions"):
         blockers.append("OFFLINE_LEGACY_RETIREMENT_JOURNAL_REQUIRES_PROOF")

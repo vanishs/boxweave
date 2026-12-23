@@ -166,6 +166,26 @@ class ScopedDrainPlanTests(unittest.TestCase):
             self.assertEqual(u.scoped_drain_sql_blockers(dict(retired, version=version), scope), [])
         self.assertTrue(u.scoped_drain_sql_blockers(dict(sql, version=11), scope))
 
+    def test_unlocked_unknown_peer_and_forward_leave_drain_scope(self):
+        op = "c" * 32
+        report = {
+            "ledger": {
+                "boxes": self.scope["boxes"],
+                "retired_boxes": [],
+                "peers": [dict(self.scope["peers"][0], state="UNKNOWN", original=op)],
+                "forwards": [dict(self.scope["forwards"][0], state="UNKNOWN", original=op)],
+                "nonterminal_or_unknown_originals": [{
+                    "id": op, "box_uuid": self.a, "state": "UNKNOWN",
+                    "claim_protection": "REVIEWED_RELEASED",
+                }],
+            },
+            "native": {"owned_power": self.scope["power"]},
+        }
+        scope = u.scoped_drain_scope(report)
+        self.assertEqual(scope["peers"], [])
+        self.assertEqual(scope["forwards"], [])
+        self.assertEqual(scope["reviewed_updates"][0]["proof"], "UNKNOWN_UNLOCKED")
+
     def test_offline_plan_binds_stopped_entry_and_original_scope(self):
         capture = {"scope": self.scope, "immutable": {"host": "h"},
                    "witness": {"ledger": "a"}, "blockers": []}

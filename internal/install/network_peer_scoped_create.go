@@ -184,11 +184,93 @@ func nativeScopedTerminalPolicyAt(ctx context.Context, dir string, db scopedLife
 	if err != nil || original.Project != r.Project || original.Bridge != r.Bridge {
 		return zero, errors.New("scoped lifecycle root identity mismatch")
 	}
-	_, last, err := scopedPeerBootCurrentContext(ctx, dir, 0, original, initial, "")
-	if err != nil || !slices.Equal(last.Active, policy.Active) {
+	_, last, err := scopedPeerBootCurrentReleased(ctx, dir, 0, original, initial, "", policy.ReleasedOriginals)
+	if err != nil {
 		return zero, errors.New("scoped lifecycle policy differs from published root policy")
 	}
-	return policy, nil
+	merged, err := mergeUnlockedPublishedPeerPolicy(policy, last.Active)
+	if err != nil {
+		return zero, err
+	}
+	return merged, nil
+}
+
+func peerGrantDirectionKey(p state.PeerGrantBinding) string {
+	return p.SourceUUID + "/" + p.TargetUUID
+}
+
+// Unlock does not rewrite leftover grants or published native policy. Later
+// lifecycle checks therefore keep a leftover only when Root already
+// published that exact direction.
+func mergeUnlockedPublishedPeerPolicy(policy state.ScopedTerminalPeerPolicy, published []state.PeerGrantBinding) (state.ScopedTerminalPeerPolicy, error) {
+	var zero state.ScopedTerminalPeerPolicy
+	if len(policy.Historical) == 0 {
+		if slices.Equal(published, policy.Active) {
+			return policy, nil
+		}
+		return zero, errors.New("scoped lifecycle policy differs from published root policy")
+	}
+	active := map[string]state.PeerGrantBinding{}
+	for _, grant := range policy.Active {
+		active[peerGrantDirectionKey(grant)] = grant
+	}
+	historical := map[string]state.ScopedHistoricalPeerGrant{}
+	for _, grant := range policy.Historical {
+		historical[peerGrantDirectionKey(grant.PeerGrantBinding)] = grant
+	}
+	for _, grant := range published {
+		key := peerGrantDirectionKey(grant)
+		if current, ok := active[key]; ok {
+			if current != grant {
+				return zero, errors.New("scoped lifecycle policy differs from published root policy")
+			}
+			continue
+		}
+		leftover, ok := historical[key]
+		if !ok || !leftover.Desired || leftover.PeerGrantBinding != grant {
+			return zero, errors.New("scoped lifecycle policy differs from published root policy")
+		}
+	}
+	for _, grant := range policy.Active {
+		found := false
+		for _, publishedGrant := range published {
+			if publishedGrant == grant {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return zero, errors.New("scoped lifecycle policy differs from published root policy")
+		}
+	}
+	out := policy
+	out.Active = slices.Clone(published)
+	for _, leftover := range policy.Historical {
+		if leftover.Desired {
+			continue
+		}
+		publishedActive := false
+		for _, grant := range published {
+			if grant == leftover.PeerGrantBinding {
+				publishedActive = true
+				break
+			}
+		}
+		if publishedActive {
+			continue
+		}
+		already := false
+		for _, grant := range out.Revoked {
+			if grant == leftover.PeerGrantBinding {
+				already = true
+				break
+			}
+		}
+		if !already {
+			out.Revoked = append(out.Revoked, leftover.PeerGrantBinding)
+		}
+	}
+	return out, nil
 }
 
 // Root verifies the entire dedicated native inventory, including other

@@ -35,7 +35,12 @@ type DiagnosticPeerCapacity struct {
 
 func readDiagnosticPeerCapacity(ctx context.Context, tx *sql.Tx, project string) (DiagnosticPeerCapacity, error) {
 	out := DiagnosticPeerCapacity{DirectionLimit: networklimits.ScopedDirectionLimit, HistoryLimit: networklimits.ScopedPeerHistoryLimit}
-	e := tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(status='CONFIRMED'),0),coalesce(sum(status IN ('PENDING','UNKNOWN')),0),coalesce(sum(status='REVOKED'),0) FROM peer_grants WHERE project=?`, project).Scan(&out.RetainedDirections, &out.ActiveDirections, &out.PendingOrUnknown, &out.RevokedDirections)
+	released, e := effectiveClaimReleasedPredicate(ctx, tx)
+	if e != nil {
+		return out, e
+	}
+	var historical int
+	e = tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(status='CONFIRMED'),0),coalesce(sum(status IN ('PENDING','UNKNOWN') AND NOT (`+unlockedUnknownPeerSQL(released)+`)),0),coalesce(sum(status='REVOKED'),0),coalesce(sum(`+unlockedUnknownPeerSQL(released)+`),0) FROM peer_grants WHERE project=?`, project).Scan(&out.RetainedDirections, &out.ActiveDirections, &out.PendingOrUnknown, &out.RevokedDirections, &historical)
 	if e != nil {
 		return out, e
 	}
@@ -53,7 +58,7 @@ func readDiagnosticPeerCapacity(ctx context.Context, tx *sql.Tx, project string)
 	out.DirectionLevel = networklimits.CapacityLevel(out.DirectionLimit, out.RemainingDirections)
 	out.GrantHistoryLevel = networklimits.CapacityLevel(out.HistoryLimit/2, out.RemainingGrantEventsUpperBound)
 	out.LedgerCoverage = "SQLITE_ONLY_NOT_ROOT_PROOF"
-	if out.PendingOrUnknown != 0 || out.ActiveDirections+out.RevokedDirections+out.PendingOrUnknown != out.RetainedDirections || out.RetainedDirections > out.DirectionLimit || out.CompletedLedgerEvents+out.ActiveDirections > out.HistoryLimit {
+	if out.PendingOrUnknown != 0 || out.ActiveDirections+out.RevokedDirections+out.PendingOrUnknown+historical != out.RetainedDirections || out.RetainedDirections > out.DirectionLimit || out.CompletedLedgerEvents+out.ActiveDirections > out.HistoryLimit {
 		out.LedgerCoverage = "UNSETTLED_OR_INCONSISTENT"
 		// Keep existing arithmetic booleans for clients. The new levels do
 		// not advertise availability from an unsettled or malformed ledger.

@@ -56,10 +56,12 @@ func localClosureSQLForSchema(v9 bool) string {
  )`
 }
 
-// Shared strict release predicate for the ordinary admission and
-// reconciliation core. A malformed new closure can never fall through
-// to the historical generic RELEASED interpretation. Existing v8 generic
-// records retain compatibility; product v9 requires actual legacy lineage.
+// Shared strict protection-release predicate for admission, observation
+// and maintenance. Unlock is action-agnostic. Historical contained close,
+// contained Update release and legacy RELEASED remain readable. A malformed
+// new closure can never fall through to the historical generic RELEASED
+// interpretation. Existing v8 generic records retain compatibility;
+// product v9 requires actual legacy lineage.
 func effectiveClaimReleasedPredicate(ctx context.Context, q credentialRowQuery) (string, error) {
 	v9, err := unknownSchemaAvailable(ctx, q)
 	if err != nil {
@@ -77,5 +79,5 @@ func effectiveClaimReleasedPredicate(ctx context.Context, q credentialRowQuery) 
  AND EXISTS(SELECT 1 FROM recovery_audit a JOIN recovery_audit b ON b.operation_id=a.operation_id AND b.reviewer=a.reviewer AND b.decision='CHALLENGE_ISSUED' AND b.at<=a.at
  WHERE a.operation_id=o.id AND a.decision='RELEASED' AND EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=o.id AND e.at=a.at AND e.state='UNKNOWN' AND e.safe_detail='CLAIM_RELEASED_LOCAL_REVIEW_NO_REPLAY'))`
 	}
-	return "((" + local + ") OR (" + reviewedContainedUpdateReleasedSQL + ") OR (" + legacy + "))", nil
+	return "((" + unknownUnlockSQL() + ") OR (" + local + ") OR (" + reviewedContainedUpdateReleasedSQL + ") OR (" + legacy + "))", nil
 }

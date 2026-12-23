@@ -26,16 +26,21 @@ type capacityQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func readProjectBoxCapacity(ctx context.Context, q capacityQuerier, project string) (ProjectBoxCapacity, error) {
+func readProjectBoxCapacity(ctx context.Context, q credentialRowQuery, project string) (ProjectBoxCapacity, error) {
 	var out ProjectBoxCapacity
 	if project == "" || project == "default" {
 		return out, ErrInvalid
 	}
+	released, err := effectiveClaimReleasedPredicate(ctx, q)
+	if err != nil {
+		return ProjectBoxCapacity{}, err
+	}
 	out.Limit = networklimits.MaxProjectBoxes
-	err := q.QueryRowContext(ctx, `SELECT
+	err = q.QueryRowContext(ctx, `SELECT
  (SELECT COUNT(*) FROM owned_boxes WHERE project=? AND state='OWNED'),
  (SELECT COUNT(*) FROM operations o WHERE o.layer=? AND o.action='box_create'
  AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN')
+ AND NOT (`+released+`)
  AND NOT EXISTS (SELECT 1 FROM owned_boxes b WHERE b.project=o.layer AND b.uuid=o.box_uuid
  AND b.incarnation=o.incarnation AND b.state='OWNED'))`, project, project).Scan(&out.Owned, &out.PendingCreates)
 	if err != nil {

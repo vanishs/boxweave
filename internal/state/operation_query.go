@@ -49,7 +49,7 @@ func nextAction(status, action, id string) NextAction {
 	case "ADMITTED", "DISPATCHING", "RUNNING", "VERIFYING", "OBSERVING":
 		return NextAction{Kind: "READ_OPERATION", Tool: "operation_get", OperationID: id, WaitMS: 1000}
 	case "UNKNOWN":
-		return NextAction{Kind: "HOST_LOCAL_REVIEW"}
+		return NextAction{Kind: "INSPECT_RECOVERY", Tool: "operation_recover", OperationID: id, Mode: "inspect"}
 	case "SUCCEEDED":
 		if action == "box_exec" {
 			return NextAction{Kind: "READ_OUTPUT", Tool: "operation_output_get", OperationID: id, Stream: "both"}
@@ -267,6 +267,13 @@ func (s *Store) ListOperations(ctx context.Context, query OperationQuery) (Opera
 	if err := rows.Err(); err != nil {
 		return OperationPage{}, err
 	}
+	if err := rows.Close(); err != nil {
+		return OperationPage{}, err
+	}
+	for i := range out.Operations {
+		r := &out.Operations[i]
+		r.NextAction = receiptNextAction(ctx, s.db, r.State, r.Action, r.ID)
+	}
 	return out, nil
 }
 
@@ -290,7 +297,7 @@ func (s *Store) GetScopedOperation(ctx context.Context, layer, requester, id str
 	if err != nil {
 		return Receipt{}, err
 	}
-	r.NextAction = nextAction(r.State, r.Action, r.ID)
+	r.NextAction = receiptNextAction(ctx, s.db, r.State, r.Action, r.ID)
 	decorateOperationResources(&r, intent)
 	return r, nil
 }

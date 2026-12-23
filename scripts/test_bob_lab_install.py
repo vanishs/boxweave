@@ -37,6 +37,14 @@ class InstallHelperTests(unittest.TestCase):
             installed.is_file.return_value = True
             self.assertTrue(copied_binary(pin, "e" * 40))
 
+    def test_upgrade_allows_existing_installed_controller(self):
+        pin = {"binary": {"sha256": "d" * 64}}
+        with patch("bob_lab_install.INSTALLED") as installed, \
+                patch("bob_lab_install.build_commit", return_value="a" * 40), \
+                patch("bob_lab_install.service_active", return_value=True):
+            installed.is_file.return_value = True
+            self.assertFalse(copied_binary(pin, "e" * 40, "upgrade"))
+
     def test_cli_requires_owned_lab_flag(self):
         proc = subprocess.run(
             [sys.executable, str(ROOT / "scripts/bob_lab_install.py"),
