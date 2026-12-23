@@ -1,8 +1,8 @@
 # Current stable distribution
 
-Verified public release: [v1.8.0](https://github.com/vanishs/boxweave/releases/tag/v1.8.0).
-Release ID: 492294723.
-Exact released source: [`45e81fc1505aa2fc84ff9c644592f7b303432000`](https://github.com/vanishs/boxweave/commit/45e81fc1505aa2fc84ff9c644592f7b303432000).
+Verified public release: [v1.9.0](https://github.com/vanishs/boxweave/releases/tag/v1.9.0).
+Release ID: 494025819.
+Exact released source: [`8657266b153181eec9ccaaeb457d946ec33bb9a2`](https://github.com/vanishs/boxweave/commit/8657266b153181eec9ccaaeb457d946ec33bb9a2).
 Default selector: [V1_PUBLISHED_RELEASE](V1_PUBLISHED_RELEASE).
 
 The stable selector and released binary version are distinct from the planned VERSION.
@@ -13,16 +13,16 @@ Use the matching release installation and forward-only upgrade instructions.
 
 | Asset | SHA-256 |
 | --- | --- |
-| [LICENSES.txt](https://github.com/vanishs/boxweave/releases/download/v1.8.0/LICENSES.txt) | `90e5ff1889833a8c6ff83f7d2e73b2260332d49c9c78ae279e6c17522f7d7358` |
-| [SHA256SUMS](https://github.com/vanishs/boxweave/releases/download/v1.8.0/SHA256SUMS) | `829864db6843294d3af2239559dc57af54628af29e31df6f2a5b5aac62d647d9` |
-| [boxweave-v1.8.0-linux-amd64](https://github.com/vanishs/boxweave/releases/download/v1.8.0/boxweave-v1.8.0-linux-amd64) | `f2f71062cb63e6476e9e4b42a2b673ae635907da57d5d5bfd2133b8d15b8ae33` |
-| [boxweave-v1.8.0-linux-arm64](https://github.com/vanishs/boxweave/releases/download/v1.8.0/boxweave-v1.8.0-linux-arm64) | `2e323f192078ac316d0f401e7af8daba2494f55084822fe9b28f07178beb1822` |
-| [install.sh](https://github.com/vanishs/boxweave/releases/download/v1.8.0/install.sh) | `b64780bf54155a0d702e47c55b81f00f247c06074854bfa1d879ecba5c878a80` |
-| [release.json](https://github.com/vanishs/boxweave/releases/download/v1.8.0/release.json) | `413edcb50ffe98dc1c15aa807f8ffe6719cb2b7a653dfb8596d888a9d1b763ef` |
-| [uninstall.sh](https://github.com/vanishs/boxweave/releases/download/v1.8.0/uninstall.sh) | `3cb1c12f04ae6825ee4b6fcb010f7ad3d7507d25dc8218b0746f585ebd6d8c38` |
+| [LICENSES.txt](https://github.com/vanishs/boxweave/releases/download/v1.9.0/LICENSES.txt) | `90e5ff1889833a8c6ff83f7d2e73b2260332d49c9c78ae279e6c17522f7d7358` |
+| [SHA256SUMS](https://github.com/vanishs/boxweave/releases/download/v1.9.0/SHA256SUMS) | `7154ec10326eaa60c880b0d650ebf7a8914c869a6f76bd9e8328361121f4915b` |
+| [boxweave-v1.9.0-linux-amd64](https://github.com/vanishs/boxweave/releases/download/v1.9.0/boxweave-v1.9.0-linux-amd64) | `522fab33aee75598b0f01487135888e1648d7b90bb5ecd282f36aa56d7b143b7` |
+| [boxweave-v1.9.0-linux-arm64](https://github.com/vanishs/boxweave/releases/download/v1.9.0/boxweave-v1.9.0-linux-arm64) | `ba3451184c93e790eea2ca6fb2af06e224d6f97643f8dd44590f2ea07b185c9d` |
+| [install.sh](https://github.com/vanishs/boxweave/releases/download/v1.9.0/install.sh) | `b64780bf54155a0d702e47c55b81f00f247c06074854bfa1d879ecba5c878a80` |
+| [release.json](https://github.com/vanishs/boxweave/releases/download/v1.9.0/release.json) | `3d39d934f39d423b78673c255f5fab1ece21492d00d03c69d0bfc0e64a801f10` |
+| [uninstall.sh](https://github.com/vanishs/boxweave/releases/download/v1.9.0/uninstall.sh) | `37b14373c014dee78196cd700be307bed193026b743f49915068fea14006003b` |
 
-Original candidate artifact: 17512042880.
-Publication intent: `680ed7b9da06a40be796abc7b04f48a049c04f23d91227e471a62fac9487fa65`.
+Original candidate artifact: 17625792880.
+Publication intent: `a7e73ca3c8bbd49a6f83a43f1b9cead8038f33cc2838a4b60d775f8b728b1869`.
 
 For current installation eligibility and limitations, see [installation](docs/getting-started/MANUAL_INSTALL.md).
 For versioning and historical evidence, see [versioning](docs/process/VERSIONING.md) and [status](docs/STATUS.md).
