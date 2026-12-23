@@ -192,7 +192,7 @@ def main(argv=None):
                 "listen": {"type": "tcp", "port": 18080},
                 "connect": {"type": "tcp", "port": 18080},
             },
-            "idempotency_key": "unknown-unlock-forward-create-" + run,
+            "idempotency_key": "unknown-unlock-forward-publish-" + run,
         }),
         "forward create",
     )
@@ -259,4 +259,7 @@ if __name__ == "__main__":
         print("ERROR: UNKNOWN unlock network acceptance failed", file=sys.stderr)
         if "token" not in message.lower():
             print(message, file=sys.stderr)
+        diagnostic = getattr(exc, "diagnostic", None)
+        if isinstance(diagnostic, dict) and diagnostic.get("code"):
+            print("diagnostic_code=" + str(diagnostic.get("code")), file=sys.stderr)
         sys.exit(2)
