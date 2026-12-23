@@ -68,6 +68,9 @@ func (w *privateMCPWriter) Unwrap() http.ResponseWriter {
 type Service struct {
 	automaticRecoveryEnabled bool
 	attachedExecs            sync.Map
+	attachedExecScanMu       sync.Mutex
+	attachedExecScanAfter    string
+	attachedExecSettleAfter  string
 	reviewedDiscardInFlight  sync.Map
 	reviewedDiscardCall      func(context.Context, state.RecoveryRequest, state.Receipt) (state.RecoveryRecord, error)
 	reviewedProjectCall      func(context.Context, state.ProjectRepairRequest, state.Receipt) (install.ReviewedProjectRepairResult, error)
@@ -385,11 +388,13 @@ func (s *Service) ListenAndServe() error {
 		return errors.New("refusing to run MCP service as root")
 	}
 	s.automaticRecoveryEnabled = true
+	s.persistRestartedAttachedExecEvidence()
 	server := &http.Server{Addr: s.Listener, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 16}
 	gcCtx, gcCancel := context.WithCancel(context.Background())
 	defer gcCancel()
 	go s.execGCLoop(gcCtx)
 	go s.automaticRecoveryLoop(gcCtx)
+	go s.watchRestartedAttachedExecEvidence(gcCtx)
 	return server.ListenAndServe()
 }
 

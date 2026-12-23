@@ -143,6 +143,9 @@ func readDiagnosticOriginalTxAuthority(ctx context.Context, tx *sql.Tx, project,
 func (s *DiagnosticSnapshot) ReadRecoveryTarget(ctx context.Context, project, id string) (RecoveryTarget, error) {
 	return s.store.ReadRecoveryTarget(ctx, project, id)
 }
+func (s *DiagnosticSnapshot) ExecOutput(ctx context.Context, originalID string) (NativeReadSnapshot, error) {
+	return s.store.ExecOutput(ctx, originalID)
+}
 func (s *DiagnosticSnapshot) ExecGCReviewInspect(ctx context.Context, id, stream string) (ExecGCReview, error) {
 	return s.store.ExecGCReviewInspect(ctx, id, stream)
 }

@@ -715,6 +715,9 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			if err != nil {
 				return nil, state.Receipt{}, err
 			}
+			if err = s.refusePausedBox(ctx, box); err != nil {
+				return nil, state.Receipt{}, err
+			}
 			r, err := s.admitNative(ctx, req, "box_update", in.IdempotencyKey, box.UUID, box.Incarnation,
 				"box:"+box.Name, in.WorkRef, in.AgentRef, struct {
 					BoxID   string                 `json:"box_id"`

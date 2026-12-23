@@ -36,6 +36,7 @@ type Observer interface {
 // snapshots implement this interface without exporting their private Store.
 type ObservationStore interface {
 	ReadRecoveryTarget(context.Context, string, string) (state.RecoveryTarget, error)
+	ExecOutput(context.Context, string) (state.NativeReadSnapshot, error)
 	ExecGCReviewInspect(context.Context, string, string) (state.ExecGCReview, error)
 	CheckDependentDeleteRecovery(context.Context, state.RecoveryTarget) error
 	CheckRecoveryCreateBinding(context.Context, state.RecoveryTarget, state.RecoveryProof) error
@@ -245,6 +246,7 @@ func (s Service) Reconcile(ctx context.Context, r state.RecoveryRequest) (Result
 	if e != nil {
 		return Result{}, e
 	}
+	_ = s.PersistAttachedTerminalIfPresent(ctx, t)
 	v, p := s.observe(ctx, t, r.Stream)
 	if err := s.projectIncident(ctx, t, &v); err != nil {
 		return Result{}, err
@@ -437,6 +439,9 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	if t.OwnedState != "OWNED" || t.UUID == "" || t.Incarnation == "" {
 		return finish(state.RecoveryBlocked, "EXACT_ORIGINAL_OWNERSHIP_UNPROVED")
 	}
+	if t.Action == "box_file_transfer" {
+		return s.observeBoxFileTransferRecovery(ctx, t, v)
+	}
 
 	observeName := t.Name
 	if t.Action == "box_rename" {
@@ -487,6 +492,11 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	}
 	op, e := s.Native.NativeOperation(ctx, t.NativeID)
 	if api.StatusErrorCheck(e, http.StatusNotFound) {
+		if t.Action == "box_exec" {
+			if view, proof, ok := s.settleAttachedFromPersisted(ctx, t, v); ok {
+				return view, proof
+			}
+		}
 		return finish(state.RecoveryApproval, "ORIGINAL_NATIVE_RECEIPT_UNAVAILABLE")
 	}
 	if e != nil || op == nil || op.ID != t.NativeID {
@@ -518,7 +528,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			ev.StderrPath = state.AttachedExecPath(t.ID, "stderr")
 		} else {
 			ev, e = native.ExecEvidenceFromFinal(op)
-			if e != nil || !native.ExecEvidenceMatchesOriginal(ev, t.Name, t.NativeID) {
+			if e != nil || !execEvidenceMatchesOwnedName(ev, t) {
 				return finish(state.RecoveryApproval, "EXEC_TERMINAL_EVIDENCE_UNPROVED")
 			}
 		}
@@ -645,8 +655,107 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	return view, p
 }
 
+func (s Service) observeBoxFileTransferRecovery(ctx context.Context, t state.RecoveryTarget, v View) (View, state.RecoveryProof) {
+	finish := func(kind, reason string) (View, state.RecoveryProof) {
+		return finishRecoveryObservation(v, kind, reason)
+	}
+	box, _, e := s.Native.GetExactBox(ctx, t.Name, t.UUID)
+	if e != nil || box.UUID != t.UUID || box.Project != s.Layer {
+		return finish(state.RecoveryBlocked, "EXACT_NATIVE_UUID_UNVERIFIED")
+	}
+	v.NativeObservation = "PRESENT_UUID_CONFIRMED"
+	v.EvidenceSource = "SQLITE_AND_NATIVE"
+	var saved struct {
+		Request struct {
+			Mode string `json:"mode"`
+		} `json:"request"`
+	}
+	if json.Unmarshal([]byte(t.SafeIntent), &saved) != nil || saved.Request.Mode == "" {
+		return finish(state.RecoveryBlocked, "FILE_TRANSFER_ORIGINAL_INTENT_UNVERIFIED")
+	}
+	switch saved.Request.Mode {
+	case "copy_tree":
+		// Destination directory existence is not proof that the exclusive
+		// tree copy finished. Leave the original UNKNOWN for review.
+		return finish(state.RecoveryApproval, "FILE_TREE_POSTSTATE_UNPROVED")
+	case "copy", "from_artifact", "begin", "chunk", "commit", "abort":
+		return finish(state.RecoveryApproval, "FILE_TRANSFER_POSTSTATE_UNPROVED")
+	default:
+		return finish(state.RecoveryBlocked, "FILE_TRANSFER_ORIGINAL_INTENT_UNVERIFIED")
+	}
+}
+
 func fingerprint(parts ...string) string {
 	raw, _ := json.Marshal(parts)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
+}
+
+func attachedExecIntent(raw string) bool {
+	var saved struct {
+		Mode string `json:"mode"`
+	}
+	return json.Unmarshal([]byte(raw), &saved) == nil && saved.Mode == "attached"
+}
+
+func execEvidenceMatchesOwnedName(ev native.ExecEvidence, t state.RecoveryTarget) bool {
+	if native.ExecEvidenceMatchesOriginal(ev, t.Name, t.NativeID) {
+		return true
+	}
+	from := state.HistoricalCreateName(t.Resource)
+	return t.NameLineageOK && from != "" && from != t.Name && native.ExecEvidenceMatchesOriginal(ev, from, t.NativeID)
+}
+
+func (s Service) PersistAttachedTerminalIfPresent(ctx context.Context, t state.RecoveryTarget) error {
+	if s.Store == nil || t.Action != "box_exec" || t.State != "UNKNOWN" || t.NativeID == "" || !attachedExecIntent(t.SafeIntent) {
+		return nil
+	}
+	if t.Layer != "" && t.Layer != s.Layer {
+		return state.ErrConflict
+	}
+	op, err := s.Native.NativeOperation(ctx, t.NativeID)
+	if err != nil {
+		if api.StatusErrorCheck(err, http.StatusNotFound) {
+			return nil
+		}
+		return err
+	}
+	if op == nil || op.ID != t.NativeID {
+		return state.ErrConflict
+	}
+	if !op.StatusCode.IsFinal() || native.IsWaitForWSTimeout(op) {
+		return nil
+	}
+	ev, err := native.ExecAttachedEvidenceFromFinal(op)
+	if err != nil {
+		return err
+	}
+	if ev.Exit == nil {
+		return state.ErrState
+	}
+	return s.Store.SaveAttachedExecTerminal(ctx, s.Layer, t.ID, t.NativeID, t.UUID, t.Incarnation, *ev.Exit)
+}
+
+func (s Service) settleAttachedFromPersisted(ctx context.Context, t state.RecoveryTarget, v View) (View, state.RecoveryProof, bool) {
+	if !attachedExecIntent(t.SafeIntent) || s.reader() == nil {
+		return v, state.RecoveryProof{}, false
+	}
+	out, err := s.reader().ExecOutput(ctx, t.ID)
+	if err != nil || out.ExitCode == nil ||
+		!state.IsAttachedExecPath(t.ID, "stdout", out.StdoutPath) ||
+		!state.IsAttachedExecPath(t.ID, "stderr", out.StderrPath) {
+		return v, state.RecoveryProof{}, false
+	}
+	again, _, e := s.Native.GetExactBox(ctx, t.Name, t.UUID)
+	if e != nil || again.UUID != t.UUID || again.Project != s.Layer {
+		return v, state.RecoveryProof{}, false
+	}
+	exit := *out.ExitCode
+	v.NativeObservation = "NATIVE_RECEIPT_EXPIRED"
+	v.EvidenceSource = "SQLITE_AND_NATIVE"
+	v.GuestExitCode = &exit
+	view, p := finishRecoveryObservation(v, state.RecoverySettle, "ORIGINAL_TERMINAL_POSTSTATE_VERIFIED")
+	p.NativeID, p.UUID, p.Exit, p.StdoutPath, p.StderrPath = t.NativeID, t.UUID, &exit, out.StdoutPath, out.StderrPath
+	p.Fingerprint = fingerprint(t.ID, t.NativeID, t.UUID, fmt.Sprint(exit), out.StdoutPath, out.StderrPath)
+	return view, p, true
 }

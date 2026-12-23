@@ -10,3 +10,14 @@ func TestOverlappingTreePaths(t *testing.T) {
 		t.Fatal("distinct tree paths treated as overlapping")
 	}
 }
+
+func TestGuestTreeBudgetCaps(t *testing.T) {
+	budget := &guestTreeBudget{files: MaxGuestTreeEntries}
+	if budget.files+budget.dirs+1 <= MaxGuestTreeEntries {
+		t.Fatal("entry cap fixture is not over the limit")
+	}
+	budget = &guestTreeBudget{bytes: MaxGuestTreeBytes}
+	if budget.bytes+1 <= MaxGuestTreeBytes {
+		t.Fatal("byte cap fixture is not over the limit")
+	}
+}

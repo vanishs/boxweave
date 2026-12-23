@@ -233,8 +233,33 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 			return ErrInvalid
 		}
 	}
+	var resourceKey string
+	var err error
+	if err = tx.QueryRowContext(ctx, "SELECT resource_key FROM operations WHERE id=? AND action='box_exec' AND layer=? AND box_uuid=? AND incarnation=?", operationID, box.Project, box.UUID, box.Incarnation).Scan(&resourceKey); err != nil {
+		return err
+	}
 	if !validExecOutputPaths(operationID, box.Name, nativeID, stdoutPath, stderrPath) {
-		return ErrInvalid
+		from := HistoricalCreateName(resourceKey)
+		includes := false
+		if from != "" && from != box.Name {
+			includes, err = createNameLineageIncludes(ctx, tx, box.Project, box.UUID, box.Incarnation, box.Name, from)
+			if err != nil {
+				return err
+			}
+		}
+		if !includes || !validExecOutputPaths(operationID, from, nativeID, stdoutPath, stderrPath) {
+			return ErrInvalid
+		}
+	}
+	if resourceKey != "box:"+box.Name {
+		from := HistoricalCreateName(resourceKey)
+		includes, lineageErr := createNameLineageIncludes(ctx, tx, box.Project, box.UUID, box.Incarnation, box.Name, from)
+		if lineageErr != nil {
+			return lineageErr
+		}
+		if from == "" || !includes {
+			return ErrState
+		}
 	}
 
 	// A terminal ACK for a foreign operation or prior incarnation cannot
@@ -248,7 +273,7 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 		AND EXISTS (SELECT 1 FROM owned_boxes
 			WHERE uuid=? AND project=? AND name=? AND incarnation=? AND state='OWNED')`,
 		now, operationID, expectedPhase, box.Project, box.UUID, box.Incarnation,
-		"box:"+box.Name, nativeID,
+		resourceKey, nativeID,
 		box.UUID, box.Project, box.Name, box.Incarnation)
 	if err != nil {
 		return err
@@ -260,12 +285,7 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 	if affected != 1 {
 		return ErrState
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO exec_outputs
-		(operation_id,stdout_path,stderr_path,exit_code,observed_at)
-		VALUES (?,?,?,?,?)
-		ON CONFLICT(operation_id) DO UPDATE SET stdout_path=excluded.stdout_path,
-			stderr_path=excluded.stderr_path,exit_code=excluded.exit_code,observed_at=excluded.observed_at`,
-		operationID, stdoutPath, stderrPath, exit, now); err != nil {
+	if err = saveExecOutputTx(ctx, tx, operationID, stdoutPath, stderrPath, &exit); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO operation_events
@@ -283,16 +303,62 @@ func (s *Store) SaveExecOutput(ctx context.Context, opID, stdoutPath, stderrPath
 		!(strings.HasPrefix(stderrPath, "/1.0/instances/") || attachedExecPathAny(opID, stderrPath) || stderrPath == "") {
 		return ErrInvalid
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = saveExecOutputTx(ctx, tx, opID, stdoutPath, stderrPath, exit); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func saveExecOutputTx(ctx context.Context, tx *sql.Tx, opID, stdoutPath, stderrPath string, exit *int) error {
+	var existingStdout, existingStderr string
+	var existingExit sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT stdout_path,stderr_path,exit_code FROM exec_outputs WHERE operation_id=?`, opID).
+		Scan(&existingStdout, &existingStderr, &existingExit)
+	now := time.Now().UnixNano()
+	if errors.Is(err, sql.ErrNoRows) {
+		var exitValue any
+		if exit != nil {
+			exitValue = *exit
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO exec_outputs
+			(operation_id,stdout_path,stderr_path,exit_code,observed_at)
+			VALUES (?,?,?,?,?)`, opID, stdoutPath, stderrPath, exitValue, now)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if existingStdout != "" && stdoutPath != "" && existingStdout != stdoutPath {
+		return ErrConflict
+	}
+	if existingStderr != "" && stderrPath != "" && existingStderr != stderrPath {
+		return ErrConflict
+	}
+	if stdoutPath == "" {
+		stdoutPath = existingStdout
+	}
+	if stderrPath == "" {
+		stderrPath = existingStderr
+	}
+	if existingExit.Valid {
+		if exit == nil || int(existingExit.Int64) != *exit {
+			return ErrConflict
+		}
+	}
 	var exitValue any
 	if exit != nil {
 		exitValue = *exit
+	} else if existingExit.Valid {
+		exitValue = existingExit.Int64
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO exec_outputs
-		(operation_id,stdout_path,stderr_path,exit_code,observed_at)
-		VALUES (?,?,?,?,?)
-		ON CONFLICT(operation_id) DO UPDATE SET stdout_path=excluded.stdout_path,
-			stderr_path=excluded.stderr_path,exit_code=excluded.exit_code,observed_at=excluded.observed_at`,
-		opID, stdoutPath, stderrPath, exitValue, time.Now().UnixNano())
+	_, err = tx.ExecContext(ctx, `UPDATE exec_outputs
+		SET stdout_path=?,stderr_path=?,exit_code=?,observed_at=?
+		WHERE operation_id=?`, stdoutPath, stderrPath, exitValue, now, opID)
 	return err
 }
 
@@ -325,8 +391,18 @@ func (s *Store) MarkExecOutputTruncated(ctx context.Context, opID string) error 
 	if opID == "" {
 		return ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE exec_outputs SET truncation=1 WHERE operation_id=?`, opID)
-	return err
+	res, err := s.db.ExecContext(ctx, `UPDATE exec_outputs SET truncation=1 WHERE operation_id=?`, opID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrState
+	}
+	return nil
 }
 
 func (s *Store) OperationSafeIntent(ctx context.Context, layer, id string) ([]byte, error) {

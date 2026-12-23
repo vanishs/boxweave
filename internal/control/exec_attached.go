@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,7 +154,8 @@ func (s *Service) captureAttachedArchive(ctx context.Context, opID string) {
 			}
 			return data, int64(len(data)) < length, nil
 		}); err != nil {
-			continue
+			slog.WarnContext(context.Background(), "exec_archive_capture_unavailable",
+				"operation_id", opID, "stream", stream, "reason", "BOUNDED_ARCHIVE_UNAVAILABLE")
 		}
 	}
 }
@@ -174,7 +176,7 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 		s.attachedExecs.Store(r.ID, session)
 		nativeID = session.NativeID
 		if e = s.Store.SaveExecOutput(ctx, r.ID, state.AttachedExecPath(r.ID, "stdout"), state.AttachedExecPath(r.ID, "stderr"), nil); e != nil {
-			session.Close()
+			abandonAttachedSession(session)
 			s.attachedExecs.Delete(r.ID)
 			return nativeID, e
 		}
@@ -191,6 +193,7 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 		}()
 		final, err := session.Wait(ctx)
 		if err != nil {
+			_ = session.Kill()
 			class := "EXEC_NATIVE_READ_UNVERIFIED"
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				class = "EXEC_NATIVE_OBSERVATION_DEADLINE"
@@ -208,7 +211,9 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 			return state.VerificationUncertain{Class: "EXEC_TERMINAL_EVIDENCE_UNVERIFIED"}
 		}
 		if session.Truncated() {
-			_ = s.Store.MarkExecOutputTruncated(ctx, r.ID)
+			if err := s.Store.MarkExecOutputTruncated(ctx, r.ID); err != nil {
+				return state.VerificationUncertain{Class: "EXEC_TRUNCATION_UNVERIFIED"}
+			}
 		}
 		s.captureAttachedArchive(ctx, r.ID)
 		if err := s.Store.FinalizeVerifiedExec(ctx, r.ID, box, nativeID,
@@ -217,8 +222,15 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 		}
 		return state.ErrVerifiedExecCommitted
 	}
-	out, err := s.submitNativeBudget(r, effect, verify, -1)
+	out, err := s.submitNativeBudget(r, effect, verify, attachedExecBudget(spec.TimeoutMS))
 	return &mcp.CallToolResult{}, out, err
+}
+
+func attachedExecBudget(timeoutMS int) time.Duration {
+	if timeoutMS <= 0 {
+		return -1
+	}
+	return time.Duration(timeoutMS)*time.Millisecond + 2*time.Minute
 }
 
 func (s *Service) attachedSession(opID string) *native.AttachedExec {
@@ -227,6 +239,18 @@ func (s *Service) attachedSession(opID string) *native.AttachedExec {
 		return session
 	}
 	return nil
+}
+
+// abandonAttachedSession kills a still-running guest command while this
+// controller still holds the WaitForWS sockets, then drops the session.
+// Closing the sockets first would leave the command running without a
+// verified cancel path.
+func abandonAttachedSession(session *native.AttachedExec) {
+	if session == nil {
+		return
+	}
+	_ = session.Kill()
+	session.Close()
 }
 
 func (s *Service) waitAttachedStop(ctx context.Context, layer, actor, opID string) error {
@@ -248,7 +272,8 @@ func (s *Service) waitAttachedStop(ctx context.Context, layer, actor, opID strin
 		}
 	}
 	_ = session.Kill()
-	for {
+	deadline = time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
 		got, err := s.Store.GetScopedOperation(ctx, layer, actor, opID)
 		if err == nil && operationTerminal(got.State) {
 			return nil
@@ -259,6 +284,7 @@ func (s *Service) waitAttachedStop(ctx context.Context, layer, actor, opID strin
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+	return errors.New("attached exec cancel unverified")
 }
 
 func (s *Service) deleteAttachedExecOutput(opID, stream string) error {

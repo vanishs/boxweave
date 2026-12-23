@@ -34,6 +34,10 @@ func TestMaintenanceLocalImpactIntent(t *testing.T) {
 		{"box_update", `{"box_id":"` + uuid + `","changes":{"Internet":true}}`, ImpactUnproven},
 		{"box_update", `{"box_id":"` + uuid + `","changes":{"DiskGiB":50}}`, ImpactUnproven},
 		{"box_update", `{"box_id":"` + uuid + `","changes":{"Options":{"security.privileged":true}}}`, ImpactUnproven},
+		{"box_exec", `{"box_id":"` + uuid + `","guest_command_digest":"` + strings.Repeat("a", 64) + `","timeout_ms":0}`, ImpactBoxLocal},
+		{"box_exec", `{"box_id":"` + uuid + `","guest_command_digest":"` + strings.Repeat("b", 64) + `","timeout_ms":5000,"mode":"attached"}`, ImpactBoxLocal},
+		{"box_exec", `{"box_id":"` + uuid + `","guest_command_digest":"` + strings.Repeat("c", 64) + `","timeout_ms":5000,"mode":"recorded"}`, ImpactUnproven},
+		{"box_exec", `{"box_id":"foreign","guest_command_digest":"` + strings.Repeat("d", 64) + `","timeout_ms":0}`, ImpactUnproven},
 	} {
 		if got := maintenanceLocalIntent(tc.action, []byte(tc.raw), uuid); got != tc.want {
 			t.Errorf("%s %s: %s want %s", tc.action, tc.raw, got, tc.want)
