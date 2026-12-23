@@ -21,4 +21,7 @@ func TestNativePowerPauseResume(t *testing.T) {
 	if guestFilePowerAllowed("Frozen", true) {
 		t.Fatal("Frozen file sessions must stay refused")
 	}
+	if !peerACLPowerObserved("Frozen") || !peerACLPowerObserved("Running") || peerACLPowerObserved("Error") {
+		t.Fatal("Frozen must remain an observable pinned NIC power state")
+	}
 }
