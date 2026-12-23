@@ -1,3 +1,7 @@
+# UNKNOWN and unlock
+
+UNKNOWN means the controller could not independently prove one operation's result. Inspect the original Operation, then unlock if later work must proceed. Unlock retires that original's protection. It does not settle the UNKNOWN, stop leftover work, undo effects, or replay the operation. Reconcile remains optional when independent proof exists. Use [UNKNOWN manual recovery](../process/UNKNOWN_MANUAL_RECOVERY.md) for the current operator path. The Chinese explanation below is the same current contract.
+
 # UNKNOWN 和解锁：这套系统在干什么
 
 UNKNOWN 不是盒子坏了，也不是网络断了。它只表示：**这一次操作的结果，控制器没能独立证明。**

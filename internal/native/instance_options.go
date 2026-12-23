@@ -200,7 +200,7 @@ func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) 
 			}
 			config["raw.lxc"] = "lxc.apparmor.profile = " + *o.AppArmorProfile
 		default: // unconfined has no BoxWeave high-trust grant
-			return ErrNativeUnsupported
+			return ErrAppArmorUnconfinedDenied
 		}
 	}
 	if o.AppArmorAllowNesting != nil {
@@ -327,7 +327,7 @@ func (o InstanceOptions) CheckInheritedAppArmor() error {
 	}
 	b, err := os.ReadFile("/proc/self/attr/current")
 	if err != nil || !appArmorLabelEnforced(string(b)) {
-		return ErrNativeUnsupported
+		return ErrInheritedAppArmorDenied
 	}
 	return nil
 }

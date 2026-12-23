@@ -2,7 +2,7 @@
 
 [Quick start](QUICK_START.md) · [Installation and maintenance](MANUAL_INSTALL.md) · [Use Boxes](USE_BOXWEAVE.md)
 
-This is the shared connection guide for using BoxWeave for your projects or testing BoxWeave itself. Start with a working installed controller. Its default local endpoint is **`http://127.0.0.1:18650/mcp`**, reachable only in that host's network namespace. The host may be a physical server, VM or independent nested Box. Use the actual listener reported by your installation if it differs.
+This is the shared connection guide for using BoxWeave for your projects or testing BoxWeave itself. Start with a working installed controller. Its default local endpoint is **`http://127.0.0.1:18650/mcp`**, reachable only in that host's network namespace. The host may be a physical server, VM or independent nested Box. Use the actual listener reported by your installation if it differs. For installing and reaching an inner controller, see [nested BoxWeave](NESTED_BOXWEAVE.md).
 
 ## Choose how to connect
 

@@ -8,6 +8,7 @@ New to BoxWeave? Start with the [README](../README.md) ([简体中文](../README
 | Exact wire behavior, parameters and limits | [MCP contracts](design/MCP_TOOL_CONTRACTS.md) |
 | Database schema version and compatible lineage | [State source](../internal/state/store.go), [installation/upgrade](getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) |
 | Ownership, network policy and durable effects | [Security](design/SECURITY.md), [network](design/NETWORK.md), [operations](design/OPERATIONS.md) |
+| Nested BoxWeave / BoxWeave-on-BoxWeave | [User guide](getting-started/NESTED_BOXWEAVE.md), [design](design/NESTING.md), [test results](verification/NESTED_BOXWEAVE_RESULTS.md) |
 | Published release and default selector | [Verified release record](../CURRENT_STABLE_RELEASE.md), [selector](../V1_PUBLISHED_RELEASE) |
 | Version policy, release procedure and required checks | [Versioning](process/VERSIONING.md), [release operations](process/RELEASE_OPERATIONS.md), [quality gates](process/QUALITY_GATES.md) |
 
@@ -19,6 +20,7 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | --- | --- |
 | Evaluate capabilities, use cases, fit and limits | [README](../README.md), [product overview and FAQ](product/PRODUCT.md) |
 | Install and create a first Box | [Quick start](getting-started/QUICK_START.md) |
+| Run BoxWeave inside a Box | [Nested BoxWeave](getting-started/NESTED_BOXWEAVE.md), [design limits](design/NESTING.md), [recorded test results](verification/NESTED_BOXWEAVE_RESULTS.md) |
 | Prepare a new host or install a controller | [Detailed installation](getting-started/MANUAL_INSTALL.md) |
 | Connect a local or remote MCP client | [Connection options and diagram](getting-started/CONNECT_MCP.md#choose-how-to-connect) |
 | Configure Cloudflare Quick or named Tunnel | [Account-free tunnel](getting-started/CONNECT_MCP.md#remote-https--cloudflare-quick-tunnel), [dashboard and CLI named tunnel](getting-started/CONNECT_MCP.md#remote-https--named-cloudflare-tunnel) |
@@ -32,6 +34,7 @@ Historical counts and versions in dated plans, tests and reports remain valid ev
 | Compare release capabilities and identify the new clean-install baseline | [Release compatibility](getting-started/RELEASE_COMPATIBILITY.md) |
 | Check release availability or version changes | [Current stable distribution](../CURRENT_STABLE_RELEASE.md), [Status](STATUS.md), [Releases](https://github.com/vanishs/boxweave/releases), [versioning and client refresh](process/VERSIONING.md) |
 | Test an installed controller | [Python acceptance](verification/MCP_PYTHON_ACCEPTANCE.md), [Agent acceptance](verification/MCP_AGENT_ACCEPTANCE.md) |
+| Check nested BoxWeave depth and isolation evidence | [Nested test results](verification/NESTED_BOXWEAVE_RESULTS.md) |
 | Understand terminology | [Glossary](GLOSSARY.md) |
 
 ## Develop and verify
@@ -43,7 +46,7 @@ Choose the row matching the requested change. Start from the relevant source or 
 | Ordinary code change | [Develop BoxWeave](development/README.md), affected package/tests | [Workflow](development/AGENT_WORKFLOW.md), [lab tools](development/LAB_TOOLS.md), [quality gates](process/QUALITY_GATES.md) |
 | MCP tool, schema or client behavior | [Control](../internal/control), installed tools/list | [Catalog](design/MCP_TOOLS.md), [exact JSON](design/MCP_SCHEMA.json), [contracts](design/MCP_TOOL_CONTRACTS.md), [binding](design/MCP_BINDING.md), [optional MCP development skill](../.agents/skills/boxweave-mcp-development/SKILL.md) |
 | Original Operation, UNKNOWN or retry | [State](../internal/state), [recovery](../internal/recovery) | [Operations](design/OPERATIONS.md), [UNKNOWN recovery](process/UNKNOWN_MANUAL_RECOVERY.md), [UNKNOWN and unlock](design/UNKNOWN_UNLOCK.md) |
-| Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md) as applicable |
+| Native Box, file, network or nested behavior | [Native adapter](../internal/native), affected tests | [Contracts](design/MCP_TOOL_CONTRACTS.md), [network](design/NETWORK.md), [BoxWeave-on-BoxWeave](design/NESTING.md), [nested test results](verification/NESTED_BOXWEAVE_RESULTS.md) as applicable |
 | Install, upgrade, Doctor/Recover | [Installer guide](../internal/install/AGENTS.md), [diagnostics](../internal/diagnostic) | [Installation](getting-started/MANUAL_INSTALL.md), [Doctor/Recover](process/DOCTOR_RECOVER.md) |
 | Database schema or persisted data evolution | [State](../internal/state), [forward upgrade](../internal/install) | [Executable paired migration example](../tests/schema_evolution/README.md), [E3a schema evolution](development/SCHEMA_EVOLUTION_PLAN.md), [versioning](process/VERSIONING.md#upgrade-compatibility-is-separate) |
 | CI failure or test design | Original failing job/log, [Makefile](../Makefile), [scripts](../scripts) | [Quality gates](process/QUALITY_GATES.md), [acceptance](verification/ACCEPTANCE.md) |

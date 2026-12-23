@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/lxc/incus/v7/shared/api"
@@ -43,5 +44,21 @@ func TestNativeVerificationObservation(t *testing.T) {
 				t.Fatalf("wrong bounded observation: %v", err)
 			}
 		})
+	}
+}
+
+func TestClassifiedStartFailureReasonUsesFixedVocabulary(t *testing.T) {
+	op := &api.Operation{Err: "AppArmor transition to unconfined denied; BPF EPERM; private-test-canary"}
+	if got := classifiedStartFailureReason(op, "VERIFY_NATIVE_TERMINAL_FAILURE"); got != "VERIFY_NATIVE_START_CONFINEMENT_DENIED" {
+		t.Fatalf("start class %q", got)
+	}
+	if got := classifiedStartFailureReason(op, "VERIFY_CREATE_START_TERMINAL_FAILURE"); got != "VERIFY_CREATE_START_CONFINEMENT_DENIED" {
+		t.Fatalf("create-start class %q", got)
+	}
+	if got := classifiedStartFailureReason(&api.Operation{Err: "private-test-canary"}, "VERIFY_NATIVE_TERMINAL_FAILURE"); got != "VERIFY_NATIVE_TERMINAL_FAILURE" {
+		t.Fatalf("unrelated start failure reclassified: %q", got)
+	}
+	if summary := startFailureSummary("VERIFY_CREATE_START_CONFINEMENT_DENIED"); summary == "" || strings.Contains(summary, "private-test-canary") {
+		t.Fatalf("summary leaked or missing: %q", summary)
 	}
 }

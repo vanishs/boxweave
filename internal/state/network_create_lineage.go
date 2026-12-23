@@ -26,7 +26,7 @@ const failedStartCreateLineageEvidence = `(c.state='FAILED'
  AND json_valid(c.safe_intent) AND json_extract(c.safe_intent,'$.schema')=2
  AND json_extract(c.safe_intent,'$.start')=1
  AND (SELECT COUNT(*) FROM unknown_incidents i WHERE i.operation_id=c.id
- AND i.source='SYSTEM' AND i.synthetic=0 AND i.reason='VERIFY_CREATE_START_TERMINAL_FAILURE')=1
+ AND i.source='SYSTEM' AND i.synthetic=0 AND i.reason IN ('VERIFY_CREATE_START_TERMINAL_FAILURE','VERIFY_CREATE_START_APPARMOR_DENIED','VERIFY_CREATE_START_BPF_DENIED','VERIFY_CREATE_START_CONFINEMENT_DENIED'))=1
  AND NOT EXISTS(SELECT 1 FROM operation_events e WHERE e.operation_id=c.id AND e.state='SUCCEEDED')
  AND (SELECT COUNT(*) FROM operation_events e WHERE e.operation_id=c.id AND e.state='FAILED'
  AND e.safe_detail='RECOVERY_SCOPED_CREATE_FAILED_START_ATOMIC')=1

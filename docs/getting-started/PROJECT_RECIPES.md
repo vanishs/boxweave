@@ -11,8 +11,7 @@ scheduling services.
 Start with a verified installation and an authenticated client. Use
 [installed discovery and release compatibility](RELEASE_COMPATIBILITY.md)
 to choose available tools. Host Shares and the TCP/UDP/Unix Endpoint
-Forward examples require their matching builds; the current source
-baseline is not itself a published release.
+Forward examples are in published v1.9.0; confirm installed discovery.
 
 ## 1. Keep one development workspace across sessions
 
@@ -165,8 +164,8 @@ environment, a separate Box when dependencies or lifecycles should be
 independent, a Peer grant when services need to communicate, and a Host
 forward only when an application needs that access. On an eligible
 [nesting-capable environment](../design/NESTING.md), a Box can also host
-a separately authenticated BoxWeave controller for infrastructure
-development.
+a separately authenticated BoxWeave controller. See
+[nested BoxWeave](NESTED_BOXWEAVE.md) for the user path and current limits.
 
 The [MCP workflow examples](MCP_WORKFLOWS.md) provide concrete tool
 sequences. The [product overview](../product/PRODUCT.md) explains when

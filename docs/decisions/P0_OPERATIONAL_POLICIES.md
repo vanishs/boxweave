@@ -1,6 +1,6 @@
 # P0 operational policy decisions — owner-approved
 
-**Status:** The owner selected **5B** and accepted **1A–4A** from the final P0 questions. This is a specification, not an implemented or tested claim.
+**Status:** The owner selected **5B** and accepted **1A–4A** from the final P0 questions. These policies are implemented in current v1. Remaining evidence limits are in [open risks](../verification/OPEN_RISKS.md).
 
 ## 1A. Fail-closed Box private-network isolation
 

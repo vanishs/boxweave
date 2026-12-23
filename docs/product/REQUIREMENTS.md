@@ -1,8 +1,8 @@
 # Functional requirements — narrow v1
 
-**Status:** approved design goals, NOT implemented facts. Supersedes broader numbered requirements previously proposed on the design-only branch.
+**Status:** current product requirements for published v1. Remaining evidence limits are listed in [open risks](../verification/OPEN_RISKS.md). Supersedes broader numbered requirements previously proposed on the design-only branch.
 
-## Current candidate interpretation
+## Current interpretation
 
 Retain the original requirement IDs and approved design goals below.
 R-003/R-014 distinguish [installation and maintenance](../getting-started/MANUAL_INSTALL.md) from [native dependency lifecycle](../process/DEPENDENCY_LIFECYCLE.md). The current installation guide defines upgrade compatibility. R-007's conditional

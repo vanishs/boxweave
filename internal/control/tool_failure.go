@@ -25,6 +25,36 @@ type ToolFailure struct {
 	Next          state.NextAction `json:"next_action"`
 }
 
+func capabilityDenialMessage(code string) string {
+	switch code {
+	case "PROJECT_NESTING_DENIED":
+		return "This Project does not allow nested containers. Read host_status.native.project_permissions[\"restricted.containers.nesting\"]. Do not weaken Host protection to work around it."
+	case "PROJECT_LOWLEVEL_DENIED":
+		return "This Project does not allow low-level container options. Read host_status.native.project_permissions[\"restricted.containers.lowlevel\"]. generated or unchanged AppArmor needs that existing permission. Do not enable it unless the user confirms."
+	case "PRIVILEGED_BOX_DENIED":
+		return "Privileged containers are rejected. Do not use security.privileged=true to make nesting succeed."
+	case "INHERITED_APPARMOR_DENIED":
+		return "lxc.apparmor.profile=unchanged requires this controller AppArmor to be enforcing. Read host_status.native.host_apparmor. Inheritance cannot create enforcement. Do not disable Host AppArmor."
+	case "APPARMOR_UNCONFINED_DENIED":
+		return "lxc.apparmor.profile=unconfined is rejected. Do not use unconfined guests to make nesting succeed."
+	default:
+		return "Required safe capability or capacity unavailable; inspect host status and documented supported constraints."
+	}
+}
+
+func startFailureSummary(detail string) string {
+	switch detail {
+	case "VERIFY_NATIVE_START_APPARMOR_DENIED", "VERIFY_CREATE_START_APPARMOR_DENIED":
+		return "Box start failed because an AppArmor transition was denied. This is a current-host capability limit, not a timeout. Do not disable Host or ancestor AppArmor, and do not use unconfined or privileged guests. Read host_status, box_get, this Operation, and box_log_read. Keep the original error."
+	case "VERIFY_NATIVE_START_BPF_DENIED", "VERIFY_CREATE_START_BPF_DENIED":
+		return "Box start failed because a BPF operation was denied. This is a current-host capability limit, not a timeout. Do not disable Host or ancestor AppArmor, and do not use unconfined or privileged guests. Read host_status, box_get, this Operation, and box_log_read. Keep the original error."
+	case "VERIFY_NATIVE_START_CONFINEMENT_DENIED", "VERIFY_CREATE_START_CONFINEMENT_DENIED":
+		return "Box start failed because an AppArmor transition and a BPF operation were denied. This is a current-host capability limit, not a timeout. Do not disable Host or ancestor AppArmor, and do not use unconfined or privileged guests. Read host_status, box_get, this Operation, and box_log_read. Keep the original error."
+	default:
+		return ""
+	}
+}
+
 func (e ToolFailure) Error() string { b, _ := json.Marshal(e); return string(b) }
 func failure(code, category, admission, message string, next state.NextAction) ToolFailure {
 	return ToolFailure{Code: code, Category: category, Admission: admission, Message: message, Next: next}
@@ -106,7 +136,7 @@ func newToolFailure(tool string, err error) ToolFailure {
 		if code == "NETWORK_ADDRESS_CAPACITY_EXHAUSTED" || code == "IMAGE_STAGE_SPACE_LOW" {
 			category = "CAPACITY"
 		}
-		return failure(code, category, "UNVERIFIED", "Required safe capability or capacity unavailable; inspect host status and documented supported constraints.", statusNext())
+		return failure(code, category, "UNVERIFIED", capabilityDenialMessage(code), statusNext())
 	}
 	switch {
 	case errors.Is(err, native.ErrRecordedOutputUnavailable):

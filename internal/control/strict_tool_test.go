@@ -50,7 +50,7 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 		t.Fatal("missing official MCP initialize result")
 	}
 	for _, word := range []string{"idempotency_key", "work_ref", "operation_list", "operation_get", "UNKNOWN", "new-key",
-		"RESOURCE_BUSY", "UNKNOWN_BLOCKER", "mode=inspect", "mode=unlock", "mode=reconcile", "security.nesting", "independent AppArmor isolation"} {
+		"RESOURCE_BUSY", "UNKNOWN_BLOCKER", "mode=inspect", "mode=unlock", "mode=reconcile", "security.nesting", "per-layer AppArmor isolation", "apparmor_parser 243", "explicit confirmation"} {
 		if !strings.Contains(init.Instructions, word) {
 			t.Fatalf("server instructions missing shared guidance %q", word)
 		}

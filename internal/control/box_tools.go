@@ -347,6 +347,20 @@ func nativeDone(ctx context.Context, r native.Reader, nativeID string) error {
 	return nativeTerminalObservation(op, err, nativeID)
 }
 
+func nativeStartDone(ctx context.Context, r native.Reader, nativeID string) error {
+	op, err := r.ObserveUntilFinal(ctx, nativeID)
+	obs := nativeTerminalObservation(op, err, nativeID)
+	if obs == nil {
+		return nil
+	}
+	var observation state.VerificationObservation
+	if !errors.As(obs, &observation) || observation.Reason != "VERIFY_NATIVE_TERMINAL_FAILURE" {
+		return obs
+	}
+	observation.Reason = classifiedStartFailureReason(op, observation.Reason)
+	return observation
+}
+
 // Record the observation, not an assertion that the effect did or did not
 // occur. Even a known native failure can leave a partial effect.
 func nativeTerminalObservation(op *api.Operation, err error, nativeID string) error {
@@ -373,6 +387,31 @@ func nativeTerminalObservation(op *api.Operation, err error, nativeID string) er
 		return state.VerificationObservation{Reason: "VERIFY_NATIVE_TERMINAL_NON_SUCCESS", Cause: native.ErrUnverified}
 	}
 	return nil
+}
+
+func classifiedStartFailureReason(op *api.Operation, fallback string) string {
+	if op == nil {
+		return fallback
+	}
+	switch native.ClassifyStartConfinementFailure(op.Err) {
+	case "APPARMOR":
+		if fallback == "VERIFY_CREATE_START_TERMINAL_FAILURE" {
+			return "VERIFY_CREATE_START_APPARMOR_DENIED"
+		}
+		return "VERIFY_NATIVE_START_APPARMOR_DENIED"
+	case "BPF":
+		if fallback == "VERIFY_CREATE_START_TERMINAL_FAILURE" {
+			return "VERIFY_CREATE_START_BPF_DENIED"
+		}
+		return "VERIFY_NATIVE_START_BPF_DENIED"
+	case "CONFINEMENT":
+		if fallback == "VERIFY_CREATE_START_TERMINAL_FAILURE" {
+			return "VERIFY_CREATE_START_CONFINEMENT_DENIED"
+		}
+		return "VERIFY_NATIVE_START_CONFINEMENT_DENIED"
+	default:
+		return fallback
+	}
 }
 
 // observeOriginalCreateSettled tolerates Incus post-create status propagation.
@@ -498,7 +537,7 @@ func (s *Service) observeLifecyclePin(ctx context.Context, id string, box state.
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
-		Description: "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id. Choose at most one; omit all for the default image. Keep secrets out of user_metadata. After startup use box_wait_ready. Never disable Host AppArmor for nesting.",
+		Description: "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id. Choose at most one; omit all for the default image. Keep secrets out of user_metadata. After startup use box_wait_ready. Never disable Host AppArmor for nesting. For nesting, try default settings first. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
 		Annotations: effectAnnotations(true, true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in createBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			return s.createEnvironmentBox(ctx, req, in, false)
@@ -510,7 +549,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		s.listObservedBoxes)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_get",
-		Description: "Inspect a Box's independently observed native state and bounded ledger attention. include selects independent paged sections: metrics, snapshots, backups, volumes, peers, forwards, operations, readiness; incompatible with legacy view/detail/cursor/limit. Legacy view=metrics/snapshots/backups; detail=true exposes potentially sensitive native InstanceFull. Running does not prove guest readiness. Foreign/missing UUIDs are non-enumerating.",
+		Description: "Inspect a Box's independently observed native state and bounded ledger attention. nesting and apparmor_profile report this Box configuration, including unset defaults; they are not the guest runtime AppArmor label. include selects independent paged sections: metrics, snapshots, backups, volumes, peers, forwards, operations, readiness; incompatible with legacy view/detail/cursor/limit. Legacy view=metrics/snapshots/backups; detail=true exposes potentially sensitive native InstanceFull. Running does not prove guest readiness. Foreign/missing UUIDs are non-enumerating.",
 		Annotations: readToolAnnotations()},
 		func(ctx context.Context, req *mcp.CallToolRequest, in getBoxInput) (*mcp.CallToolResult, getBoxResult, error) {
 			principal, err := s.requestPrincipal(req)
@@ -575,7 +614,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
-		Description: "Patch typed Box options or set/remove user_metadata; omission preserves, explicit false changes. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback.",
+		Description: "Patch typed Box options or set/remove user_metadata; omission preserves, explicit false changes. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
@@ -671,7 +710,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		s.operateBoxDelete)
 
 	addStrictTool(server, &mcp.Tool{Name: "box_exec",
-		Description: "Execute argv asynchronously inside a Box, not on the Host; no implicit shell. Upload larger scripts as files. Poll operation_get for guest exit evidence; read stdout/stderr with operation_output_get (format=text for UTF-8). Operation SUCCEEDED is not proof of exit code 0.",
+		Description: "Execute argv asynchronously inside a Box, not on the Host; no implicit shell. Upload larger scripts as files. Poll operation_get for guest exit evidence; read stdout/stderr with operation_output_get (format=text for UTF-8). Operation SUCCEEDED is not proof of exit code 0. If guest output shows apparmor_parser exit 243, keep the error. Do not disable Host AppArmor. Warn the user before any inner daemon AppArmor change.",
 		Annotations: effectAnnotations(true, true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in execBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
@@ -860,7 +899,11 @@ func (s *Service) operateBoxPowerTimeout(ctx context.Context, req *mcp.CallToolR
 				return state.VerificationObservation{Reason: "VERIFY_RESTART_PROOF_UNVERIFIED", Cause: native.ErrUnverified}
 			}
 		} else if nativeID != "" {
-			if err := nativeDone(ctx, s.Native, nativeID); err != nil {
+			observe := nativeDone
+			if power == "start" {
+				observe = nativeStartDone
+			}
+			if err := observe(ctx, s.Native, nativeID); err != nil {
 				return err
 			}
 		}

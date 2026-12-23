@@ -21,6 +21,7 @@ type operationDiagnostic struct {
 	OutputMetadata string           `json:"output_metadata"`
 	StdoutRecorded bool             `json:"stdout_recorded"`
 	StderrRecorded bool             `json:"stderr_recorded"`
+	Summary        string           `json:"summary,omitempty"`
 }
 
 func operationTerminal(status string) bool {

@@ -1,11 +1,13 @@
 # Host Shares (Filesystem Layout v2)
 
-Host Shares is a default feature of the Layout v2 source contract, not an
-additional MCP tool or enable switch. Check the installed version before
-using this guide. New Boxes created by a compatible fresh installation or
-the reviewed v1.6.0 Forward receive an initially empty generation-specific
-share. Existing Boxes keep their original devices. Clone, image and backup
-import receive their own new share, not the source Box's authorization.
+Host Shares is a default feature of published Layout v2 installations,
+including v1.8.0 and v1.9.0, not an additional MCP tool or enable switch.
+Check the installed version before using this guide. New Boxes created by
+a compatible fresh installation receive an initially empty
+generation-specific share. Existing Boxes keep their original devices.
+Clone, image and backup import receive their own new share, not the source
+Box's authorization. Historical v1.6.0 Forward notes remain in the
+[Layout v2 record](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md).
 
 ```mermaid
 ---

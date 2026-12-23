@@ -32,11 +32,22 @@ const (
 	scopedCreateStartFailedEvent  = "RECOVERY_SCOPED_CREATE_FAILED_START_ATOMIC"
 )
 
+func isCreateStartFailureReason(reason string) bool {
+	switch reason {
+	case "VERIFY_CREATE_START_TERMINAL_FAILURE",
+		"VERIFY_CREATE_START_APPARMOR_DENIED",
+		"VERIFY_CREATE_START_BPF_DENIED",
+		"VERIFY_CREATE_START_CONFINEMENT_DENIED":
+		return true
+	}
+	return false
+}
+
 // Provenance alone is not sufficient. Callers must additionally prove the
 // complete immutable Root journal, the original and the stopped native shape.
 func ConfirmedScopedCreateStartFailure(p UnknownIncident) bool {
 	return p.Source == unknownSourceSystem && p.Synthetic != nil && !*p.Synthetic &&
-		p.Reason == "VERIFY_CREATE_START_TERMINAL_FAILURE"
+		isCreateStartFailureReason(p.Reason)
 }
 
 func ScopedLifecycleOriginalSHA256(p any) string {

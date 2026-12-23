@@ -12,7 +12,7 @@ Apply [AGENTS.md](../../AGENTS.md) and [functional acceptance policy](../process
 | Identity | Token/OAuth revocation/refresh, Actor/Layer boundaries, foreign denial, restricted socket, exact Root original checks. |
 | Network | [Current Scoped network contract](../design/NETWORK.md), Legacy/shared-ACL/mixed refusal without effects, default deny, directional IPv4/IPv6, unrelated/reverse flows, Forward ownership/exposure, actual application packets, reboot and partial-policy fences. |
 | Maintenance | Read-only preview, approval, drift refusal, full Scoped retirement/resume (normal and separately reviewed offline), completed-data purge, fresh install and old/mixed refusal with foreign native preservation. |
-| Nested/physical | Conditional native compatibility and independent controller; distinct target-specific physical/external/storage tests as required. |
+| Nested/physical | Conditional native compatibility and independent controller; distinct target-specific physical/external/storage tests as required. Current nested depth and isolation evidence: [nested test results](NESTED_BOXWEAVE_RESULTS.md). |
 
 For the current Scoped-only v1 candidate, the [consolidation acceptance ledger](../history/development/CONSOLIDATION_ACCEPTANCE.md) and [workflow dispositions](../history/development/P4_WORKFLOW_DISPOSITION.md) govern acceptance. The consolidation baseline recorded 29 N2 lanes, independent S25 and 72 S2 marker rows/23 producer receipts. These counts describe that baseline, not a fixed test inventory for future features or a per-edit gate. Preserve the underlying applicable assertions and current required source, quality, native and dual-architecture integration gates; determine the checks for the candidate from the current workflows and feature contract. Historical Legacy positive upgrade/rollback evidence is version-bound, not an active product path. Verify upgrades against the [current installation contract](../getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). First-stable #170 obligations have scoped historical dispositions; do not restart them as a development gate. H and C04 have scoped dispositions in [R2 closeout](https://github.com/vanishs/boxweave/pull/170#issuecomment-7372809799): historical native recovery/storage/network evidence retained, plus exact stable L1 upgrade, smoke and IPv4 TLS on/off/on. Real physical/public scopes and target quota attestation remain distinct. See [historical #170 first-stable preparation](../history/development/V1_STABLE_PUBLICATION_PLAN_2026-11-21.md) and [marker reconciliation](https://github.com/vanishs/boxweave/pull/170#issuecomment-7373015983).
 
@@ -22,22 +22,13 @@ Exact merged feature evidence is in [status](../STATUS.md). #184 passed full leg
 
 The complete original A-/BH-/TC- case matrices, bounded owner substitutions, signoffs and failures remain in the [history archive](../history/README.md) and [pre-refresh acceptance matrix](https://github.com/vanishs/boxweave/blob/06d27434b11997e9254822c122483c9dacba12a3/docs/verification/ACCEPTANCE.md). Apply current exact-candidate release requirements and their applicable original assertions before stable approval; ordinary development does not need to reopen the historical phase ledger. See [continuity](../history/verification/CONTINUITY_ACCEPTANCE.md), [risks](OPEN_RISKS.md), [versioning](../process/VERSIONING.md).
 
-## Native metadata and reviewed evolution (PR #283)
+## Historical native metadata work (PR #283)
 
-The [ordered plan and evidence](../development/BOX_LABELS_PLAN.md) separate
-the production Schema 8 build from the private executable Schema 9
-migration example. Verify ordinary published-source upgrades, independent
-native Project evolution, interruption/Resume and original ledger/native
-continuity; exercise the demo only in an isolated test candidate.
-Metadata acceptance includes exact create/patch/replay/filter coverage,
-reserved keys and lifecycle preservation, explicit Clone/Import metadata,
-restricted-client observations and independent actual deletion. For
-retained local UNKNOWNs require independently proven original, claim and
-native state continuity and negative shared/same-target/active cases.
-The scoped sibling Delete must also prove actual Root/ACL cleanup without
-releasing other originals. Nested GPU compatibility is separate from
-this PR's scope. An exact-head CI result is still required; a prior local
-RC or successful lane does not prove publication or universal native support.
+PR [#283](https://github.com/vanishs/boxweave/pull/283) is historical. Current
+acceptance is Schema 10 / published v1.9.0. The original
+[plan and evidence](../development/BOX_LABELS_PLAN.md) remain scoped to that
+revision. Current metadata behavior is in the
+[usage guide](../getting-started/USE_BOXWEAVE.md#organize-workspaces-with-user-metadata-matching-newer-build).
 
 ## #188 H5 integrated candidate
 
@@ -56,6 +47,6 @@ physical Host acceptance or release is implied.
 For PR #296, pre-Schema-10 release compatibility fixtures are historical
 NOT_RUN evidence, not PASS. Preserve current installed lifecycle, native
 and schema refusal proofs. The first published Schema 10 / Layout v2
-release starts the supported upgrade/downgrade matrix; subsequent release
+release, v1.8.0, starts the supported upgrade/downgrade matrix; subsequent release
 pairs require both reviewed directions and actual state preservation.
 See the [baseline implementation record](../development/ENDPOINT_FORWARD_FRESH_BASELINE_PLAN.md#p8-implementation-record).

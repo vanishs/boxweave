@@ -2,7 +2,7 @@
 
 [Quick start](QUICK_START.md) · [Usage guide](USE_BOXWEAVE.md) · [Tool catalog](../design/MCP_TOOLS.md) · [Release compatibility](RELEASE_COMPATIBILITY.md)
 
-Most core examples here originated with v1.3.0. The Endpoint Forward example below is explicitly for the new source baseline; use matching installed discovery for all examples. For goal-oriented prompts, see [project recipes](PROJECT_RECIPES.md).
+Most core examples here originated with v1.3.0 and remain valid on published v1.9.0 when installed discovery agrees. The Endpoint Forward example below is the published v1.9.0 contract. For goal-oriented prompts, see [project recipes](PROJECT_RECIPES.md).
 
 Use these examples after connecting an authorized MCP client. They illustrate tool names and JSON arguments, not shell commands or an additional API. An ordinary user can give the same instructions to an AI agent in natural language. Use actual installed discovery and native readiness before a mutation.
 
@@ -157,8 +157,9 @@ For reading portable bytes use artifact_read mode=read, with the exact offset an
 ## Preview a guest service with Endpoint Forward (matching new baseline)
 
 Check that the installed catalog exposes `endpoint_forward_create`,
-`endpoint_forward_list` and `endpoint_forward_delete`. Older stable
-builds expose a different port-forward contract; do not mix field names.
+`endpoint_forward_list` and `endpoint_forward_delete`. Published v1.8.0
+and v1.9.0 use this contract. Older stable builds expose a different
+port-forward contract; do not mix field names.
 
 For an exact owned Box with a verified guest TCP listener on port 8080,
 a loopback Host preview is a typical request to `endpoint_forward_create`:

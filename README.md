@@ -82,8 +82,9 @@ The client can inspect the existing environment, perform the work inside Linux a
 | Connect ChatGPT, Codex, Claude Code or another MCP client | [Connection guide](docs/getting-started/CONNECT_MCP.md) |
 | Build software, preview a service, process data or preserve results | [Practical project recipes](docs/getting-started/PROJECT_RECIPES.md) |
 | Check what your installed build can actually do | [Release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md) · [verified Stable distribution](CURRENT_STABLE_RELEASE.md) |
+| Run another BoxWeave controller inside a Box | [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md) |
 
-**Version note:** the current source defines the `scoped-evolution-v1` clean-install compatibility lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.7.0 and earlier are outside this lineage, even if their format numbers match. The new lineage is not a published release claim; future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
+**Version note:** published stable [v1.9.0](CURRENT_STABLE_RELEASE.md) uses the `scoped-evolution-v1` clean-install lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.8.0 was the first published release of that lineage. v1.7.0 and earlier are outside it, even if their format numbers match. Future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
 
 ## Why BoxWeave?
 
@@ -118,14 +119,14 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | Area | Typical operations |
 | --- | --- |
 | Compute | Select a supported Linux image, create a Box, configure CPU, RAM and root disk size, inspect readiness and stop or restart it. |
-| Workspace organization (matching newer build) | Set and filter nonsecret, instance-local key/value metadata to find the right Box across projects and sessions. |
+| Workspace organization | Set and filter nonsecret, instance-local key/value metadata to find the right Box across projects and sessions. |
 | Command execution | Run guest commands with a selected working directory, environment, user and timeout where supported; read stdout, stderr and the recorded exit result. |
 | File access | Browse, search and read files; create files and directories; use native transfer or guest tools for larger work. |
 | Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
 | Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
 | Host Shares (Layout v2) | Trusted Host operators can publish selected files or mounted directories into a new Box's read-only `/mnt/shares`; no arbitrary Host path is accepted from MCP. [Guide](docs/getting-started/HOST_SHARES.md). |
 | Connectivity | Control guest internet access and grant directional Peer access. On the new baseline, Endpoint Forward maps an owned guest TCP/UDP/Unix service to an approved Host listener or managed private Unix socket. [Network guide](docs/design/NETWORK.md#native-forwarding). |
-| GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices or run nested container workloads. Verify the actual workload. |
+| GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices, run nested containers, or install another BoxWeave controller inside a Box. Verify the actual workload and nesting limits. [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md). |
 | Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |
 
 The [tool catalog](docs/design/MCP_TOOLS.md) and [exact contracts](docs/design/MCP_TOOL_CONTRACTS.md) describe the product API. Your installed server's discovery determines its actual capabilities; the development branch can contain functionality not yet available in the published release.
@@ -275,7 +276,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward refers to the new source baseline; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward is part of published v1.9.0; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
 
 ### Data and workspace lifecycle
 
@@ -431,9 +432,11 @@ For a browser-authorized MCP connection, configure the [OAuth password and exact
 
 For credentials, network access, capacity, recovery and retirement, use the [operator documentation map](docs/INDEX.md#use-boxweave).
 
-## BoxWeave-on-BoxWeave
+## Nested BoxWeave
 
-Nested environments are primarily useful for infrastructure development and verification. See [nested runtime compatibility](docs/design/NESTING.md) and the [developer guide](docs/development/README.md). Each layer authenticates independently; there is no automatic cross-layer orchestration.
+A Box can host another complete BoxWeave controller. On a suitable host this is a normal independent installation for users and for development: its own Incus, credentials and MCP endpoint. Published v1.9.0 lab evidence installed the first nested controller on the default path. Deeper stacks depend on the actual Incus, AppArmor and Project conditions; one recorded experimental path reached BoxWeave at L5 and a container at L6, without independent AppArmor isolation at each depth.
+
+Start with [nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md). The [design notes](docs/design/NESTING.md) explain layer ownership and security limits. [Test results](docs/verification/NESTED_BOXWEAVE_RESULTS.md) record what was actually demonstrated and will be updated as later runs complete. Each layer authenticates independently; there is no automatic cross-layer orchestration.
 
 ## Is it right for your project?
 
@@ -459,7 +462,7 @@ MCP is the control path; application traffic and independent external services h
 
 ### Check the installed version
 
-The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) retains historical feature comparisons and identifies the new clean-install lineage. The [stable release record](CURRENT_STABLE_RELEASE.md) identifies the actual published version and verified assets. Check installed host_status, tool discovery and matching version documentation before relying on Endpoint Forward, Host Shares, GPU, Volume portability, Artifact delivery or user metadata. An unchanged tool count does not imply an unchanged API. A published binary does not certify every host, client, network or workload.
+The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) retains historical feature comparisons and identifies the published Schema 10 / Layout v2 lineage. The [stable release record](CURRENT_STABLE_RELEASE.md) identifies the actual published version and verified assets. Check installed host_status, tool discovery and matching version documentation before relying on Endpoint Forward, Host Shares, GPU, Volume portability, Artifact delivery, user metadata or nested BoxWeave. An unchanged tool count does not imply an unchanged API. A published binary does not certify every host, client, network or workload.
 
 Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the scope and limits.
 
@@ -470,6 +473,7 @@ Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the 
 | Understand the product and decide whether to try it | [Product overview and FAQ](docs/product/PRODUCT.md) |
 | Install, connect or maintain an installation | [Quick start](docs/getting-started/QUICK_START.md), [installation](docs/getting-started/MANUAL_INSTALL.md), [MCP connection](docs/getting-started/CONNECT_MCP.md) |
 | Use Boxes for my own projects | [Project recipes](docs/getting-started/PROJECT_RECIPES.md), [usage guide](docs/getting-started/USE_BOXWEAVE.md), [concrete MCP workflow examples](docs/getting-started/MCP_WORKFLOWS.md) |
+| Run BoxWeave inside a Box | [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md), [test results](docs/verification/NESTED_BOXWEAVE_RESULTS.md) |
 | Understand exact capabilities and safety boundaries | [MCP catalog](docs/design/MCP_TOOLS.md), [contracts](docs/design/MCP_TOOL_CONTRACTS.md), [security](docs/design/SECURITY.md) |
 | Check what is released or tested | [Stable distribution](CURRENT_STABLE_RELEASE.md), [status and evidence limits](docs/STATUS.md), [acceptance](docs/verification/ACCEPTANCE.md) |
 | Develop BoxWeave itself | [Developer guide](docs/development/README.md), [internal architecture and component map](docs/design/ARCHITECTURE.md), [Contributing](CONTRIBUTING.md) |
