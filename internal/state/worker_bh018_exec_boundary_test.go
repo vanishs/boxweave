@@ -73,6 +73,12 @@ func TestBH018ExecFailureDispatchBoundaryPreservesOriginal(t *testing.T) {
 			wantState: "UNKNOWN", wantClass: "EXEC_SQLITE_FINALIZATION_UNVERIFIED", wantVerify: true,
 		},
 		{
+			name:      "typed-exec-truncation-unverified",
+			nativeID:  "incus-original-exec-006",
+			verifyErr: VerificationUncertain{Class: "EXEC_TRUNCATION_UNVERIFIED"},
+			wantState: "UNKNOWN", wantClass: "EXEC_TRUNCATION_UNVERIFIED", wantVerify: true,
+		},
+		{
 			name:      "missing-native-ack-is-ambiguous",
 			effectErr: errors.New("transport timeout may have followed native dispatch"),
 			wantState: "UNKNOWN", wantClass: "NATIVE_OUTCOME_AMBIGUOUS",

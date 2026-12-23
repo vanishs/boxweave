@@ -33,6 +33,16 @@ func TestAttachedExecOutputPaths(t *testing.T) {
 	if err != nil || out.StdoutPath != stdout || out.ExitCode != nil {
 		t.Fatalf("live attached output metadata: %+v %v", out, err)
 	}
+	if err = st.MarkExecOutputTruncated(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	out, err = st.ExecOutput(ctx, r.ID)
+	if err != nil || !out.Truncated {
+		t.Fatalf("truncation flag not persisted: %+v %v", out, err)
+	}
+	if err = st.MarkExecOutputTruncated(ctx, "0123456789abcdef0123456789abcdef"); !errors.Is(err, ErrState) {
+		t.Fatalf("missing output row must not look truncated: %v", err)
+	}
 }
 
 func TestAttachedExecPathFormat(t *testing.T) {

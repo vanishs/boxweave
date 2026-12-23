@@ -96,6 +96,11 @@ func CopyFileTree(ctx context.Context, src, dst FileEngine, srcPath, dstPath str
 	if e = authorize(); e != nil {
 		return out, fmt.Errorf("%w: %w", ErrGuestFilePreDispatchDenied, e)
 	}
+	// Walk the source before creating the destination so a cap, symlink or
+	// special-file refusal cannot leave a partial exclusive tree.
+	if e = scanGuestTreeDir(ctx, sc, srcPath, 1, &guestTreeBudget{}); e != nil {
+		return out, e
+	}
 	if e = dc.Mkdir(dstPath); e != nil {
 		if errors.Is(e, os.ErrExist) {
 			return out, ErrGuestFileExists
@@ -105,7 +110,9 @@ func CopyFileTree(ctx context.Context, src, dst FileEngine, srcPath, dstPath str
 	h := sha256.New()
 	budget := &guestTreeBudget{}
 	if e = copyGuestTreeDir(ctx, sc, dc, src, dst, srcPath, dstPath, 1, budget, h, sv, dv); e != nil {
-		return out, e
+		// Destination mkdir already happened. Later failures are partial
+		// effects, never a proved no-dispatch refusal.
+		return out, ErrUnverified
 	}
 	if sv() != nil || dv() != nil {
 		return out, ErrUnverified
@@ -113,6 +120,51 @@ func CopyFileTree(ctx context.Context, src, dst FileEngine, srcPath, dstPath str
 	out.Files, out.Directories, out.Bytes = budget.files, budget.dirs+1, budget.bytes
 	out.SHA256 = hex.EncodeToString(h.Sum(nil))
 	return out, nil
+}
+
+func scanGuestTreeDir(ctx context.Context, sc *sftp.Client, srcPath string, depth int, budget *guestTreeBudget) error {
+	if depth > MaxGuestTreeDepth {
+		return ErrGuestTreeTooLarge
+	}
+	infos, e := sc.ReadDir(srcPath)
+	if e != nil {
+		return ErrGuestFilePreDispatchDenied
+	}
+	for _, info := range infos {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if info == nil || !validGuestEntryName(info.Name()) {
+			return ErrGuestFilePreDispatchDenied
+		}
+		if budget.files+budget.dirs+1 > MaxGuestTreeEntries {
+			return ErrGuestTreeTooLarge
+		}
+		childSrc := path.Join(srcPath, info.Name())
+		if !SafeGuestFilePath(childSrc) {
+			return ErrGuestFilePreDispatchDenied
+		}
+		fresh, e := sc.Lstat(childSrc)
+		if e != nil || !guestMetadataUnchanged(info, fresh) {
+			return ErrGuestFilePreDispatchDenied
+		}
+		switch guestFileType(fresh) {
+		case "directory":
+			budget.dirs++
+			if e = scanGuestTreeDir(ctx, sc, childSrc, depth+1, budget); e != nil {
+				return e
+			}
+		case "file":
+			if fresh.Size() < 0 || budget.bytes+fresh.Size() > MaxGuestTreeBytes {
+				return ErrGuestTreeTooLarge
+			}
+			budget.files++
+			budget.bytes += fresh.Size()
+		default:
+			return ErrGuestFilePreDispatchDenied
+		}
+	}
+	return nil
 }
 
 func copyGuestTreeDir(ctx context.Context, sc, dc *sftp.Client, src, dst FileEngine, srcPath, dstPath string, depth int, budget *guestTreeBudget, h io.Writer, sv, dv func() error) error {

@@ -33,28 +33,10 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 	source := native.VolumeIdentity{ID: e.Intent.VolumeID, Pool: e.Pool, CreatedAt: e.CreatedAt}
 	createdAt := ""
 	switch t.Action {
-	case "volume_file_tree_import", "volume_file_tree_copy":
-		verifier, ok := s.Native.(interface {
-			VolumeFiles(native.VolumeIdentity) native.FileEngine
-		})
-		if !ok || verifier.VolumeFiles(source).DirectoryExists(ctx, e.Intent.FilePath) != nil {
-			return block()
-		}
-	case "volume_file_tree_export":
-		if s.Store == nil {
-			return block()
-		}
-		owned, err := s.Store.OwnedBox(ctx, t.Layer, e.Intent.BoxID)
-		if err != nil {
-			return block()
-		}
-		box, _, err := s.Native.GetExactBox(ctx, owned.Name, owned.UUID)
-		files, ok := s.Native.(interface {
-			BoxFiles(string, string) native.FileEngine
-		})
-		if err != nil || box.UUID != owned.UUID || !ok || files.BoxFiles(box.Name, box.UUID).DirectoryExists(ctx, e.Intent.Path) != nil {
-			return block()
-		}
+	case "volume_file_tree_import", "volume_file_tree_copy", "volume_file_tree_export":
+		// Destination directory existence is not proof that the exclusive
+		// tree copy finished. Leave the original UNKNOWN for review.
+		return finishRecoveryObservation(v, state.RecoveryApproval, "FILE_TREE_POSTSTATE_UNPROVED")
 	case "volume_file_create", "volume_file_mkdir", "volume_file_import":
 		verifier, ok := s.Native.(interface {
 			VerifyVolumeFile(context.Context, native.VolumeIdentity, string, int64, string, int) error

@@ -325,8 +325,18 @@ func (s *Store) MarkExecOutputTruncated(ctx context.Context, opID string) error 
 	if opID == "" {
 		return ErrInvalid
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE exec_outputs SET truncation=1 WHERE operation_id=?`, opID)
-	return err
+	res, err := s.db.ExecContext(ctx, `UPDATE exec_outputs SET truncation=1 WHERE operation_id=?`, opID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrState
+	}
+	return nil
 }
 
 func (s *Store) OperationSafeIntent(ctx context.Context, layer, id string) ([]byte, error) {

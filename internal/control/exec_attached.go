@@ -208,7 +208,9 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 			return state.VerificationUncertain{Class: "EXEC_TERMINAL_EVIDENCE_UNVERIFIED"}
 		}
 		if session.Truncated() {
-			_ = s.Store.MarkExecOutputTruncated(ctx, r.ID)
+			if err := s.Store.MarkExecOutputTruncated(ctx, r.ID); err != nil {
+				return state.VerificationUncertain{Class: "EXEC_TRUNCATION_UNVERIFIED"}
+			}
 		}
 		s.captureAttachedArchive(ctx, r.ID)
 		if err := s.Store.FinalizeVerifiedExec(ctx, r.ID, box, nativeID,
@@ -217,8 +219,15 @@ func (s *Service) submitAttachedExec(r state.Receipt, box state.OwnedBox, spec n
 		}
 		return state.ErrVerifiedExecCommitted
 	}
-	out, err := s.submitNativeBudget(r, effect, verify, -1)
+	out, err := s.submitNativeBudget(r, effect, verify, attachedExecBudget(spec.TimeoutMS))
 	return &mcp.CallToolResult{}, out, err
+}
+
+func attachedExecBudget(timeoutMS int) time.Duration {
+	if timeoutMS <= 0 {
+		return -1
+	}
+	return time.Duration(timeoutMS)*time.Millisecond + 2*time.Minute
 }
 
 func (s *Service) attachedSession(opID string) *native.AttachedExec {
@@ -248,7 +257,8 @@ func (s *Service) waitAttachedStop(ctx context.Context, layer, actor, opID strin
 		}
 	}
 	_ = session.Kill()
-	for {
+	deadline = time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
 		got, err := s.Store.GetScopedOperation(ctx, layer, actor, opID)
 		if err == nil && operationTerminal(got.State) {
 			return nil
@@ -259,6 +269,7 @@ func (s *Service) waitAttachedStop(ctx context.Context, layer, actor, opID strin
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+	return errors.New("attached exec cancel unverified")
 }
 
 func (s *Service) deleteAttachedExecOutput(opID, stream string) error {
