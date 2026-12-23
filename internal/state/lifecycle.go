@@ -205,9 +205,7 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 			return ErrInvalid
 		}
 	}
-	prefix := "/1.0/instances/" + box.Name + "/logs/exec-output/exec_" + nativeID
-	if stdoutPath != "" && stdoutPath != prefix+".stdout" ||
-		stderrPath != "" && stderrPath != prefix+".stderr" {
+	if !validExecOutputPaths(operationID, box.Name, nativeID, stdoutPath, stderrPath) {
 		return ErrInvalid
 	}
 
@@ -236,7 +234,9 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO exec_outputs
 		(operation_id,stdout_path,stderr_path,exit_code,observed_at)
-		VALUES (?,?,?,?,?)`,
+		VALUES (?,?,?,?,?)
+		ON CONFLICT(operation_id) DO UPDATE SET stdout_path=excluded.stdout_path,
+			stderr_path=excluded.stderr_path,exit_code=excluded.exit_code,observed_at=excluded.observed_at`,
 		operationID, stdoutPath, stderrPath, exit, now); err != nil {
 		return err
 	}
@@ -251,8 +251,8 @@ func finishVerifiedExecTx(ctx context.Context, tx *sql.Tx, operationID string, b
 func (s *Store) SaveExecOutput(ctx context.Context, opID, stdoutPath, stderrPath string, exit *int) error {
 	if opID == "" || (stdoutPath == "" && stderrPath == "") ||
 		len(stdoutPath) > 512 || len(stderrPath) > 512 ||
-		!strings.HasPrefix(stdoutPath, "/1.0/instances/") && stdoutPath != "" ||
-		!strings.HasPrefix(stderrPath, "/1.0/instances/") && stderrPath != "" {
+		!(strings.HasPrefix(stdoutPath, "/1.0/instances/") || attachedExecPathAny(opID, stdoutPath) || stdoutPath == "") ||
+		!(strings.HasPrefix(stderrPath, "/1.0/instances/") || attachedExecPathAny(opID, stderrPath) || stderrPath == "") {
 		return ErrInvalid
 	}
 	var exitValue any
@@ -291,6 +291,31 @@ func (s *Store) ExecOutput(ctx context.Context, originalID string) (NativeReadSn
 	}
 	out.Truncated = truncated != 0
 	return out, nil
+}
+
+func (s *Store) MarkExecOutputTruncated(ctx context.Context, opID string) error {
+	if opID == "" {
+		return ErrInvalid
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE exec_outputs SET truncation=1 WHERE operation_id=?`, opID)
+	return err
+}
+
+func (s *Store) OperationSafeIntent(ctx context.Context, layer, id string) ([]byte, error) {
+	if !validHexID(id) {
+		return nil, ErrInvalid
+	}
+	var raw []byte
+	var err error
+	if layer == "" {
+		err = s.db.QueryRowContext(ctx, `SELECT safe_intent FROM operations WHERE id=?`, id).Scan(&raw)
+	} else {
+		err = s.db.QueryRowContext(ctx, `SELECT safe_intent FROM operations WHERE id=? AND layer=?`, id, layer).Scan(&raw)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return raw, err
 }
 
 // RegisterCreatedBox commits the native UUID/incarnation together with the

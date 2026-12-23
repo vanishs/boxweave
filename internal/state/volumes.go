@@ -30,6 +30,7 @@ type VolumeIntent struct {
 	SnapshotID       string  `json:"snapshot_id,omitempty"`
 	BackupID         string  `json:"backup_id,omitempty"`
 	ImportArtifactID string  `json:"import_artifact_id,omitempty"`
+	SourceVolumeID   string  `json:"source_volume_id,omitempty"`
 	FilePath         string  `json:"file_path,omitempty"`
 	FileBytes        int64   `json:"file_bytes,omitempty"`
 	FileSHA256       string  `json:"file_sha256,omitempty"`
@@ -65,14 +66,14 @@ func volumeNameClaim(name string) string { return "volume-name:" + name }
 
 func IsVolumeAction(action string) bool {
 	switch action {
-	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir", "volume_file_export", "volume_file_import":
+	case "volume_create", "volume_copy", "volume_resize", "volume_update", "volume_snapshot_update", "volume_attach", "volume_detach", "volume_delete", volumeSnapshotCreate, "volume_snapshot_delete", "volume_snapshot_restore", volumeBackupCreate, "volume_backup_delete", "volume_export", "volume_import", "volume_file_create", "volume_file_mkdir", "volume_file_export", "volume_file_import", "volume_file_tree_import", "volume_file_tree_export", "volume_file_tree_copy":
 		return true
 	}
 	return false
 }
 
 func synchronousVolumeAction(action string) bool {
-	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore" || action == "volume_file_create" || action == "volume_file_mkdir" || action == "volume_file_import"
+	return action == "volume_create" || action == "volume_resize" || action == "volume_update" || action == "volume_snapshot_update" || action == "volume_delete" || action == "volume_snapshot_restore" || action == "volume_file_create" || action == "volume_file_mkdir" || action == "volume_file_import" || action == "volume_file_tree_import" || action == "volume_file_tree_export" || action == "volume_file_tree_copy"
 }
 
 const volumeCreatedPrefix = "VOL_CREATED:"
@@ -246,8 +247,19 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 		if !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
 			return ErrInvalid
 		}
+	case "volume_file_tree_import", "volume_file_tree_export", "volume_file_tree_copy":
+		if !validTransferRef(TransferRef{in.VolumeID, in.FilePath}) || !validTransferRef(TransferRef{"box", in.Path}) || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
+			return ErrInvalid
+		}
+		if a.Action == "volume_file_tree_copy" {
+			if !validHexID(in.SourceVolumeID) || in.SourceVolumeID == in.VolumeID && overlappingTransferPaths(in.Path, in.FilePath) || in.BoxID != "" {
+				return ErrInvalid
+			}
+		} else if in.SourceVolumeID != "" || !validActivityBoxID(in.BoxID) {
+			return ErrInvalid
+		}
 	default:
-		if in.FilePath != "" || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 {
+		if in.FilePath != "" || in.FileBytes != 0 || in.FileSHA256 != "" || in.FilePermissions != 0 || in.SourceVolumeID != "" {
 			return ErrInvalid
 		}
 	}
@@ -348,6 +360,32 @@ func validateVolumeAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, cla
 			return ErrInvalid
 		}
 		switch a.Action {
+		case "volume_file_tree_import", "volume_file_tree_export":
+			if v.Attachment != nil || in.SizeGiB != 0 {
+				return ErrDependencyReview
+			}
+			box, err := readEnvironmentBox(ctx, tx, a.Layer, in.BoxID)
+			if err != nil {
+				return err
+			}
+			if box.State != "OWNED" || box.Incarnation != box.UUID {
+				return ErrNotFound
+			}
+			want = append(want, "box:"+box.Name)
+		case "volume_file_tree_copy":
+			if v.Attachment != nil || in.SizeGiB != 0 {
+				return ErrDependencyReview
+			}
+			src, err := readOwnedVolume(ctx, tx, a.Layer, in.SourceVolumeID)
+			if err != nil {
+				return err
+			}
+			if src.Attachment != nil {
+				return ErrDependencyReview
+			}
+			if src.ID != v.ID {
+				want = append(want, volumeClaim(src.ID))
+			}
 		case "volume_attach", "volume_detach":
 			if !validActivityBoxID(in.BoxID) || in.BoxID != a.BoxUUID || in.BoxID != a.Incarnation || in.SizeGiB != 0 {
 				return ErrInvalid

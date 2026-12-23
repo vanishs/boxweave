@@ -121,7 +121,8 @@ func (s *Store) PrepareExecGC(ctx context.Context, opID, stream string, now time
 	if opState != "SUCCEEDED" || ownedState != "OWNED" || !exit.Valid ||
 		observedAt <= 0 || observedAt > now.Add(-ExecRetention).UnixNano() ||
 		out.BoxUUID == "" || out.Incarnation == "" || out.Project == "" ||
-		!exactExecGCPath(out.Name, out.NativeOperationID, stream, out.Path) {
+		!exactExecGCPath(out.Name, out.NativeOperationID, stream, out.Path) &&
+			!IsAttachedExecPath(opID, stream, out.Path) {
 		return ExecGCIntent{}, ErrState
 	}
 	released, err := effectiveClaimReleasedPredicate(ctx, tx)

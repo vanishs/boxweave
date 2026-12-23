@@ -25,13 +25,35 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		return block()
 	}
 	e := t.Volume
-	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore" || t.Action == "volume_file_create" || t.Action == "volume_file_mkdir" || t.Action == "volume_file_import"
+	sync := t.Action == "volume_create" || t.Action == "volume_resize" || t.Action == "volume_update" || t.Action == "volume_snapshot_update" || t.Action == "volume_delete" || t.Action == "volume_snapshot_restore" || t.Action == "volume_file_create" || t.Action == "volume_file_mkdir" || t.Action == "volume_file_import" || t.Action == "volume_file_tree_import" || t.Action == "volume_file_tree_export" || t.Action == "volume_file_tree_copy"
 	if sync && (!e.SyncAck || t.NativeID != "") || !sync && t.NativeID == "" {
 		return block()
 	}
 	source := native.VolumeIdentity{ID: e.Intent.VolumeID, Pool: e.Pool, CreatedAt: e.CreatedAt}
 	createdAt := ""
 	switch t.Action {
+	case "volume_file_tree_import", "volume_file_tree_copy":
+		verifier, ok := s.Native.(interface {
+			VolumeFiles(native.VolumeIdentity) native.FileEngine
+		})
+		if !ok || verifier.VolumeFiles(source).DirectoryExists(ctx, e.Intent.FilePath) != nil {
+			return block()
+		}
+	case "volume_file_tree_export":
+		if s.Store == nil {
+			return block()
+		}
+		owned, err := s.Store.OwnedBox(ctx, t.Layer, e.Intent.BoxID)
+		if err != nil {
+			return block()
+		}
+		box, _, err := s.Native.GetExactBox(ctx, owned.Name, owned.UUID)
+		files, ok := s.Native.(interface {
+			BoxFiles(string, string) native.FileEngine
+		})
+		if err != nil || box.UUID != owned.UUID || !ok || files.BoxFiles(box.Name, box.UUID).DirectoryExists(ctx, e.Intent.Path) != nil {
+			return block()
+		}
 	case "volume_file_create", "volume_file_mkdir", "volume_file_import":
 		verifier, ok := s.Native.(interface {
 			VerifyVolumeFile(context.Context, native.VolumeIdentity, string, int64, string, int) error

@@ -85,6 +85,17 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		zero, minimum, maximum := float64(0), float64(native.MinExecTimeoutMS), float64(native.MaxExecTimeoutMS)
 		s.Properties["timeout_ms"].OneOf = []*jsonschema.Schema{{Type: "integer", Minimum: &zero, Maximum: &zero}, {Type: "integer", Minimum: &minimum, Maximum: &maximum}}
 		s.Properties["timeout_ms"].Description = fmt.Sprintf("0 uses default; otherwise %d..%d ms.", native.MinExecTimeoutMS, native.MaxExecTimeoutMS)
+		if p := s.Properties["mode"]; p != nil {
+			p.Enum = []any{"recorded", "attached"}
+			p.Description = "Omit or recorded keeps native recorded output. attached holds WaitForWS sockets for live output and cancel; it does not survive controller restart."
+		}
+	case "box_stop":
+		if p := s.Properties["timeout_seconds"]; p != nil {
+			p.Description = "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true."
+		}
+		if p := s.Properties["force"]; p != nil {
+			p.Description = "true forces an immediate native stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds."
+		}
 	case "operation_recover":
 		s.Properties["operation_id"].Description = "Original Operation ID, not the recovery attempt ID. Pass an empty string only for project_repair_plan/apply."
 		s.Properties["stream"].Description = "Original Exec stream: required for gc_release_plan/apply, optional for inspect/reconcile, otherwise omit."
@@ -113,7 +124,7 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		bounds("limit", 0, float64(native.MaxLogRead))
 		s.Properties["limit"].Description = "0 uses default; list max 128 names, instance/console max 65536 bytes."
 	case "box_file_transfer":
-		s.Properties["mode"].Description = "copy, from_artifact, begin, chunk, commit or abort."
+		s.Properties["mode"].Description = "copy, copy_tree, from_artifact, begin, chunk, commit or abort."
 		s.Properties["transfer_id"].Description = "Original begin Operation ID for chunk, commit or abort."
 		s.Properties["chunk_bytes"].Description = fmt.Sprintf("Begin: negotiate up to %d bytes; omitted uses %d.", state.TransferChunkBytes, state.TransferDefaultChunkBytes)
 		s.Properties["max_range_attempts"].Description = fmt.Sprintf("Begin: range-attempt budget; omitted uses %d.", state.TransferMaxAttempts)
@@ -135,8 +146,11 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		s.Properties["volume_id"].Description = "Required for every action except create/import; exact owned parent Volume ID."
 		s.Properties["name"].Description = "create/copy/import: name of new volume."
 		s.Properties["size_gib"].Description = fmt.Sprintf("create: %d..%d GiB, omitted or 0 defaults to %d; resize: required larger size in the same range, grow only; import: explicit size in the same range.", resourcepolicy.MinVolumeGiB, resourcepolicy.MaxVolumeGiB, resourcepolicy.DefaultVolumeGiB)
-		s.Properties["box_id"].Description = "attach/detach: exact target Box UUID."
-		s.Properties["path"].Description = "attach: absolute guest mount path."
+		s.Properties["box_id"].Description = "attach/detach or file_tree_import/export: exact owned Box UUID."
+		s.Properties["path"].Description = "attach: absolute guest mount path. file_tree_import: source Box directory. file_tree_export: destination Box directory. file_tree_copy: source Volume directory."
+		if p := s.Properties["source_volume_id"]; p != nil {
+			p.Description = "file_tree_copy: exact detached source Volume ID."
+		}
 	case "box_snapshot_apply", "box_backup_apply":
 		s.Properties["name"].Description = "Optional create-only display label."
 		s.Properties["expires_at"].Description = "Optional create-only RFC3339 expiry."

@@ -600,11 +600,21 @@ func (r Reader) SetPower(ctx context.Context, name, uuid, action string) (string
 }
 
 func (r Reader) SetPowerWithTimeout(ctx context.Context, name, uuid, action string, timeout int) (string, error) {
-	return r.SetPowerWithForwards(ctx, name, uuid, action, timeout, nil, nil)
+	return r.SetPowerWithForwards(ctx, name, uuid, action, timeout, false, nil, nil)
 }
 
-func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action string, timeout int, forwards []ForwardSpec, pin *PowerNIC) (string, error) {
-	if timeout < 1 || timeout > 600 || action != "start" && action != "stop" && action != "restart" {
+func validPowerRequest(action string, timeout int, force bool) bool {
+	if action != "start" && action != "stop" && action != "restart" {
+		return false
+	}
+	if force {
+		return action == "stop" && timeout == 0
+	}
+	return timeout >= 1 && timeout <= 600
+}
+
+func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action string, timeout int, force bool, forwards []ForwardSpec, pin *PowerNIC) (string, error) {
+	if !validPowerRequest(action, timeout, force) {
 		return "", ErrNativeUnsupported
 	}
 	c, inst, _, err := r.confinedExactBox(ctx, name, uuid)
@@ -645,7 +655,11 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	if checkPowerInventory(fresh, action, forwards) != nil {
 		return "", ErrNativeDependents
 	}
-	op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: action, Timeout: timeout}, "")
+	put := api.InstanceStatePut{Action: action, Timeout: timeout, Force: force}
+	if force {
+		put.Timeout = 0
+	}
+	op, err := c.UpdateInstanceState(name, put, "")
 	if err != nil {
 		return "", err
 	}

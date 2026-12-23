@@ -44,7 +44,7 @@ func (s *Store) CheckFileTransferDispatch(ctx context.Context, id string) error 
 	}
 	var i transferOriginal
 	if json.Unmarshal(raw, &i) != nil || !i.Request.valid() ||
-		(i.Request.Mode != "copy" && i.Request.Mode != "commit" && i.Request.Mode != "from_artifact") ||
+		(i.Request.Mode != "copy" && i.Request.Mode != "copy_tree" && i.Request.Mode != "commit" && i.Request.Mode != "from_artifact") ||
 		i.Destination.Project != layer || i.Destination.UUID != box || i.Destination.Incarnation != inc {
 		return ErrState
 	}
@@ -58,7 +58,7 @@ func (s *Store) CheckFileTransferDispatch(ctx context.Context, id string) error 
 	if e = verifyTransferOwnedTx(ctx, tx, i.Destination); e != nil {
 		return e
 	}
-	if i.Request.Mode == "copy" {
+	if i.Request.Mode == "copy" || i.Request.Mode == "copy_tree" {
 		if e = verifyTransferOwnedTx(ctx, tx, i.Source); e != nil {
 			return e
 		}
@@ -91,7 +91,7 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 	if r.Mode != "chunk" && len(data) != 0 {
 		return ErrInvalid
 	}
-	if r.Mode == "copy" && copyEffect == nil || (r.Mode == "commit" || r.Mode == "from_artifact") && publishEffect == nil {
+	if (r.Mode == "copy" || r.Mode == "copy_tree") && copyEffect == nil || (r.Mode == "commit" || r.Mode == "from_artifact") && publishEffect == nil {
 		return ErrInvalid
 	}
 	data = append([]byte(nil), data...)
@@ -120,7 +120,7 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		t := transferRecord{}
 		identity := transferStageIdentity{}
 		detail := "VERIFIED_FILE_TRANSFER_" + r.Mode
-		if r.Mode != "copy" && r.Mode != "from_artifact" {
+		if r.Mode != "copy" && r.Mode != "copy_tree" && r.Mode != "from_artifact" {
 			target := r.TransferID
 			if r.Mode == "begin" {
 				target = id
@@ -138,7 +138,7 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		}
 		var e error
 		switch r.Mode {
-		case "copy":
+		case "copy", "copy_tree":
 			var size int64
 			var hash string
 			if e = s.CheckFileTransferDispatch(ctx, id); e != nil {
@@ -149,6 +149,8 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 			if e == nil {
 				if size < 0 || size > TransferMaxBytes || !validTransferHex(hash, 64) {
 					e = ErrState
+				} else if r.Mode == "copy_tree" {
+					detail = fmt.Sprintf("VERIFIED_SFTP_COPY_TREE:%d:%s", size, hash)
 				} else {
 					detail = fmt.Sprintf("VERIFIED_SFTP_COPY:%d:%s", size, hash)
 				}

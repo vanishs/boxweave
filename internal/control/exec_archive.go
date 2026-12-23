@@ -118,6 +118,9 @@ func (s *Service) captureExecStream(ctx context.Context, original, stream, nativ
 	}
 	var used int64
 	for _, entry := range entries {
+		if entry.Name() == "attached" && entry.IsDir() {
+			continue
+		}
 		info, e := entry.Info()
 		if e != nil || checkedArchiveFile(info) != nil {
 			return errors.New("unsafe exec archive directory entry")
@@ -282,6 +285,9 @@ func (s *Service) SweepExecArchive(ctx context.Context, now time.Time) (int, err
 			break
 		}
 		name := entry.Name()
+		if name == "attached" && entry.IsDir() {
+			continue
+		}
 		if !execArchiveName.MatchString(name) && !strings.Contains(name, ".tmp-") {
 			return removed, errors.New("unexpected exec archive directory entry")
 		}

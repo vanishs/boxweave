@@ -69,7 +69,7 @@ func stageTransferAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission, id s
 	if e := verifyTransferOwnedTx(ctx, tx, i.Destination); e != nil {
 		return e
 	}
-	if r.Mode == "copy" {
+	if r.Mode == "copy" || r.Mode == "copy_tree" {
 		return verifyTransferOwnedTx(ctx, tx, i.Source)
 	}
 	if r.Mode == "from_artifact" {

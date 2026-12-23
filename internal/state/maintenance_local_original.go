@@ -38,8 +38,15 @@ func maintenanceLocalIntent(action string, raw []byte, uuid string) MaintenanceI
 		var intent struct {
 			BoxID          string `json:"box_id"`
 			TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
+			Force          *bool  `json:"force,omitempty"`
 		}
 		if json.Unmarshal(raw, &intent) != nil || intent.BoxID != uuid {
+			return ImpactUnproven
+		}
+		if intent.Force != nil && !*intent.Force {
+			return ImpactUnproven
+		}
+		if intent.Force != nil && *intent.Force && (action != "box_stop" || intent.TimeoutSeconds != nil) {
 			return ImpactUnproven
 		}
 		if intent.TimeoutSeconds != nil && (action != "box_stop" || *intent.TimeoutSeconds < 1 || *intent.TimeoutSeconds > 600) {

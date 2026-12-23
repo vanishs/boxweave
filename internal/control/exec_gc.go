@@ -36,8 +36,12 @@ func (s *Service) SweepExecRetention(ctx context.Context, now time.Time) (int, e
 			// Per-attempt timeout bounds the exact native destructive request.
 			// A timeout is always REVIEW_REQUIRED: NEVER retry a lost ACK.
 			workCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-			err = s.Native.DeleteExactRecordedOutput(workCtx, intent.Name, intent.BoxUUID,
-				intent.NativeOperationID, intent.Stream, intent.Path)
+			if state.IsAttachedExecPath(intent.OperationID, intent.Stream, intent.Path) {
+				err = s.deleteAttachedExecOutput(intent.OperationID, intent.Stream)
+			} else {
+				err = s.Native.DeleteExactRecordedOutput(workCtx, intent.Name, intent.BoxUUID,
+					intent.NativeOperationID, intent.Stream, intent.Path)
+			}
 			cancel()
 			status := "EXPIRED"
 			if err != nil {
@@ -68,6 +72,9 @@ func (s *Service) execGCLoop(ctx context.Context) {
 		defer cancel()
 		n, err := s.SweepExecRetention(workCtx, time.Now())
 		archived, archiveErr := s.SweepExecArchive(workCtx, time.Now())
+		if _, attachedErr := s.SweepAttachedExec(workCtx, time.Now()); attachedErr != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "attached_exec_retention_sweep_failed", "error", attachedErr)
+		}
 		if e := s.Store.CollectFileTransfers(workCtx, time.Now()); e != nil && ctx.Err() == nil {
 			slog.ErrorContext(ctx, "file_transfer_cleanup_requires_review")
 		}
