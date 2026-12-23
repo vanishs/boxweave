@@ -62,7 +62,8 @@ Legacy successful structured responses are preserved. An MCP tool error has `isE
 - `RESOURCE_BUSY` / `NORMAL_WAIT`: poll the authorized exact original; the refused request was not admitted. A missing response never permits a new key.
 - `UNKNOWN_BLOCKER`: inspect the exact original through `operation_recover`. Unlock retires protection without settling or replaying. No implicit replay.
 - Capacity, name conflicts, dependency review and native preconditions have distinct or conservatively bounded codes. Missing or foreign identities remain non-enumerating.
-- `BOX_PAUSED` / `RESOURCE_PRECONDITION` / `NOT_ADMITTED`: the owned Box is Frozen. Resume or stop it before Exec, guest files, snapshots or new forwards. Exact original replay is unchanged.
+- `BOX_PAUSED` / `RESOURCE_PRECONDITION` / `NOT_ADMITTED`: the owned Box is Frozen. Resume or stop it before Exec, guest files, snapshots, volume attach/detach, clone, rebuild, image publish, delete or new forwards. Exact original replay is unchanged.
+- `BOX_REQUIRES_STOPPED` / `RESOURCE_PRECONDITION` / `NOT_ADMITTED`: rename, snapshot restore, backup create, clone, rebuild and image publish need a Stopped Box. Exact original replay is unchanged.
 - `host_status.peer_mode` reports the installed architecture; the current runtime supports only Scoped v2. Readiness and attention are bounded observations; historical modes require their matching installed contract, not a current fallback. `operation_get.diagnostic` and `recovery_navigation` preserve original IDs. SAFE_RECOVER can point to evidence-bound reconciliation; local approval and unsupported paths do not become remote effects.
 
 The handler checks UTF-8 byte length before admission, in addition to advertised schema character bounds. See [H4A acceptance](../history/development/PR188_H4A_BOX_ACCEPTANCE.md).
@@ -309,12 +310,17 @@ over from the previous boot.
 
 `box_stop(mode=pause)` is durable `box_pause` and freezes a running Box.
 `box_start(mode=resume)` is durable `box_resume` and unfreezes a paused Box.
-Success is observed Frozen or Running. Exec, guest files and new
-forwards are refused while Frozen with `BOX_PAUSED` / `NOT_ADMITTED`
+Success is observed Frozen or Running. Exec, guest files, volume attach/detach
+and new forwards are refused while Frozen with `BOX_PAUSED` / `NOT_ADMITTED`
 before a new Operation is recorded. Exact original replay still returns
 the original receipt. `box_stop` without pause can stop a
-Frozen Box. Pause/resume keep the same Forward rules as ordinary start/stop,
+Frozen Box and uses an immediate native stop, because a Frozen guest cannot
+complete graceful shutdown. A paused Box must be stopped before delete.
+Pause/resume keep the same Forward rules as ordinary start/stop,
 including LAN preflight that treats a Frozen Box as a live private NIC.
+Rename, snapshot restore, backup create, clone, rebuild and image publish
+require a Stopped Box and refuse earlier with `BOX_REQUIRES_STOPPED` or
+`BOX_PAUSED` / `NOT_ADMITTED`.
 
 `box_update.name` renames a stopped Box. The UUID stays the owned identity.
 Rename cannot combine with other update fields, requires the new name to be
@@ -361,7 +367,7 @@ Successful original creation receipts expose explicit box_id, image_id, volume_i
 ### SDK metadata and resource controls (C1)
 
 - `box_create`, `box_clone`, `box_import`, and `box_update` accept optional `description` (at most 512 UTF-8 bytes; empty clears on update). Shared resource settings: `limits.cpu.allowance_percent` (1–100), `limits.cpu.priority` (0–10), `limits.processes` (positive), `limits.memory.enforce` (`hard` or `soft`), `limits.memory.swap` (boolean), `boot.autostart.delay` and `boot.autostart.priority` (nonnegative). Omission preserves the existing behavior; explicit zero/false where valid is not omission. Observed native settings are configuration, not proof of enforced performance.
-- `box_stop` accepts optional `timeout_seconds` (see its generated field description for range/default), recorded in the original intent. This is a graceful shutdown timeout, not the overall Operation deadline. Optional `force=true` requests an immediate native stop, cannot combine with `timeout_seconds`, keeps the existing forward/peer rules, and succeeds only after observed Stopped. Force does not delete the Box. `mode=pause` freezes a running Box and cannot combine with timeout or force.
+- `box_stop` accepts optional `timeout_seconds` (see its generated field description for range/default), recorded in the original intent. This is a graceful shutdown timeout, not the overall Operation deadline. Optional `force=true` requests an immediate native stop, cannot combine with `timeout_seconds`, keeps the existing forward/peer rules, and succeeds only after observed Stopped. Force does not delete the Box. A paused Box is stopped immediately even when `force` is omitted, because the guest cannot complete graceful shutdown; the original intent still records the caller's timeout/force fields. `mode=pause` freezes a running Box and cannot combine with timeout or force.
 - `image_apply` publish accepts `description`, `expires_at` (RFC3339 whole seconds), and `compression_algorithm` (`gzip`, `zstd` or omitted native Project default, normally zstd after current preparation). Compression requires the native extension. Metadata is verified against the owned image; compression selection is a request, not a returned proof of archive encoding. Portable import and export also support checked single-frame zstd; no implicit conversion of exact exports.
 - `volume_apply` create/copy accepts `description` (at most 512 UTF-8 bytes); omission preserves previous native defaults. Explicit empty is valid. Readback must match before ownership is recorded.
 - Box reads expose observed description, architecture, native status code and known timestamps. Image and volume reads expose verified native metadata; snapshot/backup children expose observed expiry and available native flags, and snapshot size only when supported. Unavailable native values are omitted, not invented. Host status reports selected optional extensions without treating them as readiness gates. Metrics include selected OS information when native state provides it.

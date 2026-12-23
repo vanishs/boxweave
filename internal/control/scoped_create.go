@@ -50,6 +50,20 @@ func (s *Service) admitScopedCreate(ctx context.Context, req *mcp.CallToolReques
 		intent.CloneSnapshotID = in.cloneSnapshotID
 		claims = append(claims, "box:"+source.Name)
 	}
+	if in.cloneSourceID != "" {
+		original, already, replayErr := s.replayEnvironment(ctx, req, "box_create", in.IdempotencyKey, "", "box:"+in.Name, in.WorkRef, in.AgentRef, intent, claims)
+		if replayErr != nil {
+			return nil, state.Receipt{}, replayErr
+		}
+		if already {
+			return &mcp.CallToolResult{}, original, nil
+		}
+		if source.State == "OWNED" {
+			if err = s.refuseUnstoppedBox(ctx, source); err != nil {
+				return nil, state.Receipt{}, err
+			}
+		}
+	}
 	r, err := s.admitEnvironment(ctx, req, "box_create", in.IdempotencyKey, "", "box:"+in.Name, in.WorkRef, in.AgentRef, intent, claims)
 	if err != nil {
 		return nil, state.Receipt{}, err

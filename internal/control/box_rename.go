@@ -33,6 +33,9 @@ func (s *Service) operateBoxRename(ctx context.Context, req *mcp.CallToolRequest
 	if *in.Name == box.Name {
 		return nil, state.Receipt{}, state.ErrInvalid
 	}
+	if err = s.refuseUnstoppedBox(ctx, box); err != nil {
+		return nil, state.Receipt{}, err
+	}
 	r, err := s.admitNativeKeys(ctx, req, "box_rename", in.IdempotencyKey, box.UUID, box.Incarnation, "box:"+box.Name, in.WorkRef, in.AgentRef, intent, []string{"box:" + *in.Name})
 	if err != nil {
 		return nil, state.Receipt{}, err

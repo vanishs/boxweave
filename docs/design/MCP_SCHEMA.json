@@ -3340,7 +3340,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Delete an owned Box. With confirmed endpoint forwards or Peer dependencies, the original reserves the Project and cleans them through linked child Operations before stop/delete. With no dependencies the Box must already be STOPPED. Unknown or foreign dependencies refuse; independent Volume data is retained. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Delete an owned Box. With confirmed endpoint forwards or Peer dependencies, the original reserves the Project and cleans them through linked child Operations before stop/delete. With no dependencies the Box must already be STOPPED. A paused Box must be stopped first. Unknown or foreign dependencies refuse; independent Volume data is retained. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9131,7 +9131,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create a crash-consistent stateless root snapshot of a stopped or running Box, or delete/disk-only restore a snapshot of a stopped Box; update changes only future expiry. Restore keeps UUID/current configuration. Frozen Boxes and attached Volumes are refused. Verified create returns snapshot_id; list via box_get view=snapshots. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Create a crash-consistent stateless root snapshot of a stopped or running Box, or delete a snapshot, or disk-only restore a snapshot of a stopped Box; update changes only future expiry. Restore keeps UUID/current configuration. Frozen Boxes and attached Volumes are refused. Restore of a running Box is refused before admission. Verified create returns snapshot_id; list via box_get view=snapshots. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9709,7 +9709,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Stop a running or paused Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. mode=pause freezes a running Box; Exec, files and forwards are refused while Frozen. Success is observed Stopped or Frozen; existing forward and peer fences remain. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Stop a running or paused Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. A paused Box is stopped immediately because the guest cannot complete graceful shutdown. mode=pause freezes a running Box; Exec, files and forwards are refused while Frozen. Success is observed Stopped or Frozen; existing forward and peer fences remain. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9720,7 +9720,7 @@
             "type": "string"
           },
           "force": {
-            "description": "true forces an immediate native stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds or mode=pause.",
+            "description": "true forces an immediate native stop. Omit or false keeps graceful shutdown of a running Box. A paused Box is always stopped immediately. Cannot combine with timeout_seconds or mode=pause.",
             "type": [
               "null",
               "boolean"
@@ -9733,7 +9733,7 @@
             "type": "string"
           },
           "mode": {
-            "description": "Omit or stop stops a running or paused Box. pause freezes a running Box.",
+            "description": "Omit or stop stops a running or paused Box. pause freezes a running Box. Stopping a paused Box is immediate.",
             "enum": [
               "stop",
               "pause"
@@ -9744,7 +9744,7 @@
             ]
           },
           "timeout_seconds": {
-            "description": "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true or mode=pause.",
+            "description": "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true or mode=pause. A paused Box ignores this timeout and stops immediately.",
             "type": [
               "null",
               "integer"
@@ -10006,7 +10006,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch typed Box options, rename a stopped Box, or set/remove user_metadata; omission preserves, explicit false changes. Rename keeps the UUID and cannot combine with other update fields. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Patch typed Box options, rename a stopped Box, or set/remove user_metadata; omission preserves, explicit false changes. Rename keeps the UUID, requires a stopped Box, and cannot combine with other update fields. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

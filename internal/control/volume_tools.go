@@ -336,6 +336,18 @@ func (s *Service) applyVolume(ctx context.Context, req *mcp.CallToolRequest, in 
 		if in.Action == "file_tree_import" || in.Action == "file_tree_export" {
 			admitBox = ""
 		}
+		original, already, replayErr := s.replayEnvironment(ctx, req, "volume_"+in.Action, in.IdempotencyKey, admitBox, resource, in.WorkRef, in.AgentRef, intent, claims)
+		if replayErr != nil {
+			return nil, state.Receipt{}, replayErr
+		}
+		if already {
+			return &mcp.CallToolResult{}, original, nil
+		}
+		if box.State == "OWNED" {
+			if err = s.refusePausedBox(ctx, box); err != nil {
+				return nil, state.Receipt{}, err
+			}
+		}
 	}
 	if in.Action == "file_tree_copy" {
 		if in.SourceVolumeID == "" {

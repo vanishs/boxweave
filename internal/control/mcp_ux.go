@@ -98,13 +98,13 @@ func configureUXSchema(name string, s *jsonschema.Schema) {
 		}
 	case "box_stop":
 		if p := s.Properties["timeout_seconds"]; p != nil {
-			p.Description = "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true or mode=pause."
+			p.Description = "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true or mode=pause. A paused Box ignores this timeout and stops immediately."
 		}
 		if p := s.Properties["force"]; p != nil {
-			p.Description = "true forces an immediate native stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds or mode=pause."
+			p.Description = "true forces an immediate native stop. Omit or false keeps graceful shutdown of a running Box. A paused Box is always stopped immediately. Cannot combine with timeout_seconds or mode=pause."
 		}
 		if p := s.Properties["mode"]; p != nil {
-			p.Description = "Omit or stop stops a running or paused Box. pause freezes a running Box."
+			p.Description = "Omit or stop stops a running or paused Box. pause freezes a running Box. Stopping a paused Box is immediate."
 		}
 	case "operation_recover":
 		s.Properties["operation_id"].Description = "Original Operation ID, not the recovery attempt ID. Pass an empty string only for project_repair_plan/apply."

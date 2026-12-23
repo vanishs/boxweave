@@ -71,7 +71,7 @@ func (s *Service) registerArchiveChildTools(server *mcp.Server) {
 		return s.createEnvironmentBox(ctx, req, in.createBoxInput, false)
 	})
 
-	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply", Description: "Create a crash-consistent stateless root snapshot of a stopped or running Box, or delete/disk-only restore a snapshot of a stopped Box; update changes only future expiry. Restore keeps UUID/current configuration. Frozen Boxes and attached Volumes are refused. Verified create returns snapshot_id; list via box_get view=snapshots.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_snapshot_apply", Description: "Create a crash-consistent stateless root snapshot of a stopped or running Box, or delete a snapshot, or disk-only restore a snapshot of a stopped Box; update changes only future expiry. Restore keeps UUID/current configuration. Frozen Boxes and attached Volumes are refused. Restore of a running Box is refused before admission. Verified create returns snapshot_id; list via box_get view=snapshots.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in snapshotApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
 		return s.applyArchiveChild(ctx, req, "snapshot", in.Action, in.mutationBase, state.ArchiveChildIntent{BoxID: in.BoxID, ChildID: in.SnapshotID, Name: in.Name, ExpiresAt: in.ExpiresAt})
 	})
 	addStrictTool(server, &mcp.Tool{Name: "box_backup_apply", Description: "Create, export or delete a stopped Box's portable root-only backup (gzip; zstd if configured). No snapshots or independent Volume data. Verified create returns backup_id; export returns sealed artifact_id. List with box_get view=backups.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in backupApplyInput) (*mcp.CallToolResult, state.Receipt, error) {
@@ -121,8 +121,13 @@ func (s *Service) applyArchiveChild(ctx context.Context, req *mcp.CallToolReques
 	} else if !errors.Is(replayErr, state.ErrNotFound) {
 		return nil, zero, replayErr
 	}
-	if kind == "snapshot" && box.State == "OWNED" {
+	if box.State == "OWNED" && kind == "snapshot" && action != "restore" {
 		if e = s.refusePausedBox(ctx, box); e != nil {
+			return nil, zero, e
+		}
+	}
+	if box.State == "OWNED" && (kind == "snapshot" && action == "restore" || kind == "backup" && action == "create") {
+		if e = s.refuseUnstoppedBox(ctx, box); e != nil {
 			return nil, zero, e
 		}
 	}

@@ -650,7 +650,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			}
 			return s.operateBoxPower(ctx, req, in.operateBoxInput, action)
 		})
-	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Stop a running or paused Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. mode=pause freezes a running Box; Exec, files and forwards are refused while Frozen. Success is observed Stopped or Frozen; existing forward and peer fences remain.", Annotations: mutationAnnotations(true)},
+	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Stop a running or paused Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. A paused Box is stopped immediately because the guest cannot complete graceful shutdown. mode=pause freezes a running Box; Exec, files and forwards are refused while Frozen. Success is observed Stopped or Frozen; existing forward and peer fences remain.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in stopBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			action := "box_stop"
 			if in.Mode != nil {
@@ -669,7 +669,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
-		Description: "Patch typed Box options, rename a stopped Box, or set/remove user_metadata; omission preserves, explicit false changes. Rename keeps the UUID and cannot combine with other update fields. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
+		Description: "Patch typed Box options, rename a stopped Box, or set/remove user_metadata; omission preserves, explicit false changes. Rename keeps the UUID, requires a stopped Box, and cannot combine with other update fields. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
@@ -763,7 +763,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_delete",
-		Description: "Delete an owned Box. With confirmed endpoint forwards or Peer dependencies, the original reserves the Project and cleans them through linked child Operations before stop/delete. With no dependencies the Box must already be STOPPED. Unknown or foreign dependencies refuse; independent Volume data is retained.",
+		Description: "Delete an owned Box. With confirmed endpoint forwards or Peer dependencies, the original reserves the Project and cleans them through linked child Operations before stop/delete. With no dependencies the Box must already be STOPPED. A paused Box must be stopped first. Unknown or foreign dependencies refuse; independent Volume data is retained.",
 		Annotations: mutationAnnotations(true)},
 		s.operateBoxDelete)
 
@@ -966,6 +966,11 @@ func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequ
 		if power != "restart" && boxStatus.NativeState == want {
 			return "", state.ErrNoNativeChange
 		}
+		if power == "stop" && boxStatus.NativeState == "Frozen" {
+			// A Frozen guest cannot complete graceful shutdown. Force is the
+			// native stop that actually reaches Stopped.
+			forced, seconds = true, 0
+		}
 		if power != "stop" {
 			if e = install.NativeLANPreflight(ctx, r.ID); e != nil {
 				return "", state.PreDispatchError{Class: "LAN_POWER_PREFLIGHT_UNVERIFIED"}
@@ -1033,6 +1038,9 @@ func (s *Service) operateBoxDelete(ctx context.Context, req *mcp.CallToolRequest
 	}
 	box, err := s.readOwned(ctx, req, in.BoxID)
 	if err != nil {
+		return nil, state.Receipt{}, err
+	}
+	if err = s.refusePausedBox(ctx, box); err != nil {
 		return nil, state.Receipt{}, err
 	}
 	r, err := s.admitNative(ctx, req, "box_delete", in.IdempotencyKey, box.UUID, box.Incarnation,

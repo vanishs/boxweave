@@ -672,6 +672,9 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	if checkPowerInventory(fresh, action, forwards) != nil {
 		return "", ErrNativeDependents
 	}
+	if action == "stop" && fresh.Status == "Frozen" {
+		force, timeout = true, 0
+	}
 	put := api.InstanceStatePut{Action: action, Timeout: timeout, Force: force}
 	if force {
 		put.Timeout = 0

@@ -18,6 +18,9 @@ func TestNativePowerPauseResume(t *testing.T) {
 	if !nativePowerAllows("stop", "Frozen") || nativePowerAllows("start", "Frozen") || nativePowerAllows("restart", "Frozen") {
 		t.Fatal("paused box power matrix")
 	}
+	if !validPowerRequest("stop", 0, true) || validPowerRequest("stop", 30, true) {
+		t.Fatal("forced stop must use timeout 0")
+	}
 	if guestFilePowerAllowed("Frozen", true) {
 		t.Fatal("Frozen file sessions must stay refused")
 	}
