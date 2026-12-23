@@ -56,7 +56,7 @@ func reviewedRecoveryLeaf(t RecoveryTarget, p RecoveryProof, mode string) string
 	}
 	if p.Kind == RecoverySettle {
 		switch t.Action {
-		case "box_start", "box_restart", "box_stop", "box_update", "box_exec", "box_peer_set", "endpoint_forward_create", "endpoint_forward_delete":
+		case "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename", "box_exec", "box_peer_set", "endpoint_forward_create", "endpoint_forward_delete":
 			return "MCP_SETTLE_ORIGINAL_NO_REPLAY"
 		}
 	}

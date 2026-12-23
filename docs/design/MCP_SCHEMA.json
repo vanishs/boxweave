@@ -8017,12 +8017,12 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List Boxes with verified native identity; filter by exact name/status or conjunctive user_metadata_filter, or select up to 16 distinct box_ids. Optional metrics; follow next_cursor even on empty filtered pages.",
+      "description": "List Boxes with verified native identity; filter by exact name, name_prefix, status or conjunctive user_metadata_filter, or select up to 16 distinct box_ids. Optional metrics; follow next_cursor even on empty filtered pages.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "box_ids": {
-            "description": "Up to 16 distinct exact Box UUIDs; cannot combine with name, status, limit or cursor.",
+            "description": "Up to 16 distinct exact Box UUIDs; cannot combine with name, name_prefix, status, limit or cursor.",
             "items": {
               "type": "string"
             },
@@ -8043,7 +8043,11 @@
             "type": "boolean"
           },
           "name": {
-            "description": "Exact owned Box name; filtered before pagination.",
+            "description": "Exact owned Box name; filtered before pagination. Cannot combine with name_prefix.",
+            "type": "string"
+          },
+          "name_prefix": {
+            "description": "Owned Box name prefix matching ^[a-z][a-z0-9-]{0,62}$; filtered before pagination. Cannot combine with name.",
             "type": "string"
           },
           "status": {
@@ -9127,7 +9131,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Create, delete or disk-only restore a stopped Box's stateless root snapshot; update changes only future expiry. Restore keeps UUID/current configuration. No attached Volumes. Verified create returns snapshot_id; list via box_get view=snapshots. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Create a crash-consistent stateless root snapshot of a stopped or running Box, or delete/disk-only restore a snapshot of a stopped Box; update changes only future expiry. Restore keeps UUID/current configuration. Frozen Boxes and attached Volumes are refused. Verified create returns snapshot_id; list via box_get view=snapshots. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9421,7 +9425,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. Use box_wait_ready for guest readiness. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. mode=resume unfreezes a paused Box. Use box_wait_ready for guest readiness. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9438,10 +9442,11 @@
             "type": "string"
           },
           "mode": {
-            "description": "Omit or use start to start a stopped Box; restart explicitly restarts a running Box.",
+            "description": "Omit or start starts a stopped Box. restart restarts a running Box. resume unfreezes a paused Box.",
             "enum": [
               "start",
-              "restart"
+              "restart",
+              "resume"
             ],
             "type": [
               "null",
@@ -9704,7 +9709,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Stop a running Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. Success is observed Stopped; existing forward and peer fences remain. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Stop a running or paused Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. mode=pause freezes a running Box; Exec, files and forwards are refused while Frozen. Success is observed Stopped or Frozen; existing forward and peer fences remain. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -9715,7 +9720,7 @@
             "type": "string"
           },
           "force": {
-            "description": "true forces an immediate native stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds.",
+            "description": "true forces an immediate native stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds or mode=pause.",
             "type": [
               "null",
               "boolean"
@@ -9727,8 +9732,19 @@
             "minLength": 16,
             "type": "string"
           },
+          "mode": {
+            "description": "Omit or stop stops a running or paused Box. pause freezes a running Box.",
+            "enum": [
+              "stop",
+              "pause"
+            ],
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "timeout_seconds": {
-            "description": "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true.",
+            "description": "Graceful stop only: 1..600 seconds; omitted defaults to 30. Forbidden with force=true or mode=pause.",
             "type": [
               "null",
               "integer"
@@ -9990,7 +10006,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Patch typed Box options or set/remove user_metadata; omission preserves, explicit false changes. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Patch typed Box options, rename a stopped Box, or set/remove user_metadata; omission preserves, explicit false changes. Rename keeps the UUID and cannot combine with other update fields. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -10159,6 +10175,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "name": {
+            "description": "Rename a stopped Box. UUID stays the same. Cannot combine with other update fields.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "security.guestapi": {
@@ -16711,7 +16734,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Manage independent filesystem Volumes: create/copy, grow-only resize, update, attach/detach, delete; one attachment at a time. Copy/resize/update/delete, snapshots, backups, export and file actions require detached Volume. Box deletion retains Volume data; remove native backups before deleting Volume. snapshot_create/restore/delete/update manage snapshots and expiry; backup_create/delete manage portable Volume-only backups. export seals a volume_backup Artifact (optional backup_id; otherwise streams directly); import creates a fresh Volume from sealed archive. file_create (up to 64 KiB), file_mkdir, file_export to opaque Artifact and exclusive file_import from sealed file (up to 128 MiB); no overwrite or Host mount. file_tree_import/export/copy exclusively copy a directory tree among a detached Volume and a Box or another detached Volume, with the same byte/entry/depth caps as box_file_transfer copy_tree. Verified create/copy/import returns volume_id; child creates identify resources. Synchronous Incus effects may have no native_operation_id. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Manage independent filesystem Volumes: create/copy/snapshot_copy, grow-only resize, update, attach/detach, delete; one attachment at a time. Copy/snapshot_copy/resize/update/delete, snapshots, backups, export and file actions require detached Volume. Box deletion retains Volume data; remove native backups before deleting Volume. snapshot_create/restore/delete/update manage snapshots and expiry; snapshot_copy creates a new independent Volume from a snapshot without changing the original. backup_create/delete manage portable Volume-only backups. export seals a volume_backup Artifact (optional backup_id; otherwise streams directly); import creates a fresh Volume from sealed archive. file_create (up to 64 KiB), file_mkdir, file_export to opaque Artifact and exclusive file_import from sealed file (up to 128 MiB); no overwrite or Host mount. file_tree_import/export/copy exclusively copy a directory tree among a detached Volume and a Box or another detached Volume, with the same byte/entry/depth caps as box_file_transfer copy_tree. Verified create/copy/snapshot_copy/import returns volume_id; child creates identify resources. Synchronous Incus effects may have no native_operation_id. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -16719,6 +16742,7 @@
             "enum": [
               "create",
               "copy",
+              "snapshot_copy",
               "resize",
               "update",
               "attach",
@@ -16758,7 +16782,7 @@
             "type": "string"
           },
           "description": {
-            "description": "Optional description (create, copy, update or snapshot_update), up to 512 UTF-8 bytes.",
+            "description": "Optional description (create, copy, snapshot_copy, update or snapshot_update), up to 512 UTF-8 bytes.",
             "type": [
               "null",
               "string"
@@ -16808,7 +16832,7 @@
             "type": "string"
           },
           "name": {
-            "description": "create/copy/import: name of new volume.",
+            "description": "create/copy/import/snapshot_copy: name of new volume.",
             "type": "string"
           },
           "path": {
@@ -16827,7 +16851,7 @@
             "type": "integer"
           },
           "snapshot_id": {
-            "description": "Managed snapshot ID for snapshot_restore, snapshot_delete or snapshot_update. Requires the exact parent volume_id.",
+            "description": "Managed snapshot ID for snapshot_restore, snapshot_delete, snapshot_update or snapshot_copy. Requires the exact parent volume_id.",
             "type": "string"
           },
           "source_volume_id": {
@@ -17094,10 +17118,18 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "List owned filesystem Volumes (optional Box attachment filter), or inspect detail/attachments/usage. snapshots/backups lists paged children; backups accepts backup_id for exact detail. files browses, reads or searches a detached Volume without a Box. Usage counters and selected shared pool space/Project allocations are bounded observations: missing is unknown, free pool space is not writable headroom, configured size is not quota proof.",
+      "description": "List owned filesystem Volumes (optional Box, name or attachment filter), or inspect detail/attachments/usage. snapshots/backups lists paged children; backups accepts backup_id for exact detail. files browses, reads or searches a detached Volume without a Box. Usage counters and selected shared pool space/Project allocations are bounded observations: missing is unknown, free pool space is not writable headroom, configured size is not quota proof.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "attachment": {
+            "description": "List filter attached or detached. Detached cannot combine with box_id.",
+            "enum": [
+              "attached",
+              "detached"
+            ],
+            "type": "string"
+          },
           "backup_id": {
             "description": "Exact managed backup ID; only with mode=backups and volume_id.",
             "type": "string"
@@ -17219,6 +17251,10 @@
               "backups",
               "files"
             ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Exact owned Volume name (mode=list); filtered before pagination.",
             "type": "string"
           },
           "volume_id": {

@@ -91,7 +91,7 @@ func (s *Store) PowerForwards(ctx context.Context, id string, box OwnedBox) ([]F
 	}
 	defer tx.Rollback()
 	var count int
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action IN ('box_start','box_stop') AND state IN ('DISPATCHING','VERIFYING')", id, box.Project, box.UUID, box.Incarnation).Scan(&count); err != nil || count != 1 {
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations WHERE id=? AND layer=? AND box_uuid=? AND incarnation=? AND action IN ('box_start','box_stop','box_pause','box_resume') AND state IN ('DISPATCHING','VERIFYING')", id, box.Project, box.UUID, box.Incarnation).Scan(&count); err != nil || count != 1 {
 		return nil, ErrResourceLocked
 	}
 	all, err := boundPowerForwards(ctx, tx, id, box.Project, box.UUID, box.Incarnation)

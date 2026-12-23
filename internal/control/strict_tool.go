@@ -71,10 +71,16 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		schema.Properties["action"].Enum = []any{"begin", "chunk", "commit", "abort", "delete", "from_file", "export_local"}
 	}
 	if tool.Name == "box_start" {
-		schema.Properties["mode"].Enum = []any{"start", "restart"}
+		schema.Properties["mode"].Enum = []any{"start", "restart", "resume"}
+	}
+	if tool.Name == "box_stop" {
+		schema.Properties["mode"].Enum = []any{"stop", "pause"}
 	}
 	if tool.Name == "volume_list" {
 		schema.Properties["mode"].Enum = []any{"list", "detail", "attachments", "usage", "snapshots", "backups", "files"}
+		if p := schema.Properties["attachment"]; p != nil {
+			p.Enum = []any{"attached", "detached"}
+		}
 		file := schema.Properties["file"]
 		file.AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
 		file.Properties["mode"].Enum = []any{"list", "stat", "tree", "read", "digest", "search"}
@@ -82,7 +88,7 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		file.Properties["format"].Enum = []any{"text", "base64"}
 	}
 	if tool.Name == "volume_apply" {
-		schema.Properties["action"].Enum = []any{"create", "copy", "resize", "update", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete", "snapshot_update", "backup_create", "backup_delete", "export", "import", "file_create", "file_mkdir", "file_export", "file_import", "file_tree_import", "file_tree_export", "file_tree_copy"}
+		schema.Properties["action"].Enum = []any{"create", "copy", "snapshot_copy", "resize", "update", "attach", "detach", "delete", "snapshot_create", "snapshot_restore", "snapshot_delete", "snapshot_update", "backup_create", "backup_delete", "export", "import", "file_create", "file_mkdir", "file_export", "file_import", "file_tree_import", "file_tree_export", "file_tree_copy"}
 		schema.Properties["file"].AdditionalProperties = &jsonschema.Schema{Not: &jsonschema.Schema{}}
 	}
 	if tool.Name == "image_list" {

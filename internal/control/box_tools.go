@@ -23,6 +23,7 @@ import (
 )
 
 var validBoxName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,62}$`)
+var validBoxNamePrefix = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type workLabels struct {
 	WorkRef  string `json:"work_ref,omitempty"`
@@ -62,9 +63,10 @@ type boxIdentityInput struct {
 
 type listBoxesInput struct {
 	UserMetadataFilter map[string]string `json:"user_metadata_filter,omitempty" jsonschema:"At most 16 conjunctive exact case-sensitive metadata predicates; empty filter value means key exists. Bounded native scan; limit counts scanned Boxes, not matches."`
-	Name               string            `json:"name,omitempty" jsonschema:"Exact owned Box name; filtered before pagination."`
+	Name               string            `json:"name,omitempty" jsonschema:"Exact owned Box name; filtered before pagination. Cannot combine with name_prefix."`
+	NamePrefix         string            `json:"name_prefix,omitempty" jsonschema:"Owned Box name prefix matching ^[a-z][a-z0-9-]{0,62}$; filtered before pagination. Cannot combine with name."`
 	Status             string            `json:"status,omitempty" jsonschema:"Observed native status Running, Stopped, Frozen or Error; scan continuation can occur on an empty page."`
-	BoxIDs             []string          `json:"box_ids,omitempty" jsonschema:"Up to 16 distinct exact Box UUIDs; cannot combine with name, status, limit or cursor."`
+	BoxIDs             []string          `json:"box_ids,omitempty" jsonschema:"Up to 16 distinct exact Box UUIDs; cannot combine with name, name_prefix, status, limit or cursor."`
 	Metrics            bool              `json:"metrics,omitempty" jsonschema:"Include per-item metrics and coverage; unavailable metrics do not imply missing Box."`
 	Limit              int               `json:"limit,omitempty" jsonschema:"Page size 1..100; omission defaults to 20."`
 	After              string            `json:"cursor,omitempty"`
@@ -111,13 +113,14 @@ type operateBoxInput struct {
 
 type startBoxInput struct {
 	operateBoxInput
-	Mode *string `json:"mode,omitempty" jsonschema:"Omit or use start to start a stopped Box; restart explicitly restarts a running Box."`
+	Mode *string `json:"mode,omitempty" jsonschema:"Omit or use start to start a stopped Box; restart explicitly restarts a running Box; resume unfreezes a paused Box."`
 }
 
 type stopBoxInput struct {
 	operateBoxInput
-	TimeoutSeconds *int  `json:"timeout_seconds,omitempty" jsonschema:"Positive graceful stop timeout in seconds, 1 through 600; omitted defaults to 30. Forbidden with force=true."`
-	Force          *bool `json:"force,omitempty" jsonschema:"Immediate forced stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds."`
+	Mode           *string `json:"mode,omitempty" jsonschema:"Omit or use stop to stop a running or paused Box. pause freezes a running Box."`
+	TimeoutSeconds *int    `json:"timeout_seconds,omitempty" jsonschema:"Positive graceful stop timeout in seconds, 1 through 600; omitted defaults to 30. Forbidden with force=true or mode=pause."`
+	Force          *bool   `json:"force,omitempty" jsonschema:"Immediate forced stop. Omit or false keeps graceful shutdown. Cannot combine with timeout_seconds or mode=pause."`
 }
 
 type updateBoxInput struct {
@@ -125,15 +128,16 @@ type updateBoxInput struct {
 	GPUDevices   *[]native.GPUSelection `json:"gpu_devices,omitempty" jsonschema:"Omit to preserve GPU; empty list removes; one exact PCI GPU selection from host_status attaches it to a stopped Box. GPU is shared, not reserved."`
 	Description  *string                `json:"description,omitempty" jsonschema:"Optional Box description; up to 512 UTF-8 bytes. Empty clears the description."`
 	native.InstanceOptions
-	BoxID          string `json:"box_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	CPU            *int   `json:"cpu,omitempty"`
-	MemoryMiB      *int64 `json:"memory_mib,omitempty"`
-	DiskGiB        *int64 `json:"disk_gib,omitempty"`
-	Nesting        *bool  `json:"security.nesting,omitempty" jsonschema:"Toggle Incus nesting; omit to preserve. Grants no AppArmor policy or UID/GID delegation rights."`
-	Internet       *bool  `json:"internet,omitempty"`
-	WorkRef        string `json:"work_ref,omitempty"`
-	AgentRef       string `json:"agent_ref,omitempty"`
+	BoxID          string  `json:"box_id"`
+	IdempotencyKey string  `json:"idempotency_key"`
+	CPU            *int    `json:"cpu,omitempty"`
+	MemoryMiB      *int64  `json:"memory_mib,omitempty"`
+	DiskGiB        *int64  `json:"disk_gib,omitempty"`
+	Nesting        *bool   `json:"security.nesting,omitempty" jsonschema:"Toggle Incus nesting; omit to preserve. Grants no AppArmor policy or UID/GID delegation rights."`
+	Internet       *bool   `json:"internet,omitempty"`
+	Name           *string `json:"name,omitempty" jsonschema:"Rename a stopped Box. UUID stays the same. Cannot combine with other box_update fields."`
+	WorkRef        string  `json:"work_ref,omitempty"`
+	AgentRef       string  `json:"agent_ref,omitempty"`
 }
 
 type execBoxInput struct {
@@ -267,6 +271,34 @@ func (s *Service) admitNative(ctx context.Context, req *mcp.CallToolRequest,
 		Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, Key: key, Action: action,
 		BoxUUID: boxUUID, Incarnation: incarnation, ResourceKey: resourceKey,
 		WorkRef: work, AgentRef: agent, SafeIntent: b, RequestID: requestID, CleanupDependencies: action == "box_delete",
+	})
+}
+
+func (s *Service) admitNativeKeys(ctx context.Context, req *mcp.CallToolRequest,
+	action, key, boxUUID, incarnation, resourceKey, work, agent string, intent any, extra []string) (state.Receipt, error) {
+	principal, err := s.requestPrincipal(req)
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	if key == "" {
+		return state.Receipt{}, state.ErrInvalid
+	}
+	work, agent, err = boundedWorkLabels(req, work, agent)
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	b, err := safeIntentJSON(action, intent)
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	requestID, err := newTrackingID()
+	if err != nil {
+		return state.Receipt{}, err
+	}
+	return s.admitNetwork(ctx, state.Admission{
+		Layer: principal.Layer, ActorID: principal.ActorID, TokenID: principal.TokenID, Key: key, Action: action,
+		BoxUUID: boxUUID, Incarnation: incarnation, ResourceKey: resourceKey, ResourceKeys: extra,
+		WorkRef: work, AgentRef: agent, SafeIntent: b, RequestID: requestID,
 	})
 }
 
@@ -552,7 +584,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_list",
-		Description: "List Boxes with verified native identity; filter by exact name/status or conjunctive user_metadata_filter, or select up to 16 distinct box_ids. Optional metrics; follow next_cursor even on empty filtered pages.",
+		Description: "List Boxes with verified native identity; filter by exact name, name_prefix, status or conjunctive user_metadata_filter, or select up to 16 distinct box_ids. Optional metrics; follow next_cursor even on empty filtered pages.",
 		Annotations: readToolAnnotations()},
 		s.listObservedBoxes)
 
@@ -602,7 +634,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 			return privateReadReply(ctx, s, principal.TokenID, getBoxResult{TrackingID: tracking, Box: status, Attention: attention})
 		})
 
-	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. Use box_wait_ready for guest readiness.", Annotations: mutationAnnotations(true)},
+	addStrictTool(server, &mcp.Tool{Name: "box_start", Description: "Start a Box with verified private network preconditions. mode=restart explicitly restarts a running Box and interrupts workloads. mode=resume unfreezes a paused Box. Use box_wait_ready for guest readiness.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in startBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			action := "box_start"
 			if in.Mode != nil {
@@ -610,23 +642,41 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 				case "start":
 				case "restart":
 					action = "box_restart"
+				case "resume":
+					action = "box_resume"
 				default:
 					return nil, state.Receipt{}, state.ErrInvalid
 				}
 			}
 			return s.operateBoxPower(ctx, req, in.operateBoxInput, action)
 		})
-	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Stop a running Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. Success is observed Stopped; existing forward and peer fences remain.", Annotations: mutationAnnotations(true)},
+	addStrictTool(server, &mcp.Tool{Name: "box_stop", Description: "Stop a running or paused Box, interrupting workloads. Default is graceful: timeout_seconds is 1..600 (default 30), distinct from boot.host_shutdown_timeout. force=true requests an immediate native stop and cannot combine with timeout_seconds. mode=pause freezes a running Box; Exec, files and forwards are refused while Frozen. Success is observed Stopped or Frozen; existing forward and peer fences remain.", Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in stopBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
-			return s.operateBoxPowerStop(ctx, req, in.operateBoxInput, "box_stop", in.TimeoutSeconds, in.Force)
+			action := "box_stop"
+			if in.Mode != nil {
+				switch *in.Mode {
+				case "stop":
+				case "pause":
+					if in.TimeoutSeconds != nil || in.Force != nil {
+						return nil, state.Receipt{}, state.ErrInvalid
+					}
+					action = "box_pause"
+				default:
+					return nil, state.Receipt{}, state.ErrInvalid
+				}
+			}
+			return s.operateBoxPowerStop(ctx, req, in.operateBoxInput, action, in.TimeoutSeconds, in.Force)
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_update",
-		Description: "Patch typed Box options or set/remove user_metadata; omission preserves, explicit false changes. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
+		Description: "Patch typed Box options, rename a stopped Box, or set/remove user_metadata; omission preserves, explicit false changes. Rename keeps the UUID and cannot combine with other update fields. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
 			if _, err := s.requestPrincipal(req); err != nil {
 				return nil, state.Receipt{}, err
+			}
+			if in.Name != nil {
+				return s.operateBoxRename(ctx, req, in)
 			}
 			if in.UserMetadata == nil && in.GPUDevices == nil && in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
 				in.DiskGiB == nil && in.Nesting == nil && in.InstanceOptions.IsZero() {
@@ -877,11 +927,15 @@ func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequ
 	}
 	power := "start"
 	want := "Running"
-	if action == "box_stop" {
-		power = "stop"
-		want = "Stopped"
-	} else if action == "box_restart" {
+	switch action {
+	case "box_stop":
+		power, want = "stop", "Stopped"
+	case "box_restart":
 		power = "restart"
+	case "box_pause":
+		power, want = "freeze", "Frozen"
+	case "box_resume":
+		power, want = "unfreeze", "Running"
 	}
 	var nativeID string
 	var retained []native.ForwardSpec
@@ -890,7 +944,7 @@ func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequ
 		if e != nil {
 			return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
 		}
-		if action == "box_start" || action == "box_stop" {
+		if action == "box_start" || action == "box_stop" || action == "box_pause" || action == "box_resume" {
 			claims, err := s.Store.PowerForwards(ctx, r.ID, box)
 			if err != nil {
 				return "", state.PreDispatchError{Class: "POWER_FORWARD_UNVERIFIED"}

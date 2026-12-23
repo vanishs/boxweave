@@ -34,7 +34,7 @@ func maintenanceLocalIntent(action string, raw []byte, uuid string) MaintenanceI
 		return ImpactUnproven
 	}
 	switch action {
-	case "box_start", "box_stop", "box_restart":
+	case "box_start", "box_stop", "box_restart", "box_pause", "box_resume":
 		var intent struct {
 			BoxID          string `json:"box_id"`
 			TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
@@ -198,7 +198,7 @@ func readLocalOriginalScopeTx(ctx context.Context, tx *sql.Tx, project, id strin
 	if t.ID != id || t.Layer != project || t.State != "UNKNOWN" ||
 		t.OwnedState != "OWNED" || !validActivityBoxID(t.UUID) || t.UUID != t.Incarnation ||
 		t.Released || t.DependentDelete || t.LifecyclePinStatus != "PINNED" ||
-		t.Name == "" || t.Resource != "box:"+t.Name || len(o.Claims) != 1 || o.Claims[0] != t.Resource {
+		t.Name == "" || !RecoveryBoxResourceMatches(t) || (t.Action != "box_rename" && (len(o.Claims) != 1 || o.Claims[0] != t.Resource)) || (t.Action == "box_rename" && len(o.Claims) != 2) {
 		return zero, ErrResourceLocked
 	}
 	impact := maintenanceLocalIntent(t.Action, []byte(t.SafeIntent), t.UUID)

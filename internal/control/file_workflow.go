@@ -285,6 +285,16 @@ func (q fileWorkflowScope) result(path, mode string) (workflowMap, error) {
 func metadataMap(m native.GuestFileMetadata) workflowMap {
 	return workflowMap{"type": m.Type, "size": m.Size, "mode_bits": uint32(m.Mode), "mtime": m.ModTime.UTC().Format(time.RFC3339Nano)}
 }
+func metadataMapOwner(m native.GuestFileMetadata) workflowMap {
+	out := metadataMap(m)
+	if m.UID != nil {
+		out["uid"] = *m.UID
+	}
+	if m.GID != nil {
+		out["gid"] = *m.GID
+	}
+	return out
+}
 func (q fileWorkflowScope) link(p string, m native.GuestFileMetadata) *mcp.ResourceLink {
 	if m.Type != "file" {
 		return nil

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/lxc/incus/v7/shared/api"
 	"github.com/vanishs/boxweave/internal/endpoint"
@@ -429,7 +430,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		}
 		return finish(state.RecoveryBlocked, "CANCEL_OUTCOME_UNPROVED")
 	}
-	if t.Name == "" || t.Resource != "box:"+t.Name {
+	if !state.RecoveryBoxResourceMatches(t) {
 		return finish(state.RecoveryBlocked, "EXACT_ORIGINAL_OWNERSHIP_UNPROVED")
 	}
 
@@ -437,7 +438,19 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 		return finish(state.RecoveryBlocked, "EXACT_ORIGINAL_OWNERSHIP_UNPROVED")
 	}
 
-	box, etag, e := s.Native.GetExactBox(ctx, t.Name, t.UUID)
+	observeName := t.Name
+	if t.Action == "box_rename" {
+		var in struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal([]byte(t.SafeIntent), &in) != nil || in.Name == "" {
+			return finish(state.RecoveryBlocked, "RENAME_ORIGINAL_INTENT_UNVERIFIED")
+		}
+		if _, _, e := s.Native.GetExactBox(ctx, in.Name, t.UUID); e == nil {
+			observeName = in.Name
+		}
+	}
+	box, etag, e := s.Native.GetExactBox(ctx, observeName, t.UUID)
 	if e != nil || box.UUID != t.UUID || box.Project != s.Layer {
 		return finish(state.RecoveryBlocked, "EXACT_NATIVE_UUID_UNVERIFIED")
 	}
@@ -465,7 +478,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			return finish(state.RecoveryApproval, "FILE_CONTENT_MATCHES_CAUSALITY_UNPROVED")
 		}
 		return finish(state.RecoveryApproval, "FILE_ORIGINAL_EFFECT_UNPROVED")
-	case "box_exec", "box_start", "box_restart", "box_stop", "box_update":
+	case "box_exec", "box_start", "box_restart", "box_stop", "box_update", "box_pause", "box_resume", "box_rename":
 	default:
 		return finish(state.RecoveryBlocked, "DOMAIN_RECOVERY_UNSUPPORTED")
 	}
@@ -526,11 +539,11 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	}
 	// Re-read after the native terminal; the original UNKNOWN protection
 	// prevents other BoxWeave mutations until the single SQLite commit.
-	box, etag, e = s.Native.GetExactBox(ctx, t.Name, t.UUID)
+	box, etag, e = s.Native.GetExactBox(ctx, observeName, t.UUID)
 	if e != nil || box.UUID != t.UUID || box.Project != s.Layer {
 		return finish(state.RecoveryBlocked, "EXACT_NATIVE_UUID_UNVERIFIED")
 	}
-	if (t.Action == "box_start" || t.Action == "box_restart") && t.PowerForwardJSON == "" && box.HasProxy {
+	if (t.Action == "box_start" || t.Action == "box_restart" || t.Action == "box_resume") && t.PowerForwardJSON == "" && box.HasProxy {
 		return finish(state.RecoveryBlocked, "POWER_FORWARD_DEVICE_UNVERIFIED")
 	}
 	switch t.LifecyclePinStatus {
@@ -546,7 +559,7 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			return finish(state.RecoveryBlocked, "LIFECYCLE_STATIC_OBSERVER_UNAVAILABLE")
 		}
 		pin := t.LifecycleBinding
-		if e = n.VerifyPinnedDeleteNIC(ctx, t.Name, t.UUID, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6); e != nil {
+		if e = n.VerifyPinnedDeleteNIC(ctx, observeName, t.UUID, pin.Bridge, pin.ACL, pin.MAC, pin.IPv4, pin.IPv6); e != nil {
 			if errors.Is(e, native.ErrUnsafeNetwork) {
 				return finish(state.RecoveryBlocked, "NATIVE_PINNED_NIC_DRIFT")
 			}
@@ -564,20 +577,20 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 			for _, f := range claims {
 				specs = append(specs, native.NewEndpointForwardSpec(f.ForwardID, f.NativeDevice, f.Endpoints, false))
 			}
-			if observer.VerifyPowerForwards(ctx, t.Name, t.UUID, specs) != nil {
+			if observer.VerifyPowerForwards(ctx, observeName, t.UUID, specs) != nil {
 				return finish(state.RecoveryBlocked, "POWER_FORWARD_DEVICE_UNVERIFIED")
 			}
 		}
-		again, tag, err := s.Native.GetExactBox(ctx, t.Name, t.UUID)
+		again, tag, err := s.Native.GetExactBox(ctx, observeName, t.UUID)
 		if err != nil || tag == "" || etag != tag || again.UUID != box.UUID || again.Project != box.Project || again.NativeState != box.NativeState || again.HasProxy != box.HasProxy {
 			return finish(state.RecoveryBlocked, "LIFECYCLE_NATIVE_POSTSTATE_CHANGED")
 		}
 	}
-	if e = s.Native.CheckExactPrivateNIC(ctx, t.Name, t.UUID); e != nil {
+	if e = s.Native.CheckExactPrivateNIC(ctx, observeName, t.UUID); e != nil {
 		return finish(state.RecoveryBlocked, "PRIVATE_NIC_UNVERIFIED")
 	}
 	switch t.Action {
-	case "box_start", "box_restart":
+	case "box_start", "box_restart", "box_resume":
 		if t.Action == "box_restart" && !native.VerifiedRestartOperation(op, t.NativeID, t.Layer, t.Name) {
 			return finish(state.RecoveryApproval, "POWER_POSTSTATE_UNVERIFIED")
 		}
@@ -587,6 +600,22 @@ func (s Service) observe(ctx context.Context, t state.RecoveryTarget, stream str
 	case "box_stop":
 		if box.NativeState != "Stopped" {
 			return finish(state.RecoveryApproval, "POWER_POSTSTATE_UNVERIFIED")
+		}
+	case "box_pause":
+		if box.NativeState != "Frozen" {
+			return finish(state.RecoveryApproval, "POWER_POSTSTATE_UNVERIFIED")
+		}
+	case "box_rename":
+		var in struct {
+			BoxID string `json:"box_id"`
+			Name  string `json:"name"`
+		}
+		from, _ := strings.CutPrefix(t.Resource, "box:")
+		if json.Unmarshal([]byte(t.SafeIntent), &in) != nil || in.BoxID != t.UUID || in.Name == "" || observeName != in.Name || box.NativeState != "Stopped" {
+			return finish(state.RecoveryApproval, "RENAME_POSTSTATE_UNVERIFIED")
+		}
+		if _, _, e := s.Native.GetExactBox(ctx, from, t.UUID); e == nil {
+			return finish(state.RecoveryApproval, "RENAME_POSTSTATE_UNVERIFIED")
 		}
 	case "box_update":
 		var in struct {

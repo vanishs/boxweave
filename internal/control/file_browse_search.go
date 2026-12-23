@@ -213,7 +213,7 @@ func (s *Service) fileBrowse(ctx context.Context, req *mcp.CallToolRequest, p Re
 		if e != nil {
 			return nil, nil, e
 		}
-		out["metadata"] = metadataMap(m)
+		out["metadata"] = metadataMapOwner(m)
 		out["complete"] = true
 		if l := q.link(in.Path, m); l != nil {
 			links = append(links, l)
@@ -228,7 +228,7 @@ func (s *Service) fileBrowse(ctx context.Context, req *mcp.CallToolRequest, p Re
 				complete = false
 				continue
 			}
-			rows = append(rows, workflowMap{"path": v, "metadata": metadataMap(m), "complete": true})
+			rows = append(rows, workflowMap{"path": v, "metadata": metadataMapOwner(m), "complete": true})
 			if l := q.link(v, m); l != nil {
 				links = append(links, l)
 			}
@@ -245,7 +245,7 @@ func (s *Service) fileBrowse(ctx context.Context, req *mcp.CallToolRequest, p Re
 		}
 		w := fileWalk{q: q, ctx: ctx, root: in.Path, depth: d, limit: l, rows: []workflowMap{}}
 		w.walk(in.Path, 1, func(full, rel string, m native.GuestFileMetadata) bool {
-			return w.appendRow(workflowMap{"path": rel, "metadata": metadataMap(m)}, q.link(full, m))
+			return w.appendRow(workflowMap{"path": rel, "metadata": metadataMapOwner(m)}, q.link(full, m))
 		})
 		w.finish(out, "entries")
 		links = w.links
@@ -363,7 +363,7 @@ func searchFileWalk(w *fileWalk, engine native.FileEngine, in fileSearchInput, m
 		}
 		if in.Mode == "filename" {
 			if match(m.Name) {
-				return w.appendRow(workflowMap{"path": rel, "metadata": metadataMap(m)}, link(full, m))
+				return w.appendRow(workflowMap{"path": rel, "metadata": metadataMapOwner(m)}, link(full, m))
 			}
 			return true
 		}

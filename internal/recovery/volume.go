@@ -84,7 +84,7 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 			return block()
 		}
 		createdAt = at
-	case "volume_create", "volume_copy":
+	case "volume_create", "volume_copy", "volume_snapshot_copy":
 		if e.TargetPool == "" {
 			return block()
 		}
@@ -94,9 +94,9 @@ func (s Service) observeVolumeRecovery(ctx context.Context, t state.RecoveryTarg
 		if err != nil || createdAt == "" {
 			return block()
 		}
-		if t.Action == "volume_copy" || e.DescriptionPresent {
+		if t.Action == "volume_copy" || t.Action == "volume_snapshot_copy" || e.DescriptionPresent {
 			obs, err := n.ObserveVolume(ctx, target, nil, false)
-			if err != nil || t.Action == "volume_copy" && (e.CopySize == "" || obs.Size != e.CopySize) || e.DescriptionPresent && (obs.Description == nil || *obs.Description != e.DescriptionValue) {
+			if err != nil || (t.Action == "volume_copy" || t.Action == "volume_snapshot_copy") && (e.CopySize == "" || obs.Size != e.CopySize) || e.DescriptionPresent && (obs.Description == nil || *obs.Description != e.DescriptionValue) {
 				return block()
 			}
 		}

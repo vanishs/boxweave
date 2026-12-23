@@ -56,14 +56,20 @@ func (s *Store) ListOwnedBoxes(ctx context.Context, project, after string, limit
 	return s.ListOwnedBoxesNamed(ctx, project, after, limit, "")
 }
 func (s *Store) ListOwnedBoxesNamed(ctx context.Context, project, after string, limit int, name string) ([]OwnedBox, string, error) {
-	if project == "" || len(project) > 128 || len(after) > 128 || len(name) > 63 || limit < 0 || limit > MaxBoxListPage {
+	return s.ListOwnedBoxesFiltered(ctx, project, after, limit, name, "")
+}
+func (s *Store) ListOwnedBoxesFiltered(ctx context.Context, project, after string, limit int, name, prefix string) ([]OwnedBox, string, error) {
+	if project == "" || len(project) > 128 || len(after) > 128 || len(name) > 63 || len(prefix) > 63 || limit < 0 || limit > MaxBoxListPage {
+		return nil, "", ErrInvalid
+	}
+	if name != "" && prefix != "" {
 		return nil, "", ErrInvalid
 	}
 	if limit == 0 {
 		limit = 20
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT uuid,project,name,incarnation,state FROM owned_boxes
-		WHERE project=? AND state='OWNED' AND uuid>? AND (?='' OR name=?) ORDER BY uuid LIMIT ?`, project, after, name, name, limit+1)
+		WHERE project=? AND state='OWNED' AND uuid>? AND (?='' OR name=?) AND (?='' OR name LIKE ? || '%') ORDER BY uuid LIMIT ?`, project, after, name, name, prefix, prefix, limit+1)
 	if err != nil {
 		return nil, "", err
 	}
@@ -82,6 +88,28 @@ func (s *Store) ListOwnedBoxesNamed(ctx context.Context, project, after string, 
 		out = append(out, b)
 	}
 	return out, cursor, rows.Err()
+}
+
+// RenameOwnedBox records a verified native Box rename. UUID and incarnation
+// stay the owned identity; the previous live name is released.
+func (s *Store) RenameOwnedBox(ctx context.Context, box OwnedBox, next string) error {
+	if box.UUID == "" || box.Project == "" || box.Incarnation == "" || box.Name == "" || next == "" || box.Name == next || box.State != "OWNED" {
+		return ErrInvalid
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE owned_boxes SET name=?
+		WHERE uuid=? AND project=? AND incarnation=? AND name=? AND state='OWNED'`,
+		next, box.UUID, box.Project, box.Incarnation, box.Name)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrState
+	}
+	return nil
 }
 
 // TombstoneOwnedBox is called only after independent exact native postread,
