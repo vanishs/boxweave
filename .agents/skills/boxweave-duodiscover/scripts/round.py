@@ -2476,14 +2476,25 @@ def evaluate_debug_round(record):
             "a verdict must use the full evaluate JSON; unrecovered INVALID_EVIDENCE is a process gap"
             + (f": {last_invalid_reason}" if last_invalid_reason else ""))
     unexpected = []
+    pending_inspect = False
     for event in events:
         if event.get("kind") != "runner":
             continue
-        if event.get("exit") in (0, None):
+        step = event.get("step")
+        exit_code = event.get("exit")
+        if step == "inspect-patch":
+            if exit_code not in (0, None):
+                pending_inspect = True
+            else:
+                pending_inspect = False
             continue
-        if event.get("step") in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
+        if exit_code in (0, None):
             continue
-        unexpected.append(event.get("step") or "runner")
+        if step in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
+            continue
+        unexpected.append(step or "runner")
+    if pending_inspect:
+        unexpected.append("inspect-patch")
     add("runner_commands_succeeded", not unexpected,
         "debug rounds must not hide a refused runner command such as an unknown debug-note")
     gaps = [row for row in checks if not row["ok"]]
@@ -2572,6 +2583,20 @@ def cmd_debug_report(_args):
         return 0
     print(json.dumps(evaluate_debug_round(record), indent=2))
     return 0
+
+
+def recovered_inspect_patches(events):
+    recovered = []
+    pending = False
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") != "inspect-patch":
+            continue
+        if event.get("exit") not in (0, None):
+            pending = True
+        elif pending:
+            recovered.append({"later_status": "ACCEPTED"})
+            pending = False
+    return recovered
 
 
 def recovered_invalid_verdicts(events):
@@ -2676,6 +2701,19 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    if recovered_inspect_patches(events):
+        findings.append({
+            "id": "recovered_inspect_patch",
+            "kind": "recovered_refusal",
+            "evidence": "An inspect-patch command was refused and a later inspect-patch succeeded.",
+            "proposal": "Write candidate patches with git diff so paths keep a/ and b/ prefixes. Treat a later successful inspect-patch as recovery of an earlier apply refusal.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,

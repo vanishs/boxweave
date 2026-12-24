@@ -2351,6 +2351,63 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("noise_not_frozen", [row["id"] for row in review["findings"]])
         self.assertTrue(review["optimize_duodiscover"], review)
 
+    def malformed_allowed_patch(self, name="malformed.diff"):
+        return self.write_patch(
+            "--- a/internal/state/activity_query.go\t2026-12-24 00:00:00 +0000\n"
+            "+++ internal/state/activity_query.go\t2026-12-24 00:00:01 +0000\n"
+            "@@ -1,1 +1,2 @@\n"
+            " package state\n"
+            "+// malformed inspect-patch fixture\n",
+            name,
+        )
+
+    def test_debug_report_flags_unrecovered_inspect_patch_refusal(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.freeze_debug_correctness(
+            head,
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n",
+            "unrecovered inspect patch",
+        )
+        refused = self.run_round(
+            "inspect-patch", "--baseline", head, "--patch", str(self.malformed_allowed_patch()))
+        self.assertNotEqual(refused.returncode, 0)
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "inspect-patch refused", "--retry", "write a git diff")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertFalse(report["process_ok"], report)
+        self.assertIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
+
+    def test_debug_report_recovers_inspect_patch_after_a_later_success(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.freeze_debug_correctness(
+            head,
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n",
+            "recovered inspect patch",
+        )
+        refused = self.run_round(
+            "inspect-patch", "--baseline", head, "--patch", str(self.malformed_allowed_patch("bad.diff")))
+        self.assertNotEqual(refused.returncode, 0)
+        original = (ROOT / "internal/state/activity_query.go").read_text()
+        valid = self.write_repo_diff(
+            "internal/state/activity_query.go",
+            original.replace("package state\n", "package state\n// recovered inspect-patch fixture\n", 1),
+            "recovered.go",
+        )
+        accepted = json.loads(self.run_round(
+            "inspect-patch", "--baseline", head, "--patch", str(valid)).stdout)
+        self.assertEqual(accepted["status"], "ACCEPTED", accepted)
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered inspect-patch", "--retry", "write a git diff first")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("recovered_inspect_patch", [row["id"] for row in review["findings"]])
+        self.assertTrue(review["optimize_duodiscover"], review)
+
     def test_self_review_refuses_an_unfinished_recorded_round(self):
         baseline = "self-review-live-" + next(tempfile._get_candidate_names())
         self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
