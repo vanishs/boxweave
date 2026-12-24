@@ -88,6 +88,10 @@ func readNativeNetworkLedgerTx(ctx context.Context, tx *sql.Tx, project string) 
 	if e != nil {
 		return NativeNetworkLedger{}, e
 	}
+	nameCreates, renames, e := loadProjectNameLineage(ctx, tx, project)
+	if e != nil {
+		return NativeNetworkLedger{}, e
+	}
 	for i := range out.Boxes {
 		v := &out.Boxes[i]
 		originals := creates[nativeLedgerCreateKey(v.UUID, v.Incarnation)]
@@ -134,10 +138,7 @@ func readNativeNetworkLedgerTx(ctx context.Context, tx *sql.Tx, project string) 
 			binding := VerifiedCreateBinding{v.Bridge, v.ACL, v.MAC, v.IPv4, v.IPv6}
 			v.OriginalProof = valid && requireCreateBindingReservation(ctx, tx, v.OriginalID, project, binding) == nil
 		}
-		ok, _, e := createNameLineageOK(ctx, tx, project, v.UUID, v.Incarnation, v.Name)
-		if e != nil {
-			return NativeNetworkLedger{}, e
-		}
+		ok, _ := createNameLineageFromProject(nameCreates, renames, v.UUID, v.Incarnation, v.Name)
 		v.NameLineageOK = ok
 	}
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM network_bindings n WHERE n.project=? AND n.state!='RELEASED' AND

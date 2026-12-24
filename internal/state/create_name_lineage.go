@@ -113,6 +113,109 @@ func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uui
 	return false, createName, nil
 }
 
+type projectCreateLineage struct {
+	count            int
+	resource, intent string
+}
+
+type projectRenameLineage struct {
+	resource, intent string
+}
+
+func lineageKey(uuid, incarnation string) string {
+	return uuid + "\x00" + incarnation
+}
+
+// loadProjectNameLineage reads the Project Create and successful rename rows
+// once so a ledger scan does not repeat a Layer operations search per Box.
+type lineageQuery interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func loadProjectNameLineage(ctx context.Context, q lineageQuery, project string) (map[string]projectCreateLineage, map[string][]projectRenameLineage, error) {
+	creates := map[string]projectCreateLineage{}
+	rows, err := q.QueryContext(ctx, `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_create'`, project)
+	if err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var uuid, incarnation, resource, intent string
+		if err = rows.Scan(&uuid, &incarnation, &resource, &intent); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		key := lineageKey(uuid, incarnation)
+		item := creates[key]
+		item.count++
+		if item.count == 1 {
+			item.resource, item.intent = resource, intent
+		}
+		creates[key] = item
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, nil, err
+	}
+	renames := map[string][]projectRenameLineage{}
+	rows, err = q.QueryContext(ctx, `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_rename' AND state='SUCCEEDED' ORDER BY created_at, rowid`, project)
+	if err != nil {
+		return nil, nil, err
+	}
+	for rows.Next() {
+		var uuid, incarnation, resource, intent string
+		if err = rows.Scan(&uuid, &incarnation, &resource, &intent); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		key := lineageKey(uuid, incarnation)
+		renames[key] = append(renames[key], projectRenameLineage{resource, intent})
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, nil, err
+	}
+	return creates, renames, nil
+}
+
+func createNameLineageFromProject(creates map[string]projectCreateLineage, renames map[string][]projectRenameLineage, uuid, incarnation, currentName string) (bool, string) {
+	if uuid == "" || incarnation == "" || currentName == "" {
+		return false, ""
+	}
+	item := creates[lineageKey(uuid, incarnation)]
+	if item.count != 1 {
+		return false, ""
+	}
+	createName, ok := createIntentBoxName(item.intent)
+	if !ok || item.resource != "box:"+createName {
+		return false, ""
+	}
+	if currentName == createName {
+		return true, createName
+	}
+	expected := createName
+	chain := renames[lineageKey(uuid, incarnation)]
+	for i := 0; i < maxRenameLineage; i++ {
+		if i >= len(chain) {
+			return false, createName
+		}
+		from, to, valid := renameIntentNames(chain[i].resource, chain[i].intent, uuid)
+		if !valid || from != expected {
+			return false, createName
+		}
+		expected = to
+		if expected == currentName {
+			return len(chain) == i+1, createName
+		}
+	}
+	return false, createName
+}
+
 // CreateNameLineageAccepts reports whether currentName is reachable from the
 // historical create name through successful rename operations.
 func (s *Store) CreateNameLineageAccepts(ctx context.Context, project, uuid, incarnation, currentName, createName string) (bool, error) {
