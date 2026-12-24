@@ -379,6 +379,9 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	if err != nil {
 		return err
 	}
+	if err = prepareActivityNameLineage(ctx, tx, q, cursor.MaxRowID); err != nil {
+		return err
+	}
 	opQuery := q
 	opQuery.BoxUUID = ""
 	opWhere, opArgs := opQuery.where()

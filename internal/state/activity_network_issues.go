@@ -1,5 +1,97 @@
 package state
 
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+)
+
+// prepareActivityNameLineage loads Project Create and rename rows once, then
+// records whether each owned Box name is reachable on the same rename graph
+// the issues query previously walked once per Box.
+func prepareActivityNameLineage(ctx context.Context, tx *sql.Tx, q ActivityQuery, watermark int64) error {
+	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS activity_name_lineage`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE activity_name_lineage(box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, ok INTEGER NOT NULL, PRIMARY KEY(box_uuid, incarnation))`); err != nil {
+		return err
+	}
+	creates, renames, err := loadProjectNameLineageAt(ctx, tx, q.Layer, watermark, true)
+	if err != nil {
+		return err
+	}
+	query := `SELECT uuid,incarnation,name FROM owned_boxes WHERE project=? AND state='OWNED'`
+	args := []any{q.Layer}
+	if q.BoxUUID != "" {
+		query += ` AND uuid=?`
+		args = append(args, q.BoxUUID)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uuid, incarnation, name string
+		if err = rows.Scan(&uuid, &incarnation, &name); err != nil {
+			return err
+		}
+		ok := 0
+		item := creates[lineageKey(uuid, incarnation)]
+		if item.count == 1 && issuesRenameChainReaches(item.resource, name, uuid, renames[lineageKey(uuid, incarnation)]) {
+			ok = 1
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO activity_name_lineage(box_uuid,incarnation,ok) VALUES(?,?,?)`, uuid, incarnation, ok); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func issuesRenameChainReaches(createResource, currentName, uuid string, renames []projectRenameLineage) bool {
+	start := ""
+	if len(createResource) > 4 {
+		start = createResource[4:]
+	}
+	if currentName == start {
+		return true
+	}
+	seen := map[string]bool{}
+	queue := []string{start}
+	depth := map[string]int{start: 0}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		if name == currentName {
+			return true
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		if depth[name] >= 64 {
+			continue
+		}
+		for _, rn := range renames {
+			var intent struct {
+				Name  string `json:"name"`
+				BoxID string `json:"box_id"`
+			}
+			if json.Unmarshal([]byte(rn.intent), &intent) != nil {
+				continue
+			}
+			if rn.resource != "box:"+name || intent.BoxID != uuid {
+				continue
+			}
+			if _, known := depth[intent.Name]; !known {
+				depth[intent.Name] = depth[name] + 1
+				queue = append(queue, intent.Name)
+			}
+		}
+	}
+	return false
+}
+
 // activityNetworkBindingIssues describes local ledger inconsistencies, not
 // native proof or permission to reconstruct a row. Link only a unique exact
 // original Create; never infer attribution from a name or an IP alone.
@@ -8,18 +100,7 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere s
 	 SELECT CASE
 	   WHEN COALESCE(cr.n,0)>1
 	     OR (o.id IS NOT NULL AND (o.state!='SUCCEEDED' OR (o.resource_key!='box:'||b.name AND NOT EXISTS (
-	       WITH RECURSIVE chain(name, depth) AS (
-	         SELECT substr(o.resource_key, 5), 0
-	         UNION ALL
-	         SELECT json_extract(rn.safe_intent,'$.name'), chain.depth+1
-	         FROM chain
-	         JOIN operations rn ON rn.layer=b.project AND rn.box_uuid=b.uuid AND rn.incarnation=b.incarnation
-	           AND rn.action='box_rename' AND rn.state='SUCCEEDED' AND rn.rowid<=?
-	           AND rn.resource_key='box:'||chain.name
-	           AND json_extract(rn.safe_intent,'$.box_id')=b.uuid
-	         WHERE chain.depth<64
-	       )
-	       SELECT 1 FROM chain WHERE name=b.name
+	       SELECT 1 FROM activity_name_lineage ln WHERE ln.box_uuid=b.uuid AND ln.incarnation=b.incarnation AND ln.ok=1
 	     ))))
 	     THEN 'NETWORK_CREATE_LINEAGE_MISMATCH'
 	   WHEN n.box_uuid IS NULL AND EXISTS(SELECT 1 FROM network_bindings x WHERE x.project=b.project AND x.box_uuid=b.uuid)
@@ -55,7 +136,7 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere s
 	 ) cr ON cr.box_uuid=b.uuid AND cr.incarnation=b.incarnation
 	 LEFT JOIN operations o ON o.id=cr.create_id
 	 WHERE b.project=? AND b.state='OWNED'`
-	args := []any{watermark, q.Layer, watermark, q.Layer}
+	args := []any{q.Layer, watermark, q.Layer}
 	if q.BoxUUID != "" {
 		query += " AND b.uuid=?"
 		args = append(args, q.BoxUUID)
