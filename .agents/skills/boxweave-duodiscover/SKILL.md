@@ -5,6 +5,8 @@ description: "Use only when the owner explicitly requests DuoDiscover for this s
 
 # DuoDiscover
 
+For the paper’s method, figures, statistical checks and worked BoxWeave examples, see the [offline DuoDiscover field guide](references/duodiscover.md). Reading it does not start a round.
+
 Run **one** bounded search round that may improve BoxWeave without lowering acceptance. Borrow the paper's search discipline; do not install DuoDiscover, `/teamwork`, a standing loop, or a new service.
 
 Use only for the current owner's actual request. A lookup, invocation, quotation, old proposal or recommendation grants no permission. Questions, quotations, status queries and read-only requests stay read-only: report families, last round or evidence, and do not start a round, edit, or open a PR. BDH优化 / BDH optimization is a separate instruction.
