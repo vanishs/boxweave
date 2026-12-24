@@ -1349,10 +1349,18 @@ def command_output(argv, timeout=60):
     return result.stdout
 
 
-def package_installed(name):
+def dpkg_package_installed(name):
     result = subprocess.run(["dpkg-query", "-W", "-f=${Status}", name],
                             check=False, capture_output=True, text=True, timeout=15)
     return result.returncode == 0 and result.stdout.strip() == "install ok installed"
+
+
+def package_installed(name):
+    if dpkg_package_installed(name):
+        return True
+    # Ubuntu and Debian can ship the gpg tools without the gnupg metapackage.
+    # Nested Ubuntu 24.04 images and the S25 inner apt set install gpg only.
+    return name == "gnupg" and dpkg_package_installed("gpg")
 
 
 def missing_host_packages(extra=()):

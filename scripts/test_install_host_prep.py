@@ -106,6 +106,27 @@ class HostPrepHelperTests(unittest.TestCase):
                 patch.object(core, "incus_daemon_active", return_value=True):
             self.assertEqual(core.incus_inventory(), (None, None))
 
+    def test_gnupg_helper_accepts_installed_gpg_package(self):
+        def fake_query(argv, **kwargs):
+            name = argv[-1]
+            installed = {"gpg": "install ok installed", "gnupg": "unknown ok not-installed"}
+            if name not in installed and name != "zstd":
+                return SimpleNamespace(returncode=1, stdout="")
+            status = installed.get(name, "unknown ok not-installed")
+            return SimpleNamespace(returncode=0, stdout=status)
+
+        with patch.object(core.subprocess, "run", side_effect=fake_query):
+            self.assertTrue(core.package_installed("gpg"))
+            self.assertTrue(core.package_installed("gnupg"))
+            self.assertFalse(core.package_installed("zstd"))
+
+        def neither_installed(argv, **kwargs):
+            return SimpleNamespace(returncode=0, stdout="unknown ok not-installed")
+
+        with patch.object(core.subprocess, "run", side_effect=neither_installed):
+            self.assertFalse(core.package_installed("gnupg"))
+            self.assertFalse(core.package_installed("gpg"))
+
     def test_prepared_first_wave_host_reuses_compatible_incus(self):
         with patch.object(core, "host_prep_journal", return_value=None), \
                 patch.object(core.pwd, "getpwnam", return_value=Mock()), \
