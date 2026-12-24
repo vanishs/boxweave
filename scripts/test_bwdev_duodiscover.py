@@ -1045,6 +1045,11 @@ class DuoDiscoverTests(unittest.TestCase):
         refused = self.run_round("inspect-patch", "--baseline", head, "--patch", str(diff))
         self.assertNotEqual(refused.returncode, 0)
 
+    def passing_workload_oracle(self):
+        oracle = Path(self.tmp.name) / "pass_workload.py"
+        oracle.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        return str(oracle)
+
     def seed_frozen_performance_round(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
@@ -1063,7 +1068,11 @@ class DuoDiscoverTests(unittest.TestCase):
             "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
             "evaluator": "frozen-check",
             "decision": "performance",
-            "check": {"kind": "python", "source": str(check)},
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": self.passing_workload_oracle(),
+            },
             "budget": {
                 "noise_repeats": 2,
                 "true_evals": 8,
@@ -1296,8 +1305,10 @@ class DuoDiscoverTests(unittest.TestCase):
                 "package": "./internal/state",
                 "run": "^TestActivityP1History100kOptIn$",
                 "metric_key": "TOTAL_MS",
+                "metric_selector": r"P1_ISSUES_100K_COUNT=[0-9]+ PAGES=[0-9]+ TOTAL_MS=([0-9]+)",
                 "metric_unit": "ms",
                 "repeats": 2,
+                "workload_oracle": self.passing_workload_oracle(),
             },
             "budget": {
                 "noise_repeats": 2,
@@ -1340,7 +1351,11 @@ class DuoDiscoverTests(unittest.TestCase):
             "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
             "evaluator": "frozen-check",
             "decision": "performance",
-            "check": {"kind": "python", "source": str(check)},
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": self.passing_workload_oracle(),
+            },
             "budget": {
                 "noise_repeats": 2,
                 "true_evals": 4,
@@ -1434,6 +1449,249 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIsNotNone(sigma)
         self.assertFalse(duodiscover_round.pair_resolved(100, 100.5, 0.0))
         self.assertTrue(duodiscover_round.pair_resolved(100, 120, 0.0))
+
+    def test_ambiguous_total_ms_matches_are_invalid_in_both_orders(self):
+        issues = "P1_ISSUES_100K_COUNT=151 PAGES=4 TOTAL_MS=234"
+        concurrent = "P1_CONCURRENT_100K_READS=64 TOTAL_MS=1342"
+        for text in (issues + "\n" + concurrent, concurrent + "\n" + issues):
+            self.assertIsNone(duodiscover_round.parse_metric(text, "TOTAL_MS", "ms"))
+        self.assertEqual(
+            duodiscover_round.parse_metric(issues, "TOTAL_MS", "ms"),
+            234_000_000,
+        )
+        selector = r"P1_CONCURRENT_100K_READS=64 TOTAL_MS=([0-9]+)"
+        self.assertEqual(
+            duodiscover_round.parse_metric(issues + "\n" + concurrent, "TOTAL_MS", "ms", selector),
+            1_342_000_000,
+        )
+        self.assertIsNone(
+            duodiscover_round.parse_metric(concurrent + "\n" + concurrent, "TOTAL_MS", "ms", selector)
+        )
+
+    def test_between_run_baseline_drift_is_not_zero_noise(self):
+        record = {
+            "round_key": "noise-drift",
+            "evaluations": [
+                {"role": "baseline", "samples_ns": [100, 100]},
+                {"role": "baseline", "samples_ns": [200, 200]},
+            ]
+        }
+        duodiscover_round.freeze_noise(record)
+        self.assertGreater(record.get("sigma_hat") or 0.0, 0.0)
+        self.assertEqual(record.get("noise_sampling_unit"), "repeated measurements of one frozen baseline state")
+
+    def test_open_retest_requires_a_nominated_diff(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        saved = json.loads(path.read_text())
+        saved["phase"] = "SCREEN"
+        saved.pop("nominated_diff", None)
+        path.write_text(json.dumps(saved, indent=2) + "\n")
+        refused = self.run_round("open-retest", "--baseline", head)
+        self.assertNotEqual(refused.returncode, 0)
+        saved["phase"] = "NOISE"
+        path.write_text(json.dumps(saved, indent=2) + "\n")
+        noise = self.run_round("open-retest", "--baseline", head)
+        self.assertNotEqual(noise.returncode, 0)
+
+    def test_unrelated_go_failure_is_harness_not_oracle(self):
+        check = {
+            "run": "^TestActivityP1History100kOptIn$",
+            "oracle_fail": "failed to recover old UNKNOWN originals",
+        }
+        text = "--- FAIL: TestSomethingElse (0.00s)\n    other_test.go:12: boom\nFAIL\n"
+        self.assertEqual(duodiscover_round.classify_go_failure(text, 1, check), "harness")
+        intended = (
+            "--- FAIL: TestActivityP1History100kOptIn (0.10s)\n"
+            "    activity_p1_stress_test.go:94: failed to recover old UNKNOWN originals: only 0\n"
+        )
+        self.assertEqual(duodiscover_round.classify_go_failure(intended, 1, check), "oracle")
+
+    def test_go_build_failure_is_harness_not_oracle(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "build failure is not a reproduced defect")
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Build failure classification",
+            "workload": "named go test must compile",
+            "primary_metric": "pass/fail",
+            "correctness": ["A compile error is not the intended oracle failure."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_p1_stress_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {
+                "kind": "go-test",
+                "package": "./internal/state",
+                "run": "^TestActivityP1History100kOptIn$",
+                "oracle_fail": "failed to recover old UNKNOWN originals",
+                "env": {"BOXWEAVE_ACTIVITY_P1_STRESS": "1"},
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "build.json"
+        path.write_text(json.dumps(contract))
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "classify compile errors")
+        original = (ROOT / "internal/state/activity_query.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/activity_query.go",
+            original + "\nthis is not valid go\n",
+            "broken.go",
+        )
+        result = self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff))
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["correct"])
+        self.assertEqual(payload["failure_kind"], "harness")
+
+    def test_unfiltered_empty_issues_candidate_is_rejected(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "unfiltered issues workload")
+        check = Path(self.tmp.name) / "concurrent_check.py"
+        check.write_text(
+            "import json, os, re, subprocess, sys\n"
+            "root = os.environ['DUODISCOVER_WORKTREE']\n"
+            "env = dict(os.environ, BOXWEAVE_ACTIVITY_P1_STRESS='1', CGO_ENABLED='1')\n"
+            "proc = subprocess.run(['go','test','-count=1','-v','./internal/state',"
+            "'-run','^TestActivityP1History100kOptIn$','-timeout','180s'],"
+            " cwd=root, env=env, text=True, capture_output=True)\n"
+            "text = proc.stdout + proc.stderr\n"
+            "match = re.search(r'P1_CONCURRENT_100K_READS=64 TOTAL_MS=([0-9]+)', text)\n"
+            "ok = proc.returncode == 0 and match is not None\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle',"
+            " 'samples_ns': [int(match.group(1))*1000000] if match else [], 'exit': proc.returncode}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        oracle = Path(self.tmp.name) / "unfiltered_oracle.py"
+        oracle.write_text(
+            "import json, os, pathlib, subprocess, sys, textwrap\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "target = root / 'internal/state/dd_unfiltered_oracle_test.go'\n"
+            "target.write_text(textwrap.dedent('''\\\n"
+            "package state\n"
+            "import (\n"
+            "\t\"context\"\n"
+            "\t\"fmt\"\n"
+            "\t\"testing\"\n"
+            "\t\"time\"\n"
+            ")\n"
+            "func TestDuoDiscoverUnfilteredIssues(t *testing.T) {\n"
+            "\tctx := context.Background()\n"
+            "\ts := newStore(t)\n"
+            "\ttok := activityTestToken(t, s)\n"
+            "\ttx, err := s.db.BeginTx(ctx, nil)\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tstmt, err := tx.PrepareContext(ctx, \"INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,work_ref,agent_ref,resource_key,box_uuid,incarnation,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)\")\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tstart := time.Now().Add(-time.Hour).UnixNano()\n"
+            "\tvar ids []string\n"
+            "\tfor i := 0; i < 6; i++ {\n"
+            "\t\tid := fmt.Sprintf(\"%032x\", i+1)\n"
+            "\t\tstate := \"SUCCEEDED\"\n"
+            "\t\tif i%2 == 1 { state = \"UNKNOWN\"; ids = append(ids, id) }\n"
+            "\t\tif _, err = stmt.ExecContext(ctx, id, id, id, \"user-1001\", tok.ID, tok.ID, \"key-\"+id, \"box_exec\", id, []byte(\"{}\"), \"\", \"\", \"box:synthetic\", \"synthetic-box\", \"synthetic-gen\", state, start+int64(i), start+int64(i)); err != nil { t.Fatal(err) }\n"
+            "\t}\n"
+            "\tif err = stmt.Close(); err != nil { t.Fatal(err) }\n"
+            "\tif err = tx.Commit(); err != nil { t.Fatal(err) }\n"
+            "\tgot, err := s.ReadActivity(ctx, ActivityQuery{Layer: \"user-1001\", Requester: tok.ID, View: \"issues\", Limit: 2})\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tif len(got.Issues) != 2 || !got.Truncated || got.NextCursor == \"\" { t.Fatalf(\"unfiltered page: %+v\", got) }\n"
+            "\tseen := map[string]bool{}\n"
+            "\tvar order []string\n"
+            "\tfor _, issue := range got.Issues {\n"
+            "\t\tif issue.State != \"UNKNOWN\" || issue.Reason != \"UNRESOLVED_OPERATION\" { t.Fatalf(\"lost UNKNOWN: %+v\", issue) }\n"
+            "\t\tif seen[issue.OperationID] { t.Fatal(\"duplicate unfiltered issue\") }\n"
+            "\t\tseen[issue.OperationID] = true\n"
+            "\t\torder = append(order, issue.OperationID)\n"
+            "\t}\n"
+            "\tnext, err := s.ReadActivity(ctx, ActivityQuery{Layer: \"user-1001\", Requester: tok.ID, View: \"issues\", Limit: 2, Cursor: got.NextCursor})\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tfor _, issue := range next.Issues {\n"
+            "\t\tif seen[issue.OperationID] { t.Fatal(\"pagination duplicated an unfiltered issue\") }\n"
+            "\t\tseen[issue.OperationID] = true\n"
+            "\t}\n"
+            "\tif len(seen) < 3 { t.Fatalf(\"unfiltered UNKNOWN visibility: %v\", seen) }\n"
+            "\tforeign, err := s.ReadActivity(ctx, ActivityQuery{Layer: \"foreign-layer\", Requester: tok.ID, View: \"issues\", Limit: 2})\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tif len(foreign.Issues) != 0 { t.Fatalf(\"isolation failed: %+v\", foreign) }\n"
+            "\treplay, err := s.ReadActivity(ctx, ActivityQuery{Layer: \"user-1001\", Requester: tok.ID, View: \"issues\", Limit: 2})\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tif len(replay.Issues) != 2 || replay.Issues[0].OperationID != order[0] || replay.Issues[1].OperationID != order[1] {\n"
+            "\t\tt.Fatalf(\"unstable unfiltered order: %+v\", replay.Issues)\n"
+            "\t}\n"
+            "}\n"
+            "'''))\n"
+            "try:\n"
+            "    proc = subprocess.run(['go','test','-count=1','./internal/state',"
+            "'-run','^TestDuoDiscoverUnfilteredIssues$','-timeout','180s'],"
+            " cwd=root, env=dict(os.environ, CGO_ENABLED='1'), text=True, capture_output=True)\n"
+            "finally:\n"
+            "    if target.exists():\n"
+            "        target.unlink()\n"
+            "ok = proc.returncode == 0\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle',"
+            " 'exit': proc.returncode, 'stdout_tail': (proc.stdout+proc.stderr)[-800:]}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "source-latency",
+            "title": "Concurrent unfiltered activity reads",
+            "workload": "64 mixed unfiltered ReadActivity calls",
+            "primary_metric": "P1_CONCURRENT_100K_READS TOTAL_MS",
+            "correctness": [
+                "Unfiltered issues keep stable IDs, order, UNKNOWN visibility, pagination and isolation.",
+            ],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_p1_stress_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": str(oracle),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 6,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "unfiltered.json"
+        path.write_text(json.dumps(contract))
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "validate the timed unfiltered path")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        original = (ROOT / "internal/state/activity_query.go").read_text()
+        needle = "\tcase \"issues\":\n\t\terr = readActivityIssues(ctx, tx, q, &result)\n"
+        replacement = (
+            "\tcase \"issues\":\n"
+            "\t\tif q.WorkRef == \"\" {\n"
+            "\t\t\tresult.Issues = nil\n"
+            "\t\t\tbreak\n"
+            "\t\t}\n"
+            "\t\terr = readActivityIssues(ctx, tx, q, &result)\n"
+        )
+        self.assertIn(needle, original)
+        diff = self.write_repo_diff(
+            "internal/state/activity_query.go",
+            original.replace(needle, replacement, 1),
+            "empty-unfiltered.go",
+        )
+        result = self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff))
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["correct"])
+        self.assertEqual(payload["failure_kind"], "oracle")
 
 
 if __name__ == "__main__":

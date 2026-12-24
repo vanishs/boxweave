@@ -38,8 +38,15 @@ oracle `internal/state/activity_p1_stress_test.go`, allowed path
 `internal/state/activity_query.go`, metric `TOTAL_MS`, required env
 `BOXWEAVE_ACTIVITY_P1_STRESS=1`, and 4 repeats.
 
-Search mode stayed `direct`. The issues-walk operation is about 1.3 s, so a
-yardstick was not registered.
+Correction: `parse_metric(..., "TOTAL_MS")` took the last match. On a full
+successful `TestActivityP1History100kOptIn` log, the last `TOTAL_MS` is
+`P1_CONCURRENT_100K_READS=64 TOTAL_MS=...`, not the issues-walk line
+`P1_ISSUES_100K_COUNT=... TOTAL_MS=...`. The ~1.3 s samples below are
+concurrent mixed-read timings, not issues-walk timings. Earlier independently
+extracted issues-walk samples on `b7806aac` remain about 240 ms and 236 ms.
+
+Search mode stayed `direct`. Those concurrent-read samples are about 1.3 s, so
+a yardstick was not registered.
 
 | Role | Samples (ms) | Median ns | Correct |
 | --- | --- | --- | --- |
@@ -75,7 +82,9 @@ Do not drop `UNKNOWN`.
 - AT-AT remains unavailable without authorized evaluated traces.
 - Installed `native_network` remains blocked on a matching installed candidate
   and a disposable lab. The outer host was not upgraded.
-- Issues-walk samples are millisecond-quantized source measurements, not
+- The ~1.3 s samples in this record are concurrent-read `TOTAL_MS` values
+  from last-match parsing, not issues-walk measurements.
+- Those samples are millisecond-quantized source measurements, not
   installed evidence.
 - Hosted CI is not claimed from this local record.
 - No product PR was opened.

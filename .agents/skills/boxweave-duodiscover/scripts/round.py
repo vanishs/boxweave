@@ -158,13 +158,17 @@ def validate_contract(contract, families=None):
         if check.get("kind") == "go-test" and not check.get("package"):
             raise SystemExit("go-test frozen-check needs a package")
         if check.get("kind") == "go-test" and contract.get("decision") == "performance":
-            if not check.get("metric_key"):
-                raise SystemExit("performance go-test needs a frozen metric_key")
+            if not check.get("metric_key") and not check.get("metric_selector"):
+                raise SystemExit("performance go-test needs a frozen unique metric_key or metric_selector")
             if check.get("metric_unit") not in {"ms", "ns"}:
                 raise SystemExit("performance go-test metric_unit must be ms or ns")
             repeats = int(check.get("repeats") or budget["noise_repeats"])
             if repeats < 2:
                 raise SystemExit("performance go-test needs at least 2 repeats")
+        if check.get("kind") == "go-test" and contract.get("decision") == "correctness" and not check.get("oracle_fail"):
+            raise SystemExit("correctness go-test needs a frozen oracle_fail marker")
+        if contract.get("decision") == "performance" and not check.get("workload_oracle"):
+            raise SystemExit("performance frozen-check needs a workload_oracle for the timed path")
         env = check.get("env") or {}
         if env and (not isinstance(env, dict) or any(
                 not re.fullmatch(r"[A-Z][A-Z0-9_]*", str(key)) or not isinstance(value, str) or "\n" in value
@@ -400,11 +404,21 @@ def freeze_check(record, contract):
                 "package": check.get("package"),
                 "run": check.get("run", ""),
                 "metric_key": check.get("metric_key"),
+                "metric_selector": check.get("metric_selector"),
                 "metric_unit": check.get("metric_unit"),
+                "oracle_fail": check.get("oracle_fail"),
                 "env": check.get("env") or {},
                 "repeats": repeats,
             }, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
+    if check.get("workload_oracle"):
+        source = Path(check["workload_oracle"]).expanduser().resolve()
+        if not source.is_file():
+            raise SystemExit("workload oracle source is not a file")
+        frozen_oracle = dest_dir / "workload_oracle.py"
+        frozen_oracle.write_bytes(source.read_bytes())
+        check["workload_oracle_path"] = str(frozen_oracle)
+        check["workload_oracle_digest"] = hashlib.sha256(frozen_oracle.read_bytes()).hexdigest()
     baseline = resolve_commit(record["baseline"])
     oracle_digests = {}
     for path in contract.get("oracle_paths") or []:
@@ -656,13 +670,16 @@ def freeze_noise(record):
     baselines = [item for item in record.get("evaluations", []) if item.get("role") == "baseline"]
     if len(baselines) < 2:
         return
-    groups = [item.get("samples_ns") or [] for item in baselines]
-    sigma, df = estimate_sigma(groups)
+    pooled = []
+    for item in baselines:
+        pooled.extend(item.get("samples_ns") or [])
+    sigma, df = estimate_sigma([pooled])
     if sigma is None:
         return
     record["sigma_hat"] = sigma
     record["noise_df"] = df
     record["noise_model"] = "a1"
+    record["noise_sampling_unit"] = "repeated measurements of one frozen baseline state"
     record["frozen_noise_ratio"] = max(2.0 * sigma, 0.01)
     record["phase"] = "SCREEN"
     save_record(record)
@@ -1055,6 +1072,7 @@ def cmd_verdict(args):
             if screening:
                 record["nominated_diff"] = candidate["candidate_id"]
                 record["nominated_pair"] = pair_id
+                record["phase"] = "SCREEN"
                 save_record(record)
                 result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
                 print(json.dumps(result, indent=2))
@@ -1118,6 +1136,7 @@ def cmd_verdict(args):
         elif screening:
             record["nominated_diff"] = candidate["candidate_id"]
             record["nominated_pair"] = pair_id
+            record["phase"] = "SCREEN"
             save_record(record)
             result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
         elif record.get("nominated_diff") != candidate["candidate_id"]:
@@ -1288,11 +1307,40 @@ def metric_to_ns(value, unit):
     return max(number, 1)
 
 
-def parse_metric(text, key, unit):
-    matches = re.findall(rf"(?:^|[^A-Z0-9_]){re.escape(key)}=([0-9]+)", text)
-    if not matches:
+def parse_metric(text, key, unit, selector=None):
+    if selector:
+        matches = re.findall(selector, text)
+    else:
+        matches = re.findall(rf"(?:^|[^A-Z0-9_]){re.escape(key)}=([0-9]+)", text)
+    if len(matches) != 1:
         return None
-    return metric_to_ns(matches[-1], unit)
+    value = matches[0]
+    if isinstance(value, tuple):
+        value = value[0]
+    return metric_to_ns(value, unit)
+
+
+def named_go_test(run):
+    if not run:
+        return ""
+    match = re.fullmatch(r"\^?(Test[A-Za-z0-9_]+)\$?", run)
+    return match.group(1) if match else ""
+
+
+def classify_go_failure(text, returncode, check):
+    if returncode not in (0, 1):
+        return "harness"
+    lowered = text.lower()
+    if "build failed" in lowered or "cannot find package" in lowered or "[build failed]" in lowered:
+        return "harness"
+    name = named_go_test(check.get("run") or "")
+    named_fail = bool(name) and (f"--- FAIL: {name}" in text)
+    marker = check.get("oracle_fail") or ""
+    if named_fail and (not marker or marker in text):
+        return "oracle"
+    if marker and marker in text and returncode != 0:
+        return "oracle"
+    return "harness"
 
 
 def oracle_unchanged(worktree, contract):
@@ -1301,6 +1349,34 @@ def oracle_unchanged(worktree, contract):
         if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
             return False, path
     return True, ""
+
+
+def run_workload_oracle(record, worktree, timeout):
+    contract = frozen_contract(record)
+    check = contract["check"]
+    frozen = Path(check.get("workload_oracle_path") or "")
+    digest = check.get("workload_oracle_digest")
+    if not frozen.is_file() or hashlib.sha256(frozen.read_bytes()).hexdigest() != digest:
+        raise SystemExit("frozen workload oracle digest changed")
+    env = frozen_env(check)
+    env["DUODISCOVER_WORKTREE"] = str(worktree)
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(frozen)], cwd=worktree,
+            env=env, text=True, capture_output=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit("workload oracle timed out") from exc
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        payload = {"correct": False, "failure_kind": "harness", "error": proc.stdout + proc.stderr}
+    payload["exit"] = proc.returncode
+    if proc.returncode != 0 and payload.get("correct") is True:
+        payload["correct"] = False
+    if payload.get("correct") is not True and not payload.get("failure_kind"):
+        payload["failure_kind"] = "harness"
+    return payload
 
 
 def run_frozen_check(record, worktree, timeout):
@@ -1329,7 +1405,7 @@ def run_frozen_check(record, worktree, timeout):
         if proc.returncode != 0 and payload.get("correct") is True:
             payload["correct"] = False
         if payload.get("correct") is not True and not payload.get("failure_kind"):
-            payload["failure_kind"] = "oracle" if proc.returncode != 0 or payload.get("correct") is False else "harness"
+            payload["failure_kind"] = "harness"
         return payload
     cmd = ["go", "test", "-count=1", "-v", check["package"], "-timeout", "180s"]
     if check.get("run"):
@@ -1347,7 +1423,10 @@ def run_frozen_check(record, worktree, timeout):
         skipped = bool(SKIP_RE.search(text))
         metric = None
         if performance:
-            metric = parse_metric(text, check["metric_key"], check["metric_unit"])
+            metric = parse_metric(
+                text, check.get("metric_key") or "", check["metric_unit"],
+                check.get("metric_selector"),
+            )
         if unmatched or skipped or proc.returncode not in (0, 1):
             return {
                 "correct": False,
@@ -1363,9 +1442,10 @@ def run_frozen_check(record, worktree, timeout):
                 ),
             }
         if proc.returncode != 0:
+            kind = classify_go_failure(text, proc.returncode, check)
             return {
                 "correct": False,
-                "failure_kind": "oracle",
+                "failure_kind": kind,
                 "exit": proc.returncode,
                 "samples_ns": samples,
                 "stdout_tail": proc.stdout[-1500:],
@@ -1379,7 +1459,7 @@ def run_frozen_check(record, worktree, timeout):
                 "samples_ns": [],
                 "stdout_tail": proc.stdout[-1500:],
                 "stderr_tail": proc.stderr[-1500:],
-                "reason": "missing operation metric",
+                "reason": "missing or ambiguous operation metric",
             }
         if metric is not None:
             samples.append(metric)
@@ -1442,7 +1522,17 @@ def cmd_evaluate(args):
             if not oracle_ok:
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
-            payload = run_frozen_check(record, worktree, remaining_seconds(record, {"budget": contract["budget"]}))
+            timeout = remaining_seconds(record, {"budget": contract["budget"]})
+            payload = run_frozen_check(record, worktree, timeout)
+            if payload.get("correct") is True and (contract.get("check") or {}).get("workload_oracle_path"):
+                workload = run_workload_oracle(record, worktree, timeout)
+                if workload.get("correct") is not True:
+                    payload["correct"] = False
+                    payload["failure_kind"] = workload.get("failure_kind") or "oracle"
+                    payload["workload_ok"] = False
+                    payload["samples_ns"] = []
+                else:
+                    payload["workload_ok"] = True
             samples = payload.get("samples_ns")
             correct = payload.get("correct") is True
             if contract.get("decision") == "performance":
@@ -1593,8 +1683,10 @@ def cmd_open_retest(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
         frozen_contract(record)
-        if record.get("phase") not in {"SCREEN", "NOISE"}:
+        if record.get("phase") != "SCREEN":
             raise SystemExit("final retest can open only after screening")
+        if not record.get("nominated_diff"):
+            raise SystemExit("final retest requires a nominated diff")
         record["phase"] = "FINAL_RETEST"
         clear_success(record)
         save_record(record)
