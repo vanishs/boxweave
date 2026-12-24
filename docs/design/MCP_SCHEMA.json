@@ -2482,12 +2482,11 @@
             ]
           },
           "lxc.apparmor.profile": {
-            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent. BoxWeave rejects unconfined.",
+            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent.",
             "enum": [
               "unset",
               "unchanged",
-              "generated",
-              "unconfined"
+              "generated"
             ],
             "type": [
               "null",
@@ -2532,13 +2531,6 @@
           "security.nesting": {
             "description": "Enable Incus nesting, separate from lxc.apparmor.allow_nesting. Grants no AppArmor policy or UID/GID delegation rights.",
             "type": "boolean"
-          },
-          "security.privileged": {
-            "description": "Privileged container mode, separate from AppArmor. BoxWeave rejects true.",
-            "type": [
-              "null",
-              "boolean"
-            ]
           },
           "security.protection.delete": {
             "description": "Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply.",
@@ -2977,12 +2969,11 @@
             ]
           },
           "lxc.apparmor.profile": {
-            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent. BoxWeave rejects unconfined.",
+            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent.",
             "enum": [
               "unset",
               "unchanged",
-              "generated",
-              "unconfined"
+              "generated"
             ],
             "type": [
               "null",
@@ -3027,13 +3018,6 @@
           "security.nesting": {
             "description": "Enable Incus nesting, separate from lxc.apparmor.allow_nesting. Grants no AppArmor policy or UID/GID delegation rights.",
             "type": "boolean"
-          },
-          "security.privileged": {
-            "description": "Privileged container mode, separate from AppArmor. BoxWeave rejects true.",
-            "type": [
-              "null",
-              "boolean"
-            ]
           },
           "security.protection.delete": {
             "description": "Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply.",
@@ -7653,12 +7637,11 @@
             ]
           },
           "lxc.apparmor.profile": {
-            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent. BoxWeave rejects unconfined.",
+            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent.",
             "enum": [
               "unset",
               "unchanged",
-              "generated",
-              "unconfined"
+              "generated"
             ],
             "type": [
               "null",
@@ -7703,13 +7686,6 @@
           "security.nesting": {
             "description": "Enable Incus nesting, separate from lxc.apparmor.allow_nesting. Grants no AppArmor policy or UID/GID delegation rights.",
             "type": "boolean"
-          },
-          "security.privileged": {
-            "description": "Privileged container mode, separate from AppArmor. BoxWeave rejects true.",
-            "type": [
-              "null",
-              "boolean"
-            ]
           },
           "security.protection.delete": {
             "description": "Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply.",
@@ -10158,12 +10134,11 @@
             ]
           },
           "lxc.apparmor.profile": {
-            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent. BoxWeave rejects unconfined.",
+            "description": "LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent.",
             "enum": [
               "unset",
               "unchanged",
-              "generated",
-              "unconfined"
+              "generated"
             ],
             "type": [
               "null",
@@ -10214,13 +10189,6 @@
           },
           "security.nesting": {
             "description": "Toggle Incus nesting; omit to preserve. Grants no AppArmor policy or UID/GID delegation rights.",
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "security.privileged": {
-            "description": "Privileged container mode, separate from AppArmor. BoxWeave rejects true.",
             "type": [
               "null",
               "boolean"
