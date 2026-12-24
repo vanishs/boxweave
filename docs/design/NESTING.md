@@ -40,7 +40,7 @@ Default nested Incus initialization on an enforcing child can fail when `apparmo
 
 Debian 12 and Debian 13 nested hosts can also fail earlier: the distro parser pins policy features that omit unix-socket mediation, so `dnsmasq` cannot create the sockets Incus needs for a managed bridge. First-wave host preparation keeps AppArmor enabled and compiles that policy against the running kernel features. Do not treat that host-preparation step as permission to disable AppArmor.
 
-Nested first-wave guests also inherit Incus-generated `zzz-lxc-service.conf` bytes that differ by guest systemd. Scoped retirement recognizes only the reviewed hashes for Ubuntu 24.04, Debian 12, and Debian 13/Ubuntu 26.04. Unknown or additional drop-ins remain blocked, and the inherited file is never modified.
+Nested first-wave guests also inherit Incus-generated `zzz-lxc-service.conf` bytes that differ by guest systemd. Scoped retirement recognizes only the reviewed hashes for Ubuntu 24.04, Debian 12, and Debian 13/Ubuntu 26.04. Fresh activation accepts an empty `ImportCredential=` reset from the Debian 13/Ubuntu 26.04 generator only when D-Bus proves the import list is empty; Debian 12 systemd has no such property. Unknown or additional drop-ins remain blocked, and the inherited file is never modified.
 
 Public MCP create/clone/import/update input does not accept `lxc.apparmor.profile=unconfined` or `security.privileged`. Native Apply still refuses those values if they appear on a remaining internal path. `generated` and `unchanged` require the existing Project `restricted.containers.lowlevel=allow` permission. `unchanged` also requires an enforcing parent. An `unchanged` child keeps the ancestor label; that is inherited confinement, not a new per-depth profile.
 

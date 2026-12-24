@@ -1622,9 +1622,11 @@ def host_prep_needed():
             version_ok = False
     helpers_missing = bool(missing_host_packages())
     if identity and socket_ok and version_ok:
-        # Compatible reuse keeps the existing controller-plan contract. Missing
-        # helpers are repaired on a later fresh apply, not by diverting --plan.
-        return False
+        # Compatible reuse keeps the existing controller-plan contract once the
+        # native readers exist. A first-wave host that is otherwise prepared
+        # still needs host preparation when those helpers are missing, because
+        # --plan native review fails before a later apply can install them.
+        return bool(first_wave_suite()) and helpers_missing
     if identity and socket_ok and not pkg and not shutil_which("incus"):
         # A confined identity and user socket without an observable daemon
         # version remain on the existing native-plan checks.

@@ -114,7 +114,7 @@ class HostPrepHelperTests(unittest.TestCase):
                 patch.object(core, "incus_version_supported", return_value=True), \
                 patch.object(core, "first_wave_suite", return_value="noble"), \
                 patch.object(core, "missing_host_packages", return_value=["nftables"]):
-            self.assertFalse(core.host_prep_needed())
+            self.assertTrue(core.host_prep_needed())
         with patch.object(core, "host_prep_journal", return_value=None), \
                 patch.object(core.pwd, "getpwnam", return_value=Mock()), \
                 patch.object(core.Path, "exists", return_value=True), \

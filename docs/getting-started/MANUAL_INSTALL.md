@@ -19,7 +19,7 @@ sudo sh install.sh --plan
 sudo sh install.sh --interactive
 ```
 
-The preparation plan names missing packages, the Incus action, the selected storage location and `host_prep_sha256`. Guided mode asks you to type `PREPARE HOST`. Noninteractive apply uses `--apply --confirm-host-prep-sha256` with that digest and then continues into the controller installation review in the same process. A later `--plan` remains valid. If Python 3 is missing, `--plan` installs it on a first-wave host, or you can confirm the installation or pass `--install-python`. The host-preparation digest ignores free-space changes. Interrupted host preparation leaves `/var/lib/boxweave/maintenance/boxweave-host-prep-v1.json`; re-run `--plan`, review the remaining digest, and continue. Do not delete that journal to force a clean start.
+The preparation plan names missing packages, the Incus action, the selected storage location and `host_prep_sha256`. Guided mode asks you to type `PREPARE HOST`. Noninteractive apply uses `--apply --confirm-host-prep-sha256` with that digest and then continues into the controller installation review in the same process. A later `--plan` remains valid. If Python 3 is missing, `--plan` installs it on a first-wave host, or you can confirm the installation or pass `--install-python`. The host-preparation digest ignores free-space changes. A compatible existing Incus host still receives a host-preparation plan when first-wave helper packages are missing, because controller `--plan` requires those native readers. Interrupted host preparation leaves `/var/lib/boxweave/maintenance/boxweave-host-prep-v1.json`; re-run `--plan`, review the remaining digest, and continue. Do not delete that journal to force a clean start.
 
 When Incus must be installed or upgraded, the installer uses the [Zabbly stable repository](https://github.com/zabbly/incus) after verifying fingerprint `4EFC590696CB15B87C73A3AD82CC8797C838DCFD`, then installs the current signed candidate. The candidate must still be 7.5 or newer. Distribution packages on the first-wave systems are currently older than that baseline. If any containers or foreign Projects already exist and Incus is missing or too old, the installer refuses to upgrade the shared daemon. Compatible Incus is reused and is not upgraded merely to the newest package. The installer does not reboot the host; if the package manager requires a reboot, reboot and run the installer again.
 
@@ -401,7 +401,11 @@ full retirement supports empty and running owned Box sets. Nested first-wave
 guests inherit different Incus generator bytes: Ubuntu 24.04 keeps the
 historical systemd-255 file, Debian 12 omits `PrivateNetwork=no`, and Debian
 13 plus Ubuntu 26.04 add `ImportCredential=`. Only those exact hashes are
-recognized. Doctor reports LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED; the local
+recognized. Fresh activation treats an empty `LoadCredential=` or
+`ImportCredential=` list reset as a no-op only when the reviewed unit never
+loads or imports credentials and D-Bus proves those lists are empty; Debian
+12 systemd has no `ImportCredential` property. Doctor reports
+LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED; the local
 uninstaller verifies the actual unit body, manager state, policy identity,
 exact scope and original claims, and rechecks them during approved
 retirement. Unknown or additional overrides remain blocked. No inherited
