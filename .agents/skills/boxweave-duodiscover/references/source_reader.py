@@ -71,6 +71,10 @@ def verify(pages, guide):
     for kind, num, page, block, ref in entries:
         p, a, b, _, _ = locations[ref]
         require(p == int(page) and a <= int(block) <= b, ref)
+        label = "image" if kind == "Figure" else "table"
+        expected = (f"**{kind} {num} (p. {page})** — **Original {label}** · Caption B{block} · "
+                    f"[PDF p. {page}](duodiscover-original.pdf#page={page}) · `{ref}`")
+        require(expected in guide, f"Wrong marker or PDF link for {kind} {num}")
         if kind == "Figure":
             require(b == int(block), f"Wrong image caption span {ref}")
         seen.append((kind, int(num), int(page), int(block)))
@@ -88,7 +92,7 @@ def paired_pages(pages, guide):
         match = re.match(r"\*\*(Figure|Table) (\d+) ", part)
         if not match:
             continue
-        body = re.split(r"\n(?:##|Use the five case|F\.4 on pp|The related-work)", part)[0]
+        body = re.split(r"\n(?:#{2,3} |Use the five case|F\.4 on pp|The related-work)", part)[0]
         notes[match.groups()] = body.strip()
     require(len(notes) == 30, "Missing figure or table note")
     print("# Offline reading view\n")

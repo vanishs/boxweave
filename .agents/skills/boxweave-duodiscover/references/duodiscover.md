@@ -107,13 +107,11 @@ The first command audits the map. The second emits a full local Markdown reading
 
 **Figure 1 (p. 1)** — **Original image** · Caption B35 · [PDF p. 1](duodiscover-original.pdf#page=1) · `P01.B06-35.W362-487`
 
-**Bottom, below the abstract.** Panel (a) is partly rasterized and titled The DuoDiscover loop. Inside Fast Inner Loop (seconds), the Worker Agent sends an edit right to the Cheap Yardstick and receives a score left. A confirm-gain arrow drops to True Evaluation. The true score travels right to the Fidelity Test. The upward arrow marked validated/invalidated returns to the yardstick. The lower loop is Slow Outer Loop (hours) and is marked orchestrator driven. In (b), titled vLLM speedup, the common origin is 1× and the axis is Gain over base against Search time (hours). In (c), titled SOL-Exec B200 kernels, every row ends at 235.
+**Bottom, below the abstract.** Three panels run left to right. Panel (a) contains raster lettering. Panel (b) plots gain over the base against 0–20 hours of search. Panel (c) groups the same 235 SOL-Exec B200 kernels by placement for each method.
 
-Three panels, left to right.
-
-- A worker trades edits for cheap scores inside the upper loop. Below it, a full run feeds a test that can switch the cheap measure on or off. Read the return arrow as permission to keep using that measure.
-- The two staircases plot improvement against hours on vLLM. Blue ends at 1.92× and red at 1.07×. Flat spans show no new best result. They reveal nothing about how many edits failed.
-- Five horizontal bars partition 235 kernels by finishing place. Blue, green, orange and gray mean first, second, third and fourth or lower. Printed counts are DuoDiscover 121, 61, 30 and 23; SF Tensor 41, 65, 63 and 66; Geometric 25 second, 42 third and 156 lower. Geometric's first-place segment is too narrow to print a count. Hyra prints 199 lower finishes and ac4k prints 206; their first, second and third segments are also unprinted. In the first row, 121 + 61 + 30 = 212 top-three finishes. The remaining 23 matter when choosing a particular kernel. Figure 5 repeats these bars and adds mean SOL.
+- **(a) The DuoDiscover loop.** In the orange fast inner loop (seconds), the worker sends an edit right to the cheap yardstick and receives a score back. In the green orchestrator-driven slow outer loop (hours), the worker sends a gain down for confirmation. True evaluation sends the true score right to the fidelity test. The arrow back up can validate or invalidate the yardstick.
+- **(b) vLLM speedup.** Both curves start at 1×. The blue DuoDiscover trace briefly steps down before ending at 1.92×. The red Claude Code trace ends at 1.07×. A flat stretch tells us only that the displayed gain did not change.
+- **(c) SOL-Exec B200 kernels.** Read the four segments in finish order, from blue through green and orange to gray. The first row has 121 + 61 + 30 = 212 top-three finishes and 23 outside the top three. The [shared counts](#placement-counts) below cover this panel and Figure 5. Only the latter prints mean SOL.
 
 ### Pages 2–4 · §§1–2.4
 
@@ -130,7 +128,7 @@ In a slow test environment, candidate production can outrun the ability to score
 
 **Top, immediately before §2.** The left edge shows Codebase above, a person icon, and True Evaluation below. Agents A, B and C each hold a copy of the codebase. The orchestrator marks B with a red cross under (a) Terminates, forms Agent D under (b) Combines A and C, and briefs Agent E under (c) Briefs. Follow the enlargement from C to the right. The green exit arrow marked confirmed gains reaches Optimized Code.
 
-The left edge separates source from the full evaluator. At center, A and C contribute to D, B is crossed out and E receives a brief. The magnified worker at right co-discovers a target and a yardstick. Edits and scores circulate through the Fast Inner Loop (seconds). A confirm leads to True Evaluation and the Fidelity Test in the Slow Outer Loop (hours). The return arrow is marked validated/invalidated. Only confirmed changes reach the code at far right.
+Inside the enlarged worker, a copy of the code leads to a target and a yardstick. In the fast inner loop (seconds) edits move right and scores return left. The slow outer loop (hours) sends a proposed gain down for true evaluation, then the true score right to the fidelity test. Its upward arrow can validate or invalidate the local measure.
 
 A practical reading of §§2.1–2.4 follows. Hold the outcome fixed while investigating implementation regions. Different regions can warrant different measuring scripts. A worker can discard a local idea cheaply. A coordinator can stop redundant exploration, share a confirmed starting state or combine two promising changes. Recheck the combination because both changes may remove the same work. A single worker can use this discipline sequentially.
 
@@ -167,9 +165,9 @@ For repository tasks the reported full/local times are 15 min / 40 s. For kernel
 
 **Figure 4 (p. 9)** — **Original image** · Caption B34 · [PDF p. 9](duodiscover-original.pdf#page=9) · `P09.B05-34.W077-159`
 
-**Upper middle, below Table 3.** The left axis is percent SOL. Black squares and vertical dashed lines mark the first crossing of the horizontal comparison level. The printed token marker rounds to 0.9M. The caption gives 0.93M. These refer to the same crossing.
+**Upper middle, below Table 3.** The left axis is percent SOL. Filled black circles and vertical dashed lines mark the first crossing of the horizontal comparison level. The printed token marker rounds to 0.9M. The caption gives 0.93M. These refer to the same crossing.
 
-Three blue/red stair plots show the best mean hardware utilization on 50 kernels. Both curves start together near the lower part of the percent axis, then the blue curve pulls ahead. The horizontal guide sits at the red endpoint of 69.12%. The intersections describe the same milestone in three currencies, 2.8 hours, about 0.93 million generated tokens and 13 full evaluations. The blue endpoint is 80.80%. The last two horizontal scales are logarithmic. Do not substitute this subset for the 235-kernel leaderboard.
+Three blue/red stair plots show the best-so-far mean SOL score on 50 kernels. The traces share a starting level. Red leads briefly in panels (a) and (b) before blue overtakes it. The horizontal guide sits at the red endpoint of 69.12%. The intersections describe the same milestone in three currencies, 2.8 hours, about 0.93 million generated tokens and 13 full evaluations. The blue endpoint is 80.80%. The last two horizontal scales are logarithmic. Do not substitute this subset for the 235-kernel leaderboard.
 
 **Table 4 (p. 10)** — **Original table** · Caption B02 · [PDF p. 10](duodiscover-original.pdf#page=10) · `P10.B02-04.W009-059`
 
@@ -229,9 +227,21 @@ FormulaCode's 25 rows separate task-level outcomes. A geometric mean across work
 
 **Figure 5 (p. 21)** — **Original image** · Caption B27 · [PDF p. 21](duodiscover-original.pdf#page=21) · `P21.B02-27.W009-065`
 
-**Top, above Table 11.** Read positions within each bar from left to right and the mean at the right margin. Rows are DuoDiscover, SF Tensor, Geometric, Hyra and ac4k. Printed counts are DuoDiscover 121 first, 61 second, 30 third and 23 lower; SF Tensor 41, 65, 63 and 66; Geometric 25 second, 42 third and 156 lower. Geometric's first-place segment is too narrow to print a count. Hyra prints 199 lower finishes and ac4k prints 206; their earlier segments are also unprinted. Gray includes every rank from fourth down.
+**Top, above Table 11.** The bar lengths encode placement counts. The separate column on the right reports the mean percentage of the hardware speed limit (SOL).
 
-The expanded leaderboard adds mean SOL to the right of the stacked placements from Figure 1. In row order the means are 79.74%, 78.95%, 76.59%, 74.01% and 76.01%. ac4k has the largest lower-rank remainder, 206, and a higher mean than Hyra at 199. The last two rows show why placement counts and mean utilization can disagree.
+#### Placement counts
+
+Figures 1(c) and 5 print the same counts. An em dash means the segment has no printed number. It does not mean zero. The mean column comes only from Figure 5.
+
+| Method | First (blue) | Second (green) | Third (orange) | Fourth or lower (gray) | Mean SOL |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DuoDiscover | 121 | 61 | 30 | 23 | 79.74% |
+| SF Tensor | 41 | 65 | 63 | 66 | 78.95% |
+| Geometric | — | 25 | 42 | 156 | 76.59% |
+| Hyra | — | — | — | 199 | 74.01% |
+| ac4k | — | — | — | 206 | 76.01% |
+
+ac4k has more fourth-or-lower finishes than Hyra but a higher mean SOL. The two columns answer different questions.
 
 **Table 11 (p. 21)** — **Original table** · Caption B28 · [PDF p. 21](duodiscover-original.pdf#page=21) · `P21.B28-30.W066-121`
 
@@ -241,7 +251,20 @@ The aggregate for Flash Attention 4 covers 24 configurations. Use the next plot 
 
 **Top half, before the continuation of C.5.** The horizontal zero line means equal speed. The vertical axis is Speedup (%) with ticks at 0, 5, 10, 15 and 20. Bars in a sequence group follow the legend colors described below. Negative red bars show regressions. The dark blue bar for causal GQA4 at 4K exceeds the 20% tick. No bar prints a numeric value.
 
-A two-by-three grid. Read columns as MHA, GQA4 and GQA8. The top row is causal = False and the bottom row is causal = True. Each group moves through 4K, 8K, 16K and 32K sequence lengths. The black zero line is FA4. Red, orange, green, cyan and dark blue denote cuDNN, AVO, KDA, Claude Code and DuoDiscover. Dark blue is the tallest bar in 22 of the 24 groups. Green is taller at 8K in noncausal MHA and at 8K in causal GQA8. The causal row's bars are generally taller than the matching noncausal bars. Several cuDNN bars dip below zero on the noncausal row, most clearly GQA8 at 16K and 32K. One overall winner need not win every shape.
+The columns are MHA, GQA4 and GQA8. The upper row disables causal masking and the lower row enables it. Each group compares cuDNN (red), AVO (orange), KDA (green), Claude Code (cyan) and DuoDiscover (dark blue) against FA4 (black line). In the upper row red dips below zero at every length for MHA and GQA8, and at 4K and 8K for GQA4.
+
+**Reading the next two tables.** Each cell names the tallest drawn bar. The comparison uses the top edges of the PDF rectangles within one group. A dagger (†) flags a gap under 0.25 PDF point between the two highest edges. This is a display caution chosen for this guide. It carries no statistical meaning. Neither plot prints individual bar values.
+
+| Figure 6 panel | 4K | 8K | 16K | 32K |
+| --- | --- | --- | --- | --- |
+| Noncausal MHA | DuoDiscover | KDA | DuoDiscover | DuoDiscover |
+| Noncausal GQA4 | DuoDiscover | DuoDiscover | DuoDiscover | DuoDiscover |
+| Noncausal GQA8 | DuoDiscover | DuoDiscover | DuoDiscover | DuoDiscover |
+| Causal MHA | DuoDiscover | DuoDiscover | DuoDiscover | DuoDiscover |
+| Causal GQA4 | DuoDiscover | DuoDiscover | DuoDiscover | DuoDiscover |
+| Causal GQA8 | DuoDiscover | KDA† | DuoDiscover | DuoDiscover |
+
+Dark blue leads in 22 of 24 groups by drawn height. Both exceptions occur at 8K. In causal GQA8 the green and dark blue tops can look level at ordinary zoom.
 
 **Figure 7 (p. 23)** — **Original image** · Caption B44 · [PDF p. 23](duodiscover-original.pdf#page=23) · `P23.B02-44.W009-144`
 
@@ -249,15 +272,29 @@ A two-by-three grid. Read columns as MHA, GQA4 and GQA8. The top row is causal =
 
 Seven grouped bar charts, read across and then down. The upper row covers MLA, its sliding-window variant and sparse MLA. The middle row covers masked dense MLA and two stream-index top-k kernels. Kimi Delta Attention sits at lower left. Red, orange, green and blue represent OpenEvolve, PerfAgent, Claude Code and DuoDiscover. The horizontal reference is 1× Pallas. Read each vertical scale separately.
 
-On DeepSeek-v4 MLA, orange is tallest on configurations 0 and 2, configurations 1 and 3 stay near 1×, and configuration 4 is close among green, orange and blue, with green slightly highest. On MLA SWA the axis only reaches 1.5: blue is slightly tallest on configuration 0, green is tallest on configurations 1 and 2, and configurations 3 to 5 stay near 1×. Sparse MLA puts the large gains on configurations 0 and 1, where blue is tallest and both blue bars reach the 15 tick; later configurations are much smaller. Masked dense MLA has its tallest bar, blue, on configuration 0; configuration 1 is led by red, and configuration 2 stays near 1×. DeepSeek-v4 Stream Index Top-k stays near 1× except configuration 4. GLM-5.2 stays modest until configuration 8, where orange is highest, then blue, then green. On Kimi, blue is tallest on configurations 0, 1, 2 and 3; configuration 1 keeps every method near 1.2×. The large gains sit on a few configurations. The page text under the figure says DuoDiscover is first on 5 of the 7 kernels, PerfAgent is ahead on DeepSeek-v4 MLA, and Claude Code is ahead on MLA SWA.
+Configuration numbers restart in each panel. Read each list from configuration 0. The dagger has the same geometric meaning as in Figure 6. A short gap on a compressed axis can hide a substantial ratio.
+
+| Figure 7 panel | Configs | Tallest drawn bar in configuration order |
+| --- | --- | --- |
+| DeepSeek-v4 MLA | 0–5 | PerfAgent, Claude Code†, PerfAgent, Claude Code†, Claude Code, PerfAgent† |
+| DeepSeek-v4 MLA SWA | 0–5 | DuoDiscover, Claude Code, Claude Code, DuoDiscover, DuoDiscover, DuoDiscover |
+| DeepSeek-v4 Sparse MLA | 0–5 | DuoDiscover, DuoDiscover, DuoDiscover, DuoDiscover, DuoDiscover†, Claude Code |
+| DeepSeek-v4 Masked Dense MLA | 0–2 | DuoDiscover, OpenEvolve, DuoDiscover |
+| DeepSeek-v4 Stream Index Top-k | 0–5 | DuoDiscover†, DuoDiscover†, PerfAgent†, PerfAgent†, DuoDiscover, DuoDiscover† |
+| GLM-5.2 Stream Index Top-k | 0–8 | DuoDiscover, DuoDiscover, DuoDiscover, DuoDiscover, PerfAgent, PerfAgent, DuoDiscover, DuoDiscover, PerfAgent |
+| Kimi Delta Attention | 0–3 | DuoDiscover, DuoDiscover†, DuoDiscover, DuoDiscover |
+
+MLA SWA has a highest labeled tick of 1.5×, with several bars extending above it. Sparse MLA’s first two blue bars exceed the 15× tick. In the two stream-index panels, the dominant spikes occur at configuration 4 (DeepSeek) and 8 (GLM). In GLM configuration 8, orange exceeds blue, which exceeds green.
+
+**Kernel-level result from the paragraph below the chart** · `P23.B45-45.W145-171`. The authors report DuoDiscover first for five kernels, PerfAgent ahead for MLA and Claude Code ahead for MLA SWA. Counting configuration wins would answer a different question.
 
 ### Pages 23–28 · Appendix D
 
 **Figure 8 (p. 24)** — **Original image** · Caption B27 · [PDF p. 24](duodiscover-original.pdf#page=24) · `P24.B02-27.W009-202`
 
-**Top, before the continuation of D.1.** With 20 hours per method, the panel notes count 7 versus 12 full evaluations for vLLM and 6 versus 14 for FreeToken, DuoDiscover first. The corresponding evaluation hours are 9.9 versus 16.8 and 6.9 versus 16.3. Event symbols refer to the thick curves. Only gains are marked for the red comparator.
+**Top, before the continuation of D.1.** The left panel uses an 8×B200 node and the right a 48 GB L40S. With 20 hours per method, the panel notes count 7 versus 12 full evaluations for vLLM and 6 versus 14 for FreeToken, DuoDiscover first. The corresponding evaluation hours are 9.9 versus 16.8 and 6.9 versus 16.3. Event symbols refer to the thick curves. Only gains are marked for the red comparator.
 
-The enlarged vLLM and FreeToken histories annotate discovery with triangles, qualification with diamonds, confirmed gains with circles, rejected edits with crosses and combinations with stars. The figure does not print the hour of each marker. At left, the thick lines finish at 1.92× and 1.07×, and the dashed first-token, p99, power and throughput factors finish at 3.61×, 2.94×, 1.27× and 1.01×. At right, the thick lines finish at 1.44× and 1.05×, and the batch factors finish at 1.76× and 1.17×. Rejections visible on plateaus are evidence of attempted work. Record them even when the best line is flat.
+The enlarged vLLM and FreeToken histories annotate discovery with triangles, qualification with diamonds, confirmed gains with circles, rejected edits with crosses and combinations with stars. The figure does not print the hour of each marker. At left, the thick lines finish at 1.92× and 1.07×, and the dashed first-token, p99, power and throughput factors finish at 3.61×, 2.94×, 1.27× and 1.01×. At right, the thick lines finish at 1.44× and 1.05×, and batch 8 finishes at 1.76× and batch 1 at 1.17×. Rejections visible on plateaus are evidence of attempted work. Record them even when the best line is flat.
 
 **Table 12 (p. 25)** — **Original table** · Caption B02 · [PDF p. 25](duodiscover-original.pdf#page=25) · `P25.B02-06.W009-142`
 
@@ -271,7 +308,7 @@ FreeToken decode rates in tokens per second move from 6.75 to 7.9 at batch 1 and
 
 **Top, before the continuation of D.3.** Both clocks run from 0 to 10 hours. The panel footers distinguish wall time from instruction count. For SQLite the two methods used 17 and 45 evaluations, taking 2.8 and 7.5 hours. For zstd they used 7 and 21, taking 2.4 and 7.3 hours. The upper legend repeats the five event symbols from Figure 8.
 
-The event symbols return on SQLite at left and zstd at right. Against the same ten-hour horizontal extent, the vertical scales differ: SQLite runs to 1.4× and zstd to 1.2×. SQLite finishes at 1.38× and 1.12× after multiple early blue steps and later combinations. zstd finishes at 1.16× and 1.05×, and the final zstd step bears a star. Compare these ratios rather than the visual height of the stairs.
+The event symbols return on SQLite at left and zstd at right. Against the same ten-hour horizontal extent, the vertical scales differ: the highest labeled ticks are 1.4× for SQLite and 1.2× for zstd. SQLite finishes at 1.38× and 1.12× with a star on the last blue increase and a rejection cross on the subsequent plateau. zstd finishes at 1.16× and 1.05×, and the final zstd step bears a star. Compare these ratios rather than the visual height of the stairs.
 
 Use the five case studies as prompts for independent review.
 
@@ -295,11 +332,18 @@ The per-target and single-evaluator strategies have different validation denomin
 
 **Upper right, beside Table 14, before the end of D.5.** Blue and cyan denote 16 and 8 workers for DuoDiscover. Red and orange denote 16 and 8 for the comparator. The printed crossing factors are 2.2×, 1.5×, 1.3× and 1.2×. The two dotted guides both say N = 4. Read N as worker count.
 
-Four curves show 8 and 16 workers for each method over eight hours. All four start together near the lower part of the axis. The dotted levels are each method's own four-worker result. Open circles mark crossing times. The figure prints the crossing factors, not the hours or the endpoint scores. The next page states that blue and cyan reach 80.80% in 3.4 and 5.0 hours, and that red and orange reach 69.12% in 5.4 and 5.9 hours. These are two different thresholds. At eight hours, the two DuoDiscover curves finish close together above the upper guide, and the two Claude Code curves finish close together above the lower guide.
+**Timing from p. 30, E.3** · `P30.B13-13.W289-446`. The curves start near 26%. Open circles mark time to each method’s own four-worker score. The plot labels the factors. The paragraph gives the times and scores. The authors used unrounded times for the factors.
+
+| Method | Four-worker score | Four workers | Eight workers | Sixteen workers |
+| --- | ---: | ---: | ---: | ---: |
+| DuoDiscover | 80.80% | 7.6 h | 5.0 h (1.5×) | 3.4 h (2.2×) |
+| Claude Code | 69.12% | 6.8 h | 5.9 h (1.2×) | 5.4 h (1.3×) |
+
+At eight hours the blue and cyan endpoints are close together above their guide. The red and orange endpoints are also close together above their own guide.
 
 **Figure 11 (p. 30)** — **Original image** · Caption B10 · [PDF p. 30](duodiscover-original.pdf#page=30) · `P30.B04-10.W133-163`
 
-**Right side of E.2, beside its first paragraph.** The horizontal labels are 1, 2, 4, 8 and 16, equally spaced on the page. The vertical scale starts above zero. The apparent gap should be read in SOL percentage points. The blue point at 8 is 84.41% according to the adjacent paragraph.
+**Right side of E.2, beside its first paragraph.** The horizontal labels are 1, 2, 4, 8 and 16, equally spaced on the page. The vertical scale starts above zero. The apparent gap should be read in SOL percentage points. The adjacent paragraph in E.2 (`P30.B11-11.W164-283`) gives 84.41% for the blue point at 8.
 
 The horizontal positions double from 1 to 16 agents. Blue stays above red at every plotted N, and the gap widens. At a fixed eight hours, the blue line rises from 70.26% to 85.96%, the red from 66.47% to 72.20%. Those point values are printed in the adjacent paragraph, not on the plot. The last blue segment flattens. Equal wall time says little about equal total cost.
 
@@ -309,7 +353,7 @@ The horizontal positions double from 1 to 16 agents. Blue stays above red at eve
 
 **Top, before the continuation of F.1.** Left panel axes use logarithmic spacing. Each point represents a target. On the right, each point represents a candidate measured on the full task. The four colored τ labels are ordered blue, orange, green and red. The rendered Greek symbol identifies the statistic even if the PDF character map returns a different glyph.
 
-Two scatterplots on a 15-kernel subset. Left, full minutes against proxy seconds with diagonal 1×, 10× and 100× guides. Lower points at the same horizontal position are cheaper. Blue profiling points sit higher, closer to the slower guides. Orange, green and red points sit lower, nearer the 100× guide. Right, normalized true and local ranks. Tight clustering around the ascending diagonal means better agreement. Blue profiling, orange reduced inputs, green selected tests and red static models show τ values of 0.82, 0.78, 0.69 and 0.54 respectively. The red scatter illustrates the risk of buying speed with lost discrimination.
+Two scatterplots on a 15-kernel subset. Left, full evaluation minutes on the horizontal axis and proxy seconds on the vertical axis with diagonal 1×, 10× and 100× guides. Lower points at the same horizontal position are cheaper. Blue profiling points sit higher, closer to the slower guides. Orange, green and red clusters tend to sit lower, with overlap and outliers. A guide indicates a speed ratio, independent of rank quality. Right, normalized true and local ranks. True rank runs horizontally and proxy rank vertically. Clustering around an imaginary rising diagonal means better agreement. Blue profiling, orange reduced inputs, green selected tests and red static models show τ values of 0.82, 0.78, 0.69 and 0.54 respectively. The red scatter illustrates the risk of buying speed with lost discrimination.
 
 **Table 15 (p. 32)** — **Original table** · Caption B02 · [PDF p. 32](duodiscover-original.pdf#page=32) · `P32.B02-05.W009-122`
 
@@ -378,4 +422,4 @@ In an actual handoff add the baseline SHA, evaluator and patch identities, exact
 
 The fixed PDF has 35 pages. The reader checks 621 text blocks, 18,853 extracted word positions and the caption sequence against the guide. It compares the concatenated block text with the page-text call, then compares the ordered word strings against the non-whitespace characters of every block, accounting for the one skipped control code in equation (1). That tests extraction coverage, not the correctness of PDF font mappings. Image descriptions were checked visually against the rendered figures. Word spans refer to source material only. Commentary and local examples are editorial.
 
-The visual index uses PDF v1 pages 1, 3, 7, 9, 21, 22, 23, 24, 27, 29, 30 and 31 for Figures 1–12 respectively. Each was checked against the rendered page. The 12 figure and 18 table entries follow PDF caption order. Figure notes record printed labels, printed counts and the visible ranking where a bar prints no value. Unlabeled points and bar heights were not digitized into invented percentages. The worked arithmetic and hypothetical handoff are local examples. No benchmark was rerun to reproduce the paper.
+The two configuration tables use the PDF vector geometry only for ordering and display cautions. The visual index uses PDF v1 pages 1, 3, 7, 9, 21, 22, 23, 24, 27, 29, 30 and 31 for Figures 1–12 respectively. Each was checked against the rendered page. The 12 figure and 18 table entries follow PDF caption order. Figure notes record printed labels, printed counts and the visible ranking where a bar prints no value. Unlabeled points and bar heights were not digitized into invented percentages. The worked arithmetic and hypothetical handoff are local examples. No benchmark was rerun to reproduce the paper.
