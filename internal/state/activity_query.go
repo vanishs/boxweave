@@ -158,11 +158,31 @@ func validActivityBoxID(id string) bool {
 type activityCursor struct {
 	Scope      string `json:"s"`
 	MaxRowID   int64  `json:"r"`
+	Rank       int    `json:"n"`
 	AtNS       int64  `json:"t"`
 	Reason     string `json:"q"`
 	OriginalID string `json:"o"`
 	Resource   string `json:"k"`
 	MAC        string `json:"m"`
+}
+
+const activityIssueRankSQL = "CASE WHEN reason IN ('PEER_ACTIVE_DEPENDENCY','ADDRESS_FENCE_DEPENDENCY') AND state<>'QUARANTINED' THEN 1 WHEN reason='FORWARD_DEPENDENCY' AND state NOT IN ('UNKNOWN','PENDING') THEN 1 ELSE 0 END"
+
+func activityIssueRank(reason, state string) int {
+	switch reason {
+	case "PEER_ACTIVE_DEPENDENCY", "ADDRESS_FENCE_DEPENDENCY":
+		if state == "QUARANTINED" {
+			return 0
+		}
+		return 1
+	case "FORWARD_DEPENDENCY":
+		if state == "UNKNOWN" || state == "PENDING" {
+			return 0
+		}
+		return 1
+	default:
+		return 0
+	}
 }
 
 func activityScope(q ActivityQuery) string {
@@ -198,6 +218,7 @@ func readActivityCursor(ctx context.Context, tx *sql.Tx, q ActivityQuery) ([]byt
 	encoded, err := base64.RawURLEncoding.DecodeString(q.Cursor)
 	if err != nil || len(encoded) > 512 || json.Unmarshal(encoded, &cursor) != nil ||
 		cursor.Scope != activityScope(q) || cursor.MaxRowID < 0 ||
+		(cursor.Rank != 0 && cursor.Rank != 1) ||
 		!hmac.Equal([]byte(cursor.MAC), []byte(activityCursorMAC(secret, cursor))) {
 		return nil, activityCursor{}, ErrInvalid
 	}
@@ -454,11 +475,11 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 		stmt += " AND (reason NOT IN ('PEER_ACTIVE_DEPENDENCY','ADDRESS_FENCE_DEPENDENCY','FORWARD_DEPENDENCY') OR state IN ('UNKNOWN','PENDING','QUARANTINED'))"
 	}
 	if q.Cursor != "" {
-		stmt += " AND (at_ns>? OR (at_ns=? AND (reason>? OR (reason=? AND (original>? OR (original=? AND resource>?))))))"
-		args = append(args, cursor.AtNS, cursor.AtNS, cursor.Reason, cursor.Reason,
+		stmt += " AND (" + activityIssueRankSQL + ">? OR (" + activityIssueRankSQL + "=? AND (at_ns>? OR (at_ns=? AND (reason>? OR (reason=? AND (original>? OR (original=? AND resource>?))))))))"
+		args = append(args, cursor.Rank, cursor.Rank, cursor.AtNS, cursor.AtNS, cursor.Reason, cursor.Reason,
 			cursor.OriginalID, cursor.OriginalID, cursor.Resource)
 	}
-	stmt += " ORDER BY at_ns ASC,reason ASC,original ASC,resource ASC LIMIT ?"
+	stmt += " ORDER BY " + activityIssueRankSQL + " ASC,at_ns ASC,reason ASC,original ASC,resource ASC LIMIT ?"
 	args = append(args, q.Limit+1)
 	rows, err := tx.QueryContext(ctx, stmt, args...)
 	if err != nil {
@@ -533,8 +554,8 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	}
 	if out.Truncated && len(secret) == 32 {
 		last := out.Issues[len(out.Issues)-1]
-		cursor.AtNS, cursor.Reason, cursor.OriginalID, cursor.Resource =
-			last.AtNS, last.Reason, last.OperationID, last.ResourceRef
+		cursor.Rank, cursor.AtNS, cursor.Reason, cursor.OriginalID, cursor.Resource =
+			activityIssueRank(last.Reason, last.State), last.AtNS, last.Reason, last.OperationID, last.ResourceRef
 		out.NextCursor = activityNextCursor(secret, cursor)
 	}
 	// A bounded scan cannot certify a physical network or the absence of an
