@@ -49,7 +49,50 @@ DEBUG_AGENT_STEPS = (
     "source_ci_inspection",
     "related_skills",
     "family_or_cost_comparison",
+    "lead_catalog",
 )
+SEARCH_SURFACES = (
+    {
+        "id": "mcp-tools",
+        "look_for": "caller-visible waits, refusals and contract friction",
+    },
+    {
+        "id": "control-lifecycle",
+        "look_for": "create, start, stop, rebuild, clone and wait costs or defects",
+    },
+    {
+        "id": "state-reads",
+        "look_for": "inventory, ledger, history and diagnosis reads still paid on this baseline",
+    },
+    {
+        "id": "recovery-unknown",
+        "look_for": "UNKNOWN, recover, cancel and original-effect handling",
+    },
+    {
+        "id": "network-connectivity",
+        "look_for": "peer, forward, internet and LAN behavior",
+    },
+    {
+        "id": "install-upgrade",
+        "look_for": "install, upgrade, maintenance and host layout",
+    },
+    {
+        "id": "ci-tests",
+        "look_for": "failing tests, regressions and engineering cost, separate from product latency",
+    },
+    {
+        "id": "correctness-refusal",
+        "look_for": "wrong behavior, weakened oracles and refusal semantics",
+    },
+)
+SEARCH_METHOD = (
+    "Survey several BoxWeave surfaces on this baseline before choosing a topic.",
+    "List remaining costs, defects and waits from more than one surface and family.",
+    "Mark last-handoff, already-landed and saturated topics as covered or skip unless remaining cost was remeasured.",
+    "Keep a catalog of at least three leads from at least two families and two surfaces.",
+    "Choose one feasible remaining candidate. Do not default to the previous topic or a named historical PR.",
+)
+LEAD_STATUSES = {"candidate", "covered", "skip"}
 DEBUG_OPTIONAL_STEPS = (
     "baseline_dry_run",
     "host_status_or_mcp_unavailable",
@@ -542,6 +585,137 @@ def cmd_select(args):
         return 0
 
 
+def mcp_tool_names():
+    schema_path = ROOT / "docs" / "design" / "MCP_SCHEMA.json"
+    if not schema_path.is_file():
+        return []
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return []
+    names = []
+    for tool in schema.get("tools") or []:
+        name = tool.get("name") if isinstance(tool, dict) else None
+        if name:
+            names.append(name)
+    return names
+
+
+def product_packages():
+    internal = ROOT / "internal"
+    if not internal.is_dir():
+        return []
+    return sorted(path.name for path in internal.iterdir() if path.is_dir())
+
+
+def recent_commits(limit=8):
+    try:
+        raw = git("log", f"-{limit}", "--oneline")
+    except subprocess.CalledProcessError:
+        return []
+    return [line for line in raw.splitlines() if line.strip()]
+
+
+def last_chosen_topic(handoff=None):
+    payload = last_handoff_payload() if handoff is None else handoff
+    if not isinstance(payload, dict):
+        return ""
+    opportunity = payload.get("opportunity") or {}
+    if isinstance(opportunity, dict):
+        return str(opportunity.get("chosen") or "")
+    return ""
+
+
+def discovery_survey_payload():
+    handoff = last_handoff_payload()
+    previous = last_chosen_topic(handoff)
+    return {
+        "packages": product_packages(),
+        "mcp_tools": mcp_tool_names(),
+        "recent_commits": recent_commits(),
+        "previously_chosen": previous,
+        "search_surfaces": [dict(row) for row in SEARCH_SURFACES],
+        "search_method": list(SEARCH_METHOD),
+        "note": "This survey is discovery evidence, not a closed task list. Inspect several surfaces before choosing.",
+    }
+
+
+def require_lead_catalog(payload, family):
+    leads = payload.get("leads")
+    if not isinstance(leads, list) or len(leads) < 3:
+        raise SystemExit("opportunity needs a catalog of at least three leads")
+    families = set()
+    surfaces = set()
+    chosen_row = None
+    for item in leads:
+        if (not isinstance(item, dict) or not item.get("lead") or not item.get("family")
+                or not item.get("surface") or not item.get("why")):
+            raise SystemExit("each catalog lead needs lead, family, surface and why")
+        status = item.get("status") or "candidate"
+        if status not in LEAD_STATUSES:
+            raise SystemExit("catalog lead status must be candidate, covered or skip")
+        families.add(item["family"])
+        surfaces.add(item["surface"])
+        if item["lead"] == payload["chosen"]:
+            chosen_row = item
+    if len(families) < 2:
+        raise SystemExit("catalog at least two families")
+    if len(surfaces) < 2:
+        raise SystemExit("catalog at least two surfaces")
+    if chosen_row is None:
+        raise SystemExit("chosen lead must appear in the catalog")
+    if (chosen_row.get("status") or "candidate") != "candidate":
+        raise SystemExit("chosen lead must be a remaining candidate, not covered or skip")
+    if chosen_row.get("family") != family:
+        raise SystemExit("chosen family must match the catalog lead")
+    chosen_surface = payload.get("surface") or chosen_row.get("surface")
+    if payload.get("surface") and payload.get("surface") != chosen_row.get("surface"):
+        raise SystemExit("chosen surface must match the catalog lead")
+    surveyed = payload.get("surveyed_surfaces")
+    if not isinstance(surveyed, list) or len({str(item) for item in surveyed if item}) < 2:
+        raise SystemExit("opportunity needs at least two surveyed surfaces")
+    rejected = payload.get("rejected")
+    if not isinstance(rejected, list) or not rejected:
+        raise SystemExit("opportunity needs at least one rejected lead")
+    compared = False
+    other_surface = False
+    for item in rejected:
+        if not isinstance(item, dict) or not item.get("lead") or not item.get("why"):
+            raise SystemExit("each rejected lead needs lead and why")
+        if item.get("family") and item.get("family") != family:
+            compared = True
+        if item.get("cost") and payload.get("cost") and item.get("cost") != payload.get("cost"):
+            compared = True
+        if item.get("surface") and chosen_surface and item.get("surface") != chosen_surface:
+            other_surface = True
+    if not compared:
+        raise SystemExit("compare at least one lead from a different family or cost")
+    if not other_surface:
+        raise SystemExit("reject at least one lead from a different surface")
+    previous = last_chosen_topic()
+    remeasured = payload.get("remeasured_remaining_cost") is True
+    if previous:
+        previous_rows = [item for item in leads if item.get("lead") == previous]
+        if previous == payload["chosen"]:
+            if not remeasured:
+                raise SystemExit(
+                    "do not reselect the last handoff topic unless remaining cost was remeasured on this baseline")
+        else:
+            if not previous_rows:
+                raise SystemExit("catalog must include the last handoff topic as covered or skip")
+            previous_status = previous_rows[0].get("status") or "candidate"
+            if previous_status == "candidate" and not remeasured:
+                raise SystemExit(
+                    "mark the last handoff topic covered or skip unless remaining cost was remeasured")
+    return {
+        "leads": leads,
+        "surface": chosen_surface,
+        "surveyed_surfaces": [str(item) for item in surveyed if item],
+        "remeasured_remaining_cost": remeasured,
+        "previously_chosen": previous,
+    }
+
+
 def cmd_discover(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
@@ -553,25 +727,18 @@ def cmd_discover(args):
         family = payload.get("family") or payload.get("chosen_family")
         if not family:
             raise SystemExit("opportunity needs the chosen family")
-        rejected = payload.get("rejected")
-        if not isinstance(rejected, list) or not rejected:
-            raise SystemExit("opportunity needs at least one rejected lead")
-        compared = False
-        for item in rejected:
-            if not isinstance(item, dict) or not item.get("lead") or not item.get("why"):
-                raise SystemExit("each rejected lead needs lead and why")
-            if item.get("family") and item.get("family") != family:
-                compared = True
-            if item.get("cost") and payload.get("cost") and item.get("cost") != payload.get("cost"):
-                compared = True
-        if not compared:
-            raise SystemExit("compare at least one lead from a different family or cost")
+        catalog = require_lead_catalog(payload, family)
         record["opportunity"] = {
             "chosen": payload["chosen"],
             "family": family,
+            "surface": catalog["surface"],
             "cost": payload.get("cost") or "",
             "reason": payload["reason"],
-            "rejected": rejected,
+            "leads": catalog["leads"],
+            "rejected": payload.get("rejected"),
+            "surveyed_surfaces": catalog["surveyed_surfaces"],
+            "remeasured_remaining_cost": catalog["remeasured_remaining_cost"],
+            "previously_chosen": catalog["previously_chosen"],
             "feasibility": payload.get("feasibility") or "",
         }
         record["phase"] = "DISCOVER"
@@ -2372,6 +2539,12 @@ def evaluate_debug_round(record):
     add("opportunity_before_freeze",
         "discover" in runner_steps and ("freeze" not in runner_steps or runner_steps.index("discover") < runner_steps.index("freeze")),
         "opportunity must be recorded before the true evaluation is frozen")
+    opportunity = record.get("opportunity") or {}
+    leads = opportunity.get("leads") if isinstance(opportunity, dict) else None
+    surveyed = opportunity.get("surveyed_surfaces") if isinstance(opportunity, dict) else None
+    add("opportunity_has_lead_catalog",
+        isinstance(leads, list) and len(leads) >= 3 and isinstance(surveyed, list) and len(surveyed) >= 2,
+        "discovery must record a catalog of at least three leads from at least two surveyed surfaces")
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
@@ -2651,6 +2824,18 @@ def proposal_for_gap(gap):
             "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
             "proposal": "Require the missing family or cost comparison before freeze.",
         },
+        "agent_lead_catalog": {
+            "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
+            "proposal": "Require the missing lead-catalog note before freeze, after surveying several surfaces.",
+        },
+        "opportunity_has_lead_catalog": {
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "proposal": "Refuse discover until the opportunity records a multi-surface lead catalog.",
+        },
         "inventory_recorded": {
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
@@ -2740,6 +2925,40 @@ def evaluate_self_review(record):
             handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             handoff = {}
+    opportunity = record.get("opportunity") or {}
+    leads = opportunity.get("leads") if isinstance(opportunity, dict) else None
+    surveyed = opportunity.get("surveyed_surfaces") if isinstance(opportunity, dict) else None
+    if record.get("opportunity") and (
+            not isinstance(leads, list) or len(leads) < 3
+            or not isinstance(surveyed, list) or len(surveyed) < 2):
+        findings.append({
+            "id": "narrow_lead_catalog",
+            "kind": "discovery_gap",
+            "evidence": "The recorded opportunity has no multi-surface catalog of at least three leads.",
+            "proposal": "Survey several BoxWeave surfaces, catalog at least three leads from at least two families and two surfaces, and refuse a round that only compares two nearby costs.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    previous = str((opportunity or {}).get("previously_chosen") or "")
+    chosen = str((opportunity or {}).get("chosen") or "")
+    if previous and chosen and previous == chosen and opportunity.get("remeasured_remaining_cost") is not True:
+        findings.append({
+            "id": "reselected_last_handoff_topic",
+            "kind": "discovery_gap",
+            "evidence": "The round reselected the last handoff topic without recording a remeasured remaining cost.",
+            "proposal": "Treat last-handoff retry as evidence, not the default next topic. Reselect that topic only after remaining cost is remeasured on the current baseline.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
     if record.get("status") == "COMPLETED":
         evidence = handoff.get("product_evidence") or {}
         missing = [key for key in (
@@ -2835,12 +3054,15 @@ def cmd_inventory(_args):
         "related_skills": list(RELATED_SKILLS),
         "required_discovery": [
             "current SHA",
-            "last handoff retry if one exists",
+            "last handoff retry if one exists, as evidence rather than the default topic",
+            "survey several BoxWeave surfaces on this baseline",
             "current source costs still paid on this baseline",
             "failing tests, regressions and recent CI",
             "open PRs as remaining baseline cost, not automatic skips",
-            "compare at least two leads from different families or costs",
+            "catalog at least three leads from at least two families and two surfaces",
+            "mark covered or saturated leads instead of reselecting them without a remeasured remaining cost",
         ],
+        "survey": discovery_survey_payload(),
         "optional_live_checks": [
             "host_status and installed commit match when MCP is connected",
             "attention and the first issues page as optional live checks, not the default topic",

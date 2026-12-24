@@ -100,20 +100,69 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
-    def record_opportunity(self, baseline, chosen="controlled fixture"):
-        payload = {
+    def catalog_leads(self, chosen, family="correctness-reliability", surface="state-reads"):
+        leads = [
+            {
+                "lead": chosen,
+                "family": family,
+                "surface": surface,
+                "cost": chosen,
+                "status": "candidate",
+                "why": "chosen fixture lead",
+            },
+            {
+                "lead": "unrelated helper",
+                "family": "source-latency",
+                "surface": "ci-tests",
+                "cost": "unrelated helper",
+                "status": "candidate",
+                "why": "different family and surface",
+            },
+            {
+                "lead": "recovery fixture",
+                "family": "correctness-reliability",
+                "surface": "recovery-unknown",
+                "cost": "recovery fixture",
+                "status": "skip",
+                "why": "not this fixture",
+            },
+        ]
+        last = self.state / "last-handoff.json"
+        if last.is_file():
+            previous = (json.loads(last.read_text()).get("opportunity") or {}).get("chosen")
+            if previous and previous != chosen and previous not in [row["lead"] for row in leads]:
+                leads.append({
+                    "lead": previous,
+                    "family": "source-latency",
+                    "surface": "mcp-tools",
+                    "cost": previous,
+                    "status": "covered",
+                    "why": "last handoff topic is not this fixture",
+                })
+        return leads
+
+    def opportunity_payload(self, chosen="controlled fixture",
+                            family="correctness-reliability", surface="state-reads"):
+        return {
             "chosen": chosen,
-            "family": "correctness-reliability",
-            "cost": "controlled fixture",
+            "family": family,
+            "surface": surface,
+            "cost": chosen if chosen != "controlled fixture" else "controlled fixture",
             "reason": "controlled test opportunity",
+            "leads": self.catalog_leads(chosen, family, surface),
+            "surveyed_surfaces": [surface, "ci-tests", "recovery-unknown"],
             "rejected": [{
                 "lead": "unrelated helper",
                 "family": "source-latency",
+                "surface": "ci-tests",
                 "cost": "unrelated helper",
                 "why": "not this fixture",
             }],
             "feasibility": "source checkout",
         }
+
+    def record_opportunity(self, baseline, chosen="controlled fixture"):
+        payload = self.opportunity_payload(chosen)
         path = Path(self.tmp.name) / ("opportunity-" + baseline.replace("/", "_") + ".json")
         path.write_text(json.dumps(payload))
         recorded = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
@@ -1449,8 +1498,13 @@ class DuoDiscoverTests(unittest.TestCase):
         ])
         self.assertEqual(inventory["atat"]["status"], "UNAVAILABLE")
         self.assertIsNone(inventory["last_handoff"])
-        self.assertIn("compare at least two leads from different families or costs",
+        self.assertIn("catalog at least three leads from at least two families and two surfaces",
                       inventory["required_discovery"])
+        self.assertIn("survey several BoxWeave surfaces on this baseline",
+                      inventory["required_discovery"])
+        self.assertIn("state", inventory["survey"]["packages"])
+        self.assertIn("box_create", inventory["survey"]["mcp_tools"])
+        self.assertGreaterEqual(len(inventory["survey"]["search_surfaces"]), 6)
         self.assertIn("attention and the first issues page as optional live checks, not the default topic",
                       inventory["optional_live_checks"])
         round_records = [path for path in self.state.glob("*.json")
@@ -1471,8 +1525,11 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("DuoDiscover DuoDiscover", skill)
         self.assertIn("round.py self-review", skill)
         self.assertIn("Evaluate the frozen performance baseline twice before the first screening verdict", skill)
+        self.assertIn("lead catalog", skill)
+        self.assertIn("not the default next topic", skill)
         self.assertNotIn("DuoDiscover debug", skill)
         self.assertNotIn("a first issues page that hides the attention blocker", skill)
+        self.assertNotIn("After #360", skill)
 
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
@@ -1496,22 +1553,16 @@ class DuoDiscoverTests(unittest.TestCase):
             "source_ci_inspection",
             "related_skills",
             "family_or_cost_comparison",
+            "lead_catalog",
         ):
             noted = self.run_round(
                 "debug-note", "--step", step,
                 "--input", '{"token":"secret-value","sha":"abc"}',
                 "--output", '{"ok":true}')
             self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
-        opportunity = {
-            "chosen": "debug fixture",
-            "family": "mcp-usability",
-            "reason": "record the process",
-            "rejected": [{
-                "lead": "ordinary round",
-                "family": "source-latency",
-                "why": "this test is the debug path",
-            }],
-        }
+        opportunity = self.opportunity_payload(
+            "debug fixture", family="mcp-usability", surface="mcp-tools")
+        opportunity["reason"] = "record the process"
         path = Path(self.tmp.name) / "debug-opportunity.json"
         path.write_text(json.dumps(opportunity))
         self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
@@ -1575,6 +1626,8 @@ class DuoDiscoverTests(unittest.TestCase):
         names = [row["name"] for row in report["gaps"]]
         self.assertIn("inventory_recorded", names)
         self.assertIn("agent_related_skills", names)
+        self.assertIn("agent_lead_catalog", names)
+        self.assertIn("opportunity_has_lead_catalog", names)
         early = self.run_round("self-review")
         self.assertEqual(early.returncode, 0, early.stdout + early.stderr)
         review = json.loads(early.stdout)
@@ -1589,16 +1642,9 @@ class DuoDiscoverTests(unittest.TestCase):
             "start", "--query", "DuoDiscover DuoDiscover", "--baseline", head).stdout)
         self.assertTrue(started["debug"])
         self.record_debug_notes()
-        opportunity = {
-            "chosen": "pre-start inventory",
-            "family": "mcp-usability",
-            "reason": "debug trace must keep inventory that ran before start",
-            "rejected": [{
-                "lead": "skip inventory",
-                "family": "source-latency",
-                "why": "inventory is required discovery evidence",
-            }],
-        }
+        opportunity = self.opportunity_payload(
+            "pre-start inventory", family="mcp-usability", surface="mcp-tools")
+        opportunity["reason"] = "debug trace must keep inventory that ran before start"
         path = Path(self.tmp.name) / "prestart-inventory.json"
         path.write_text(json.dumps(opportunity))
         self.run_round("discover", "--baseline", head, "--opportunity", str(path))
@@ -1648,6 +1694,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "source_ci_inspection",
             "related_skills",
             "family_or_cost_comparison",
+            "lead_catalog",
         ):
             noted = self.run_round(
                 "debug-note", "--step", step,
@@ -2582,6 +2629,56 @@ class DuoDiscoverTests(unittest.TestCase):
             "--reason", "missing repaired behavior")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("repaired behavior", refused.stderr)
+
+    def test_discover_refuses_a_single_surface_catalog(self):
+        baseline = "narrow-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("narrow fixture")
+        for lead in payload["leads"]:
+            lead["surface"] = "state-reads"
+        payload["rejected"][0]["surface"] = "state-reads"
+        payload["surveyed_surfaces"] = ["state-reads"]
+        path = Path(self.tmp.name) / "narrow-opportunity.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("two surfaces", refused.stderr)
+
+    def test_discover_refuses_reselecting_the_last_handoff_topic(self):
+        first = "handoff-first-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", first)
+        self.record_opportunity(first, "repeated ledger lead")
+        self.run_round("finish", "--baseline", first, "--outcome", "NO_CHANGE",
+                       "--reason", "first round", "--retry", "look elsewhere")
+        second = "handoff-second-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", second)
+        payload = self.opportunity_payload("repeated ledger lead")
+        path = Path(self.tmp.name) / "repeat-opportunity.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", second, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("last handoff topic", refused.stderr)
+        payload["remeasured_remaining_cost"] = True
+        payload["reason"] = "remaining cost was remeasured on this baseline"
+        path.write_text(json.dumps(payload))
+        accepted = self.run_round("discover", "--baseline", second, "--opportunity", str(path))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+    def test_discover_requires_the_previous_topic_in_the_catalog(self):
+        first = "catalog-first-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", first)
+        self.record_opportunity(first, "previous catalog topic")
+        self.run_round("finish", "--baseline", first, "--outcome", "NO_CHANGE",
+                       "--reason", "first round", "--retry", "survey other surfaces")
+        second = "catalog-second-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", second)
+        payload = self.opportunity_payload("new surface lead")
+        payload["leads"] = [row for row in payload["leads"] if row["lead"] != "previous catalog topic"]
+        path = Path(self.tmp.name) / "missing-previous.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", second, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("last handoff topic", refused.stderr)
 
 
 if __name__ == "__main__":
