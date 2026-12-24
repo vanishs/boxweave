@@ -349,10 +349,12 @@ def reviewed_default_uplink():
         if not isinstance(routes, list):
             raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
         for row in routes:
+            # Newer iproute2 reports nhid on a single IPv6 default. That is
+            # not multipath; nexthops/encap remain unverified.
             if (not isinstance(row, dict) or row.get("dst") != "default"
                     or row.get("type", "unicast") != "unicast"
                     or not isinstance(row.get("dev"), str) or not row["dev"]
-                    or "nexthops" in row or "nhid" in row or "encap" in row
+                    or "nexthops" in row or "encap" in row
                     or row.get("flags", [])):
                 raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
             exits.add(row["dev"])
@@ -411,6 +413,14 @@ def scoped_review(candidate, project, flags=()):
 # observer and exact uninstaller; never change the inherited policy here.
 KNOWN_LXC_POLICY_PATH = Path("/run/systemd/system/service.d/zzz-lxc-service.conf")
 KNOWN_LXC_POLICY_SHA = "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+# Exact inherited Incus LXC generator bytes observed on first-wave guests.
+# Ubuntu 24.04 is the historical systemd-255 file. Debian 12 omits
+# PrivateNetwork=no. Debian 13 and Ubuntu 26.04 add ImportCredential=.
+KNOWN_LXC_POLICY_SHAS = frozenset((
+    KNOWN_LXC_POLICY_SHA,
+    "36cf5862481b33a31673c0bfa11d1fe7cf33038ae6794d1e3c236bd97f71a001",
+    "384d7ac5a5316a90e8991bdae8ad54142aa0417ca45695dbae6b635f9d515677",
+))
 
 
 def known_lxc_policy_bytes(path):
@@ -428,7 +438,8 @@ def known_lxc_policy_bytes(path):
         return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_gid,
                 st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
     return (identity(before) == identity(opened) == identity(after) == identity(path.lstat())
-            and len(data) <= 4096 and digest(data) == KNOWN_LXC_POLICY_SHA)
+            and len(data) <= 4096
+            and (digest(data) == KNOWN_LXC_POLICY_SHA or digest(data) in KNOWN_LXC_POLICY_SHAS))
 
 
 def inherited_service_dropin_hint(paths=None):

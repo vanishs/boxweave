@@ -150,7 +150,9 @@ a single reviewed exit, the installer uses `@default`. You can still pass
 `--lan-uplink @default` explicitly, and only when that unique exit is the
 reviewed choice. A family with no default route is allowed.
 Multiple exits, unresolved nexthops and unavailable route evidence block this
-selection. The installer resolves it again before applying and binds the
+selection. A single default route that also reports an `nhid` is still one
+exit; newer `iproute2` uses that field for ordinary IPv6 defaults. The
+installer resolves it again before applying and binds the
 concrete link to the approved digest. This selection does not classify VPN,
 policy routing, or remote workloads. Review those paths separately.
 
@@ -394,9 +396,12 @@ and [historical H5](../history/development/PR188_H5_DELIVERY.md).
 
 The following released compatibility contract is limited to the exact verified native policy; the historical heading preserves existing links.
 
-For the exact reviewed Ubuntu 24.04/systemd 255 unprivileged LXC generated
-service.d policy, Scoped full retirement supports empty and running owned
-Box sets. Doctor reports LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED; the local
+For the exact reviewed unprivileged LXC generated service.d policy, Scoped
+full retirement supports empty and running owned Box sets. Nested first-wave
+guests inherit different Incus generator bytes: Ubuntu 24.04 keeps the
+historical systemd-255 file, Debian 12 omits `PrivateNetwork=no`, and Debian
+13 plus Ubuntu 26.04 add `ImportCredential=`. Only those exact hashes are
+recognized. Doctor reports LXC_SCOPED_RETIREMENT_REVIEW_REQUIRED; the local
 uninstaller verifies the actual unit body, manager state, policy identity,
 exact scope and original claims, and rechecks them during approved
 retirement. Unknown or additional overrides remain blocked. No inherited

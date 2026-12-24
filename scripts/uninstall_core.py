@@ -724,12 +724,20 @@ def effective_unit():
     return pairs["FragmentPath"]
 
 
-# Narrow retirement contract for the exact Ubuntu systemd-255 distrobuilder
-# LXC generated policy. It is NOT a runtime-hardening waiver, an install
-# activation check or a generic drop-in allowlist. Live drain additionally
-# requires the exact approved scope and independent Go worker proof. Never change the inherited file. New variants fail closed.
+# Narrow retirement contract for the exact first-wave nested Incus LXC
+# generated policies. Ubuntu 24.04 keeps the historical systemd-255 bytes.
+# Debian 12 and Debian 13/Ubuntu 26.04 use other exact generator files.
+# It is NOT a runtime-hardening waiver, an install activation check or a
+# generic drop-in allowlist. Live drain additionally requires the exact
+# approved scope and independent Go worker proof. Never change the
+# inherited file. New variants fail closed.
 LXC_SERVICE_DROPIN = Path("/run/systemd/system/service.d/zzz-lxc-service.conf")
 LXC_SERVICE_DROPIN_SHA = "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+LXC_SERVICE_DROPIN_SHAS = frozenset((
+    LXC_SERVICE_DROPIN_SHA,
+    "36cf5862481b33a31673c0bfa11d1fe7cf33038ae6794d1e3c236bd97f71a001",
+    "384d7ac5a5316a90e8991bdae8ad54142aa0417ca45695dbae6b635f9d515677",
+))
 
 def lxc_retirement_policy():
     virt, code = command(["systemd-detect-virt", "--container"], acceptable=(0, 1))
@@ -757,7 +765,9 @@ def lxc_retirement_policy():
         def stable(st):
             return (st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_gid,st.st_nlink,
                     st.st_size,st.st_mtime_ns,st.st_ctime_ns)
-        if stable(current) != stable(before) or stable(current) != stable(after) or stable(path.lstat()) != stable(after) or sha(data) != LXC_SERVICE_DROPIN_SHA:
+        if (stable(current) != stable(before) or stable(current) != stable(after)
+                or stable(path.lstat()) != stable(after)
+                or sha(data) not in LXC_SERVICE_DROPIN_SHAS):
             raise UninstallError("LXC_EMPTY_RETIREMENT_POLICY_CHANGED_OR_UNKNOWN")
     finally:
         os.close(fd)
