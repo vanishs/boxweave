@@ -10,6 +10,7 @@ gain, and not evidence of dual-loop or AT-AT success.
 - Product code: unchanged
 - Independent PR #354: not merged and not used
 - Replay fixtures: `.agents/skills/boxweave-duodiscover/references/pilots/unfiltered-issues/`
+- Candidate: add `INDEXED BY operations_state_time` to the unresolved-operations branch in `internal/state/activity_query.go`
 
 ## Metric correction
 
