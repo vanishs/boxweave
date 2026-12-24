@@ -542,7 +542,12 @@ def freeze_noise(record):
     if len(baselines) < 2:
         return
     medians = [item["median_ns"] for item in baselines]
-    spreads = [(item["max_ns"] - item["min_ns"]) / item["median_ns"] for item in baselines]
+    spreads = []
+    for item in baselines:
+        samples = item.get("samples_ns") or [item["median_ns"]]
+        low = item.get("min_ns", min(samples))
+        high = item.get("max_ns", max(samples))
+        spreads.append((high - low) / item["median_ns"])
     cross = abs(medians[0] - medians[1]) / max(medians[0], 1)
     record["frozen_noise_ratio"] = max(spreads + [cross, 0.0])
     record["phase"] = "SCREEN"
@@ -1186,6 +1191,7 @@ def cmd_evaluate(args):
             report["report_digest"] = report_digest(report)
             record.setdefault("evaluations", []).append({
                 "role": role, "candidate_id": candidate_id, "median_ns": median,
+                "min_ns": min_ns, "max_ns": max_ns,
                 "samples_ns": samples, "correct": report["correct"],
                 "report_digest": report["report_digest"],
             })
