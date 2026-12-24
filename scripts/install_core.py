@@ -1818,11 +1818,33 @@ def enlarge_fresh_user_bridge():
     print("ipv4_bridge_prefix=" + chosen)
 
 
+def prepare_storage_source(storage):
+    source = storage.get("source") or ""
+    if not source:
+        return
+    path = Path(source)
+    if storage["driver"] == "dir":
+        path.mkdir(parents=True, exist_ok=True)
+        return
+    # Incus creates a managed Btrfs pool directory itself and refuses an
+    # existing path under /var/lib/incus/storage-pools. An empty leftover
+    # directory from a deleted dir pool is unused and can be removed.
+    if not path.exists():
+        return
+    if path.is_symlink() or not path.is_dir():
+        raise InstallError("planned storage source is not an unused directory path")
+    try:
+        next(path.iterdir())
+    except StopIteration:
+        path.rmdir()
+        return
+    raise InstallError("planned storage source already exists and is not empty")
+
+
 def initialize_incus(storage):
     if storage["driver"] == "btrfs" and not package_installed("btrfs-progs"):
         apt_install(["btrfs-progs"])
-    if storage["source"]:
-        Path(storage["source"]).mkdir(parents=True, exist_ok=True)
+    prepare_storage_source(storage)
     preseed = {
         "config": {},
         "networks": [{"name": "incusbr0", "type": "bridge",
@@ -1880,8 +1902,7 @@ def replace_empty_default_storage(storage):
     command_output(["incus", "storage", "delete", "default"], timeout=60)
     if storage["driver"] == "btrfs" and not package_installed("btrfs-progs"):
         apt_install(["btrfs-progs"])
-    if storage["source"]:
-        Path(storage["source"]).mkdir(parents=True, exist_ok=True)
+    prepare_storage_source(storage)
     create = ["incus", "storage", "create", "default", storage["driver"]]
     if storage["source"]:
         create.append("source=" + storage["source"])
@@ -1989,17 +2010,20 @@ def apply_host_prep(plan):
     journal["phase"] = "init"
     write_host_prep_journal(journal)
     fresh_daemon = plan["incus_action"] in ("install", "upgrade")
-    if fresh_daemon or not Path("/var/lib/incus").exists() or not list(Path("/var/lib/incus").glob("storage-pools/*")):
+    interrupted = bool(plan.get("interrupted"))
+    pools = list_storage_pools()
+    if fresh_daemon or interrupted or not pools:
         initialized = ensure_planned_storage(plan["storage"]) or initialized
-        if fresh_daemon:
+        if fresh_daemon or interrupted:
             verify_default_storage(plan["storage"])
     enable_incus_units()
     if not Path(RESTRICTED_SOCKET).exists():
         raise InstallError("restricted Incus user socket unavailable after host preparation")
     journal["phase"] = "user"
     write_host_prep_journal(journal)
+    created_user = bool(plan.get("create_service_user"))
     prepare_service_user()
-    if initialized or fresh_daemon:
+    if initialized or fresh_daemon or interrupted or created_user:
         enlarge_fresh_user_bridge()
     if Path("/var/run/reboot-required").exists():
         journal["phase"] = "reboot_required"

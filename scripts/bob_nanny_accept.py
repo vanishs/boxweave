@@ -130,8 +130,14 @@ def observe_installed():
     status["doctor_ready"] = bool(payload.get("ready") and payload.get("mcp_ready")
                                   and payload.get("native", {}).get("ready"))
     status["incus_supported"] = "7." in status["incus"] or "8." in status["incus"]
+    driver = ""
+    for line in status["storage"].splitlines():
+        if line.startswith("driver:"):
+            driver = line.split(":", 1)[1].strip()
+            break
+    status["storage_driver"] = driver
     status["verdict"] = "MATCH" if (status["service"] and status["socket"] and status["doctor_ready"]
-                                    and status["incus_supported"] and "driver:" in status["storage"]) else "MISMATCH"
+                                    and status["incus_supported"] and driver) else "MISMATCH"
     return status
 
 
@@ -213,6 +219,10 @@ def main(argv=None):
                 print(json.dumps(report, indent=2, sort_keys=True))
                 return 1
             report["installed"] = observe_installed()
+            planned_driver = (report.get("initial_plan") or {}).get("storage_driver")
+            if planned_driver and report["installed"].get("storage_driver") != planned_driver:
+                report["installed"]["verdict"] = "MISMATCH"
+                report["installed"]["planned_storage_driver"] = planned_driver
             if report["installed"]["verdict"] != "MATCH":
                 report["verdict"] = "INSTALL_UNVERIFIED"
                 print(json.dumps(report, indent=2, sort_keys=True))

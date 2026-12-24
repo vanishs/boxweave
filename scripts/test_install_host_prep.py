@@ -1,6 +1,8 @@
 """Offline host-preparation helpers; never apply host changes."""
 from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -131,6 +133,21 @@ class HostPrepHelperTests(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("incus_candidate=(selected at apply from signed Zabbly stable)", text)
         self.assertNotIn("6.0.0-1ubuntu0.3", text)
+
+    def test_btrfs_source_removes_empty_leftover_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "default"
+            source.mkdir()
+            core.prepare_storage_source({"driver": "btrfs", "source": str(source)})
+            self.assertFalse(source.exists())
+            occupied = Path(folder) / "occupied"
+            occupied.mkdir()
+            (occupied / "keep").write_text("data", encoding="utf-8")
+            with self.assertRaises(core.InstallError):
+                core.prepare_storage_source({"driver": "btrfs", "source": str(occupied)})
+            directory = Path(folder) / "dir-pool"
+            core.prepare_storage_source({"driver": "dir", "source": str(directory)})
+            self.assertTrue(directory.is_dir())
 
     def test_ipv4_select_enlarges_fresh_private_bridge_when_disjoint(self):
         self.assertEqual(core.ipv4_select("10.12.0.1/24", []), "10.12.0.1/21")
