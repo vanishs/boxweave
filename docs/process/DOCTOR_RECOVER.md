@@ -25,6 +25,7 @@ Start with `host_status` and the original Operation in MCP when the controller i
 | Partial fresh installation with original intent | Local recover --install-stage; use the verified rescue executable if the installed one is unavailable. |
 | Staged but not activated | Local install-status and install-activate after verified Stage. |
 | Interrupted forward upgrade | Matching unified install.sh --upgrade-status / --upgrade-resume; exact original CLI recovery or eligible pre-activation cancellation when required. |
+| Interrupted host preparation | Inspect `/var/lib/boxweave/maintenance/boxweave-host-prep-v1.json`, re-run matching `install.sh --plan`, and approve the remaining host-preparation digest. Do not delete the journal to force a clean start. |
 | Interrupted retirement | Matching uninstaller --scoped --resume-plan/--resume; eligible pre-admission drain cancellation below. |
 | Missing or damaged controller ledger | Preserve all original state; use local Doctor and the state-loss guidance below. No automatic restore or fresh install. |
 | Missing native dependencies or unsupported evidence | Diagnose the actual package/service/identity problem with native-plan and the matching installation guide. Use a supported original recovery path if one exists. |

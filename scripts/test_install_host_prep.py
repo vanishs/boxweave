@@ -1,5 +1,8 @@
 """Offline host-preparation helpers; never apply host changes."""
+from io import StringIO
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import install_core as core
 
@@ -39,6 +42,116 @@ class HostPrepHelperTests(unittest.TestCase):
         self.assertEqual(zfs["driver"], "dir")
         self.assertEqual(zfs["source"], "/tank/incus")
         self.assertEqual(core.choose_storage([])["reason"], "fallback-dir")
+
+    def test_storage_candidates_skip_system_mounts_and_decode_octal(self):
+        mountinfo = "\n".join((
+            "21 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw",
+            "22 21 8:2 / /boot rw,relatime - ext4 /dev/sda2 rw",
+            "23 21 8:3 / /home rw,relatime - ext4 /dev/sda3 rw",
+            "24 21 8:4 / /mnt/my\\040disk rw,relatime - btrfs /dev/sdb1 rw",
+            "25 21 8:5 / /data rw,relatime - ext4 /dev/sdc1 rw,prjquota",
+        ))
+        free = {
+            "/": 8 << 30,
+            "/boot": 40 << 30,
+            "/home": 40 << 30,
+            "/mnt/my disk": 12 << 30,
+            "/data": 10 << 30,
+        }
+        rows = core.storage_candidates(mountinfo, usage=lambda point: free[point])
+        mounts = [row["mount"] for row in rows]
+        self.assertNotIn("/boot", mounts)
+        self.assertNotIn("/home", mounts)
+        self.assertEqual(rows[0]["mount"], "/mnt/my disk")
+        self.assertEqual(rows[0]["fstype"], "btrfs")
+        self.assertIn("/data", mounts)
+        self.assertIn("/", mounts)
+
+    def test_host_prep_digest_ignores_volatile_free_space(self):
+        plan = {
+            "os_id": "ubuntu",
+            "storage": {"driver": "dir", "source": "", "mount": "/", "reason": "ext4", "free": 8 << 30},
+            "incus_action": "install",
+        }
+        first = core.host_prep_digest(plan)
+        plan["storage"]["free"] = 9 << 30
+        self.assertEqual(first, core.host_prep_digest(plan))
+        plan["storage"]["mount"] = "/data"
+        self.assertNotEqual(first, core.host_prep_digest(plan))
+        plan["incus_candidate"] = "1:7.8"
+        mounted = core.host_prep_digest(plan)
+        plan["incus_candidate"] = "1:7.9"
+        self.assertEqual(mounted, core.host_prep_digest(plan))
+
+    def test_stopped_incus_inventory_is_distinct_from_unavailable(self):
+        with patch.object(core, "shutil_which", return_value="/usr/bin/incus"), \
+                patch.object(core, "command_output", side_effect=core.InstallError("down")), \
+                patch.object(core, "systemd_available", return_value=True), \
+                patch.object(core, "incus_daemon_active", return_value=False):
+            self.assertEqual(core.incus_inventory(), ("stopped", "stopped"))
+        with patch.object(core, "shutil_which", return_value="/usr/bin/incus"), \
+                patch.object(core, "command_output", side_effect=core.InstallError("down")), \
+                patch.object(core, "systemd_available", return_value=True), \
+                patch.object(core, "incus_daemon_active", return_value=True):
+            self.assertEqual(core.incus_inventory(), (None, None))
+
+    def test_prepared_first_wave_host_still_repairs_missing_helpers(self):
+        with patch.object(core, "host_prep_journal", return_value=None), \
+                patch.object(core.pwd, "getpwnam", return_value=Mock()), \
+                patch.object(core.Path, "exists", return_value=True), \
+                patch.object(core, "installed_incus_package_version", return_value="1:7.8"), \
+                patch.object(core, "incus_version_supported", return_value=True), \
+                patch.object(core, "first_wave_suite", return_value="noble"), \
+                patch.object(core, "missing_host_packages", return_value=["nftables"]):
+            self.assertTrue(core.host_prep_needed())
+        with patch.object(core, "host_prep_journal", return_value=None), \
+                patch.object(core.pwd, "getpwnam", return_value=Mock()), \
+                patch.object(core.Path, "exists", return_value=True), \
+                patch.object(core, "installed_incus_package_version", return_value="1:7.8"), \
+                patch.object(core, "incus_version_supported", return_value=True), \
+                patch.object(core, "first_wave_suite", return_value="noble"), \
+                patch.object(core, "missing_host_packages", return_value=[]):
+            self.assertFalse(core.host_prep_needed())
+        with patch.object(core, "host_prep_journal", return_value={"status": "STARTED"}), \
+                patch.object(core.pwd, "getpwnam", return_value=Mock()):
+            self.assertTrue(core.host_prep_needed())
+
+    def test_ipv4_select_enlarges_fresh_private_bridge_when_disjoint(self):
+        self.assertEqual(core.ipv4_select("10.12.0.1/24", []), "10.12.0.1/21")
+        self.assertEqual(
+            core.ipv4_select("192.168.0.1/24", ["192.168.4.0/24", "10.0.0.0/8"]),
+            "192.168.0.1/24")
+        with self.assertRaises(core.InstallError):
+            core.ipv4_select("8.8.8.1/24", [])
+
+    def test_noninteractive_host_prep_apply_continues_to_controller_plan(self):
+        args = SimpleNamespace(upgrade_status=False, upgrade_resume=False, upgrade=False,
+                               downgrade=False, apply=True, confirm_host_prep_sha256="a" * 64,
+                               plan=False)
+        plan = {"blockers": [], "host_prep_sha256": "a" * 64}
+        with patch.object(core, "existing_controller_present", return_value=False), \
+                patch.object(core, "host_prep_needed", return_value=True), \
+                patch.object(core, "build_host_prep_plan", return_value=plan), \
+                patch.object(core, "print_host_prep_plan"), \
+                patch.object(core, "apply_host_prep"):
+            self.assertFalse(core.maybe_prepare_host(args, guided=False))
+        self.assertFalse(args.apply)
+        self.assertTrue(args.plan)
+        self.assertTrue(args.host_prep_continued)
+
+
+class UninstallHelpTests(unittest.TestCase):
+    def test_help_hides_retired_selectors(self):
+        import uninstall_core as uninstall
+        out = StringIO()
+        with patch.object(uninstall.sys, "stdout", out), self.assertRaises(SystemExit) as raised:
+            uninstall.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        help_text = out.getvalue()
+        self.assertNotIn("--apply", help_text)
+        self.assertNotRegex(help_text, r"(^|\s)--scope(\s|,|$)")
+        self.assertNotIn("--guided-full-plan", help_text)
+        self.assertIn("--scoped", help_text)
 
 
 if __name__ == "__main__":

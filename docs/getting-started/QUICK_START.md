@@ -40,25 +40,26 @@ sudo sh install.sh --plan --version "$RELEASE"
 sudo sh install.sh --interactive --version "$RELEASE"
 ```
 
-If the first plan is a host-preparation review, approve it, then run `--plan`
-again for the controller installation review. Guided mode can continue into
-that second review in the same process after you type `PREPARE HOST`.
+If the first plan is a host-preparation review, approve it. Guided mode then
+continues into the controller installation review in the same process after
+you type `PREPARE HOST`. Noninteractive host-preparation apply also continues
+into that controller review. A later `--plan` remains valid.
 
 Agent or other noninteractive path:
 
 ```sh
 sudo sh install.sh --plan --version "$RELEASE"
-# If the plan prints host_prep_sha256, apply that exact digest first:
-sudo sh install.sh --apply --confirm-host-prep-sha256 "$HOST_PREP_REVIEW"
-sudo sh install.sh --plan --version "$RELEASE"
-# Then apply the controller digests from the second plan:
+# If the plan prints host_prep_sha256, apply that exact digest.
+# Keep --version on this command; the installer then prints the controller review.
+sudo sh install.sh --apply --confirm-host-prep-sha256 "$HOST_PREP_REVIEW" --version "$RELEASE"
+# Then apply the controller digests from that review:
 PROJECT="user-$(id -u boxweave)"
 sudo sh install.sh --apply --project "$PROJECT" --version "$RELEASE" \
   --confirm-host-sha256 "$HOST_REVIEW" \
   --scoped-fresh-review-sha256 "$NATIVE_REVIEW"
 ```
 
-Read the actual plan before approving changes; missing or conflicting prerequisites must be resolved rather than bypassed. The unified installer selects fresh installation or eligible forward upgrade from local evidence. Use `--fresh` or `--upgrade` to assert the intended path. It refuses unknown or interrupted installations rather than starting over. Pin `--version "$RELEASE"` to use the downloaded release; omitting it follows the current stable selector, not necessarily the version of the downloaded script. Optional OAuth configuration is offered only for a fresh interactive installation; upgrade retains existing credentials. See [reviewed fresh installation](MANUAL_INSTALL.md#3-reviewed-fresh-installation), [forward upgrade](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and [original recovery](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication).
+Read the actual plan before approving changes; missing or conflicting prerequisites must be resolved rather than bypassed. The unified installer selects fresh installation or eligible forward upgrade from local evidence. Use `--fresh` or `--upgrade` to assert the intended path. It refuses unknown or interrupted installations rather than starting over. Pin `--version "$RELEASE"` to use the downloaded release; omitting it follows the current stable selector, not necessarily the version of the downloaded script. Guided fresh installation can offer optional OAuth. A noninteractive fresh apply can set `--public-origin` after install when an OAuth password is already configured; password setup remains a later local `oauth-setup`. Upgrade retains existing credentials. See [reviewed fresh installation](MANUAL_INSTALL.md#3-reviewed-fresh-installation), [forward upgrade](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and [original recovery](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication).
 
 ## 3. Connect a client
 

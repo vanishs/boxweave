@@ -40,9 +40,9 @@ These are checks inside the reviewed install/status/doctor and Incus dependency 
 
 ## Minimal test matrix
 
-Clean Ubuntu LTS host; already-installed compatible Incus with unrelated projects; stale daemon version requiring separately authorized shared upgrade; unchanged foreign resources; native daemon capability mismatch; failed package/checksum; interrupted upgrade and recovery; nested independent installation; retained versions and no automatic host reboot.
+Clean Ubuntu 24.04 installer-target host; Ubuntu 26.04, Debian 12 and Debian 13 remain first-wave installer targets until live proof exists; already-installed compatible Incus with unrelated projects; stale empty first-wave daemon eligible for signed Zabbly upgrade; stale daemon with containers or foreign Projects requiring separately authorized shared upgrade; unchanged foreign resources; native daemon capability mismatch; failed package/checksum; interrupted host preparation and controller upgrade recovery; nested independent installation; retained versions and no automatic host reboot.
 
-Other Linux **guest images** may be incrementally certified with real SDK/native tests after the Ubuntu LTS baseline. The owner explicitly chose **A**: reuse/manage the existing Incus daemon only, **never import already-running containers** or assume ownership of unrelated instances/projects. See [product boundary](../decisions/PRODUCT_BOUNDARY.md).
+The first-wave installer may install or upgrade Incus on Ubuntu 24.04/26.04 and Debian 12/13 when the daemon is absent or empty. Compatible existing Incus is reused. Other Linux hosts still require an already prepared compatible daemon. Never import already-running containers or assume ownership of unrelated instances/projects. See [product boundary](../decisions/PRODUCT_BOUNDARY.md) and [installation](../getting-started/MANUAL_INSTALL.md).
 
 The [previous detailed dependency lifecycle record](https://github.com/vanishs/boxweave/blob/97ac0df0ddd6fce6f9236c92085a17a5074d90e1/docs/process/DEPENDENCY_LIFECYCLE.md), [#116 migration evidence](../history/verification/S1_ISSUE116_NATIVE_MIGRATION_2026-11-09.md) and [S2.5 fixture audit](../history/research/S25_PREDEPLOY_REALITY_AUDIT_2026-11-11.md) retain their original evidence, not universal prerequisites.
 

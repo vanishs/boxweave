@@ -13,7 +13,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     for arg in "$@"; do
         case "$arg" in
             -h|--help) want_help=1 ;;
-            --install-python|--interactive|--apply) want_python=1 ;;
+            --install-python|--interactive|--apply|--plan) want_python=1 ;;
         esac
     done
     if [ "$want_help" -eq 1 ] || [ "$#" -eq 0 ]; then

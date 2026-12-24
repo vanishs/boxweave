@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Reviewed local-candidate install or reseal. A copied binary is not an install."""
+"""Reviewed local-candidate install or reseal. A copied binary is not an install.
+
+A first-wave host-preparation plan is reported separately. Apply that digest
+before the controller review digests; host-prep apply continues into the
+controller plan and does not install the controller by itself.
+"""
 from __future__ import annotations
 
 import argparse
@@ -17,10 +22,13 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 PROJECT = re.compile(r"user-[0-9]+")
 INSTALLED = Path("/usr/local/bin/boxweave")
 PLAN_KEYS = (
+    "host_prep_sha256",
     "host_machine_id_sha256",
     "scoped_fresh_review_sha256",
     "upgrade_review_sha256",
     "project",
+    "incus_action",
+    "incus_candidate",
 )
 
 
@@ -81,7 +89,9 @@ def wrapper_argv(wrapper, args, pin, *, apply):
         argv.extend(("--lan-uplink", args.lan_uplink))
     for prefix in args.lan_protected:
         argv.extend(("--lan-protected", prefix))
-    if apply:
+    if apply and args.confirm_host_prep_sha256:
+        argv.extend(("--confirm-host-prep-sha256", args.confirm_host_prep_sha256))
+    elif apply:
         argv.extend(("--confirm-host-sha256", args.confirm_host_sha256))
         if args.mode == "upgrade":
             argv.extend(("--upgrade-review-sha256", args.review_sha256))
@@ -142,6 +152,7 @@ def main(argv=None):
     parser.add_argument("--lan-protected", action="append", default=[])
     parser.add_argument("--confirm-host-sha256")
     parser.add_argument("--review-sha256")
+    parser.add_argument("--confirm-host-prep-sha256")
     args = parser.parse_args(argv)
     try:
         if not args.pin.is_absolute() or not SHA.fullmatch(args.expect_commit):
@@ -155,9 +166,11 @@ def main(argv=None):
             print(json.dumps(identity, indent=2, sort_keys=True))
             return 0 if identity["verdict"] == "MATCH" else 1
         if args.action == "apply":
-            if not args.project or not DIGEST.fullmatch(args.confirm_host_sha256 or "") or not DIGEST.fullmatch(
-                    args.review_sha256 or ""):
-                raise ValueError("apply requires reviewed project and both review digests")
+            host_prep = DIGEST.fullmatch(args.confirm_host_prep_sha256 or "")
+            controller = args.project and DIGEST.fullmatch(args.confirm_host_sha256 or "") and DIGEST.fullmatch(
+                args.review_sha256 or "")
+            if not host_prep and not controller:
+                raise ValueError("apply requires a reviewed host-prep digest or project and both review digests")
         code, stdout, stderr = run_wrapper(wrapper_argv(wrapper, args, pin, apply=args.action == "apply"))
         report = {
             "scope": "REVIEWED_LAB_INSTALL",
@@ -174,8 +187,10 @@ def main(argv=None):
                 report["installer_stderr"] = stderr.strip()[:4096]
             print(json.dumps(report, indent=2, sort_keys=True))
             return 1
-        if args.action == "plan":
-            report["verdict"] = "PLAN_ONLY"
+        if args.action == "plan" or args.confirm_host_prep_sha256:
+            report["verdict"] = "HOST_PREP_PLAN" if report["plan"].get("host_prep_sha256") else "PLAN_ONLY"
+            if args.action == "apply" and "HOST_PREP_COMPLETE" in stdout:
+                report["host_prep"] = "COMPLETE"
             print(json.dumps(report, indent=2, sort_keys=True))
             return 0
         identity = observe_installed(args.expect_commit, pin["binary"]["sha256"])

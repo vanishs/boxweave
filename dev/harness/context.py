@@ -248,6 +248,8 @@ ROUTES = (
      ("tool.nested-host", "skill.box-development")),
     (("install reseal", "lab install", "copied binary", "安装重封", "复制二进制"),
      ("tool.lab-install", "skill.box-development")),
+    (("nanny accept", "nanny acceptance", "host prep lab", "保姆验收", "主机准备验收"),
+     ("tool.nanny-accept", "skill.box-development")),
     (("inner mcp", "inner-mcp", "inner token", "inner-token", "token-receipt",
       "keep-output", "keep output", "内层MCP", "内层mcp", "内层令牌", "保留输出"),
      ("tool.inner-mcp", "skill.box-development")),

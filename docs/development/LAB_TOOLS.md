@@ -85,7 +85,7 @@ A receiver that shares the controller boot identity, sits on a caller-supplied p
 
 ## Nested host, image and candidate build
 
-Run these only as guest root inside an owned empty nesting-capable Ubuntu 24.04 Box:
+Run these only as guest root inside an owned empty nesting-capable first-wave Box (Ubuntu 24.04/26.04 or Debian 12/13):
 
 ```sh
 sh scripts/bob_nested_host_setup.sh --exact-nesting-host
@@ -93,11 +93,20 @@ sh scripts/bob_lab_image.sh --exact-nested-lab PROJECT
 sh scripts/bob_lab_build.sh /absolute/src "$SOURCE" /absolute/dest
 ```
 
-Host setup installs a signed Incus package and initializes an empty daemon. It refuses a populated Incus or BoxWeave tree. Image import reuses an existing `boxweave-ubuntu-24.04` alias in `default` or a `user-UID` Project. Candidate build requires the checkout Go pin and CGO already available; it does not download a compiler or install the binary.
+Host setup installs a signed Incus package and initializes an empty daemon. It refuses a populated Incus or BoxWeave tree. Product nanny acceptance must not use this helper to skip the installer, and the product installer does not disable inner AppArmor. Image import reuses an existing `boxweave-ubuntu-24.04` alias in `default` or a `user-UID` Project. Candidate build requires the checkout Go pin and CGO already available; it does not download a compiler or install the binary.
+
+For product nanny acceptance on an empty first-wave nested host, deliver the reviewed checkout and candidate, verify identity, then invoke `scripts/bob_nanny_accept.py` separately:
+
+```sh
+python3 scripts/bob_nanny_accept.py --exact-owned-lab --source /absolute/src --binary /absolute/boxweave --sha256 "$SHA256" --expect-commit "$SOURCE" --action plan
+python3 scripts/bob_nanny_accept.py --exact-owned-lab --source /absolute/src --binary /absolute/boxweave --sha256 "$SHA256" --expect-commit "$SOURCE" --action full
+```
+
+The helper reviews host preparation, continues into controller install, checks Doctor, then retires the controller while retaining Incus. It does not disable AppArmor.
 
 ## Reviewed install reseal
 
-`scripts/bob_lab_install.py` requires a MATCH pin, refuses `build-info.commit=unverified`, and refuses a copied `/usr/local/bin/boxweave`. Plan is the default. Apply needs the reviewed Project and both review digests from that plan. After apply or a later `--action observe`, the helper re-runs installed identity and service checks. Do not treat `cp` as install, and do not auto-answer installer approval.
+`scripts/bob_lab_install.py` requires a MATCH pin, refuses `build-info.commit=unverified`, and refuses a copied `/usr/local/bin/boxweave`. Plan is the default. If the installer prints `host_prep_sha256`, apply that digest first; the installer then continues into the controller review. Controller apply still needs the reviewed Project and both review digests from that plan. After apply or a later `--action observe`, the helper re-runs installed identity and service checks. Do not treat `cp` as install, and do not auto-answer installer approval.
 
 ```sh
 python3 scripts/bob_lab_install.py --exact-owned-lab --pin /absolute/pin.json --expect-commit "$SOURCE" --action plan --mode fresh --lan-uplink "$UPLINK"
