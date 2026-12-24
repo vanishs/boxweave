@@ -59,7 +59,7 @@ func captureMaintenanceLedger(ctx context.Context, db, project, mode string) (*s
 	}
 	c, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	snap, e := state.OpenDiagnosticSnapshot(c, db)
+	snap, e := state.OpenMaintenanceSnapshot(c, db)
 	if e != nil {
 		return nil, diagnostic.Source{State: "UNVERIFIED", Reason: diagnostic.DatabaseReason(e)}
 	}

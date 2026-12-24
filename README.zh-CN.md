@@ -369,7 +369,7 @@ sequenceDiagram
 
 ## 快速开始
 
-准备一台支持 systemd、已经初始化 Incus 的兼容 Linux 宿主机（Ubuntu LTS 是最初的测试基线）。已发布的 amd64/arm64 二进制文件不需要 Go 编译器；是否符合实际运行条件取决于宿主机环境。
+准备一台支持 systemd 的兼容 Linux 宿主机（Ubuntu LTS 是最初的测试基线）。在 Ubuntu 24.04、Ubuntu 26.04、Debian 12 和 Debian 13 上，经你确认主机准备计划后，安装器可以代为安装缺失的 Python 3 和当前 Incus。已发布的 amd64/arm64 二进制文件不需要 Go 编译器；是否符合实际运行条件取决于宿主机环境。
 
 1. **安装** — 按照 [快速入门](docs/getting-started/QUICK_START.md) 操作。如果从一台全新的 Linux 宿主机开始，请先参考 [宿主机准备](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host)。下载匹配的发行版，按安装程序提供的检查和确认流程安装。包含统一安装程序的版本使用同一个 `install.sh` 执行 [向前升级](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline)。
 2. **连接** — 参考 [MCP 连接指南](docs/getting-started/CONNECT_MCP.md)，选择本地或私有网络 Bearer 认证，或者远程 HTTPS 与内置 OAuth。指南包含 Cloudflare Quick Tunnel、Named Tunnel、其他连接方式及客户端配置。
@@ -382,7 +382,7 @@ sequenceDiagram
 ### 需要准备什么？
 
 - 一台由你管理的 Linux 宿主机，例如符合条件的家用服务器、开发机、云端 VM 或支持独立嵌套控制器的 Box。
-- 兼容且已初始化的 Incus daemon、systemd、满足要求的原生 Project 配置，以及足够的存储和计算资源。
+- systemd、足够的存储和计算资源，以及已经兼容的 Incus，或者一台你允许安装器代为准备的第一批系统主机。
 - 对应的 BoxWeave 正式发行版，或者明确经过审查的开发构建。
 - 一个支持所选 HTTP 传输方式及认证方式的 MCP 客户端，以及从客户端实际运行位置到控制器的网络连接。
 

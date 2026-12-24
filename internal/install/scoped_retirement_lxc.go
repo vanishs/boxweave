@@ -20,7 +20,8 @@ type ScopedRetirementPolicy struct {
 }
 
 func knownScopedRetirementPolicy(p ScopedRetirementPolicy) bool {
-	return p == (ScopedRetirementPolicy{knownLXC255PolicyPath, knownLXC255PolicySHA, 0644, "EXACT_LXC255_SCOPED_RETIREMENT"})
+	return p.Path == knownLXC255PolicyPath && knownLXCPolicyHash(p.SHA) && p.Mode == 0644 &&
+		p.Kind == "EXACT_LXC255_SCOPED_RETIREMENT"
 }
 
 func mappedRoot(raw string) bool {

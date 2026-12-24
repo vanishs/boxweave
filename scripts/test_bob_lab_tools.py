@@ -98,6 +98,7 @@ class SetupScriptTests(unittest.TestCase):
     def test_usage_and_syntax(self):
         scripts = (
             "bob_nested_host_setup.sh",
+            "bob_lab_service_identity.sh",
             "bob_lab_image.sh",
             "bob_lab_build.sh",
             "bob_inner_token.sh",
@@ -110,6 +111,19 @@ class SetupScriptTests(unittest.TestCase):
             proc = subprocess.run(["sh", str(path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 2)
             self.assertIn("usage:", proc.stderr)
+
+    def test_service_identity_refuses_nonroot_and_keeps_layout_v2_steps(self):
+        path = ROOT / "scripts" / "bob_lab_service_identity.sh"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("useradd --create-home --home-dir /var/lib/boxweave/home --gid incus --shell /usr/sbin/nologin boxweave", text)
+        self.assertIn("unix.socket.user", text)
+        self.assertIn("runuser -u boxweave -- incus project list", text)
+        self.assertNotIn("incus-admin", text)
+        proc = subprocess.run(
+            ["sh", str(path), "--exact-new-layout-v2"],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("root required", proc.stderr)
 
 
 if __name__ == "__main__":

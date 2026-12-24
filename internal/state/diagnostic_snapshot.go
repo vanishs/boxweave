@@ -280,7 +280,7 @@ func OpenDiagnosticSnapshot(ctx context.Context, path string) (*DiagnosticSnapsh
 // OpenForwardSchemaSnapshot is for the reviewed forward coordinator only.
 // The caller selects one exact version from its original route/phase.
 // It captures a private read-only copy, not a live writer or authority to
-// migrate. Ordinary Doctor/retirement remain current-schema-only.
+// migrate. Ordinary Doctor remains current-schema-only and single-attempt.
 //
 // Live capture remains nonblocking and fail-closed. The forward coordinator
 // retries only DIAGNOSTIC_DB_BUSY_OR_UNSTABLE for a bounded interval so a
@@ -288,12 +288,24 @@ func OpenDiagnosticSnapshot(ctx context.Context, path string) (*DiagnosticSnapsh
 // unsafe identity, schema or bound failures still refuse immediately or
 // after that interval. Doctor keeps the original single-attempt observer.
 func OpenForwardSchemaSnapshot(ctx context.Context, path string, version int) (*DiagnosticSnapshot, error) {
-	return retryForwardBusySnapshot(ctx, func() (*DiagnosticSnapshot, error) {
+	return retryBusySnapshot(ctx, func() (*DiagnosticSnapshot, error) {
 		return productionSchemaCatalog().openSnapshot(ctx, path, version)
 	})
 }
 
-func retryForwardBusySnapshot(ctx context.Context, open func() (*DiagnosticSnapshot, error)) (*DiagnosticSnapshot, error) {
+// OpenMaintenanceSnapshot is the current-schema capture used by
+// maintenance observation and offline retirement. Live capture stays
+// nonblocking and fail-closed. Busy capture retries for a bounded
+// interval so a concurrent lifecycle observer, commit or checkpoint can
+// finish. Persistent busy, unsafe identity, schema or bound failures
+// still refuse. Ordinary Doctor keeps the original single-attempt observer.
+func OpenMaintenanceSnapshot(ctx context.Context, path string) (*DiagnosticSnapshot, error) {
+	return retryBusySnapshot(ctx, func() (*DiagnosticSnapshot, error) {
+		return OpenDiagnosticSnapshot(ctx, path)
+	})
+}
+
+func retryBusySnapshot(ctx context.Context, open func() (*DiagnosticSnapshot, error)) (*DiagnosticSnapshot, error) {
 	deadline := time.Now().Add(diagnosticLockBudget)
 	var last error
 	for {

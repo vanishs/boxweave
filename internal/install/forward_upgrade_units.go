@@ -75,6 +75,7 @@ func forwardOverlayEffect(fragment []byte, overlays [][]byte, effective map[stri
 		expected[k] = v
 	}
 	baseCredentials := false
+	baseImportCredentials := false
 	for _, a := range base {
 		if a.section != "Service" {
 			continue
@@ -85,9 +86,13 @@ func forwardOverlayEffect(fragment []byte, overlays [][]byte, effective map[stri
 		if a.key == "LoadCredential" {
 			baseCredentials = a.value != "" || baseCredentials
 		}
+		if a.key == "ImportCredential" {
+			baseImportCredentials = a.value != "" || baseImportCredentials
+		}
 	}
 	changed := map[string]string{}
 	credentialReset := false
+	importCredentialReset := false
 	for _, raw := range overlays {
 		assignments, err := forwardUnitAssignments(raw)
 		if err != nil {
@@ -103,9 +108,15 @@ func forwardOverlayEffect(fragment []byte, overlays [][]byte, effective map[stri
 					continue
 				}
 				// An empty list reset is harmless only when the reviewed
-				// fragment never loads credentials and no overlay adds any.
+				// fragment never loads or imports credentials and no overlay
+				// adds any. Debian 13 and Ubuntu 26.04 LXC generators emit
+				// ImportCredential= beside LoadCredential=.
 				if a.key == "LoadCredential" && a.value == "" && !baseCredentials {
 					credentialReset = true
+					continue
+				}
+				if a.key == "ImportCredential" && a.value == "" && !baseImportCredentials {
+					importCredentialReset = true
 					continue
 				}
 			}
@@ -122,12 +133,10 @@ func forwardOverlayEffect(fragment []byte, overlays [][]byte, effective map[stri
 			return false, fmt.Errorf("UNIT_EFFECT_CHANGED:%s", key)
 		}
 	}
-	return credentialReset, nil
+	return credentialReset || importCredentialReset, nil
 }
 
-// systemctl show renders this list as [unprintable]. Verify an actual empty
-// D-Bus list, without exposing any credential names or values in diagnostics.
-func forwardUnitCredentialsEmpty(ctx context.Context, name string) bool {
+func systemdUnitDBusPath(name string) string {
 	var unit strings.Builder
 	for _, c := range []byte(name) {
 		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
@@ -136,10 +145,37 @@ func forwardUnitCredentialsEmpty(ctx context.Context, name string) bool {
 			fmt.Fprintf(&unit, "_%02x", c)
 		}
 	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/busctl", "--no-pager", "get-property", "org.freedesktop.systemd1", "/org/freedesktop/systemd1/unit/"+unit.String(), "org.freedesktop.systemd1.Service", "LoadCredential")
+	return unit.String()
+}
+
+func systemdServiceProperty(ctx context.Context, name, property string) (string, error) {
+	cmd := exec.CommandContext(ctx, "/usr/bin/busctl", "--no-pager", "get-property", "org.freedesktop.systemd1", "/org/freedesktop/systemd1/unit/"+systemdUnitDBusPath(name), "org.freedesktop.systemd1.Service", property)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C"}
-	out, err := cmd.Output()
-	return err == nil && strings.TrimSpace(string(out)) == "a(ss) 0"
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return strings.TrimSpace(string(out)), err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func systemdPropertyUnknown(msg string) bool {
+	return strings.Contains(msg, "Unknown interface") || strings.Contains(msg, "Unknown property")
+}
+
+// systemctl show renders this list as [unprintable]. Verify an actual empty
+// D-Bus list, without exposing any credential names or values in diagnostics.
+func forwardUnitCredentialsEmpty(ctx context.Context, name string) bool {
+	value, err := systemdServiceProperty(ctx, name, "LoadCredential")
+	if err != nil || value != "a(ss) 0" {
+		return false
+	}
+	// Debian 12 systemd 252 has no ImportCredential property. Later first-wave
+	// managers expose it; a present non-empty import list is never accepted.
+	imported, err := systemdServiceProperty(ctx, name, "ImportCredential")
+	if err != nil {
+		return systemdPropertyUnknown(imported)
+	}
+	return imported == "as 0"
 }
 
 // Bind every reviewed overlay byte and ordered path to the original plan.
