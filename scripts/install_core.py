@@ -1523,7 +1523,9 @@ def host_prep_needed():
             version_ok = False
     helpers_missing = bool(missing_host_packages())
     if identity and socket_ok and version_ok:
-        return bool(first_wave_suite()) and helpers_missing
+        # Compatible reuse keeps the existing controller-plan contract. Missing
+        # helpers are repaired on a later fresh apply, not by diverting --plan.
+        return False
     if identity and socket_ok and not pkg and not shutil_which("incus"):
         # A confined identity and user socket without an observable daemon
         # version remain on the existing native-plan checks.
@@ -1627,7 +1629,11 @@ def print_host_prep_plan(plan):
     print("missing_packages=" + (",".join(plan["missing_packages"]) or "(none)"))
     print("incus_action=" + plan["incus_action"])
     print("incus_current=" + (plan["incus_current"] or "(none)"))
-    print("incus_candidate=" + (plan["incus_candidate"] or "(selected at apply from signed Zabbly stable)"))
+    candidate = plan["incus_candidate"]
+    if plan["incus_action"] in ("install", "upgrade") and (
+            not candidate or not incus_version_supported(candidate)):
+        candidate = ""
+    print("incus_candidate=" + (candidate or "(selected at apply from signed Zabbly stable)"))
     print("storage_driver=" + plan["storage"]["driver"])
     print("storage_source=" + (plan["storage"]["source"] or "(default)"))
     print("storage_reason=" + plan["storage"]["reason"])
@@ -1830,6 +1836,82 @@ def initialize_incus(storage):
     }
     subprocess.run(["incus", "admin", "init", "--preseed"], input=json.dumps(preseed),
                    check=True, text=True, timeout=180)
+    verify_default_storage(storage)
+
+
+def list_storage_pools():
+    try:
+        pools = json.loads(command_output(["incus", "storage", "list", "--format", "json"], timeout=30) or "[]")
+    except (InstallError, json.JSONDecodeError):
+        return None
+    return pools if isinstance(pools, list) else None
+
+
+def default_storage_record():
+    try:
+        pool = json.loads(command_output(["incus", "query", "/1.0/storage-pools/default"], timeout=30))
+    except (InstallError, json.JSONDecodeError):
+        return None
+    return pool if isinstance(pool, dict) else None
+
+
+def verify_default_storage(storage):
+    pool = default_storage_record()
+    if not pool or pool.get("driver") != storage["driver"]:
+        raise InstallError("planned storage driver was not independently verified")
+    source = (pool.get("config") or {}).get("source") or ""
+    if storage.get("source") and source != storage["source"]:
+        raise InstallError("planned storage source was not independently verified")
+
+
+def replace_empty_default_storage(storage):
+    instances, _ = incus_inventory()
+    if instances not in ([],):
+        raise InstallError("refusing storage replacement; daemon inventory is not an exclusive empty host")
+    try:
+        volumes = json.loads(command_output(
+            ["incus", "storage", "volume", "list", "default", "--format", "json"], timeout=30) or "[]")
+    except (InstallError, json.JSONDecodeError) as exc:
+        raise InstallError("default storage volumes are unverified") from exc
+    if volumes:
+        raise InstallError("default storage pool is not empty; refuse replacement")
+    subprocess.run(["incus", "profile", "device", "remove", "default", "root"],
+                   check=False, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    command_output(["incus", "storage", "delete", "default"], timeout=60)
+    if storage["driver"] == "btrfs" and not package_installed("btrfs-progs"):
+        apt_install(["btrfs-progs"])
+    if storage["source"]:
+        Path(storage["source"]).mkdir(parents=True, exist_ok=True)
+    create = ["incus", "storage", "create", "default", storage["driver"]]
+    if storage["source"]:
+        create.append("source=" + storage["source"])
+    command_output(create, timeout=180)
+    command_output(["incus", "profile", "device", "add", "default", "root", "disk",
+                    "path=/", "pool=default"], timeout=30)
+    verify_default_storage(storage)
+
+
+def ensure_planned_storage(storage):
+    pools = list_storage_pools()
+    if pools is None:
+        raise InstallError("Incus storage inventory unavailable")
+    if not pools:
+        initialize_incus(storage)
+        return True
+    names = [row.get("name") for row in pools if isinstance(row, dict)]
+    if names != ["default"]:
+        return False
+    pool = default_storage_record() or {}
+    current_driver = pool.get("driver")
+    current_source = (pool.get("config") or {}).get("source") or ""
+    if current_driver == storage["driver"] and (
+            not storage.get("source") or current_source == storage["source"]):
+        return False
+    instances, _ = incus_inventory()
+    if instances:
+        return False
+    replace_empty_default_storage(storage)
+    return True
 
 
 def prepare_service_user():
@@ -1906,22 +1988,18 @@ def apply_host_prep(plan):
         command_output(["incus", "admin", "waitready", "--timeout=60"], timeout=70)
     journal["phase"] = "init"
     write_host_prep_journal(journal)
-    if plan["incus_action"] in ("install", "upgrade") or not Path("/var/lib/incus").exists() or not list(Path("/var/lib/incus").glob("storage-pools/*")):
-        pools = []
-        try:
-            pools = json.loads(command_output(["incus", "storage", "list", "--format", "json"], timeout=30) or "[]")
-        except (InstallError, json.JSONDecodeError):
-            pools = []
-        if not pools:
-            initialize_incus(plan["storage"])
-            initialized = True
+    fresh_daemon = plan["incus_action"] in ("install", "upgrade")
+    if fresh_daemon or not Path("/var/lib/incus").exists() or not list(Path("/var/lib/incus").glob("storage-pools/*")):
+        initialized = ensure_planned_storage(plan["storage"]) or initialized
+        if fresh_daemon:
+            verify_default_storage(plan["storage"])
     enable_incus_units()
     if not Path(RESTRICTED_SOCKET).exists():
         raise InstallError("restricted Incus user socket unavailable after host preparation")
     journal["phase"] = "user"
     write_host_prep_journal(journal)
     prepare_service_user()
-    if initialized:
+    if initialized or fresh_daemon:
         enlarge_fresh_user_bridge()
     if Path("/var/run/reboot-required").exists():
         journal["phase"] = "reboot_required"
@@ -2221,6 +2299,9 @@ def main():
         elif scoped_sha != args.scoped_fresh_review_sha256:
             raise InstallError("scoped fresh review digest changed")
         approved_flags = recheck_lan_plan(candidate, args, host_digest, scoped)
+        missing = missing_host_packages()
+        if missing:
+            apt_install(missing)
         command = [
             str(candidate), "install-stage",
             "-project", args.project,

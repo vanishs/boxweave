@@ -95,7 +95,7 @@ class HostPrepHelperTests(unittest.TestCase):
                 patch.object(core, "incus_daemon_active", return_value=True):
             self.assertEqual(core.incus_inventory(), (None, None))
 
-    def test_prepared_first_wave_host_still_repairs_missing_helpers(self):
+    def test_prepared_first_wave_host_reuses_compatible_incus(self):
         with patch.object(core, "host_prep_journal", return_value=None), \
                 patch.object(core.pwd, "getpwnam", return_value=Mock()), \
                 patch.object(core.Path, "exists", return_value=True), \
@@ -103,7 +103,7 @@ class HostPrepHelperTests(unittest.TestCase):
                 patch.object(core, "incus_version_supported", return_value=True), \
                 patch.object(core, "first_wave_suite", return_value="noble"), \
                 patch.object(core, "missing_host_packages", return_value=["nftables"]):
-            self.assertTrue(core.host_prep_needed())
+            self.assertFalse(core.host_prep_needed())
         with patch.object(core, "host_prep_journal", return_value=None), \
                 patch.object(core.pwd, "getpwnam", return_value=Mock()), \
                 patch.object(core.Path, "exists", return_value=True), \
@@ -115,6 +115,22 @@ class HostPrepHelperTests(unittest.TestCase):
         with patch.object(core, "host_prep_journal", return_value={"status": "STARTED"}), \
                 patch.object(core.pwd, "getpwnam", return_value=Mock()):
             self.assertTrue(core.host_prep_needed())
+
+    def test_install_plan_hides_unsupported_distribution_candidate(self):
+        plan = {
+            "os_id": "ubuntu", "os_version": "24.04", "nanny": True,
+            "missing_packages": [], "incus_action": "install", "incus_current": "",
+            "incus_candidate": "6.0.0-1ubuntu0.3",
+            "storage": {"driver": "btrfs", "source": "/var/lib/incus/storage-pools/default",
+                        "reason": "btrfs", "free": 8 << 30},
+            "create_service_user": True, "host_prep_sha256": "a" * 64, "blockers": [],
+        }
+        out = StringIO()
+        with patch.object(core.sys, "stdout", out):
+            core.print_host_prep_plan(plan)
+        text = out.getvalue()
+        self.assertIn("incus_candidate=(selected at apply from signed Zabbly stable)", text)
+        self.assertNotIn("6.0.0-1ubuntu0.3", text)
 
     def test_ipv4_select_enlarges_fresh_private_bridge_when_disjoint(self):
         self.assertEqual(core.ipv4_select("10.12.0.1/24", []), "10.12.0.1/21")

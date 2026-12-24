@@ -118,6 +118,8 @@ def observe_installed():
         "socket": Path("/var/lib/incus/unix.socket.user").exists(),
         "incus": subprocess.run(["incus", "version"], check=False, text=True,
                                 capture_output=True, timeout=15).stdout,
+        "storage": subprocess.run(["incus", "storage", "show", "default"], check=False, text=True,
+                                  capture_output=True, timeout=15).stdout,
         "doctor_exit": doctor.returncode,
         "apparmor": Path("/proc/1/attr/current").read_text(encoding="utf-8").strip(),
     }
@@ -127,7 +129,9 @@ def observe_installed():
         payload = {}
     status["doctor_ready"] = bool(payload.get("ready") and payload.get("mcp_ready")
                                   and payload.get("native", {}).get("ready"))
-    status["verdict"] = "MATCH" if status["service"] and status["socket"] and status["doctor_ready"] else "MISMATCH"
+    status["incus_supported"] = "7." in status["incus"] or "8." in status["incus"]
+    status["verdict"] = "MATCH" if (status["service"] and status["socket"] and status["doctor_ready"]
+                                    and status["incus_supported"] and "driver:" in status["storage"]) else "MISMATCH"
     return status
 
 
