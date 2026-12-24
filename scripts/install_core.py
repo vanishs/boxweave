@@ -1307,6 +1307,8 @@ HOST_PREP_PACKAGES = (
     "conntrack", "nftables", "iproute2", "zstd",
 )
 MIN_STORAGE_FREE = 2 * 1024 * 1024 * 1024
+APPARMOR_PARSER_CONF = "/etc/apparmor/parser.conf"
+APPARMOR_KERNEL_AF_UNIX = "/sys/kernel/security/apparmor/features/network/af_unix"
 
 
 def os_release_map(text=None):
@@ -1499,6 +1501,89 @@ def host_prep_journal():
     return record
 
 
+def read_optional_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def apparmor_policy_features_pin(conf_text=None):
+    text = read_optional_text(APPARMOR_PARSER_CONF) if conf_text is None else conf_text
+    found = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("policy-features="):
+            found = stripped.split("=", 1)[1].strip()
+    return found
+
+
+def features_file_mediates_af_unix(path):
+    return "af_unix" in read_optional_text(path)
+
+
+def kernel_mediates_af_unix(value=None):
+    observed = read_optional_text(APPARMOR_KERNEL_AF_UNIX).strip().lower() if value is None else str(value).strip().lower()
+    return observed == "yes"
+
+
+def apparmor_unix_compile_mismatch(conf_text=None, features_text=None, kernel_af_unix=None):
+    pin = apparmor_policy_features_pin(conf_text)
+    if not pin or not kernel_mediates_af_unix(kernel_af_unix):
+        return False
+    if features_text is None:
+        return not features_file_mediates_af_unix(pin)
+    return "af_unix" not in features_text
+
+
+def planned_apparmor_unix_features(suite, mismatch=None):
+    if mismatch is None:
+        mismatch = apparmor_unix_compile_mismatch()
+    if mismatch or suite in ("bookworm", "trixie"):
+        return "kernel"
+    return "unchanged"
+
+
+def ensure_apparmor_unix_features():
+    if not apparmor_unix_compile_mismatch():
+        return False
+    path = Path(APPARMOR_PARSER_CONF)
+    pin = apparmor_policy_features_pin()
+    text = path.read_text(encoding="utf-8")
+    lines = []
+    changed = False
+    for line in text.splitlines(keepends=True):
+        if pin and line.strip() == "policy-features=" + pin:
+            newline = "\n" if line.endswith("\n") else ""
+            lines.append("# BoxWeave keeps AppArmor enabled and compiles policy against kernel features so nested Incus unix sockets remain mediated." + newline)
+            lines.append("#" + line.lstrip("#"))
+            changed = True
+        else:
+            lines.append(line)
+    if not changed:
+        return False
+    path.write_text("".join(lines), encoding="utf-8")
+    if systemd_available():
+        subprocess.run(["systemctl", "try-restart", "incus.service", "incus-user.service"],
+                       check=False, timeout=60)
+    return True
+
+
+def incus_user_failure_detail():
+    chunks = []
+    for argv in (
+        ["systemctl", "status", "incus-user.service", "--no-pager", "-l"],
+        ["journalctl", "-u", "incus-user.service", "-n", "40", "--no-pager"],
+    ):
+        result = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=20)
+        text = ((result.stdout or "") + (result.stderr or "")).strip()
+        if text:
+            chunks.append(text)
+    return "\n".join(chunks)[-2000:]
+
+
 def host_prep_needed():
     journal = None
     try:
@@ -1506,6 +1591,8 @@ def host_prep_needed():
     except (InstallError, OSError, ValueError, json.JSONDecodeError):
         return True
     if journal and journal.get("status") == "STARTED":
+        return True
+    if apparmor_unix_compile_mismatch():
         return True
     try:
         pwd.getpwnam("boxweave")
@@ -1552,6 +1639,7 @@ def build_host_prep_plan():
         "shared_host": False,
         "daemon_stopped": False,
         "interrupted": False,
+        "apparmor_unix_features": planned_apparmor_unix_features(suite or ""),
         "blockers": [],
     }
     journal = None
@@ -1640,6 +1728,8 @@ def print_host_prep_plan(plan):
     print("storage_reason=" + plan["storage"]["reason"])
     print("storage_free=" + str(plan["storage"].get("free", 0)))
     print("create_service_user=" + str(plan["create_service_user"]).lower())
+    if plan.get("apparmor_unix_features") == "kernel":
+        print("apparmor_unix_features=kernel; AppArmor stays enabled and Debian parser policy-features are compiled against the running kernel when the distro pin omits unix mediation")
     if plan.get("daemon_stopped"):
         print("daemon_stopped=yes; apply starts Incus and rechecks inventory before any upgrade")
     if plan.get("interrupted"):
@@ -1954,8 +2044,13 @@ def prepare_service_user():
                         "--gid", "incus", "--shell", "/usr/sbin/nologin", "boxweave"],
                        check=True, timeout=30)
         os.chmod(LAYOUT_V2_HOME_DIR, 0o700)
-    subprocess.run(["runuser", "-u", "boxweave", "--", "incus", "project", "list"],
-                   check=True, timeout=30, stdout=subprocess.DEVNULL)
+    try:
+        subprocess.run(["runuser", "-u", "boxweave", "--", "incus", "project", "list"],
+                       check=True, timeout=30, stdout=subprocess.DEVNULL)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        detail = incus_user_failure_detail()
+        raise InstallError("restricted Incus user Project initialization failed"
+                           + (": " + detail if detail else "")) from exc
 
 
 def apply_host_prep(plan):
@@ -2000,12 +2095,16 @@ def apply_host_prep(plan):
             names.append("incus-base=" + candidate)
         subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", *names],
                        check=True, timeout=600, env=env)
+        if plan.get("apparmor_unix_features") == "kernel":
+            ensure_apparmor_unix_features()
         enable_incus_units()
         command_output(["incus", "admin", "waitready", "--timeout=60"], timeout=70)
         version = command_output(["incus", "version"], timeout=15)
         if not incus_version_supported(version):
             raise InstallError("installed Incus is older than 7.5")
     elif plan["incus_action"] == "reuse" and shutil_which("incus"):
+        if plan.get("apparmor_unix_features") == "kernel":
+            ensure_apparmor_unix_features()
         enable_incus_units()
         command_output(["incus", "admin", "waitready", "--timeout=60"], timeout=70)
     journal["phase"] = "init"
@@ -2017,6 +2116,10 @@ def apply_host_prep(plan):
         initialized = ensure_planned_storage(plan["storage"]) or initialized
         if fresh_daemon or interrupted:
             verify_default_storage(plan["storage"])
+    if plan.get("apparmor_unix_features") == "kernel":
+        journal["phase"] = "apparmor"
+        write_host_prep_journal(journal)
+        ensure_apparmor_unix_features()
     enable_incus_units()
     if not Path(RESTRICTED_SOCKET).exists():
         raise InstallError("restricted Incus user socket unavailable after host preparation")

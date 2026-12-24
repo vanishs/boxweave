@@ -11,7 +11,7 @@ Nested BoxWeave is a real product path on a suitable host. It is not a promise t
 ## What you get
 
 - The containing Box is an ordinary owned Box of the outer controller.
-- Inside that Box you can install Incus and BoxWeave with the same [host preparation](MANUAL_INSTALL.md#1-prepare-the-host) used on a physical machine.
+- Inside that Box you can install Incus and BoxWeave with the same [host preparation](MANUAL_INSTALL.md#1-prepare-the-host) used on a physical machine. On Debian 12/13 that preparation keeps AppArmor enabled and compiles parser policy against kernel features when the distro pin omits unix mediation.
 - The inner controller manages only its own Boxes. The outer controller does not automatically inventory, upgrade or authenticate the inner one.
 - Each layer keeps its own credentials. A parent token does not log you into the child controller.
 - You can stop, clone or delete the containing Box with the ordinary lifecycle rules. Deleting it destroys the inner installation and its data unless you backed them up separately.

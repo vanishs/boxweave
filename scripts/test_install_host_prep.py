@@ -135,6 +135,7 @@ class HostPrepHelperTests(unittest.TestCase):
             "storage": {"driver": "btrfs", "source": "/var/lib/incus/storage-pools/default",
                         "reason": "btrfs", "free": 8 << 30},
             "create_service_user": True, "host_prep_sha256": "a" * 64, "blockers": [],
+            "apparmor_unix_features": "unchanged",
         }
         out = StringIO()
         with patch.object(core.sys, "stdout", out):
@@ -142,6 +143,13 @@ class HostPrepHelperTests(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("incus_candidate=(selected at apply from signed Zabbly stable)", text)
         self.assertNotIn("6.0.0-1ubuntu0.3", text)
+        self.assertNotIn("apparmor_unix_features=kernel", text)
+        plan["apparmor_unix_features"] = "kernel"
+        debian = StringIO()
+        with patch.object(core.sys, "stdout", debian):
+            core.print_host_prep_plan(plan)
+        self.assertIn("apparmor_unix_features=kernel", debian.getvalue())
+        self.assertIn("AppArmor stays enabled", debian.getvalue())
 
     def test_btrfs_source_removes_empty_leftover_directory(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -165,6 +173,38 @@ class HostPrepHelperTests(unittest.TestCase):
             "192.168.0.1/24")
         with self.assertRaises(core.InstallError):
             core.ipv4_select("8.8.8.1/24", [])
+
+    def test_debian_parser_pin_without_af_unix_is_a_unix_compile_mismatch(self):
+        debian_conf = "policy-features=/usr/share/apparmor-features/features\n"
+        debian_features = "network_v8 {af_mask {unix inet inet6\n} }\n"
+        kernel_features = "network {af_unix yes}\n"
+        self.assertTrue(core.apparmor_unix_compile_mismatch(
+            debian_conf, debian_features, "yes"))
+        self.assertFalse(core.apparmor_unix_compile_mismatch(
+            debian_conf, kernel_features, "yes"))
+        self.assertFalse(core.apparmor_unix_compile_mismatch(
+            "#policy-features=/usr/share/apparmor-features/features\n",
+            debian_features, "yes"))
+        self.assertEqual(core.planned_apparmor_unix_features("bookworm", False), "kernel")
+        self.assertEqual(core.planned_apparmor_unix_features("noble", False), "unchanged")
+        self.assertEqual(core.planned_apparmor_unix_features("noble", True), "kernel")
+
+    def test_ensure_apparmor_unix_features_comments_debian_pin(self):
+        with tempfile.TemporaryDirectory() as folder:
+            conf = Path(folder) / "parser.conf"
+            conf.write_text("quiet\npolicy-features=/usr/share/apparmor-features/features\n",
+                            encoding="utf-8")
+            with patch.object(core, "APPARMOR_PARSER_CONF", str(conf)), \
+                    patch.object(core, "apparmor_unix_compile_mismatch", return_value=True), \
+                    patch.object(core, "systemd_available", return_value=False):
+                self.assertTrue(core.ensure_apparmor_unix_features())
+            text = conf.read_text(encoding="utf-8")
+            self.assertIn("#policy-features=/usr/share/apparmor-features/features", text)
+            self.assertNotRegex(text, r"(?m)^policy-features=/usr/share/apparmor-features/features$")
+            self.assertIn("keeps AppArmor enabled", text)
+            with patch.object(core, "APPARMOR_PARSER_CONF", str(conf)), \
+                    patch.object(core, "apparmor_unix_compile_mismatch", return_value=False):
+                self.assertFalse(core.ensure_apparmor_unix_features())
 
     def test_noninteractive_host_prep_apply_continues_to_controller_plan(self):
         args = SimpleNamespace(upgrade_status=False, upgrade_resume=False, upgrade=False,

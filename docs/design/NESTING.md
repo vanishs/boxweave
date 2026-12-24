@@ -38,6 +38,8 @@ The inner MCP service binds to its own loopback by default. See [local MCP acces
 
 Default nested Incus initialization on an enforcing child can fail when `apparmor_parser` cannot load the dnsmasq profile (`exit 243`, policy-admin denied). That failure is a capability limit of the current host. It is not a reason to disable host or ancestor AppArmor, set `unconfined`, or use a privileged container.
 
+Debian 12 and Debian 13 nested hosts can also fail earlier: the distro parser pins policy features that omit unix-socket mediation, so `dnsmasq` cannot create the sockets Incus needs for a managed bridge. First-wave host preparation keeps AppArmor enabled and compiles that policy against the running kernel features. Do not treat that host-preparation step as permission to disable AppArmor.
+
 BoxWeave rejects `lxc.apparmor.profile=unconfined` and `security.privileged=true`. `generated` and `unchanged` require the existing Project `restricted.containers.lowlevel=allow` permission. `unchanged` also requires an enforcing parent. An `unchanged` child keeps the ancestor label; that is inherited confinement, not a new per-depth profile.
 
 A recorded 1.9.0 lab reached functional BoxWeave at L5 and a container-only L6 only after inner-daemon AppArmor was disabled, inner disposable Projects allowed lowlevel, and children used `unchanged`. L3–L6 inherited L2's enforcing label. That path is functional nesting. It is not independent per-depth isolation, and it is not the default product bootstrap. See [nested test results](../verification/NESTED_BOXWEAVE_RESULTS.md).
