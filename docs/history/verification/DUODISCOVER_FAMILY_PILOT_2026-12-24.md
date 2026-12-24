@@ -2,7 +2,9 @@
 
 This records the skill-first redesign pilot on PR #357. It is not installed or
 release acceptance, not a product gain, and not evidence of dual-loop or AT-AT
-success. Earlier helper-round records remain historical evidence.
+success. Earlier helper-round records remain historical evidence. The later
+design-review pilot is
+[DUODISCOVER_DESIGN_PILOT_2026-12-24.md](DUODISCOVER_DESIGN_PILOT_2026-12-24.md).
 
 ## Baseline
 
