@@ -6,19 +6,14 @@ import (
 	"encoding/json"
 )
 
-// prepareActivityNameLineage loads Project Create and rename rows once, then
-// records whether each owned Box name is reachable on the same rename graph
-// the issues query previously walked once per Box.
-func prepareActivityNameLineage(ctx context.Context, tx *sql.Tx, q ActivityQuery, watermark int64) error {
-	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS activity_name_lineage`); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE activity_name_lineage(box_uuid TEXT NOT NULL, incarnation TEXT NOT NULL, ok INTEGER NOT NULL, PRIMARY KEY(box_uuid, incarnation))`); err != nil {
-		return err
-	}
+// activityNameLineageOK loads Project Create and rename rows once, then
+// returns the owned Box identities whose current name is reachable on the
+// same rename graph the issues query previously walked once per Box.
+// The result stays in memory so Doctor query-only snapshots can reuse it.
+func activityNameLineageOK(ctx context.Context, tx *sql.Tx, q ActivityQuery, watermark int64) (string, error) {
 	creates, renames, err := loadProjectNameLineageAt(ctx, tx, q.Layer, watermark, true)
 	if err != nil {
-		return err
+		return "", err
 	}
 	query := `SELECT uuid,incarnation,name FROM owned_boxes WHERE project=? AND state='OWNED'`
 	args := []any{q.Layer}
@@ -28,24 +23,28 @@ func prepareActivityNameLineage(ctx context.Context, tx *sql.Tx, q ActivityQuery
 	}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer rows.Close()
+	ok := make([][2]string, 0)
 	for rows.Next() {
 		var uuid, incarnation, name string
 		if err = rows.Scan(&uuid, &incarnation, &name); err != nil {
-			return err
+			return "", err
 		}
-		ok := 0
 		item := creates[lineageKey(uuid, incarnation)]
 		if item.count == 1 && issuesRenameChainReaches(item.resource, name, uuid, renames[lineageKey(uuid, incarnation)]) {
-			ok = 1
-		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO activity_name_lineage(box_uuid,incarnation,ok) VALUES(?,?,?)`, uuid, incarnation, ok); err != nil {
-			return err
+			ok = append(ok, [2]string{uuid, incarnation})
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(ok)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }
 
 func issuesRenameChainReaches(createResource, currentName, uuid string, renames []projectRenameLineage) bool {
@@ -95,12 +94,12 @@ func issuesRenameChainReaches(createResource, currentName, uuid string, renames 
 // activityNetworkBindingIssues describes local ledger inconsistencies, not
 // native proof or permission to reconstruct a row. Link only a unique exact
 // original Create; never infer attribution from a name or an IP alone.
-func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere string, labelArgs []any) (string, []any) {
+func activityNetworkBindingIssues(q ActivityQuery, watermark int64, lineageOK string, labelWhere string, labelArgs []any) (string, []any) {
 	query := `SELECT reason,original,box_uuid,resource,state,at_ns FROM (
 	 SELECT CASE
 	   WHEN COALESCE(cr.n,0)>1
 	     OR (o.id IS NOT NULL AND (o.state!='SUCCEEDED' OR (o.resource_key!='box:'||b.name AND NOT EXISTS (
-	       SELECT 1 FROM activity_name_lineage ln WHERE ln.box_uuid=b.uuid AND ln.incarnation=b.incarnation AND ln.ok=1
+	       SELECT 1 FROM json_each(?) ln WHERE json_extract(ln.value,'$[0]')=b.uuid AND json_extract(ln.value,'$[1]')=b.incarnation
 	     ))))
 	     THEN 'NETWORK_CREATE_LINEAGE_MISMATCH'
 	   WHEN n.box_uuid IS NULL AND EXISTS(SELECT 1 FROM network_bindings x WHERE x.project=b.project AND x.box_uuid=b.uuid)
@@ -136,7 +135,7 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere s
 	 ) cr ON cr.box_uuid=b.uuid AND cr.incarnation=b.incarnation
 	 LEFT JOIN operations o ON o.id=cr.create_id
 	 WHERE b.project=? AND b.state='OWNED'`
-	args := []any{q.Layer, watermark, q.Layer}
+	args := []any{lineageOK, q.Layer, watermark, q.Layer}
 	if q.BoxUUID != "" {
 		query += " AND b.uuid=?"
 		args = append(args, q.BoxUUID)
