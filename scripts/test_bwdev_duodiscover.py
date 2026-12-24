@@ -1420,6 +1420,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("boxweave-diagnostics", skill)
         self.assertIn("separate Draft PR", skill)
         self.assertIn("first issues page", skill)
+        self.assertIn("Dry-run the discovered check on the baseline before freeze", skill)
+        self.assertIn("unrepaired snapshot", skill)
 
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
@@ -1510,6 +1512,165 @@ class DuoDiscoverTests(unittest.TestCase):
         names = [row["name"] for row in report["gaps"]]
         self.assertIn("inventory_recorded", names)
         self.assertIn("agent_related_skills", names)
+
+    def record_debug_notes(self):
+        for step in (
+            "host_status_or_mcp_unavailable",
+            "attention_vs_issues_or_mcp_unavailable",
+            "source_ci_inspection",
+            "related_skills",
+        ):
+            noted = self.run_round(
+                "debug-note", "--step", step,
+                "--input", '{"ok":true}', "--output", '{"ok":true}')
+            self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
+
+    def freeze_debug_correctness(self, baseline, check_body, title):
+        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.record_opportunity(baseline, title)
+        check = Path(self.tmp.name) / (title.replace(" ", "_") + ".py")
+        check.write_text(check_body)
+        contract = {
+            "family": "correctness-reliability",
+            "title": title,
+            "workload": title,
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / (title.replace(" ", "_") + ".json")
+        path.write_text(json.dumps(contract))
+        frozen = self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", title)
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+
+    def test_debug_report_flags_notes_recorded_after_freeze(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", head)
+        self.run_round("inventory")
+        self.record_opportunity(head, "late notes")
+        check = Path(self.tmp.name) / "late_notes.py"
+        check.write_text(
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "late notes",
+            "workload": "late notes",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "late-notes.json"
+        path.write_text(json.dumps(contract))
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path), "--reason", "late notes")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        self.record_debug_notes()
+        measured = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        self.assertFalse(measured["correct"])
+        self.assertTrue(measured.get("stdout_tail"))
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "notes after freeze", "--retry", "record notes first")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertFalse(report["worked_as_expected"], report)
+        self.assertIn("discovery_notes_before_freeze", [row["name"] for row in report["gaps"]])
+
+    def test_debug_report_flags_unmeasured_or_passing_correctness_baseline(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", head)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.record_opportunity(head, "unmeasured correctness")
+        check = Path(self.tmp.name) / "pass_check.py"
+        check.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Passing baseline is not a reproduced defect",
+            "workload": "check already passes",
+            "primary_metric": "pass/fail",
+            "correctness": ["Baseline must fail."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "pass-baseline.json"
+        path.write_text(json.dumps(contract))
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "passing baseline")
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "skipped measurement", "--retry", "measure baseline")
+        skipped = json.loads(self.run_round("debug-report").stdout)
+        self.assertFalse(skipped["worked_as_expected"], skipped)
+        skipped_names = [row["name"] for row in skipped["gaps"]]
+        self.assertIn("baseline_measured", skipped_names)
+        self.assertIn("correctness_baseline_failed", skipped_names)
+
+        self.freeze_debug_correctness(
+            head,
+            "print('{\"correct\": true, \"exit\": 0}')\n",
+            "passing correctness baseline",
+        )
+        measured = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        self.assertTrue(measured["correct"])
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "baseline already passed", "--retry", "rewrite the check")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertFalse(report["worked_as_expected"], report)
+        self.assertIn("correctness_baseline_failed", [row["name"] for row in report["gaps"]])
+
+    def test_failed_evaluation_keeps_the_check_output_tail(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.freeze_debug_correctness(
+            head,
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle',"
+            " 'stdout_tail': 'first page hid the UNKNOWN', 'exit': 1}))\n"
+            "sys.exit(1)\n",
+            "explained oracle failure",
+        )
+        measured = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        self.assertFalse(measured["correct"])
+        self.assertEqual(measured["failure_kind"], "oracle")
+        self.assertIn("first page hid the UNKNOWN", measured.get("stdout_tail", ""))
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "oracle failed", "--retry", "inspect the tail")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertTrue(report["worked_as_expected"], report)
+        self.assertTrue(report["evaluations"])
 
     def test_yardstick_is_rebuildable_and_fidelity_stays_diagnostic(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()

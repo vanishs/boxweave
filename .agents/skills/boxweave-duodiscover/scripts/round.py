@@ -1435,6 +1435,10 @@ def run_frozen_check(record, worktree, timeout):
             payload["correct"] = False
         if payload.get("correct") is not True and not payload.get("failure_kind"):
             payload["failure_kind"] = "harness"
+        if not payload.get("stdout_tail") and proc.stdout:
+            payload["stdout_tail"] = proc.stdout[-1500:]
+        if proc.stderr:
+            payload["stderr_tail"] = proc.stderr[-1500:]
         return payload
     cmd = ["go", "test", "-count=1", "-v", check["package"], "-timeout", "180s"]
     if check.get("run"):
@@ -1603,6 +1607,9 @@ def cmd_evaluate(args):
                 "tests_ok": payload.get("correct") is True,
                 "authoritative": True,
             }
+            for key in ("stdout_tail", "stderr_tail", "reason", "error"):
+                if payload.get(key):
+                    report[key] = payload[key]
             report["report_digest"] = report_digest(report)
             record.setdefault("evaluations", []).append({
                 "role": role, "candidate_id": candidate_id, "median_ns": median,
@@ -2098,9 +2105,46 @@ def evaluate_debug_round(record):
     for step in DEBUG_AGENT_STEPS:
         add("agent_" + step, step in agent_steps,
             "debug rounds record this off-runner discovery step")
+    freeze_at = next((event.get("at_ns") for event in events
+                      if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
+    if freeze_at is not None:
+        late = []
+        for step in DEBUG_AGENT_STEPS:
+            noted = next((event.get("at_ns") for event in events
+                          if event.get("kind") == "agent" and event.get("step") == step), None)
+            if noted is None or noted > freeze_at:
+                late.append(step)
+        add("discovery_notes_before_freeze", not late,
+            "required discovery notes must be recorded before the true evaluation is frozen")
     if record.get("opportunity"):
         add("rejected_leads_recorded", bool((record.get("opportunity") or {}).get("rejected")),
             "the chosen opportunity needs at least one rejected lead")
+    contract = record.get("contract") or {}
+    evaluations = list(record.get("evaluations") or [])
+    if (record.get("status") in TERMINAL and contract.get("evaluator") == "frozen-check"
+            and record.get("status") != "UNAVAILABLE"):
+        add("baseline_measured", any(item.get("role") == "baseline" for item in evaluations),
+            "a finished frozen-check round must measure the baseline")
+        if contract.get("decision") == "correctness":
+            baseline_rows = [item for item in evaluations if item.get("role") == "baseline"]
+            add("correctness_baseline_failed",
+                bool(baseline_rows) and all(item.get("correct") is not True for item in baseline_rows),
+                "a correctness check must fail on the baseline with the intended oracle")
+        failed = [item for item in evaluations if item.get("correct") is not True]
+        explained = True
+        for event in events:
+            if event.get("kind") != "runner" or event.get("step") != "evaluate":
+                continue
+            output = event.get("output") or {}
+            if output.get("correct") is True:
+                continue
+            if not output.get("failure_kind") or not (
+                    output.get("stdout_tail") or output.get("stderr_tail")
+                    or output.get("reason") or output.get("error")):
+                explained = False
+        if failed:
+            add("failed_evaluation_reason_recorded", explained,
+                "a failed evaluation must keep failure_kind and the check output tail")
     gaps = [row for row in checks if not row["ok"]]
     return {
         "round_key": record.get("round_key"),
@@ -2110,10 +2154,11 @@ def evaluate_debug_round(record):
         "event_count": len(events),
         "runner_steps": runner_steps,
         "agent_steps": agent_steps,
+        "evaluations": evaluations,
         "checks": checks,
         "gaps": gaps,
         "worked_as_expected": not gaps,
-        "note": "This report evaluates the DuoDiscover process. It is not a product gain and not AT-AT evidence.",
+        "note": "This report evaluates the DuoDiscover process and whether measurement evidence can be explained. It is not a product gain and not AT-AT evidence.",
     }
 
 
