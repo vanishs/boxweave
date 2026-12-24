@@ -4,6 +4,8 @@ Use this offline when deciding **what to measure, which edits deserve a full run
 
 Source record — Shubham Agarwal et al., *DuoDiscover: Scaling Autonomous Discovery Beyond the Evaluation Bottleneck*, arXiv:2610.17184v1, 12 October 2026. [Record](https://arxiv.org/abs/2610.17184v1) · [fixed PDF](https://arxiv.org/pdf/2610.17184v1) · [HTML](https://arxiv.org/html/2610.17184v1) · [source license](https://creativecommons.org/licenses/by-nc-nd/4.0/).
 
+[Offline original PDF](duodiscover-original.pdf) — unmodified arXiv v1 by the authors credited above, distributed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). The paper retains its own license. SHA-256 `7e2f3b23b12b5673ed51eebc105672b0e9ebc661e6c39293b764b0a55c6bc80b`.
+
 This is an independent engineering guide with a visual index and selected data. Consult the fixed PDF for exact language, full data and bibliography. Page numbers are one-based. The index follows **physical PDF placement**, including floats that precede their discussion. All illustrations are described in text. Results belong to the authors' experiments. None are BoxWeave performance claims.
 
 ## Reading map
