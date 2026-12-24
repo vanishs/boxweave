@@ -33,6 +33,7 @@ CATALOG = FAMILIES
 MEASURE_GO = SKILL / "scripts" / "ledger_measure.go"
 ROUND_PY = Path(__file__).resolve()
 STATE_DIR = Path(os.environ.get("DUODISCOVER_STATE_DIR", ROOT / ".tmp" / "duodiscover"))
+PENDING_INVENTORY_MAX_AGE_NS = 30 * 60 * 1_000_000_000
 
 START_HEADS = (
     "duodiscover",
@@ -414,6 +415,7 @@ def cmd_start(args):
         save_record(record)
         if record["debug"]:
             debug_dir(record).mkdir(parents=True, exist_ok=True)
+            attach_pending_inventory(record)
         print(json.dumps(record, indent=2))
         return 0
 
@@ -2148,6 +2150,50 @@ def command_inputs(args):
     return redact_debug(payload)
 
 
+def pending_inventory_path():
+    return STATE_DIR / "pending-inventory.json"
+
+
+def write_pending_inventory(payload):
+    live = latest_debug_record(live_only=True)
+    if live and live.get("debug"):
+        return
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    pending_inventory_path().write_text(json.dumps({
+        "at_ns": time.time_ns(),
+        "baseline": payload.get("baseline"),
+        "output": payload,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+def attach_pending_inventory(record):
+    path = pending_inventory_path()
+    if not path.is_file():
+        return
+    try:
+        pending = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    if pending.get("baseline") != record.get("baseline"):
+        return
+    age = time.time_ns() - int(pending.get("at_ns") or 0)
+    if age < 0 or age > PENDING_INVENTORY_MAX_AGE_NS:
+        return
+    append_debug_event(record, {
+        "at_ns": pending.get("at_ns") or time.time_ns(),
+        "kind": "runner",
+        "step": "inventory",
+        "input": {"cmd": "inventory", "captured_before_start": True},
+        "output": pending.get("output") or {},
+        "exit": 0,
+        "error": None,
+    })
+
+
 def recording_debug_record(cmd):
     record = latest_debug_record(live_only=False)
     if record is None:
@@ -2387,6 +2433,7 @@ def cmd_inventory(_args):
         "last_handoff": last_handoff_payload(),
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
+    write_pending_inventory(payload)
     print(json.dumps(payload, indent=2))
     return 0
 

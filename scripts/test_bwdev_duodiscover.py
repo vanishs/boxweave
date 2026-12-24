@@ -1425,11 +1425,15 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIsNone(inventory["last_handoff"])
         self.assertIn("compare attention blockers with the first issues page",
                       inventory["required_discovery"])
-        self.assertFalse(list(self.state.glob("*.json")))
+        round_records = [path for path in self.state.glob("*.json")
+                         if path.name != "pending-inventory.json"]
+        self.assertFalse(round_records)
+        self.assertTrue((self.state / "pending-inventory.json").is_file())
         missing = self.run_round("handoff")
         self.assertNotEqual(missing.returncode, 0)
         skill = (ROOT / SKILL).read_text()
         self.assertIn("round.py inventory", skill)
+        self.assertIn("start first, then inventory", skill)
         self.assertIn("boxweave-diagnostics", skill)
         self.assertIn("separate Draft PR", skill)
         self.assertIn("first issues page", skill)
@@ -1526,6 +1530,63 @@ class DuoDiscoverTests(unittest.TestCase):
         names = [row["name"] for row in report["gaps"]]
         self.assertIn("inventory_recorded", names)
         self.assertIn("agent_related_skills", names)
+
+    def test_debug_report_records_inventory_run_before_start(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        inventory = json.loads(self.run_round("inventory").stdout)
+        self.assertEqual(inventory["baseline"], head)
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover debug", "--baseline", head).stdout)
+        self.assertTrue(started["debug"])
+        self.record_debug_notes()
+        opportunity = {
+            "chosen": "pre-start inventory",
+            "reason": "debug trace must keep inventory that ran before start",
+            "rejected": [{"lead": "skip inventory", "why": "inventory is required discovery evidence"}],
+        }
+        path = Path(self.tmp.name) / "prestart-inventory.json"
+        path.write_text(json.dumps(opportunity))
+        self.run_round("discover", "--baseline", head, "--opportunity", str(path))
+        contract = {
+            "family": "mcp-usability",
+            "title": "Pre-start inventory fixture",
+            "workload": "no authorized traces",
+            "primary_metric": "none",
+            "correctness": ["Missing traces stay unavailable."],
+            "allowed_paths": [],
+            "evaluator": "none",
+            "unavailable_reason": "debug fixture has no traces",
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        contract_path = Path(self.tmp.name) / "prestart-inventory-contract.json"
+        contract_path.write_text(json.dumps(contract))
+        frozen = json.loads(self.run_round(
+            "freeze", "--baseline", head, "--contract", str(contract_path),
+            "--reason", "pre-start inventory").stdout)
+        self.assertEqual(frozen["status"], "UNAVAILABLE")
+        self.run_round("finish", "--baseline", head, "--outcome", "UNAVAILABLE",
+                       "--reason", "pre-start inventory", "--retry", "none")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertTrue(report["worked_as_expected"], report)
+        self.assertIn("inventory", report["runner_steps"])
+        events = (self.state / started["round_key"] / "debug" / "events.jsonl").read_text()
+        self.assertIn("captured_before_start", events)
+        self.assertFalse((self.state / "pending-inventory.json").exists())
+
+    def test_debug_start_ignores_inventory_for_another_baseline(self):
+        self.run_round("inventory")
+        baseline = "debug-other-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "mismatched inventory", "--retry", "inventory this baseline")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertFalse(report["worked_as_expected"], report)
+        self.assertIn("inventory_recorded", [row["name"] for row in report["gaps"]])
 
     def record_debug_notes(self):
         for step in (
