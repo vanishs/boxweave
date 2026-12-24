@@ -58,7 +58,7 @@ Try the default path first: do not disable AppArmor, enable lowlevel, or change 
 - Independent isolation means each depth has its own confinement, not just a working process tree.
 - Those two facts can diverge. A working L5 controller can still share an ancestor AppArmor label.
 - Widening an inner disposable Project, or changing only an inner Incus daemon, can make nesting work. Those changes do not prove stronger isolation.
-- BoxWeave rejects `unconfined` AppArmor and privileged containers. Do not ask an agent to use them to make nesting succeed.
+- Public MCP input does not accept `unconfined` AppArmor or `security.privileged`. Do not ask an agent to use them to make nesting succeed.
 
 ## Capacity
 

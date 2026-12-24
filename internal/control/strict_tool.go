@@ -56,7 +56,8 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		if profile == nil {
 			panic("BH019 AppArmor profile must use exact dotted MCP property")
 		}
-		profile.Enum = []any{"unset", "unchanged", "generated", "unconfined"}
+		profile.Enum = []any{"unset", "unchanged", "generated"}
+		dropSchemaProperty(schema, "security.privileged")
 	}
 	if tool.Name == "box_snapshot_apply" {
 		schema.Properties["action"].Enum = []any{"create", "delete", "restore", "update"}
@@ -213,4 +214,18 @@ func admittedResponseID(out any) string {
 		}
 	}
 	return ""
+}
+
+func dropSchemaProperty(schema *jsonschema.Schema, name string) {
+	delete(schema.Properties, name)
+	if len(schema.PropertyOrder) == 0 {
+		return
+	}
+	kept := schema.PropertyOrder[:0]
+	for _, current := range schema.PropertyOrder {
+		if current != name {
+			kept = append(kept, current)
+		}
+	}
+	schema.PropertyOrder = kept
 }

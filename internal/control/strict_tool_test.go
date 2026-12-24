@@ -163,7 +163,10 @@ func checkBoxOptionDescriptions(t *testing.T, tool *mcp.Tool) {
 		t.Fatalf("%s advertises a version-specific daemon recipe", tool.Name)
 	}
 	var schema struct {
-		Properties map[string]struct{ Description string }
+		Properties map[string]struct {
+			Description string
+			Enum        []any
+		}
 	}
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		t.Fatal(err)
@@ -174,8 +177,21 @@ func checkBoxOptionDescriptions(t *testing.T, tool *mcp.Tool) {
 			t.Errorf("%s.%s missing %q", tool.Name, field, hint)
 		}
 	}
-	check("lxc.apparmor.profile", "rejects unconfined")
-	check("security.privileged", "rejects true")
+	if _, ok := schema.Properties["security.privileged"]; ok {
+		t.Errorf("%s still advertises security.privileged", tool.Name)
+	}
+	profile := schema.Properties["lxc.apparmor.profile"]
+	if strings.Contains(profile.Description, "unconfined") {
+		t.Errorf("%s AppArmor description still mentions unconfined", tool.Name)
+	}
+	for _, value := range profile.Enum {
+		if value == "unconfined" {
+			t.Errorf("%s AppArmor enum still lists unconfined", tool.Name)
+		}
+	}
+	if len(profile.Enum) != 3 {
+		t.Errorf("%s AppArmor enum = %v, want unset/unchanged/generated", tool.Name, profile.Enum)
+	}
 	check("lxc.apparmor.allow_nesting", "lxc.apparmor.profile=generated")
 	check("boot.autostart", "true")
 	if tool.Name != "box_update" {
@@ -217,5 +233,56 @@ func TestS2NestedModelErrorsNeverBecomeNativeIntent(t *testing.T) {
 				t.Fatalf("nested invalid model accepted %s: %+v", trial.name, r)
 			}
 		})
+	}
+}
+
+func TestUnsupportedBoxSecurityInputsAreNotAdvertisedOrAccepted(t *testing.T) {
+	_, server, admin, _ := fixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cli := mcp.NewClient(&mcp.Implementation{Name: "unsupported-box-security-input", Version: "1"}, nil)
+	s, err := cli.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp",
+		HTTPClient:           &http.Client{Transport: bearerTransport{base: http.DefaultTransport, token: admin}},
+		DisableStandaloneSSE: true, MaxRetries: -1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	listed, err := s.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, item := range listed.Tools {
+		switch item.Name {
+		case "box_create", "box_clone", "box_import", "box_update":
+			seen[item.Name] = true
+			checkBoxOptionDescriptions(t, item)
+		}
+	}
+	for _, tool := range []string{"box_create", "box_clone", "box_import", "box_update"} {
+		if !seen[tool] {
+			t.Fatalf("missing tool %s", tool)
+		}
+	}
+	for _, trial := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"box_create", map[string]any{"name": "bw-unconfined-input", "idempotency_key": "unsupported-unconfined-create", "lxc.apparmor.profile": "unconfined"}},
+		{"box_create", map[string]any{"name": "bw-privileged-input", "idempotency_key": "unsupported-privileged-create", "security.privileged": true}},
+		{"box_create", map[string]any{"name": "bw-privileged-false", "idempotency_key": "unsupported-privileged-false-create", "security.privileged": false}},
+		{"box_clone", map[string]any{"name": "bw-unconfined-clone", "source_box_id": "00000000-0000-4000-8000-000000000001", "idempotency_key": "unsupported-unconfined-clone", "lxc.apparmor.profile": "unconfined"}},
+		{"box_clone", map[string]any{"name": "bw-privileged-clone", "source_box_id": "00000000-0000-4000-8000-000000000001", "idempotency_key": "unsupported-privileged-clone", "security.privileged": true}},
+		{"box_import", map[string]any{"name": "bw-unconfined-import", "artifact_id": "00000000-0000-4000-8000-000000000002", "idempotency_key": "unsupported-unconfined-import", "lxc.apparmor.profile": "unconfined"}},
+		{"box_import", map[string]any{"name": "bw-privileged-import", "artifact_id": "00000000-0000-4000-8000-000000000002", "idempotency_key": "unsupported-privileged-import", "security.privileged": true}},
+		{"box_update", map[string]any{"box_id": "00000000-0000-4000-8000-000000000001", "idempotency_key": "unsupported-unconfined-update", "lxc.apparmor.profile": "unconfined"}},
+		{"box_update", map[string]any{"box_id": "00000000-0000-4000-8000-000000000001", "idempotency_key": "unsupported-privileged-update", "security.privileged": true}},
+		{"box_update", map[string]any{"box_id": "00000000-0000-4000-8000-000000000001", "idempotency_key": "unsupported-privileged-false-update", "security.privileged": false}},
+	} {
+		r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: trial.name, Arguments: trial.args})
+		if err == nil && (r == nil || !r.IsError) {
+			t.Fatalf("%s accepted unsupported security input: %+v", trial.name, trial.args)
+		}
 	}
 }

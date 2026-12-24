@@ -25,19 +25,21 @@ type InstanceOptions struct {
 	HostShutdownTimeout *int64  `json:"boot.host_shutdown_timeout,omitempty" jsonschema:"Graceful daemon shutdown timeout, 1..600 seconds. Not the box_stop timeout. Incus 7.7+ requires existing native Project lowlevel permission. Omission preserves native default/current value."`
 	BootPriority        *int64  `json:"boot.autostart.priority,omitempty" jsonschema:"Nonnegative daemon autostart priority."`
 
-	AppArmorProfile      *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent. BoxWeave rejects unconfined."`
-	Privileged           *bool   `json:"security.privileged,omitempty" jsonschema:"Privileged container mode, separate from AppArmor. BoxWeave rejects true."`
-	IDMapIsolated        *bool   `json:"security.idmap.isolated,omitempty" jsonschema:"Use a distinct unprivileged UID/GID allocation. True requires verified parent budgets and transactional reservation; cannot combine with security.idmap.base."`
-	IDMapSize            *int64  `json:"security.idmap.size,omitempty" jsonschema:"Requested UID/GID range size. Must be at least 65536 and fit both verified parent pools and descendant budgets."`
-	IDMapBase            *int64  `json:"security.idmap.base,omitempty" jsonschema:"Explicit UID/GID map base. Requires verified parent bounds and collision-free reservation, including stopped and UNKNOWN boxes."`
-	ProtectionDelete     *bool   `json:"security.protection.delete,omitempty" jsonschema:"Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply."`
-	BootAutostart        *bool   `json:"boot.autostart,omitempty" jsonschema:"Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve."`
-	GuestAPI             *bool   `json:"security.guestapi,omitempty" jsonschema:"Enable or disable the Incus guest API. This does not grant access to the parent daemon socket."`
-	AppArmorAllowNesting *bool   `json:"lxc.apparmor.allow_nesting,omitempty" jsonschema:"Allow nesting in the generated LXC profile. Requires lxc.apparmor.profile=generated and Project permission, even for false."`
-	InterceptMknod       *bool   `json:"security.syscalls.intercept.mknod,omitempty" jsonschema:"Opt-in interception of supported mknod operations; requires host and restricted Project approval."`
-	InterceptSetxattr    *bool   `json:"security.syscalls.intercept.setxattr,omitempty" jsonschema:"Opt-in interception of selected setxattr operations; requires host and restricted Project approval."`
-	InterceptBPF         *bool   `json:"security.syscalls.intercept.bpf,omitempty" jsonschema:"Opt-in BPF syscall interception. Introduces host attack surface and requires explicit restricted Project permission."`
-	InterceptBPFDevices  *bool   `json:"security.syscalls.intercept.bpf.devices,omitempty" jsonschema:"Device-cgroup BPF interception requires security.syscalls.intercept.bpf=true plus host/Project permission."`
+	AppArmorProfile *string `json:"lxc.apparmor.profile,omitempty" jsonschema:"LXC AppArmor: unset leaves overrides untouched. generated and unchanged require lowlevel=allow; unchanged also requires an enforcing parent."`
+	// Privileged remains on the recorded native vocabulary and Apply defense.
+	// Public MCP input omits this field; additionalProperties rejects it.
+	Privileged           *bool  `json:"security.privileged,omitempty" jsonschema:"Recorded native privileged flag; public MCP input omits this field."`
+	IDMapIsolated        *bool  `json:"security.idmap.isolated,omitempty" jsonschema:"Use a distinct unprivileged UID/GID allocation. True requires verified parent budgets and transactional reservation; cannot combine with security.idmap.base."`
+	IDMapSize            *int64 `json:"security.idmap.size,omitempty" jsonschema:"Requested UID/GID range size. Must be at least 65536 and fit both verified parent pools and descendant budgets."`
+	IDMapBase            *int64 `json:"security.idmap.base,omitempty" jsonschema:"Explicit UID/GID map base. Requires verified parent bounds and collision-free reservation, including stopped and UNKNOWN boxes."`
+	ProtectionDelete     *bool  `json:"security.protection.delete,omitempty" jsonschema:"Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply."`
+	BootAutostart        *bool  `json:"boot.autostart,omitempty" jsonschema:"Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve."`
+	GuestAPI             *bool  `json:"security.guestapi,omitempty" jsonschema:"Enable or disable the Incus guest API. This does not grant access to the parent daemon socket."`
+	AppArmorAllowNesting *bool  `json:"lxc.apparmor.allow_nesting,omitempty" jsonschema:"Allow nesting in the generated LXC profile. Requires lxc.apparmor.profile=generated and Project permission, even for false."`
+	InterceptMknod       *bool  `json:"security.syscalls.intercept.mknod,omitempty" jsonschema:"Opt-in interception of supported mknod operations; requires host and restricted Project approval."`
+	InterceptSetxattr    *bool  `json:"security.syscalls.intercept.setxattr,omitempty" jsonschema:"Opt-in interception of selected setxattr operations; requires host and restricted Project approval."`
+	InterceptBPF         *bool  `json:"security.syscalls.intercept.bpf,omitempty" jsonschema:"Opt-in BPF syscall interception. Introduces host attack surface and requires explicit restricted Project permission."`
+	InterceptBPFDevices  *bool  `json:"security.syscalls.intercept.bpf.devices,omitempty" jsonschema:"Device-cgroup BPF interception requires security.syscalls.intercept.bpf=true plus host/Project permission."`
 }
 
 // DecodeRecordedInstanceOptionsV1 reads the frozen new-baseline Create
