@@ -51,14 +51,13 @@ def read_pages():
                 start = cursor
                 while cursor < len(words) and words[cursor][5] == index:
                     cursor += 1
-                require(cursor > start, f"Empty block on {p.number+1}")
-                checked = raw
-                if (p.number + 1, index + 1) == (17, 15):
-                    require(raw.count("\x08") == 1 and raw.count("\t") == 1, "Check equation (1)")
-                    checked = raw.replace("\x08", "")
+                checked = "".join(ch for ch in raw if ch == "\n" or ord(ch) >= 32)
+                if cursor == start:
+                    require(not checked.strip(), f"Empty block on {p.number+1}")
+                    continue
                 joined = "".join(w[4] for w in words[start:cursor])
                 require(joined == "".join(checked.split()), f"Word mismatch P{p.number+1} B{index+1}")
-                caption = re.match(r"(Figure|Table) (\d+) \| (.*)", raw, re.S)
+                caption = re.match(r"(Figure|Table) (\d+) \| (.*)", checked, re.S)
                 if caption:
                     captions.append((caption.group(1), int(caption.group(2)), p.number + 1, caption.group(3)))
             require(cursor == len(words), "Unmapped words")

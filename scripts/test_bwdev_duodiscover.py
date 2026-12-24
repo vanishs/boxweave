@@ -91,6 +91,11 @@ class DuoDiscoverTests(unittest.TestCase):
         return path
 
     def dry_run_contract(self, baseline, path):
+        contract = json.loads(Path(path).read_text())
+        if contract.get("evaluator") == "frozen-check" and not contract.get("repaired_behavior"):
+            contract["repaired_behavior"] = (
+                "The frozen check accepts the repaired behavior after the intended fix.")
+            Path(path).write_text(json.dumps(contract))
         result = self.run_round("dry-run", "--baseline", baseline, "--contract", str(path))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
@@ -98,8 +103,15 @@ class DuoDiscoverTests(unittest.TestCase):
     def record_opportunity(self, baseline, chosen="controlled fixture"):
         payload = {
             "chosen": chosen,
+            "family": "correctness-reliability",
+            "cost": "controlled fixture",
             "reason": "controlled test opportunity",
-            "rejected": [{"lead": "unrelated helper", "why": "not this fixture"}],
+            "rejected": [{
+                "lead": "unrelated helper",
+                "family": "source-latency",
+                "cost": "unrelated helper",
+                "why": "not this fixture",
+            }],
             "feasibility": "source checkout",
         }
         path = Path(self.tmp.name) / ("opportunity-" + baseline.replace("/", "_") + ".json")
@@ -519,6 +531,7 @@ class DuoDiscoverTests(unittest.TestCase):
                 "report_digest": duodiscover_round.report_digest(report),
             })
         record["evaluations"] = evaluations
+        record["evaluation_reports"] = list(reports)
         record["phase"] = "FINAL_RETEST"
         record["nominated_diff"] = reports[-1]["candidate_id"]
         path = self.state / (record["round_key"] + ".json")
@@ -682,7 +695,8 @@ class DuoDiscoverTests(unittest.TestCase):
             "--reason", "direct evaluator is not executable")
         self.assertNotEqual(refused_direct.returncode, 0)
         check = Path(self.tmp.name) / "direct_check.py"
-        check.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        check.write_text(
+            "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
         contract["evaluator"] = "frozen-check"
         contract["decision"] = "correctness"
         contract["oracle_paths"] = ["scripts/test_bwdev_discovery.py"]
@@ -835,8 +849,11 @@ class DuoDiscoverTests(unittest.TestCase):
             "--candidate-json", str(cand_path)).stdout)
         self.assertTrue(result["success"], result)
         self.assertEqual(result["status"], "SUCCESS")
-        finished = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
-                                  "--reason", "final pair confirmed")
+        finished = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "final pair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
 
     def test_non_sqlite_contract_can_complete_without_a_registered_task(self):
@@ -847,8 +864,9 @@ class DuoDiscoverTests(unittest.TestCase):
             "import json, os, pathlib, sys\n"
             "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
             "text = (root / 'internal/state/network_native_inventory.go').read_text()\n"
-            "ok = 'ReadNativeNetworkLedger' in text\n"
-            "print(json.dumps({'correct': ok, 'samples_ns': [1000, 1100], 'exit': 0 if ok else 1}))\n"
+            "ok = 'DUODISCOVER_UNSEEN_TASK_MARKER' in text\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle',"
+            " 'samples_ns': [1000, 1100], 'exit': 0 if ok else 1}))\n"
             "sys.exit(0 if ok else 1)\n"
         )
         contract = {
@@ -880,9 +898,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(frozen["contract"]["evaluator"], "frozen-check")
         self.assertNotIn("helper", frozen["contract"])
         measured = self.run_round("evaluate", "--baseline", head, "--side", "baseline")
-        self.assertEqual(measured.returncode, 0, measured.stdout + measured.stderr)
         payload = json.loads(measured.stdout)
-        self.assertTrue(payload["correct"])
+        self.assertFalse(payload["correct"])
         sqlite = self.run_round("measure-ledger", "--baseline", head)
         self.assertNotEqual(sqlite.returncode, 0)
         target = ROOT / "internal/state/network_native_inventory.go"
@@ -902,8 +919,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(inspected["status"], "ACCEPTED")
         candidate = self.run_round(
             "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff))
-        self.assertEqual(candidate.returncode, 0, candidate.stdout + candidate.stderr)
-        self.assertTrue(json.loads(candidate.stdout)["correct"])
+        self.assertFalse(json.loads(candidate.stdout)["correct"])
 
     def write_repo_diff(self, relpath, new_text, name):
         target = ROOT / relpath
@@ -995,8 +1011,16 @@ class DuoDiscoverTests(unittest.TestCase):
             "verdict", "--baseline", head, "--baseline-json", str(base_path),
             "--candidate-json", str(cand_path)).stdout)
         self.assertTrue(verdict["success"], verdict)
-        finished = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
-                                  "--reason", "controlled repair confirmed")
+        finished = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        handoff = json.loads(finished.stdout)["handoff"]
+        self.assertEqual(handoff["product_evidence"]["evidence_tier"], "source")
+        self.assertTrue(handoff["product_evidence"]["baseline_evaluate"])
+        self.assertTrue(handoff["product_evidence"]["candidate_evaluate"])
+        self.assertEqual(handoff["product_evidence"]["final_verdict"]["status"], "SUCCESS")
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
         self.assertEqual((ROOT / "internal/state/credential_inventory.go").read_text(), original)
 
@@ -1004,7 +1028,8 @@ class DuoDiscoverTests(unittest.TestCase):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
         check = Path(self.tmp.name) / "oracle_check.py"
-        check.write_text("print('{\"correct\": true, \"samples_ns\": [1, 1], \"exit\": 0}')\n")
+        check.write_text(
+            "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
         contract = {
             "family": "correctness-reliability",
             "title": "Oracle must stay frozen",
@@ -1424,8 +1449,10 @@ class DuoDiscoverTests(unittest.TestCase):
         ])
         self.assertEqual(inventory["atat"]["status"], "UNAVAILABLE")
         self.assertIsNone(inventory["last_handoff"])
-        self.assertIn("compare attention blockers with the first issues page",
+        self.assertIn("compare at least two leads from different families or costs",
                       inventory["required_discovery"])
+        self.assertIn("attention and the first issues page as optional live checks, not the default topic",
+                      inventory["optional_live_checks"])
         round_records = [path for path in self.state.glob("*.json")
                          if path.name != "pending-inventory.json"]
         self.assertFalse(round_records)
@@ -1437,10 +1464,11 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("start first, then inventory", skill)
         self.assertIn("boxweave-diagnostics", skill)
         self.assertIn("separate Draft PR", skill)
-        self.assertIn("first issues page", skill)
+        self.assertIn("optional live checks", skill)
         self.assertIn("round.py dry-run --contract contract.json", skill)
         self.assertIn("failure_excerpt", skill)
-        self.assertIn("unrepaired snapshot", skill)
+        self.assertIn("repaired_behavior", skill)
+        self.assertNotIn("a first issues page that hides the attention blocker", skill)
 
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
@@ -1457,10 +1485,9 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertTrue(started["debug"])
         self.run_round("inventory")
         for step in (
-            "host_status_or_mcp_unavailable",
-            "attention_vs_issues_or_mcp_unavailable",
             "source_ci_inspection",
             "related_skills",
+            "family_or_cost_comparison",
         ):
             noted = self.run_round(
                 "debug-note", "--step", step,
@@ -1469,8 +1496,13 @@ class DuoDiscoverTests(unittest.TestCase):
             self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
         opportunity = {
             "chosen": "debug fixture",
+            "family": "mcp-usability",
             "reason": "record the process",
-            "rejected": [{"lead": "ordinary round", "why": "this test is the debug path"}],
+            "rejected": [{
+                "lead": "ordinary round",
+                "family": "source-latency",
+                "why": "this test is the debug path",
+            }],
         }
         path = Path(self.tmp.name) / "debug-opportunity.json"
         path.write_text(json.dumps(opportunity))
@@ -1542,8 +1574,13 @@ class DuoDiscoverTests(unittest.TestCase):
         self.record_debug_notes()
         opportunity = {
             "chosen": "pre-start inventory",
+            "family": "mcp-usability",
             "reason": "debug trace must keep inventory that ran before start",
-            "rejected": [{"lead": "skip inventory", "why": "inventory is required discovery evidence"}],
+            "rejected": [{
+                "lead": "skip inventory",
+                "family": "source-latency",
+                "why": "inventory is required discovery evidence",
+            }],
         }
         path = Path(self.tmp.name) / "prestart-inventory.json"
         path.write_text(json.dumps(opportunity))
@@ -1591,10 +1628,9 @@ class DuoDiscoverTests(unittest.TestCase):
 
     def record_debug_notes(self):
         for step in (
-            "host_status_or_mcp_unavailable",
-            "attention_vs_issues_or_mcp_unavailable",
             "source_ci_inspection",
             "related_skills",
+            "family_or_cost_comparison",
         ):
             noted = self.run_round(
                 "debug-note", "--step", step,
@@ -1679,12 +1715,10 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertFalse(report["worked_as_expected"], report)
         self.assertIn("discovery_notes_before_freeze", [row["name"] for row in report["gaps"]])
 
-    def test_debug_report_flags_unmeasured_or_passing_correctness_baseline(self):
+    def test_correctness_freeze_refuses_a_passing_baseline_dry_run(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", head)
-        self.run_round("inventory")
-        self.record_debug_notes()
-        self.record_opportunity(head, "unmeasured correctness")
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "passing correctness baseline")
         check = Path(self.tmp.name) / "pass_check.py"
         check.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
         contract = {
@@ -1697,6 +1731,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "oracle_paths": ["internal/state/activity_query_test.go"],
             "evaluator": "frozen-check",
             "decision": "correctness",
+            "repaired_behavior": "The check accepts the repaired behavior.",
             "check": {"kind": "python", "source": str(check)},
             "budget": {
                 "noise_repeats": 2,
@@ -1707,9 +1742,25 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "pass-baseline.json"
         path.write_text(json.dumps(contract))
-        self.dry_run_contract(head, path)
-        self.run_round("freeze", "--baseline", head, "--contract", str(path),
-                       "--reason", "passing baseline")
+        dry = self.dry_run_contract(head, path)
+        self.assertTrue(dry["correct"])
+        refused = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "passing baseline")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("fails with the intended oracle", refused.stderr)
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertNotEqual(status.get("status"), "SELECTED")
+
+    def test_debug_report_flags_unmeasured_correctness_baseline(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.freeze_debug_correctness(
+            head,
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n",
+            "unmeasured correctness",
+        )
         self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
                        "--reason", "skipped measurement", "--retry", "measure baseline")
         skipped = json.loads(self.run_round("debug-report").stdout)
@@ -1717,19 +1768,6 @@ class DuoDiscoverTests(unittest.TestCase):
         skipped_names = [row["name"] for row in skipped["gaps"]]
         self.assertIn("baseline_measured", skipped_names)
         self.assertIn("correctness_baseline_failed", skipped_names)
-
-        self.freeze_debug_correctness(
-            head,
-            "print('{\"correct\": true, \"exit\": 0}')\n",
-            "passing correctness baseline",
-        )
-        measured = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
-        self.assertTrue(measured["correct"])
-        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
-                       "--reason", "baseline already passed", "--retry", "rewrite the check")
-        report = json.loads(self.run_round("debug-report").stdout)
-        self.assertFalse(report["worked_as_expected"], report)
-        self.assertIn("correctness_baseline_failed", [row["name"] for row in report["gaps"]])
 
     def test_failed_evaluation_keeps_the_check_output_tail(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
@@ -1757,7 +1795,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
         self.record_opportunity(head, "yardstick fixture")
         check = Path(self.tmp.name) / "yard_check.py"
-        check.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        check.write_text(
+            "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
         contract = {
             "family": "source-latency",
             "title": "Yardstick after freeze",
@@ -1876,21 +1915,24 @@ class DuoDiscoverTests(unittest.TestCase):
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
         self.record_opportunity(head, "build failure is not a reproduced defect")
         contract = {
-            "family": "correctness-reliability",
+            "family": "source-latency",
             "title": "Build failure classification",
             "workload": "named go test must compile",
-            "primary_metric": "pass/fail",
+            "primary_metric": "P1_ISSUES_100K TOTAL_MS",
             "correctness": ["A compile error is not the intended oracle failure."],
             "allowed_paths": ["internal/state/activity_query.go"],
             "oracle_paths": ["internal/state/activity_p1_stress_test.go"],
             "evaluator": "frozen-check",
-            "decision": "correctness",
+            "decision": "performance",
             "check": {
                 "kind": "go-test",
                 "package": "./internal/state",
                 "run": "^TestActivityP1History100kOptIn$",
-                "oracle_fail": "failed to recover old UNKNOWN originals",
+                "metric_selector": r"P1_ISSUES_100K_COUNT=[0-9]+ PAGES=[0-9]+ TOTAL_MS=([0-9]+)",
+                "metric_unit": "ms",
+                "repeats": 2,
                 "env": {"BOXWEAVE_ACTIVITY_P1_STRESS": "1"},
+                "workload_oracle": self.passing_workload_oracle(),
             },
             "budget": {
                 "noise_repeats": 2,
@@ -2145,6 +2187,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
             "evaluator": "frozen-check",
             "decision": "performance",
+            "repaired_behavior": "The timed path stays correct and the workload oracle still passes.",
             "check": {
                 "kind": "python",
                 "source": str(check),
@@ -2205,6 +2248,174 @@ class DuoDiscoverTests(unittest.TestCase):
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertFalse(report["process_ok"], report)
         self.assertIn("verdict_evidence_complete", [row["name"] for row in report["gaps"]])
+
+    def test_rejected_evaluate_does_not_consume_true_eval_budget(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "rejected patch budget")
+        check = Path(self.tmp.name) / "budget_check.py"
+        check.write_text(
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Rejected patch budget",
+            "workload": "rejected evaluate must not spend a true evaluation",
+            "primary_metric": "pass/fail",
+            "correctness": ["A rejected patch is not a measurement."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "budget.json"
+        path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
+        frozen = json.loads(self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "rejected patch budget").stdout)
+        self.assertEqual(frozen["true_evals_used"], 0)
+        bad = Path(self.tmp.name) / "bad.diff"
+        bad.write_text("this is not a patch\n")
+        refused = self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(bad))
+        self.assertNotEqual(refused.returncode, 0)
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(status["true_evals_used"], 0)
+
+    def test_completed_finish_requires_product_evidence(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        marker = "DUODISCOVER_CONTROLLED_REPAIR_MARKER"
+        check = Path(self.tmp.name) / "complete_check.py"
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'internal/state/credential_inventory.go').read_text()\n"
+            f"ok = {marker!r} in text\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle', 'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Completed evidence",
+            "workload": "controlled repair evidence",
+            "primary_metric": "pass/fail",
+            "correctness": ["COMPLETED needs retrievable evidence."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 8,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "complete.json"
+        path.write_text(json.dumps(contract))
+        self.record_opportunity(head, "completed evidence")
+        self.dry_run_contract(head, path)
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "completed evidence")
+        baseline = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        original = (ROOT / "internal/state/credential_inventory.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/credential_inventory.go",
+            original + f"\n// {marker}\n",
+            "complete.go",
+        )
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff)).stdout)
+        base_path = Path(self.tmp.name) / "complete-base.json"
+        cand_path = Path(self.tmp.name) / "complete-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        self.run_round("verdict", "--baseline", head, "--baseline-json", str(base_path),
+                       "--candidate-json", str(cand_path))
+        self.run_round("open-retest", "--baseline", head)
+        final_base = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "baseline", "--final-retest").stdout)
+        final_cand = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate",
+            "--patch", str(diff), "--final-retest").stdout)
+        base_path.write_text(json.dumps(final_base))
+        cand_path.write_text(json.dumps(final_cand))
+        verdict = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertTrue(verdict["success"], verdict)
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "missing product evidence")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("evidence tier", refused.stderr)
+        finished = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "confirmed source gain",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        evidence = json.loads(finished.stdout)["handoff"]["product_evidence"]
+        self.assertEqual(evidence["baseline"], head)
+        self.assertTrue(evidence["check_digest"])
+        self.assertEqual(evidence["baseline_evaluate"]["role"], "final-baseline")
+        self.assertEqual(evidence["candidate_evaluate"]["role"], "final-candidate")
+        self.assertEqual(evidence["product_pr"], "https://github.com/vanishs/boxweave/pull/0")
+
+    def test_fidelity_permutation_shuffles_yardstick_scores(self):
+        body = Path(ROUND).read_text().split("def permutation_p", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('proxies = [item["proxy"] for item in pairs]', body)
+        self.assertNotIn('truths = [item["true"] for item in pairs]', body)
+
+    def test_freeze_refuses_missing_repaired_behavior(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "missing repaired behavior")
+        check = Path(self.tmp.name) / "repair_behavior.py"
+        check.write_text(
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Missing repaired behavior",
+            "workload": "freeze must record accepted repaired behavior",
+            "primary_metric": "pass/fail",
+            "correctness": ["Record the repaired behavior."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "missing-repair.json"
+        path.write_text(json.dumps(contract))
+        dry = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        refused = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "missing repaired behavior")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("repaired behavior", refused.stderr)
 
 
 if __name__ == "__main__":

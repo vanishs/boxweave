@@ -15,6 +15,8 @@
   ],
   "evaluator": "frozen-check",
   "decision": "performance",
+  "repaired_behavior": "Unfiltered issues reads stay correct on IDs, UNKNOWN visibility, pagination, isolation and order, and the timed 64-call path is the measured cost.",
+
   "check": {
     "kind": "python",
     "source": ".agents/skills/boxweave-duodiscover/references/pilots/unfiltered-issues/check.py",

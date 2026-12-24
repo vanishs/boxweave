@@ -1,9 +1,12 @@
 {
   "chosen": "unfiltered issues reads over retained history",
+  "family": "source-latency",
+  "cost": "unfiltered issues query",
   "reason": "Diagnostics on a 20k fixture showed 64 unfiltered issues reads at about 1.22 s for both 1 and 8 workers, while 64 overview reads stayed about 0.12 s. Mixed concurrent activity time is therefore issues-dominated, not an 8-worker connection-wait effect. Callers of box_activity_get issues recur on host attention. A query-only change is feasible inside activity_query.go. store.go MaxOpenConns(1) stays out of this allowlist because wait was not shown.",
   "rejected": [
     {
       "lead": "installed native_network",
+      "family": "installed-native",
       "why": "controller e598e173 does not match 6fedd4db"
     },
     {

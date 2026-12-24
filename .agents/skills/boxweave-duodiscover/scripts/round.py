@@ -50,13 +50,14 @@ DEBUG_HEADS = {
     "duodiscover 调试",
 }
 DEBUG_AGENT_STEPS = (
-    "host_status_or_mcp_unavailable",
-    "attention_vs_issues_or_mcp_unavailable",
     "source_ci_inspection",
     "related_skills",
+    "family_or_cost_comparison",
 )
 DEBUG_OPTIONAL_STEPS = (
     "baseline_dry_run",
+    "host_status_or_mcp_unavailable",
+    "attention_vs_issues_or_mcp_unavailable",
 )
 FAIL_LINE = re.compile(
     r"(--- FAIL:|^\s*\S+_test\.go:\d+:|panic:|fatal error:|FAIL\t)",
@@ -549,14 +550,26 @@ def cmd_discover(args):
         payload = json.loads(Path(args.opportunity).read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or not payload.get("chosen") or not payload.get("reason"):
             raise SystemExit("opportunity needs chosen and reason")
+        family = payload.get("family") or payload.get("chosen_family")
+        if not family:
+            raise SystemExit("opportunity needs the chosen family")
         rejected = payload.get("rejected")
         if not isinstance(rejected, list) or not rejected:
             raise SystemExit("opportunity needs at least one rejected lead")
+        compared = False
         for item in rejected:
             if not isinstance(item, dict) or not item.get("lead") or not item.get("why"):
                 raise SystemExit("each rejected lead needs lead and why")
+            if item.get("family") and item.get("family") != family:
+                compared = True
+            if item.get("cost") and payload.get("cost") and item.get("cost") != payload.get("cost"):
+                compared = True
+        if not compared:
+            raise SystemExit("compare at least one lead from a different family or cost")
         record["opportunity"] = {
             "chosen": payload["chosen"],
+            "family": family,
+            "cost": payload.get("cost") or "",
             "reason": payload["reason"],
             "rejected": rejected,
             "feasibility": payload.get("feasibility") or "",
@@ -753,6 +766,7 @@ def cmd_measure_ledger(args):
             "correct": payload.get("correct"), "semantic_digest": payload.get("semantic_digest"),
             "report_digest": payload["report_digest"],
         })
+        record.setdefault("evaluation_reports", []).append(payload)
         if payload.get("exit") != 0 or not payload.get("correct"):
             record_attempt(record, {"status": "FAILED", "role": role})
             print(json.dumps(payload, indent=2))
@@ -788,12 +802,12 @@ def kendall_tau_pairs(kept):
 
 def permutation_p(pairs, sigma, observed, trials=999, seed=1):
     rng = random.Random(seed)
-    truths = [item["true"] for item in pairs]
+    proxies = [item["proxy"] for item in pairs]
     ge = 0
     for _ in range(trials):
-        shuffled = truths[:]
+        shuffled = proxies[:]
         rng.shuffle(shuffled)
-        fake = [{"id": item["id"], "proxy": item["proxy"], "true": value, "correct": True,
+        fake = [{"id": item["id"], "proxy": value, "true": item["true"], "correct": True,
                  "candidate_id": item["candidate_id"]}
                 for item, value in zip(pairs, shuffled)]
         tau, compared = kendall_tau_pairs(eligible_pairs(fake, sigma))
@@ -1054,6 +1068,13 @@ def generic_report_complete(report, record):
     return True, ""
 
 
+def emit_verdict(record, result):
+    record["last_verdict"] = result
+    save_record(record)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def cmd_verdict(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
@@ -1068,30 +1089,22 @@ def cmd_verdict(args):
             ok, reason = checker(report, record, task) if sqlite else checker(report, record)
             if not ok:
                 clear_success(record)
-                save_record(record)
                 result.update({"status": "INVALID_EVIDENCE", "reason": f"{label}: {reason}"})
-                print(json.dumps(result, indent=2))
-                return 0
+                return emit_verdict(record, result)
         screening = baseline.get("role") == "baseline" and candidate.get("role") == "candidate"
         final = baseline.get("role") == "final-baseline" and candidate.get("role") == "final-candidate"
         if not screening and not final:
             clear_success(record)
-            save_record(record)
             result.update({"status": "INVALID_EVIDENCE", "reason": "mixed or wrong evidence roles"})
-            print(json.dumps(result, indent=2))
-            return 0
+            return emit_verdict(record, result)
         if recorded_evaluation(record, baseline) is None or recorded_evaluation(record, candidate) is None:
             clear_success(record)
-            save_record(record)
             result.update({"status": "INVALID_EVIDENCE", "reason": "report contents are not bound to a recorded attempt"})
-            print(json.dumps(result, indent=2))
-            return 0
+            return emit_verdict(record, result)
         if sqlite and (baseline["semantic"] != candidate["semantic"] or baseline["semantic_digest"] != candidate["semantic_digest"]):
             clear_success(record)
-            save_record(record)
             result.update({"status": "FAIL_CORRECTNESS", "reason": "ledger semantics differ"})
-            print(json.dumps(result, indent=2))
-            return 0
+            return emit_verdict(record, result)
         decision = contract.get("decision") or ("performance" if sqlite else None)
         pair_id = hashlib.sha256(
             f"{baseline.get('report_digest')}:{candidate.get('report_digest')}".encode()
@@ -1099,58 +1112,42 @@ def cmd_verdict(args):
         if decision == "correctness":
             if baseline.get("failure_kind") not in {None, "oracle"} and baseline.get("correct") is not True:
                 clear_success(record)
-                save_record(record)
                 result.update({"status": "INVALID_EVIDENCE", "reason": "baseline failure is not the intended oracle failure"})
-                print(json.dumps(result, indent=2))
-                return 0
+                return emit_verdict(record, result)
             if baseline.get("correct") is True or candidate.get("correct") is not True:
                 clear_success(record)
-                save_record(record)
                 result.update({"status": "FAIL_CORRECTNESS", "reason": "correctness repair needs a baseline failure and a candidate pass"})
-                print(json.dumps(result, indent=2))
-                return 0
+                return emit_verdict(record, result)
             if baseline.get("correct") is not True and baseline.get("failure_kind") != "oracle":
                 clear_success(record)
-                save_record(record)
                 result.update({"status": "INVALID_EVIDENCE", "reason": "baseline failure is not the intended oracle failure"})
-                print(json.dumps(result, indent=2))
-                return 0
+                return emit_verdict(record, result)
             if screening:
                 record["nominated_diff"] = candidate["candidate_id"]
                 record["nominated_pair"] = pair_id
                 record["phase"] = "SCREEN"
-                save_record(record)
                 result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
-                print(json.dumps(result, indent=2))
-                return 0
+                return emit_verdict(record, result)
             if record.get("nominated_diff") != candidate["candidate_id"]:
                 clear_success(record)
-                save_record(record)
                 result.update({"status": "INVALID_EVIDENCE", "reason": "final candidate is not the nominated diff"})
-                print(json.dumps(result, indent=2))
-                return 0
+                return emit_verdict(record, result)
             record["candidate_success"] = candidate["candidate_id"]
             record["confirmed_final"] = True
             record["confirmed_pair"] = pair_id
-            save_record(record)
             result.update({"status": "SUCCESS", "success": True})
-            print(json.dumps(result, indent=2))
-            return 0
+            return emit_verdict(record, result)
         if baseline.get("correct") is not True or candidate.get("correct") is not True:
             clear_success(record)
-            save_record(record)
             result.update({"status": "FAIL_CORRECTNESS", "reason": "performance evidence requires a passing oracle"})
-            print(json.dumps(result, indent=2))
-            return 0
+            return emit_verdict(record, result)
         if record.get("noise_model") != "a1" or "sigma_hat" not in record:
             result.update({"status": "INVALID_EVIDENCE", "reason": "noise is not frozen"})
-            print(json.dumps(result, indent=2))
-            return 0
+            return emit_verdict(record, result)
         sigma = float(record["sigma_hat"])
         if not math.isfinite(sigma) or sigma < 0:
             result.update({"status": "INVALID_EVIDENCE", "reason": "invalid frozen noise"})
-            print(json.dumps(result, indent=2))
-            return 0
+            return emit_verdict(record, result)
         result.update({
             "baseline_median_ns": baseline["median_ns"],
             "candidate_median_ns": candidate["median_ns"],
@@ -1162,41 +1159,33 @@ def cmd_verdict(args):
             ratio = float(task["resource_bounds"]["max_alloc_ratio"])
             if candidate["max_alloc_bytes"] > baseline["max_alloc_bytes"] * ratio:
                 clear_success(record)
-                save_record(record)
                 result.update({"status": "FAIL_RESOURCE", "reason": "allocation exceeded the catalog bound"})
-                print(json.dumps(result, indent=2))
-                return 0
+                return emit_verdict(record, result)
         gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
         result["gain_ratio"] = gain
         resolved = pair_resolved(baseline["median_ns"], candidate["median_ns"], sigma)
         if not resolved:
             if final:
                 clear_success(record)
-                save_record(record)
             result.update({"status": "WITHIN_NOISE", "reason": "the pair is unresolved under Appendix A.1"})
         elif candidate["median_ns"] > baseline["median_ns"]:
             if final:
                 clear_success(record)
-                save_record(record)
             result.update({"status": "SLOWDOWN", "reason": "candidate is slower beyond the A.1 pair threshold"})
         elif screening:
             record["nominated_diff"] = candidate["candidate_id"]
             record["nominated_pair"] = pair_id
             record["phase"] = "SCREEN"
-            save_record(record)
             result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
         elif record.get("nominated_diff") != candidate["candidate_id"]:
             clear_success(record)
-            save_record(record)
             result.update({"status": "INVALID_EVIDENCE", "reason": "final candidate is not the nominated diff"})
         else:
             record["candidate_success"] = candidate["candidate_id"]
             record["confirmed_final"] = True
             record["confirmed_pair"] = pair_id
-            save_record(record)
             result.update({"status": "SUCCESS", "success": True})
-        print(json.dumps(result, indent=2))
-        return 0
+        return emit_verdict(record, result)
 
 
 def parse_raw_delta(raw):
@@ -1490,6 +1479,12 @@ def require_baseline_dry_run(record, contract):
     dry = record.get("baseline_dry_run") or {}
     if dry.get("digest") != contract_check_digest(contract):
         raise SystemExit("dry-run the discovered check on the baseline before freeze")
+    if not str(contract.get("repaired_behavior") or "").strip():
+        raise SystemExit("frozen-check needs the repaired behavior the check will accept")
+    if contract.get("decision") == "correctness":
+        if dry.get("correct") is not False or dry.get("failure_kind") != "oracle":
+            raise SystemExit("correctness freeze requires a baseline dry-run that fails with the intended oracle")
+        return
     if contract.get("decision") != "performance":
         return
     check = contract.get("check") or {}
@@ -1685,7 +1680,11 @@ def cmd_evaluate(args):
         contract = frozen_contract(record)
         if contract.get("evaluator") != "frozen-check":
             raise SystemExit("evaluate requires a frozen-check contract")
-        consume_eval(record, {"budget": contract["budget"]}, final_retest=args.final_retest)
+        ok, reason = budget_remaining(record, {"budget": contract["budget"]}, final_retest=args.final_retest)
+        if not ok:
+            record.setdefault("attempts", []).append({"status": "REFUSED", "reason": reason})
+            save_record(record)
+            raise SystemExit(reason)
         baseline = resolve_commit(record["baseline"])
         inspect = None
         candidate_id = "baseline"
@@ -1724,6 +1723,7 @@ def cmd_evaluate(args):
             if not oracle_ok:
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
+            consume_eval(record, {"budget": contract["budget"]}, final_retest=args.final_retest)
             timeout = remaining_seconds(record, {"budget": contract["budget"]})
             payload = run_frozen_check(record, worktree, timeout)
             if payload.get("correct") is True and (contract.get("check") or {}).get("workload_oracle_path"):
@@ -1796,6 +1796,7 @@ def cmd_evaluate(args):
             if "workload_ok" in report:
                 stored["workload_ok"] = report["workload_ok"]
             record.setdefault("evaluations", []).append(stored)
+            record.setdefault("evaluation_reports", []).append(report)
             if args.side == "baseline" and not args.final_retest and len([
                 item for item in record["evaluations"] if item.get("role") == "baseline"
             ]) >= 2:
@@ -1872,6 +1873,7 @@ def cmd_slow_loop(args):
                 "median_ns": measured.get("median_ns"), "samples_ns": measured.get("samples_ns"),
                 "correct": bool(ok), "report_digest": measured["report_digest"],
             })
+            record.setdefault("evaluation_reports", []).append(measured)
             if not ok:
                 record_attempt(record, {"status": "FAILED", "role": role, "candidate_id": inspect["patch_digest"]})
             else:
@@ -2009,7 +2011,52 @@ def cmd_yardstick(args):
             shutil.rmtree(worktree, ignore_errors=True)
 
 
-def write_handoff(record, outcome, reason, retry):
+def latest_report(record, role, candidate_id=None):
+    matches = [
+        item for item in record.get("evaluation_reports") or []
+        if item.get("role") == role and (candidate_id is None or item.get("candidate_id") == candidate_id)
+    ]
+    return matches[-1] if matches else None
+
+
+def require_completed_evidence(record, args):
+    if args.evidence_tier not in {"source", "installed"}:
+        raise SystemExit("COMPLETED requires evidence tier source or installed")
+    if not str(args.product_pr or "").strip():
+        raise SystemExit("COMPLETED requires an independent Draft PR link")
+    contract = record.get("contract") or {}
+    check = contract.get("check") or {}
+    if not (record.get("check_digest") or check.get("digest") or record.get("harness_digest")):
+        raise SystemExit("COMPLETED requires the frozen check digest")
+    nominated = record.get("nominated_diff") or record.get("candidate_success")
+    baseline = latest_report(record, "final-baseline")
+    candidate = latest_report(record, "final-candidate", nominated)
+    if not baseline or not candidate:
+        raise SystemExit("COMPLETED requires complete final baseline and candidate evaluate JSON")
+    verdict = record.get("last_verdict") or {}
+    if verdict.get("success") is not True or verdict.get("status") != "SUCCESS":
+        raise SystemExit("COMPLETED requires the final SUCCESS verdict")
+    if contract.get("decision") == "performance":
+        if baseline.get("workload_ok") is not True or candidate.get("workload_ok") is not True:
+            raise SystemExit("COMPLETED performance evidence requires a passing workload oracle")
+        if not check.get("workload_oracle_digest"):
+            raise SystemExit("COMPLETED requires the frozen workload oracle digest")
+    return {
+        "baseline": record.get("baseline"),
+        "check_digest": record.get("check_digest") or check.get("digest"),
+        "workload_oracle_digest": check.get("workload_oracle_digest"),
+        "baseline_evaluate": baseline,
+        "candidate_evaluate": candidate,
+        "final_verdict": verdict,
+        "evidence_tier": args.evidence_tier,
+        "product_pr": args.product_pr,
+        "source_timing_is_not_installed_acceptance": args.evidence_tier == "source",
+    }
+
+
+def write_handoff(record, outcome, reason, retry, evidence=None):
+    contract = record.get("contract") or {}
+    check = contract.get("check") or {}
     record["handoff"] = {
         "outcome": outcome,
         "reason": reason,
@@ -2022,7 +2069,13 @@ def write_handoff(record, outcome, reason, retry):
         "confirmed_final": bool(record.get("confirmed_final")),
         "search_mode": record.get("search_mode") or "direct",
         "round_key": record.get("round_key"),
+        "check_digest": record.get("check_digest") or check.get("digest"),
+        "workload_oracle_digest": check.get("workload_oracle_digest"),
+        "repaired_behavior": contract.get("repaired_behavior"),
+        "last_verdict": record.get("last_verdict"),
     }
+    if evidence:
+        record["handoff"]["product_evidence"] = evidence
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     path = STATE_DIR / "last-handoff.json"
     tmp = path.with_suffix(".tmp")
@@ -2046,12 +2099,15 @@ def cmd_finish(args):
             raise SystemExit("terminal status cannot be overwritten")
         if args.outcome not in TERMINAL:
             raise SystemExit("unknown terminal outcome")
-        if args.outcome == "COMPLETED" and not (record.get("candidate_success") and record.get("confirmed_final")):
-            raise SystemExit("COMPLETED requires a confirmed final candidate")
+        evidence = None
+        if args.outcome == "COMPLETED":
+            if not (record.get("candidate_success") and record.get("confirmed_final")):
+                raise SystemExit("COMPLETED requires a confirmed final candidate")
+            evidence = require_completed_evidence(record, args)
         record["status"] = args.outcome
         record["terminal_reason"] = args.reason
         record["finished_at"] = int(time.time())
-        write_handoff(record, args.outcome, args.reason, args.retry)
+        write_handoff(record, args.outcome, args.reason, args.retry, evidence)
         save_record(record)
         print(json.dumps(record, indent=2))
         return 0
@@ -2526,12 +2582,15 @@ def cmd_inventory(_args):
         "related_skills": list(RELATED_SKILLS),
         "required_discovery": [
             "current SHA",
-            "last handoff if one exists",
-            "host_status, attention and installed commit match when MCP is connected",
-            "compare attention blockers with the first issues page",
-            "current source, failing tests, regressions and recent CI",
+            "last handoff retry if one exists",
+            "current source costs still paid on this baseline",
+            "failing tests, regressions and recent CI",
             "open PRs as remaining baseline cost, not automatic skips",
-            "latency, correctness, recovery and other family opportunities",
+            "compare at least two leads from different families or costs",
+        ],
+        "optional_live_checks": [
+            "host_status and installed commit match when MCP is connected",
+            "attention and the first issues page as optional live checks, not the default topic",
         ],
         "atat": atat_inventory_payload(),
         "last_handoff": last_handoff_payload(),
@@ -2648,6 +2707,8 @@ def main():
     p.add_argument("--outcome", required=True)
     p.add_argument("--reason", default="")
     p.add_argument("--retry", default="")
+    p.add_argument("--evidence-tier", default="")
+    p.add_argument("--product-pr", default="")
     p.set_defaults(func=cmd_finish)
     p = sub.add_parser("status")
     p.add_argument("--baseline")
