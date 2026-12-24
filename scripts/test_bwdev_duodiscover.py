@@ -1470,6 +1470,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("repaired_behavior", skill)
         self.assertIn("DuoDiscover DuoDiscover", skill)
         self.assertIn("round.py self-review", skill)
+        self.assertIn("Evaluate the frozen performance baseline twice before the first screening verdict", skill)
         self.assertNotIn("DuoDiscover debug", skill)
         self.assertNotIn("a first issues page that hides the attention blocker", skill)
 
@@ -2313,6 +2314,42 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotIn("verdict_evidence_complete", [row["name"] for row in report["gaps"]])
         review = json.loads(self.run_round("self-review").stdout)
         self.assertIn("recovered_invalid_verdict", [row["id"] for row in review["findings"]])
+
+    def test_self_review_flags_screening_before_noise_is_frozen(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "SELECTED"
+        record.pop("sigma_hat", None)
+        record.pop("noise_model", None)
+        record.pop("frozen_noise_ratio", None)
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text("")
+        baseline = self.frozen_report(record, "baseline", "baseline", [1000, 1100])
+        candidate = self.frozen_report(record, "candidate", "cand", [900, 910])
+        self.record_reports(record, baseline, candidate)
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record.pop("sigma_hat", None)
+        record.pop("noise_model", None)
+        record.pop("frozen_noise_ratio", None)
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        base_path, cand_path = self.write_pair(baseline, candidate, "noise-unfrozen")
+        refused = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertEqual(refused["status"], "INVALID_EVIDENCE")
+        self.assertEqual(refused["reason"], "noise is not frozen")
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "noise was not frozen", "--retry", "evaluate baseline twice")
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("noise_not_frozen", [row["id"] for row in review["findings"]])
+        self.assertTrue(review["optimize_duodiscover"], review)
 
     def test_self_review_refuses_an_unfinished_recorded_round(self):
         baseline = "self-review-live-" + next(tempfile._get_candidate_names())

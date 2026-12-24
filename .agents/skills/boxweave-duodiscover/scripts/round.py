@@ -2660,6 +2660,26 @@ def evaluate_self_review(record):
     report = evaluate_debug_round(record)
     events = load_debug_events(record)
     findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []]
+    noise_refusals = []
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") != "verdict":
+            continue
+        output = event.get("output") or {}
+        if output.get("status") == "INVALID_EVIDENCE" and "noise is not frozen" in str(output.get("reason") or ""):
+            noise_refusals.append(output.get("reason"))
+    if noise_refusals:
+        findings.append({
+            "id": "noise_not_frozen",
+            "kind": "recovered_refusal" if report.get("process_ok") else "process_gap",
+            "evidence": "A screening verdict returned INVALID_EVIDENCE / noise is not frozen.",
+            "proposal": "Evaluate the frozen performance baseline twice before the first screening verdict so Appendix A.1 noise is frozen.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
     recovered = recovered_invalid_verdicts(events)
     for item in recovered:
         reason = item.get("invalid_reason") or "INVALID_EVIDENCE"
