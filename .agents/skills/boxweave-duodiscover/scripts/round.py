@@ -981,6 +981,12 @@ def cmd_finish(args):
     with state_lock():
         record = load_active_record(args.baseline)
         if record.get("status") in TERMINAL:
+            if record.get("status") == "UNAVAILABLE" and args.outcome == "UNAVAILABLE" and not record.get("finished_at"):
+                record["terminal_reason"] = args.reason or record.get("unavailable_reason")
+                record["finished_at"] = int(time.time())
+                save_record(record)
+                print(json.dumps(record, indent=2))
+                return 0
             raise SystemExit("terminal status cannot be overwritten")
         if args.outcome not in TERMINAL:
             raise SystemExit("unknown terminal outcome")

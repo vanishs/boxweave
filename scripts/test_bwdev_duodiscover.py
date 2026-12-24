@@ -193,6 +193,9 @@ class DuoDiscoverTests(unittest.TestCase):
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "no lab").stdout)
         self.assertEqual(selected["status"], "UNAVAILABLE")
+        finished = self.run_round("finish", "--baseline", baseline, "--outcome", "UNAVAILABLE",
+                                  "--reason", "no lab")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
         measured = self.run_round("measure-ledger", "--baseline", baseline)
         self.assertNotEqual(measured.returncode, 0)
 
