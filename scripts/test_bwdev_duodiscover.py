@@ -861,6 +861,99 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(candidate.returncode, 0, candidate.stdout + candidate.stderr)
         self.assertTrue(json.loads(candidate.stdout)["correct"])
 
+    def write_repo_diff(self, relpath, new_text, name):
+        target = ROOT / relpath
+        patched = Path(self.tmp.name) / name
+        patched.write_text(new_text)
+        raw = subprocess.run(
+            ["git", "diff", "--no-index", "--", relpath, str(patched)],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        diff = Path(self.tmp.name) / (name + ".diff")
+        diff.write_text(raw.stdout.replace("b" + str(patched), "b/" + relpath)
+                        .replace(str(patched), relpath))
+        return diff
+
+    def test_correctness_repair_can_complete_without_a_registered_task(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        marker = "DUODISCOVER_CONTROLLED_REPAIR_MARKER"
+        check = Path(self.tmp.name) / "repair_check.py"
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'internal/state/credential_inventory.go').read_text()\n"
+            f"ok = {marker!r} in text\n"
+            "print(json.dumps({'correct': ok, 'samples_ns': [1000, 1100], 'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Controlled unseen repair chosen at runtime",
+            "workload": "frozen reproducer over a missing credential-inventory marker",
+            "primary_metric": "pass/fail of the frozen reproducer",
+            "correctness": [
+                "The baseline must fail the frozen reproducer.",
+                "The candidate must pass the same frozen reproducer.",
+                "The candidate cannot edit the oracle.",
+            ],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 8,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "repair.json"
+        path.write_text(json.dumps(contract))
+        frozen = json.loads(self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "runtime-chosen unseen repair").stdout)
+        self.assertEqual(frozen["contract"]["evaluator"], "frozen-check")
+        self.assertNotIn("helper", frozen["contract"])
+        self.assertNotEqual(frozen.get("selected_task"), "native-ledger-proven-create")
+        baseline = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        self.assertFalse(baseline["correct"])
+        original = (ROOT / "internal/state/credential_inventory.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/credential_inventory.go",
+            original + f"\n// {marker}\n",
+            "repair.go",
+        )
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff)).stdout)
+        self.assertTrue(candidate["correct"])
+        base_path = Path(self.tmp.name) / "repair-base.json"
+        cand_path = Path(self.tmp.name) / "repair-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        nominated = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertEqual(nominated["status"], "NOMINATED")
+        self.assertFalse(nominated["success"])
+        self.run_round("open-retest", "--baseline", head)
+        final_base = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "baseline", "--final-retest").stdout)
+        final_cand = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate",
+            "--patch", str(diff), "--final-retest").stdout)
+        base_path.write_text(json.dumps(final_base))
+        cand_path.write_text(json.dumps(final_cand))
+        verdict = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertTrue(verdict["success"], verdict)
+        finished = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
+                                  "--reason", "controlled repair confirmed")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertEqual((ROOT / "internal/state/credential_inventory.go").read_text(), original)
+
     def test_oracle_edit_is_rejected_even_if_listed_as_allowed(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
