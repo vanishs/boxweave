@@ -361,9 +361,14 @@ reviewed cancellation without replacing the old installed executable:
 ```sh
 sudo sh uninstall.sh --scoped --cancel-drain-plan --project "$project"
 sudo sh uninstall.sh --scoped --cancel-drain --project "$project"
+sudo sh uninstall.sh --scoped --cancel-drain --project "$project" --approve-local \
+  --confirm-host-sha256 "$HOST_REVIEW" --confirm-review-sha256 "$CANCEL_REVIEW"
 sudo sh uninstall.sh --scoped --cancel-drain-status --project "$project" \
   --cancel-review-sha256 EXACT_CANCELLATION_DIGEST
 ```
+
+The terminal route remains available. Noninteractive cancellation uses the
+exact host and cancellation-review digests from the read-only plan.
 
 This is cancellation of a proved pre-dispatch drain, not general takeover of
 an already dispatched drain. Preserve the original archived receipt. When

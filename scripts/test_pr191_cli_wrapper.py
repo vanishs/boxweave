@@ -25,8 +25,15 @@ class CurrentInstallCLIContract(unittest.TestCase):
             self.assertNotIn(name, output.getvalue())
         for name in ("--plan", "--apply", "--interactive", "--scoped-fresh-review-sha256",
                      "--upgrade", "--fresh", "--upgrade-status", "--upgrade-resume",
-                     "--upgrade-review-sha256"):
+                     "--upgrade-review-sha256", "--confirm-host-prep-sha256", "--install-python"):
             self.assertIn(name, output.getvalue())
+
+    def test_no_args_prints_help_without_host_action(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["install.sh"]), contextlib.redirect_stdout(output):
+            NS["main"]()
+        self.assertIn("--interactive", output.getvalue())
+        self.assertIn("--confirm-host-prep-sha256", output.getvalue())
 
     def test_obsolete_selectors_refuse_before_candidate_access(self):
         selectors = [

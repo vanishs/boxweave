@@ -1376,8 +1376,8 @@ class FakeHost(unittest.TestCase):
                 "--expect-snapshot-sha256", "c"*64]
         invalid = [base + action for action in (
             ["--scoped", "--plan"], ["--scoped", "--apply"], ["--scoped", "--resume-plan"],
-            ["--offline-plan"], ["--offline-resume-plan"], ["--purge"], ["--purge-plan"],
-            ["--scoped", "--cancel-drain"], ["--full"])]
+            ["--offline-plan"], ["--offline-resume-plan"], ["--purge-plan"],
+            ["--full"])]
         invalid += [["--scoped", "--full"] + [v for i, v in enumerate(base) if i not in (j, j+1)]
                     for j in (0, 3, 5, 7)]
         invalid += [["--scoped", "--full"] + base[:2] + base[3:]]
@@ -1390,6 +1390,20 @@ class FakeHost(unittest.TestCase):
                 purge.assert_not_called()
         self.assertFalse(u.AUDIT.exists())
         self.assertFalse(u.SCOPED_FENCE.exists())
+
+    def test_explicit_purge_and_drain_cancel_cli_accept_matching_digests(self):
+        purge = ["--purge", "--project", "user-1001", "--approve-local",
+                 "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64,
+                 "--expect-snapshot-sha256", "c"*64]
+        with mock.patch.object(u.os.path, "lexists", return_value=False), \
+                mock.patch.object(u, "purge_main", return_value=0) as purge_main:
+            self.assertEqual(u.main(purge), 0)
+            self.assertTrue(purge_main.call_args.args[0].approve_local)
+        drain = ["--scoped", "--cancel-drain", "--project", "user-1001", "--approve-local",
+                 "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64]
+        with mock.patch.object(u, "scoped_drain_cancel_main", return_value=0) as drain_main:
+            self.assertEqual(u.main(drain), 0)
+            self.assertTrue(drain_main.call_args.args[0].approve_local)
 
     def test_explicit_retirement_cli_routes_all_four_actions(self):
         base = ["--project", "user-1001", "--approve-local",

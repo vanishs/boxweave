@@ -8,37 +8,26 @@ For a new deployment, start with the [quick start](QUICK_START.md). This page is
 
 The host is the environment where this installation runs. It may be a physical machine or a [nested Box](NESTED_BOXWEAVE.md) that will run its own Incus. Local operator review/apply procedures run there, not on the physical parent. Preserve unrelated consumers; actual installer checks remain the same. Nested Incus still needs a usable storage pool and managed bridge on that host. `security.nesting` alone does not prove those capabilities or independent per-depth AppArmor isolation. See [functional nesting and per-depth security](../design/NESTING.md#functional-nesting-and-per-depth-security).
 
-Use a dedicated or explicitly approved Linux amd64/arm64 host (Ubuntu LTS is the initial tested baseline), systemd, Python 3 and a compatible Incus server with required native extensions (documented 7.5+ baseline; RC21 observed 7.6 and 7.7; verify actual target prerequisites). Incus must already be installed and initialized with a storage pool and managed bridge. The BoxWeave distribution wrapper does not install or initialize Incus for you.
+Use a dedicated or explicitly approved Linux amd64/arm64 host with systemd. BoxWeave needs a compatible Incus server with required native extensions (documented 7.5+ baseline; RC21 observed 7.6 and 7.7; verify actual target prerequisites). Ubuntu 24.04, Ubuntu 26.04, Debian 12 and Debian 13 are the first-wave installer targets: after you approve the host-preparation plan, the installer can install missing Python 3, add the signed Zabbly stable Incus source, install the current candidate from that source, initialize a new daemon, and create the restricted service account. Compatible existing Incus is reused. Other Linux hosts may still install BoxWeave when Incus, the service account and native readers are already prepared. Installer targets are not certified combinations until those systems have live install proof. Ubuntu LTS remains the initial tested baseline.
 
 ### Starting with a new Linux host
 
-On Ubuntu LTS, install basic prerequisites and a compatible signed Incus package. Use the [official Incus installation instructions](https://linuxcontainers.org/incus/docs/main/installing/) to select the package repository for your OS and architecture. The [Zabbly stable repository](https://github.com/zabbly/incus) is an option when the distribution package is too old; follow its current signed-repository setup rather than blindly installing an older Ubuntu package.
+On a first-wave host, download and verify the matching installer, then review the host-preparation plan:
 
 ```sh
-sudo apt update
-sudo apt install ca-certificates curl python3 iproute2 nftables conntrack
-apt-cache policy incus
+sudo sh install.sh --plan
+sudo sh install.sh --interactive
 ```
 
-After configuring the appropriate trusted Incus package source and reviewing the available version, install Incus if not already present:
+The preparation plan names missing packages, the Incus action, the selected storage location and `host_prep_sha256`. Guided mode asks you to type `PREPARE HOST`. Noninteractive apply uses `--apply --confirm-host-prep-sha256` with that digest, then a second `--plan` for the controller. If Python 3 is missing, confirm its installation or pass `--install-python`.
 
-```sh
-sudo apt install incus
-incus version
-sudo systemctl is-active incus.service
-```
+When Incus must be installed or upgraded, the installer uses the [Zabbly stable repository](https://github.com/zabbly/incus) after verifying fingerprint `4EFC590696CB15B87C73A3AD82CC8797C838DCFD`, then installs the current signed candidate. The candidate must still be 7.5 or newer. Distribution packages on the first-wave systems are currently older than that baseline. If any containers or foreign Projects already exist and Incus is missing or too old, the installer refuses to upgrade the shared daemon. Compatible Incus is reused and is not upgraded merely to the newest package. The installer does not reboot the host; if the package manager requires a reboot, reboot and run the installer again.
 
-Only on a genuinely new, uninitialized daemon, run:
-
-```sh
-sudo incus admin init
-```
-
-Follow the [Incus initialization guide](https://linuxcontainers.org/incus/docs/main/howto/initialize/) to choose a usable storage pool and bridge with appropriate networking for this host. A nested host may need a different storage driver and network range from its outer host. Do not reinitialize an existing live daemon, storage pool or bridge. The actual BoxWeave fresh-plan will validate supported native scope; initialization alone is not evidence that every native capability or quota is supported.
+On a new uninitialized daemon, the installer selects storage from mounted filesystems: Btrfs first, then another quota-capable mount such as ZFS or ext4/XFS with project quota, otherwise directory storage. It does not format disks or remount filesystems to enable quotas. Nested hosts may need a different storage driver and network range from their outer host. Do not reinitialize an existing live daemon, storage pool or bridge. You can still prepare Incus yourself with the [official Incus installation instructions](https://linuxcontainers.org/incus/docs/main/installing/) and [initialization guide](https://linuxcontainers.org/incus/docs/main/howto/initialize/). Initialization alone is not evidence that every native capability or quota is supported.
 
 ### Prepare the confined service account
 
-For an already initialized compatible Incus, start here. The Incus multi-user daemon must support the confined per-user Project/socket. See [Incus confined projects](https://linuxcontainers.org/incus/docs/main/howto/projects_confine/).
+On a first-wave host the installer creates the Layout v2 directories and `boxweave` account when they are absent. For a host you prepare yourself, or an already initialized compatible Incus, start here. The Incus multi-user daemon must support the confined per-user Project/socket. See [Incus confined projects](https://linuxcontainers.org/incus/docs/main/howto/projects_confine/).
 
 Inspect the host locally:
 
@@ -154,8 +143,10 @@ that exit. Use an empty value only on a verified ordinary LAN with no such
 destinations. If you cannot distinguish protected traffic, stop before approval.
 Do not install over a historical network baseline.
 
-Use `--lan-uplink @default` only when the main IPv4 and IPv6 default routes
-select a single reviewed exit. A family with no default route is allowed.
+If `--lan-uplink` is omitted and the main IPv4 and IPv6 default routes select
+a single reviewed exit, the installer uses `@default`. You can still pass
+`--lan-uplink @default` explicitly, and only when that unique exit is the
+reviewed choice. A family with no default route is allowed.
 Multiple exits, unresolved nexthops and unavailable route evidence block this
 selection. The installer resolves it again before applying and binds the
 concrete link to the approved digest. This selection does not classify VPN,
@@ -202,8 +193,9 @@ Explicit apply also requires exact reviewed host and Scoped native digests
 and Project. Missing prerequisites, stale/declined or existing/mixed
 installation evidence must refuse.
 
-Missing root readers (ip, bridge, nft and conntrack) require local operator
-review; the wrapper does not install those packages.
+On a first-wave host the approved preparation step can install missing root
+readers (ip, bridge, nft and conntrack) together with the other host packages.
+On other hosts those readers still require local operator review.
 
 **Existing Incus environments:** a fresh controller requires an empty exact dedicated
 BoxWeave Project, its exclusive managed bridge and unused eligible profile, not an
@@ -338,8 +330,9 @@ digests and the same explicit approval options. The offline variants
 use their own matching reviews, without --scoped. The original terminal route
 remains available. The same local Root requirement, exact scope, drift checks,
 fences, durable receipts, archive and native postconditions apply to both.
-Purge and drain cancellation retain their separate terminal approval; this
-option is not accepted for either. No approval is implied by a successful plan.
+Purge and drain cancellation also accept the same explicit `--approve-local`
+digest route. The original terminal confirmation remains available. No
+approval is implied by a successful plan.
 
 Stopped-retirement ledger verification on builds containing #255 uses an exclusive, private disk-backed snapshot, not a direct SQLite read of the archived original. The capture budget is at most 1 GiB and one quarter of currently available /var/tmp filesystem space; actual identity, locking, schema, integrity and copy deadlines still apply. A busy source refuses rather than treating an active reader as permission to discard or change sidecars. Close legitimate local readers through their normal lifecycle and inspect the original again. Temporary copies contain private controller data, are created in a private directory and removed on normal completion; retain protected evidence and inspect interrupted local maintenance before any manual cleanup. The ordinary Doctor memory-aware capture is separate.
 
@@ -350,11 +343,19 @@ If interrupted, inspect the exact original audit and use `--scoped --resume-plan
 A successful full retirement removes active controller state and owned Boxes, but deliberately leaves private retirement archives (including SQLite, historical command output and credential material). On a trusted local terminal, using the matching verified newer uninstaller containing this feature, separately review irreversible erasure:
 
 ```sh
-sudo sh uninstall.sh --purge-plan
-sudo sh uninstall.sh --purge
+sudo sh uninstall.sh --purge-plan --project "$PROJECT"
+sudo sh uninstall.sh --purge --project "$PROJECT"
 ```
 
-On the same builds containing #255, the separate purge snapshot binds the exact original receipt and remaining path set, including whether a durable purge fence exists. A prior retirement/resume snapshot cannot approve or match purge, and a changed purge prefix requires a fresh review. The optional snapshot check does not replace the distinct terminal erasure confirmation.
+For authorized automation, apply the exact purge digests from that plan:
+
+```sh
+sudo sh uninstall.sh --purge --project "$PROJECT" --approve-local \
+  --confirm-host-sha256 "$HOST_REVIEW" --confirm-review-sha256 "$REVIEW" \
+  --expect-snapshot-sha256 "$SNAPSHOT"
+```
+
+On the same builds containing #255, the separate purge snapshot binds the exact original receipt and remaining path set, including whether a durable purge fence exists. A prior retirement/resume snapshot cannot approve or match purge, and a changed purge prefix requires a fresh review. The optional snapshot check does not replace the distinct erasure confirmation.
 
 The erasure plan (full inventory with `--details`) lists only recognized, reviewed completed retirement archives, closed native preparation journals and the completed audit. It refuses active or unverified native/controller artifacts, nonempty owned Project inventory, unknown archive entries, symlinks and incomplete retirements. If interrupted, repeat the read-only purge plan and approve the same original purge; installation is blocked while the durable purge receipt survives. Do not treat a purge as a way to release outstanding operations or to bypass an installation safety check. It is ordinary file removal, not a guarantee of forensic erasure of disks, snapshots or independent backups.
 

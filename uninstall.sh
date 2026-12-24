@@ -7,4 +7,8 @@ if [ ! -f "$CORE" ]; then
     echo "BoxWeave uninstaller: source wrapper requires scripts/uninstall_core.py; use the complete checkout or the self-contained matching Release uninstall.sh." >&2
     exit 1
 fi
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "BoxWeave uninstaller requires Python 3." >&2
+    exit 1
+fi
 exec python3 "$CORE" "$@"

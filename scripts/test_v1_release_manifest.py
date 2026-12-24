@@ -335,6 +335,9 @@ class ReleaseTests(unittest.TestCase):
 
         ns["retirement_reader_preflight"] = reader_preflight
         ns["require_layout_v2"] = mock.Mock()
+        ns["host_prep_needed"] = lambda: False
+        ns["maybe_prepare_host"] = lambda *_: False
+        ns["maybe_default_lan_uplink"] = lambda *_: None
         ns["Path"] = fake_path
         (self.dir / "isolated-machine-id").write_text("fixture-machine")
         ns["current_host_digest"] = lambda: "e" * 64
