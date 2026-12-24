@@ -76,88 +76,58 @@ func readNativeNetworkLedgerTx(ctx context.Context, tx *sql.Tx, project string) 
 	if e != nil {
 		return NativeNetworkLedger{}, e
 	}
-	creates, renames, e := loadProjectNameLineage(ctx, tx, project)
+	creates, e := loadNativeLedgerCreates(ctx, tx, project)
+	if e != nil {
+		return NativeNetworkLedger{}, e
+	}
+	bindings, e := loadNativeLedgerBindings(ctx, tx, project)
+	if e != nil {
+		return NativeNetworkLedger{}, e
+	}
+	fences, e := loadNativeLedgerFences(ctx, tx, project)
+	if e != nil {
+		return NativeNetworkLedger{}, e
+	}
+	nameCreates, renames, e := loadProjectNameLineage(ctx, tx, project)
 	if e != nil {
 		return NativeNetworkLedger{}, e
 	}
 	for i := range out.Boxes {
 		v := &out.Boxes[i]
-		rows, e = tx.QueryContext(ctx, `SELECT id,state,resource_key FROM operations
-   WHERE layer=? AND action='box_create' AND box_uuid=? AND incarnation=? LIMIT 2`, project, v.UUID, v.Incarnation)
-		if e != nil {
-			return NativeNetworkLedger{}, e
+		originals := creates[nativeLedgerCreateKey(v.UUID, v.Incarnation)]
+		if len(originals) > 2 {
+			originals = originals[:2]
 		}
-		for rows.Next() {
-			var id, st, res string
-			if e = rows.Scan(&id, &st, &res); e != nil {
-				break
-			}
+		for _, original := range originals {
 			v.OriginalCount++
 			if v.OriginalCount == 1 {
-				v.OriginalID, v.OriginalState, v.OriginalResource = id, st, res
+				v.OriginalID, v.OriginalState, v.OriginalResource = original.id, original.state, original.resource
 			}
 		}
-		if e == nil {
-			e = rows.Err()
+		boxBindings := bindings[v.UUID]
+		if len(boxBindings) > 2 {
+			boxBindings = boxBindings[:2]
 		}
-		if ce := rows.Close(); e == nil {
-			e = ce
-		}
-		if e != nil {
-			return NativeNetworkLedger{}, e
-		}
-		rows, e = tx.QueryContext(ctx, `SELECT nic,bridge,acl,mac,ipv4,ipv6,state
-    FROM network_bindings WHERE project=? AND box_uuid=? AND state!='RELEASED' LIMIT 2`, project, v.UUID)
-		if e != nil {
-			return NativeNetworkLedger{}, e
-		}
-		for rows.Next() {
-			var nic, bridge, acl, mac, ipv4, ipv6, st string
-			if e = rows.Scan(&nic, &bridge, &acl, &mac, &ipv4, &ipv6, &st); e != nil {
-				break
-			}
+		for _, binding := range boxBindings {
 			v.BindingCount++
 			if v.BindingCount == 1 {
-				v.NIC, v.Bridge, v.ACL, v.MAC, v.IPv4, v.IPv6, v.BindingState = nic, bridge, acl, mac, ipv4, ipv6, st
+				v.NIC, v.Bridge, v.ACL, v.MAC, v.IPv4, v.IPv6, v.BindingState = binding.nic, binding.bridge, binding.acl, binding.mac, binding.ipv4, binding.ipv6, binding.state
 			}
 		}
-		if e == nil {
-			e = rows.Err()
+		boxFences := fences[v.UUID]
+		if len(boxFences) > 4 {
+			boxFences = boxFences[:4]
 		}
-		if ce := rows.Close(); e == nil {
-			e = ce
-		}
-		if e != nil {
-			return NativeNetworkLedger{}, e
-		}
-		rows, e = tx.QueryContext(ctx, `SELECT family,address,bridge,state,operation_id FROM network_address_fences
-   WHERE project=? AND box_uuid=? AND state!='RELEASED' LIMIT 4`, project, v.UUID)
-		if e != nil {
-			return NativeNetworkLedger{}, e
-		}
-		for rows.Next() {
-			var family, address, bridge, st, op string
-			if e = rows.Scan(&family, &address, &bridge, &st, &op); e != nil {
-				break
-			}
+		for _, fence := range boxFences {
 			v.FenceCount++
-			if st == "RESERVED" && op == v.OriginalID && bridge == v.Bridge &&
-				((family == "ipv4" && address == v.IPv4) || (family == "ipv6" && address == v.IPv6)) {
-				if family == "ipv4" {
+			if fence.state == "RESERVED" && fence.operationID == v.OriginalID && fence.bridge == v.Bridge &&
+				((fence.family == "ipv4" && fence.address == v.IPv4) || (fence.family == "ipv6" && fence.address == v.IPv6)) {
+				if fence.family == "ipv4" {
 					v.FenceIPv4++
 				} else {
 					v.FenceIPv6++
 				}
 			}
-		}
-		if e == nil {
-			e = rows.Err()
-		}
-		if ce := rows.Close(); e == nil {
-			e = ce
-		}
-		if e != nil {
-			return NativeNetworkLedger{}, e
 		}
 		// Never claim a healthy original solely from a mutable SUCCEEDED bit.
 		if v.OriginalCount == 1 && v.BindingCount == 1 {
@@ -168,7 +138,7 @@ func readNativeNetworkLedgerTx(ctx context.Context, tx *sql.Tx, project string) 
 			binding := VerifiedCreateBinding{v.Bridge, v.ACL, v.MAC, v.IPv4, v.IPv6}
 			v.OriginalProof = valid && requireCreateBindingReservation(ctx, tx, v.OriginalID, project, binding) == nil
 		}
-		ok, _ := createNameLineageFromProject(creates, renames, v.UUID, v.Incarnation, v.Name)
+		ok, _ := createNameLineageFromProject(nameCreates, renames, v.UUID, v.Incarnation, v.Name)
 		v.NameLineageOK = ok
 	}
 	e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM network_bindings n WHERE n.project=? AND n.state!='RELEASED' AND
@@ -189,4 +159,78 @@ func readNativeNetworkLedgerTx(ctx context.Context, tx *sql.Tx, project string) 
 		return NativeNetworkLedger{}, e
 	}
 	return out, nil
+}
+
+type nativeLedgerCreate struct {
+	id, state, resource string
+}
+
+type nativeLedgerBinding struct {
+	nic, bridge, acl, mac, ipv4, ipv6, state string
+}
+
+type nativeLedgerFence struct {
+	family, address, bridge, state, operationID string
+}
+
+func nativeLedgerCreateKey(uuid, incarnation string) string {
+	return uuid + "\x00" + incarnation
+}
+
+func loadNativeLedgerCreates(ctx context.Context, tx *sql.Tx, project string) (map[string][]nativeLedgerCreate, error) {
+	rows, e := tx.QueryContext(ctx, `SELECT id,state,resource_key,box_uuid,incarnation FROM operations
+ WHERE layer=? AND action='box_create'`, project)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string][]nativeLedgerCreate{}
+	for rows.Next() {
+		var row nativeLedgerCreate
+		var uuid, incarnation string
+		if e = rows.Scan(&row.id, &row.state, &row.resource, &uuid, &incarnation); e != nil {
+			return nil, e
+		}
+		key := nativeLedgerCreateKey(uuid, incarnation)
+		out[key] = append(out[key], row)
+	}
+	return out, rows.Err()
+}
+
+func loadNativeLedgerBindings(ctx context.Context, tx *sql.Tx, project string) (map[string][]nativeLedgerBinding, error) {
+	rows, e := tx.QueryContext(ctx, `SELECT box_uuid,nic,bridge,acl,mac,ipv4,ipv6,state
+ FROM network_bindings WHERE project=? AND state!='RELEASED'`, project)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string][]nativeLedgerBinding{}
+	for rows.Next() {
+		var uuid string
+		var row nativeLedgerBinding
+		if e = rows.Scan(&uuid, &row.nic, &row.bridge, &row.acl, &row.mac, &row.ipv4, &row.ipv6, &row.state); e != nil {
+			return nil, e
+		}
+		out[uuid] = append(out[uuid], row)
+	}
+	return out, rows.Err()
+}
+
+func loadNativeLedgerFences(ctx context.Context, tx *sql.Tx, project string) (map[string][]nativeLedgerFence, error) {
+	rows, e := tx.QueryContext(ctx, `SELECT box_uuid,family,address,bridge,state,operation_id
+ FROM network_address_fences WHERE project=? AND state!='RELEASED'`, project)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string][]nativeLedgerFence{}
+	for rows.Next() {
+		var uuid string
+		var row nativeLedgerFence
+		if e = rows.Scan(&uuid, &row.family, &row.address, &row.bridge, &row.state, &row.operationID); e != nil {
+			return nil, e
+		}
+		out[uuid] = append(out[uuid], row)
+	}
+	return out, rows.Err()
 }
