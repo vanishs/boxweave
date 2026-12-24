@@ -136,6 +136,28 @@ def validate_contract(contract, families=None):
     readonly = set(family.get("readonly", []))
     if any(path in readonly for path in contract["allowed_paths"]):
         raise SystemExit("contract allows a readonly surface")
+    oracle_paths = contract.get("oracle_paths") or []
+    if not isinstance(oracle_paths, list):
+        raise SystemExit("oracle_paths must be a list")
+    if set(contract["allowed_paths"]) & set(oracle_paths):
+        raise SystemExit("allowed paths cannot include the evaluator or oracle")
+    for path in contract["allowed_paths"]:
+        if path.endswith("_test.go") or path.startswith("tests/") or "/testdata/" in path:
+            raise SystemExit("allowed paths cannot include tests or fixtures")
+    if contract["evaluator"] == "frozen-check":
+        if contract.get("decision") not in {"correctness", "performance"}:
+            raise SystemExit("frozen-check needs a correctness or performance decision")
+        check = contract.get("check") or {}
+        if check.get("kind") not in {"python", "go-test"}:
+            raise SystemExit("frozen-check kind must be python or go-test")
+        if not oracle_paths:
+            raise SystemExit("frozen-check needs oracle_paths")
+        if check.get("kind") == "python" and not check.get("source"):
+            raise SystemExit("python frozen-check needs a source file")
+        if check.get("kind") == "go-test" and not check.get("package"):
+            raise SystemExit("go-test frozen-check needs a package")
+    elif contract["evaluator"] not in {"sqlite-ledger", "direct", "none", "unavailable"}:
+        raise SystemExit("unknown evaluator")
     return family
 
 
@@ -338,12 +360,42 @@ def cmd_start(args):
         return 0
 
 
+def freeze_check(record, contract):
+    if contract.get("evaluator") != "frozen-check":
+        return
+    check = dict(contract["check"])
+    dest_dir = STATE_DIR / record["round_key"]
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if check["kind"] == "python":
+        source = Path(check["source"]).expanduser().resolve()
+        if not source.is_file():
+            raise SystemExit("frozen check source is not a file")
+        frozen = dest_dir / "check.py"
+        frozen.write_bytes(source.read_bytes())
+        check["frozen_path"] = str(frozen)
+        check["digest"] = hashlib.sha256(frozen.read_bytes()).hexdigest()
+    else:
+        check["digest"] = hashlib.sha256(
+            json.dumps({"package": check.get("package"), "run": check.get("run", "")},
+                       sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+    baseline = resolve_commit(record["baseline"])
+    oracle_digests = {}
+    for path in contract.get("oracle_paths") or []:
+        blob = subprocess.check_output(["git", "-C", str(ROOT), "show", f"{baseline}:{path}"])
+        oracle_digests[path] = hashlib.sha256(blob).hexdigest()
+    check["oracle_digests"] = oracle_digests
+    contract["check"] = check
+    record["check_digest"] = check["digest"]
+
+
 def apply_contract(record, contract, reason, rejected=""):
     if record.get("contract"):
         raise SystemExit("round contract is frozen")
     if record.get("true_evals_used"):
         raise SystemExit("cannot freeze after measurement")
     family = validate_contract(contract)
+    freeze_check(record, contract)
     record["contract"] = contract
     record["selected_task"] = contract.get("helper") or contract["family"]
     record["selection_reason"] = reason
@@ -515,10 +567,13 @@ def cmd_measure_ledger(args):
         role = "final-baseline" if args.final_retest else "baseline"
         bind_report(payload, record, task, role, "baseline",
                     payload.get("tests_ok") is True, payload.get("exit") == 0)
+        payload["report_digest"] = report_digest(payload)
         record.setdefault("evaluations", []).append({
             "role": role, "candidate_id": "baseline", "median_ns": payload.get("median_ns"),
             "min_ns": payload.get("min_ns"), "max_ns": payload.get("max_ns"),
+            "samples_ns": payload.get("samples_ns"),
             "correct": payload.get("correct"), "semantic_digest": payload.get("semantic_digest"),
+            "report_digest": payload["report_digest"],
         })
         if payload.get("exit") != 0 or not payload.get("correct"):
             record_attempt(record, {"status": "FAILED", "role": role})
@@ -643,6 +698,35 @@ def cmd_fidelity(args):
     return 0
 
 
+REPORT_DIGEST_KEYS = (
+    "role", "candidate_id", "samples_ns", "median_ns", "min_ns", "max_ns",
+    "correct", "tests_ok", "tamper_ok", "semantic_digest", "workload",
+    "round_key", "baseline", "harness_digest", "check_digest", "exit",
+    "evaluator", "decision",
+)
+
+
+def report_digest(report):
+    payload = {key: report.get(key) for key in REPORT_DIGEST_KEYS if key in report}
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def recorded_evaluation(record, report):
+    digest = report_digest(report)
+    for item in record.get("evaluations", []):
+        if (item.get("role") == report.get("role")
+                and item.get("candidate_id") == report.get("candidate_id")
+                and item.get("report_digest") == digest):
+            return item
+    return None
+
+
+def clear_success(record):
+    record.pop("candidate_success", None)
+    record.pop("confirmed_final", None)
+
+
 def recompute_stats(report):
     samples = sorted(report["samples_ns"])
     n = len(samples)
@@ -697,37 +781,102 @@ def cmd_compare(args):
     return 0
 
 
+def generic_report_complete(report, record):
+    required = (
+        "role", "candidate_id", "round_key", "baseline", "harness_digest",
+        "workload", "correct", "samples_ns", "median_ns", "min_ns", "max_ns",
+        "check_digest", "evaluator",
+    )
+    missing = [key for key in required if key not in report]
+    if missing:
+        return False, f"missing fields: {missing}"
+    samples = report["samples_ns"]
+    if not isinstance(samples, list) or not samples:
+        return False, "incomplete samples"
+    if any(not isinstance(value, int) or value <= 0 for value in samples):
+        return False, "invalid samples"
+    median, min_ns, max_ns = recompute_stats(report)
+    if (report["median_ns"], report["min_ns"], report["max_ns"]) != (median, min_ns, max_ns):
+        return False, "summary statistics do not match samples"
+    if report.get("round_key") != record["round_key"]:
+        return False, "report is not bound to the active round"
+    if report.get("baseline") != record["baseline"] or report.get("harness_digest") != record["harness_digest"]:
+        return False, "baseline or harness mismatch"
+    if report.get("workload") != record.get("workload"):
+        return False, "wrong workload"
+    if report.get("check_digest") != record.get("check_digest"):
+        return False, "frozen check digest mismatch"
+    if report.get("evaluator") != "frozen-check":
+        return False, "wrong evaluator"
+    return True, ""
+
+
 def cmd_verdict(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
-        task = require_sqlite_task(record)
-        if "frozen_noise_ratio" not in record:
-            print(json.dumps({"success": False, "status": "INVALID_EVIDENCE", "reason": "noise is not frozen"}, indent=2))
-            return 0
+        contract = frozen_contract(record)
         baseline = json.loads(Path(args.baseline_json).read_text(encoding="utf-8"))
         candidate = json.loads(Path(args.candidate_json).read_text(encoding="utf-8"))
         result = {"success": False, "authoritative": True}
+        sqlite = contract.get("evaluator") == "sqlite-ledger"
+        task = require_sqlite_task(record) if sqlite else None
+        checker = report_complete if sqlite else generic_report_complete
         for label, report in (("baseline", baseline), ("candidate", candidate)):
-            ok, reason = report_complete(report, record, task)
+            ok, reason = checker(report, record, task) if sqlite else checker(report, record)
             if not ok:
+                clear_success(record)
+                save_record(record)
                 result.update({"status": "INVALID_EVIDENCE", "reason": f"{label}: {reason}"})
                 print(json.dumps(result, indent=2))
                 return 0
-        if baseline.get("role") not in {"baseline", "final-baseline"} or candidate.get("role") not in {"candidate", "final-candidate"}:
-            result.update({"status": "INVALID_EVIDENCE", "reason": "wrong evidence role"})
+        screening = baseline.get("role") == "baseline" and candidate.get("role") == "candidate"
+        final = baseline.get("role") == "final-baseline" and candidate.get("role") == "final-candidate"
+        if not screening and not final:
+            clear_success(record)
+            save_record(record)
+            result.update({"status": "INVALID_EVIDENCE", "reason": "mixed or wrong evidence roles"})
             print(json.dumps(result, indent=2))
             return 0
-        recorded = {(item.get("role"), item.get("candidate_id")) for item in record.get("evaluations", [])}
-        if ("baseline", "baseline") not in recorded and ("final-baseline", "baseline") not in recorded:
-            result.update({"status": "INVALID_EVIDENCE", "reason": "baseline evaluation was not recorded"})
+        if recorded_evaluation(record, baseline) is None or recorded_evaluation(record, candidate) is None:
+            clear_success(record)
+            save_record(record)
+            result.update({"status": "INVALID_EVIDENCE", "reason": "report contents are not bound to a recorded attempt"})
             print(json.dumps(result, indent=2))
             return 0
-        if (candidate.get("role"), candidate.get("candidate_id")) not in recorded:
-            result.update({"status": "INVALID_EVIDENCE", "reason": "candidate evaluation was not recorded"})
-            print(json.dumps(result, indent=2))
-            return 0
-        if baseline["semantic"] != candidate["semantic"] or baseline["semantic_digest"] != candidate["semantic_digest"]:
+        if sqlite and (baseline["semantic"] != candidate["semantic"] or baseline["semantic_digest"] != candidate["semantic_digest"]):
+            clear_success(record)
+            save_record(record)
             result.update({"status": "FAIL_CORRECTNESS", "reason": "ledger semantics differ"})
+            print(json.dumps(result, indent=2))
+            return 0
+        decision = contract.get("decision") or ("performance" if sqlite else None)
+        if decision == "correctness":
+            if baseline.get("correct") is True or candidate.get("correct") is not True:
+                clear_success(record)
+                save_record(record)
+                result.update({"status": "FAIL_CORRECTNESS", "reason": "correctness repair needs a baseline failure and a candidate pass"})
+                print(json.dumps(result, indent=2))
+                return 0
+            if screening:
+                record["nominated_diff"] = candidate["candidate_id"]
+                save_record(record)
+                result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
+                print(json.dumps(result, indent=2))
+                return 0
+            if record.get("nominated_diff") and record["nominated_diff"] != candidate["candidate_id"]:
+                clear_success(record)
+                save_record(record)
+                result.update({"status": "INVALID_EVIDENCE", "reason": "final candidate is not the nominated diff"})
+                print(json.dumps(result, indent=2))
+                return 0
+            record["candidate_success"] = candidate["candidate_id"]
+            record["confirmed_final"] = True
+            save_record(record)
+            result.update({"status": "SUCCESS", "success": True})
+            print(json.dumps(result, indent=2))
+            return 0
+        if "frozen_noise_ratio" not in record:
+            result.update({"status": "INVALID_EVIDENCE", "reason": "noise is not frozen"})
             print(json.dumps(result, indent=2))
             return 0
         noise = float(record["frozen_noise_ratio"])
@@ -735,24 +884,41 @@ def cmd_verdict(args):
             result.update({"status": "INVALID_EVIDENCE", "reason": "invalid frozen noise"})
             print(json.dumps(result, indent=2))
             return 0
-        ratio = float(task["resource_bounds"]["max_alloc_ratio"])
         result.update({
             "baseline_median_ns": baseline["median_ns"],
             "candidate_median_ns": candidate["median_ns"],
             "noise_ratio": noise,
             "noise_unit": "relative to baseline median",
         })
-        if candidate["max_alloc_bytes"] > baseline["max_alloc_bytes"] * ratio:
-            result.update({"status": "FAIL_RESOURCE", "reason": "allocation exceeded the catalog bound"})
-        else:
-            gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
-            result["gain_ratio"] = gain
-            if gain <= noise:
-                result.update({"status": "WITHIN_NOISE", "reason": "gain is inside the measured noise band"})
-            else:
-                result.update({"status": "SUCCESS", "success": True})
-                record["candidate_success"] = candidate["candidate_id"]
+        if sqlite:
+            ratio = float(task["resource_bounds"]["max_alloc_ratio"])
+            if candidate["max_alloc_bytes"] > baseline["max_alloc_bytes"] * ratio:
+                clear_success(record)
                 save_record(record)
+                result.update({"status": "FAIL_RESOURCE", "reason": "allocation exceeded the catalog bound"})
+                print(json.dumps(result, indent=2))
+                return 0
+        gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
+        result["gain_ratio"] = gain
+        if gain <= noise:
+            if final:
+                clear_success(record)
+                save_record(record)
+            result.update({"status": "WITHIN_NOISE", "reason": "gain is inside the measured noise band"})
+        elif screening:
+            record["nominated_diff"] = candidate["candidate_id"]
+            save_record(record)
+            result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
+        else:
+            if record.get("nominated_diff") and record["nominated_diff"] != candidate["candidate_id"]:
+                clear_success(record)
+                save_record(record)
+                result.update({"status": "INVALID_EVIDENCE", "reason": "final candidate is not the nominated diff"})
+            else:
+                record["candidate_success"] = candidate["candidate_id"]
+                record["confirmed_final"] = True
+                save_record(record)
+                result.update({"status": "SUCCESS", "success": True})
         print(json.dumps(result, indent=2))
         return 0
 
@@ -876,13 +1042,166 @@ def inspect_patch(baseline, patch, allowed):
     return inspect_patch_bytes(baseline, patch.read_bytes(), allowed)
 
 
+def protected_paths(contract):
+    blocked = set(contract.get("oracle_paths") or [])
+    blocked.update(path for path in contract.get("allowed_paths") or [] if path.endswith("_test.go"))
+    return blocked
+
+
+def inspect_candidate(baseline, patch, contract):
+    result = inspect_patch(baseline, patch, set(contract["allowed_paths"]))
+    if result["status"] != "ACCEPTED":
+        return result
+    blocked = sorted(path for path in result["paths"] if path in protected_paths(contract) or path.endswith("_test.go"))
+    if blocked:
+        return {"status": "REFUSED", "reason": "candidate edits the evaluator or oracle", "paths": blocked}
+    return result
+
+
 def cmd_inspect_patch(args):
     record = load_active_record(args.baseline)
     contract = frozen_contract(record)
     baseline = resolve_commit(record["baseline"])
-    result = inspect_patch(baseline, args.patch, set(contract["allowed_paths"]))
+    result = inspect_candidate(baseline, args.patch, contract)
     print(json.dumps(result, indent=2))
     return 0 if result["status"] == "ACCEPTED" else 2
+
+
+def run_frozen_check(record, worktree, timeout):
+    contract = frozen_contract(record)
+    check = contract["check"]
+    frozen = Path(check.get("frozen_path") or "")
+    if check["kind"] == "python":
+        if not frozen.is_file() or hashlib.sha256(frozen.read_bytes()).hexdigest() != check["digest"]:
+            raise SystemExit("frozen check digest changed")
+        if timeout <= 0:
+            raise SystemExit("wall clock budget exhausted")
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(frozen)], cwd=worktree,
+                env=dict(os.environ, DUODISCOVER_WORKTREE=str(worktree), CGO_ENABLED="1"),
+                text=True, capture_output=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise SystemExit("evaluation timed out") from exc
+        try:
+            payload = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            payload = {"correct": False, "error": proc.stdout + proc.stderr}
+        payload["exit"] = proc.returncode
+        if proc.returncode != 0:
+            payload["correct"] = False
+        return payload
+    cmd = ["go", "test", "-count=1", check["package"], "-timeout", "180s"]
+    if check.get("run"):
+        cmd.extend(["-run", check["run"]])
+    started = time.time_ns()
+    proc = run_timed(cmd, worktree, timeout)
+    elapsed = max(time.time_ns() - started, 1)
+    return {
+        "correct": proc.returncode == 0,
+        "exit": proc.returncode,
+        "samples_ns": [elapsed],
+        "stdout_tail": proc.stdout[-1500:],
+        "stderr_tail": proc.stderr[-1500:],
+    }
+
+
+def cmd_evaluate(args):
+    patch_bytes = b""
+    if args.patch:
+        patch_path = Path(args.patch).expanduser().resolve()
+        patch_bytes = patch_path.read_bytes() if patch_path.is_file() else b""
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        contract = frozen_contract(record)
+        if contract.get("evaluator") != "frozen-check":
+            raise SystemExit("evaluate requires a frozen-check contract")
+        consume_eval(record, {"budget": contract["budget"]}, final_retest=args.final_retest)
+        baseline = resolve_commit(record["baseline"])
+        inspect = None
+        candidate_id = "baseline"
+        if args.side == "candidate":
+            inspect = inspect_patch_bytes(baseline, patch_bytes, set(contract["allowed_paths"]))
+            if inspect["status"] != "ACCEPTED":
+                print(json.dumps(inspect, indent=2))
+                return 2
+            blocked = [path for path in inspect["paths"] if path in protected_paths(contract) or path.endswith("_test.go")]
+            if blocked:
+                print(json.dumps({"status": "REFUSED", "reason": "candidate edits the evaluator or oracle", "paths": blocked}, indent=2))
+                return 2
+            candidate_id = inspect["patch_digest"]
+        worktree = Path(tempfile.mkdtemp(prefix="dd-eval-"))
+        try:
+            subprocess.check_call(
+                ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), baseline],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            clean_worktree(worktree)
+            if args.side == "candidate":
+                frozen = Path(tempfile.mkdtemp(prefix="dd-patch-")) / "candidate.diff"
+                frozen.write_bytes(patch_bytes)
+                apply = subprocess.run(
+                    ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(frozen)],
+                    text=True, capture_output=True,
+                )
+                if apply.returncode:
+                    print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
+                    return 2
+                applied_ok, applied_reason = applied_delta_ok(worktree, baseline, set(contract["allowed_paths"]))
+                if not applied_ok:
+                    print(json.dumps({"status": "REFUSED", "reason": applied_reason}, indent=2))
+                    return 2
+            payload = run_frozen_check(record, worktree, remaining_seconds(record, {"budget": contract["budget"]}))
+            samples = payload.get("samples_ns") or [1]
+            if not isinstance(samples, list) or not samples:
+                samples = [1]
+            samples = [int(value) for value in samples]
+            median, min_ns, max_ns = recompute_stats({"samples_ns": samples})
+            role = {
+                ("baseline", False): "baseline",
+                ("candidate", False): "candidate",
+                ("baseline", True): "final-baseline",
+                ("candidate", True): "final-candidate",
+            }[(args.side, bool(args.final_retest))]
+            report = {
+                "role": role,
+                "candidate_id": candidate_id,
+                "round_key": record["round_key"],
+                "baseline": record["baseline"],
+                "harness_digest": record["harness_digest"],
+                "workload": record["workload"],
+                "evaluator": "frozen-check",
+                "decision": contract.get("decision"),
+                "check_digest": record.get("check_digest"),
+                "correct": payload.get("correct") is True,
+                "exit": payload.get("exit"),
+                "samples_ns": samples,
+                "median_ns": median,
+                "min_ns": min_ns,
+                "max_ns": max_ns,
+                "tests_ok": payload.get("correct") is True,
+                "authoritative": True,
+            }
+            report["report_digest"] = report_digest(report)
+            record.setdefault("evaluations", []).append({
+                "role": role, "candidate_id": candidate_id, "median_ns": median,
+                "samples_ns": samples, "correct": report["correct"],
+                "report_digest": report["report_digest"],
+            })
+            if args.side == "candidate" and report["correct"] and not args.final_retest:
+                record["nominated_diff"] = candidate_id
+            if args.side == "baseline" and not args.final_retest and len([
+                item for item in record["evaluations"] if item.get("role") == "baseline"
+            ]) >= 2:
+                freeze_noise(record)
+            save_record(record)
+            print(json.dumps(report, indent=2))
+            return 0 if report["correct"] or contract.get("decision") == "correctness" else 1
+        finally:
+            subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            shutil.rmtree(worktree, ignore_errors=True)
 
 
 def cmd_slow_loop(args):
@@ -941,11 +1260,17 @@ def cmd_slow_loop(args):
             role = "final-candidate" if args.final_retest else "candidate"
             bind_report(measured, record, task, role, inspect["patch_digest"],
                         tests.returncode == 0, measured_proc.returncode == 0)
+            measured["report_digest"] = report_digest(measured)
             ok = tests.returncode == 0 and measured_proc.returncode == 0 and measured.get("correct")
             record.setdefault("evaluations", []).append({
                 "role": role, "candidate_id": inspect["patch_digest"],
-                "median_ns": measured.get("median_ns"), "correct": bool(ok),
+                "median_ns": measured.get("median_ns"), "samples_ns": measured.get("samples_ns"),
+                "correct": bool(ok), "report_digest": measured["report_digest"],
             })
+            if args.final_retest:
+                record["nominated_diff"] = record.get("nominated_diff") or inspect["patch_digest"]
+            elif ok:
+                record["nominated_diff"] = inspect["patch_digest"]
             if not ok:
                 record_attempt(record, {"status": "FAILED", "role": role, "candidate_id": inspect["patch_digest"]})
             else:
@@ -971,10 +1296,11 @@ def cmd_slow_loop(args):
 def cmd_open_retest(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
-        require_sqlite_task(record)
+        frozen_contract(record)
         if record.get("phase") not in {"SCREEN", "NOISE"}:
             raise SystemExit("final retest can open only after screening")
         record["phase"] = "FINAL_RETEST"
+        clear_success(record)
         save_record(record)
         print(json.dumps(record, indent=2))
         return 0
@@ -993,8 +1319,8 @@ def cmd_finish(args):
             raise SystemExit("terminal status cannot be overwritten")
         if args.outcome not in TERMINAL:
             raise SystemExit("unknown terminal outcome")
-        if args.outcome == "COMPLETED" and not record.get("candidate_success"):
-            raise SystemExit("COMPLETED requires recorded successful candidate evidence")
+        if args.outcome == "COMPLETED" and not (record.get("candidate_success") and record.get("confirmed_final")):
+            raise SystemExit("COMPLETED requires a confirmed final candidate")
         record["status"] = args.outcome
         record["terminal_reason"] = args.reason
         record["finished_at"] = int(time.time())
@@ -1082,6 +1408,12 @@ def main():
     p.add_argument("--baseline")
     p.add_argument("--patch", required=True)
     p.set_defaults(func=cmd_inspect_patch)
+    p = sub.add_parser("evaluate")
+    p.add_argument("--baseline")
+    p.add_argument("--side", choices=("baseline", "candidate"), required=True)
+    p.add_argument("--patch")
+    p.add_argument("--final-retest", action="store_true")
+    p.set_defaults(func=cmd_evaluate)
     p = sub.add_parser("measure-ledger")
     p.add_argument("--baseline")
     p.add_argument("--final-retest", action="store_true")

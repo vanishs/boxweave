@@ -478,6 +478,30 @@ class DuoDiscoverTests(unittest.TestCase):
         candidate.update(candidate_overrides)
         return baseline, candidate
 
+    def final_pair(self, record, **candidate_overrides):
+        baseline, candidate = self.bound_pair(record, **candidate_overrides)
+        baseline["role"] = "final-baseline"
+        candidate["role"] = "final-candidate"
+        return baseline, candidate
+
+    def record_reports(self, record, *reports):
+        evaluations = []
+        for report in reports:
+            evaluations.append({
+                "role": report["role"],
+                "candidate_id": report["candidate_id"],
+                "median_ns": report["median_ns"],
+                "samples_ns": list(report["samples_ns"]),
+                "correct": report["correct"],
+                "report_digest": duodiscover_round.report_digest(report),
+            })
+        record["evaluations"] = evaluations
+        record["phase"] = "FINAL_RETEST"
+        record["nominated_diff"] = reports[-1]["candidate_id"]
+        path = self.state / (record["round_key"] + ".json")
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        return record
+
     def test_authoritative_verdict_rejects_unbound_or_fabricated_evidence(self):
         head, record = self.seed_bound_round()
         baseline, candidate = self.bound_pair(record)
@@ -685,6 +709,209 @@ class DuoDiscoverTests(unittest.TestCase):
         status = json.loads(self.run_round("status", "--baseline", baseline).stdout)
         self.assertEqual(status["round_key"], second["round_key"])
         self.assertEqual(status["status"], "STARTED")
+
+    def test_screening_roles_cannot_authorize_success(self):
+        head, record = self.seed_bound_round()
+        baseline, candidate = self.bound_pair(record)
+        self.record_reports(record, baseline, candidate)
+        base_path = Path(self.tmp.name) / "screen-base.json"
+        cand_path = Path(self.tmp.name) / "screen-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        self.assertNotEqual(result["status"], "SUCCESS")
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertFalse(status.get("candidate_success"))
+
+    def test_mixed_screening_and_final_roles_cannot_succeed(self):
+        head, record = self.seed_bound_round()
+        baseline, candidate = self.bound_pair(record)
+        final_base, final_cand = self.final_pair(record)
+        self.record_reports(record, baseline, final_cand)
+        base_path = Path(self.tmp.name) / "mixed-base.json"
+        cand_path = Path(self.tmp.name) / "mixed-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(final_cand))
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        self.assertNotEqual(result["status"], "SUCCESS")
+
+    def test_altered_samples_with_recomputed_summaries_cannot_succeed(self):
+        head, record = self.seed_bound_round()
+        baseline, candidate = self.final_pair(record)
+        self.record_reports(record, baseline, candidate)
+        altered = dict(candidate, samples_ns=[480, 500], median_ns=490, min_ns=480, max_ns=500)
+        base_path = Path(self.tmp.name) / "alter-base.json"
+        cand_path = Path(self.tmp.name) / "alter-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(altered))
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        self.assertNotEqual(result["status"], "SUCCESS")
+
+    def test_screening_win_is_cleared_by_failed_final_retest(self):
+        head, record = self.seed_bound_round()
+        record["candidate_success"] = "cand"
+        record["nominated_diff"] = "cand"
+        path = self.state / (record["round_key"] + ".json")
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        opened = self.run_round("open-retest", "--baseline", head)
+        self.assertEqual(opened.returncode, 0, opened.stdout + opened.stderr)
+        baseline, candidate = self.final_pair(record, correct=False, tests_ok=False)
+        self.record_reports(record, baseline, candidate)
+        base_path = Path(self.tmp.name) / "regress-base.json"
+        cand_path = Path(self.tmp.name) / "regress-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertFalse(status.get("candidate_success"))
+        completed = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
+                                   "--reason", "stale screening win")
+        self.assertNotEqual(completed.returncode, 0)
+
+    def test_valid_final_pair_can_authorize_completion(self):
+        head, record = self.seed_bound_round()
+        baseline, candidate = self.final_pair(record)
+        self.record_reports(record, baseline, candidate)
+        base_path = Path(self.tmp.name) / "final-base.json"
+        cand_path = Path(self.tmp.name) / "final-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertTrue(result["success"], result)
+        self.assertEqual(result["status"], "SUCCESS")
+        finished = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
+                                  "--reason", "final pair confirmed")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+
+    def test_non_sqlite_contract_can_complete_without_a_registered_task(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        check = Path(self.tmp.name) / "unseen_check.py"
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'internal/state/network_native_inventory.go').read_text()\n"
+            "ok = 'ReadNativeNetworkLedger' in text\n"
+            "print(json.dumps({'correct': ok, 'samples_ns': [1000, 1100], 'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Unseen source check chosen at runtime",
+            "workload": "frozen reproducer over ReadNativeNetworkLedger presence",
+            "primary_metric": "pass/fail of the frozen reproducer",
+            "correctness": ["The frozen reproducer comes from the baseline.", "Candidate cannot edit the oracle."],
+            "allowed_paths": ["internal/state/network_native_inventory.go"],
+            "oracle_paths": ["internal/state/network_native_inventory_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "unseen.json"
+        path.write_text(json.dumps(contract))
+        frozen = json.loads(self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "runtime-chosen unseen check").stdout)
+        self.assertEqual(frozen["status"], "SELECTED")
+        self.assertEqual(frozen["contract"]["evaluator"], "frozen-check")
+        self.assertNotIn("helper", frozen["contract"])
+        measured = self.run_round("evaluate", "--baseline", head, "--side", "baseline")
+        self.assertEqual(measured.returncode, 0, measured.stdout + measured.stderr)
+        payload = json.loads(measured.stdout)
+        self.assertTrue(payload["correct"])
+        sqlite = self.run_round("measure-ledger", "--baseline", head)
+        self.assertNotEqual(sqlite.returncode, 0)
+        target = ROOT / "internal/state/network_native_inventory.go"
+        original = target.read_text()
+        patched = Path(self.tmp.name) / "positive.go"
+        patched.write_text(original + "\n// controlled positive-control comment\n")
+        diff = Path(self.tmp.name) / "positive.diff"
+        raw = subprocess.run(
+            ["git", "diff", "--no-index", "--",
+             "internal/state/network_native_inventory.go", str(patched)],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        diff.write_text(raw.stdout.replace("b" + str(patched), "b/internal/state/network_native_inventory.go")
+                        .replace(str(patched), "internal/state/network_native_inventory.go"))
+        inspected = json.loads(self.run_round(
+            "inspect-patch", "--baseline", head, "--patch", str(diff)).stdout)
+        self.assertEqual(inspected["status"], "ACCEPTED")
+        candidate = self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff))
+        self.assertEqual(candidate.returncode, 0, candidate.stdout + candidate.stderr)
+        self.assertTrue(json.loads(candidate.stdout)["correct"])
+
+    def test_oracle_edit_is_rejected_even_if_listed_as_allowed(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        check = Path(self.tmp.name) / "oracle_check.py"
+        check.write_text("print('{\"correct\": true, \"samples_ns\": [1, 1], \"exit\": 0}')\n")
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Oracle must stay frozen",
+            "workload": "reject candidate edits to the oracle",
+            "primary_metric": "pass/fail",
+            "correctness": ["Oracle files stay frozen."],
+            "allowed_paths": [
+                "internal/state/network_native_inventory.go",
+                "internal/state/network_native_inventory_test.go",
+            ],
+            "oracle_paths": ["internal/state/network_native_inventory_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "oracle.json"
+        path.write_text(json.dumps(contract))
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "oracle listed as allowed")
+        self.assertNotEqual(frozen.returncode, 0)
+        contract["allowed_paths"] = ["internal/state/network_native_inventory.go"]
+        path.write_text(json.dumps(contract))
+        accepted = json.loads(self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "oracle stays frozen").stdout)
+        self.assertEqual(accepted["status"], "SELECTED")
+        oracle = ROOT / "internal/state/network_native_inventory_test.go"
+        edited = Path(self.tmp.name) / "oracle_edit.go"
+        edited.write_text(oracle.read_text() + "\n// oracle edit\n")
+        diff = Path(self.tmp.name) / "oracle.diff"
+        raw = subprocess.run(
+            ["git", "diff", "--no-index", "--",
+             "internal/state/network_native_inventory_test.go", str(edited)],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        diff.write_text(raw.stdout.replace("b" + str(edited), "b/internal/state/network_native_inventory_test.go")
+                        .replace(str(edited), "internal/state/network_native_inventory_test.go"))
+        refused = self.run_round("inspect-patch", "--baseline", head, "--patch", str(diff))
+        self.assertNotEqual(refused.returncode, 0)
 
     def test_fresh_cannot_replace_an_unfinished_round(self):
         baseline = "fresh-" + next(tempfile._get_candidate_names())

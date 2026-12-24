@@ -36,11 +36,17 @@ python3 .agents/skills/boxweave-duodiscover/scripts/round.py atat-inventory
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py start --baseline "$(git rev-parse HEAD)"
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py freeze --contract contract.json --reason 'why this opportunity'
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py inspect-patch --patch candidate.diff
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side baseline
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side candidate --patch candidate.diff
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py open-retest
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side baseline --final-retest
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side candidate --patch candidate.diff --final-retest
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py verdict --baseline-json final-baseline.json --candidate-json final-candidate.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py fidelity --pairs pairs.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py finish --outcome NO_CHANGE --reason 'no net gain'
 ```
 
-The SQLite ledger helper is optional and only after a frozen `sqlite-ledger` contract:
+A discovered source problem uses a `frozen-check` contract: freeze the reproducer or existing `go test` against the baseline, list real `oracle_paths`, and keep those files out of `allowed_paths`. Screening may nominate. Only a matched final baseline and final candidate for the nominated diff can authorize `COMPLETED`. The SQLite ledger helper is optional and only after a frozen `sqlite-ledger` contract:
 
 ```sh
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py select --task native-ledger-proven-create --reason 'source helper is the frozen opportunity'
@@ -51,6 +57,6 @@ python3 .agents/skills/boxweave-duodiscover/scripts/round.py open-retest
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger --final-retest
 ```
 
-`start` records a local round under `.tmp/duodiscover/`. A second start of an unfinished round resumes it. A new explicit `DuoDiscover` after a finished round creates a new round identity. Contract freeze happens before measurement. Authoritative helper measurement uses the recorded baseline commit and trusted harness. `compare` is diagnostic only and never SUCCESS. Installed and AT-AT families have no SQLite evaluator. Lookup never starts a round. Dual-loop advantage and AT-AT remain unvalidated until a genuinely expensive task or compliant traces exist.
+`start` records a local round under `.tmp/duodiscover/`. A second start of an unfinished round resumes it. A new explicit `DuoDiscover` after a finished round creates a new round identity. Contract freeze happens before measurement. A future agent can freeze a previously unseen `frozen-check` without adding a task ID or editing this runner. Screening verdicts may nominate; they cannot SUCCESS. Authoritative helper measurement uses the recorded baseline commit and trusted harness. `compare` is diagnostic only and never SUCCESS. Installed and AT-AT families have no SQLite evaluator. Lookup never starts a round. Dual-loop advantage and AT-AT remain unvalidated until a genuinely expensive task or compliant traces exist. Missing AT-AT traces can be reported in one line.
 
 No ordinary development step, timer, background job or automatic promotion.
