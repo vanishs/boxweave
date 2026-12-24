@@ -13,6 +13,8 @@ Use only for the current owner's actual request. A lookup, invocation, quotation
 
 For a bare `DuoDiscover` request, complete one round. The owner does not need to name a function, metric or Issue. If every discovered opportunity is inapplicable, report the gap and measured evidence; do not lower the family standards.
 
+`DuoDiscover debug` starts the same one round and also records the process. Start that debug round first so the trace has an identity, then continue the ordinary steps. Record each `round.py` command automatically. After each off-runner discovery step, call `round.py debug-note` with the step name, input and output. Required agent steps are `host_status_or_mcp_unavailable`, `attention_vs_issues_or_mcp_unavailable`, `source_ci_inspection` and `related_skills`. After `finish`, read `round.py debug-report`. The report checks whether the round followed the skill. It is not a product gain. Ordinary `DuoDiscover` does not write this trace. Questions about debug stay read-only. Never put credentials, raw traces or private inputs in a debug note.
+
 ## Families, not a closed catalog
 
 The reviewed boundaries live in [families.json](references/families.json). Each family fixes evidence tier, invariants, readonly surfaces and a default budget. The agent discovers the workload, target, allowed paths and evaluator for this round, then **freezes** that contract before any candidate edit. Tests, timers, fixtures and acceptance criteria come from the baseline. A candidate must not change them.
@@ -37,7 +39,10 @@ python3 .agents/skills/boxweave-duodiscover/scripts/round.py families
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py inventory
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py atat-inventory
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py handoff
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py start --query 'DuoDiscover debug' --baseline "$(git rev-parse HEAD)"
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py start --baseline "$(git rev-parse HEAD)"
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py debug-note --step host_status_or_mcp_unavailable --input '{"mcp":true}' --output '{"commit":"..."}'
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py debug-report
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py discover --opportunity opportunity.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py freeze --contract contract.json --reason 'why this opportunity'
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py inspect-patch --patch candidate.diff

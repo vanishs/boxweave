@@ -1421,6 +1421,96 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("separate Draft PR", skill)
         self.assertIn("first issues page", skill)
 
+    def test_debug_round_records_process_and_writes_a_local_report(self):
+        ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
+        self.assertTrue(ordinary["start_round"])
+        self.assertFalse(ordinary["debug"])
+        debug = json.loads(self.run_round("classify", "--query", "DuoDiscover debug").stdout)
+        self.assertTrue(debug["start_round"])
+        self.assertTrue(debug["debug"])
+        discussed = json.loads(self.run_round("classify", "--query", "Please explain DuoDiscover debug").stdout)
+        self.assertFalse(discussed["start_round"])
+        baseline = "debug-" + next(tempfile._get_candidate_names())
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover debug", "--baseline", baseline).stdout)
+        self.assertTrue(started["debug"])
+        self.run_round("inventory")
+        for step in (
+            "host_status_or_mcp_unavailable",
+            "attention_vs_issues_or_mcp_unavailable",
+            "source_ci_inspection",
+            "related_skills",
+        ):
+            noted = self.run_round(
+                "debug-note", "--step", step,
+                "--input", '{"token":"secret-value","sha":"abc"}',
+                "--output", '{"ok":true}')
+            self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
+        opportunity = {
+            "chosen": "debug fixture",
+            "reason": "record the process",
+            "rejected": [{"lead": "ordinary round", "why": "this test is the debug path"}],
+        }
+        path = Path(self.tmp.name) / "debug-opportunity.json"
+        path.write_text(json.dumps(opportunity))
+        self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        contract = {
+            "family": "mcp-usability",
+            "title": "Debug fixture",
+            "workload": "no authorized traces",
+            "primary_metric": "none",
+            "correctness": ["Missing traces stay unavailable."],
+            "allowed_paths": [],
+            "evaluator": "none",
+            "unavailable_reason": "debug fixture has no traces",
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        contract_path = Path(self.tmp.name) / "debug-contract.json"
+        contract_path.write_text(json.dumps(contract))
+        frozen = json.loads(self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(contract_path),
+            "--reason", "debug fixture").stdout)
+        self.assertEqual(frozen["status"], "UNAVAILABLE")
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", baseline, "--outcome", "UNAVAILABLE",
+            "--reason", "debug fixture", "--retry", "none").stdout)
+        self.assertEqual(finished["status"], "UNAVAILABLE")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertTrue(report["worked_as_expected"], report)
+        self.assertIn("inventory", report["runner_steps"])
+        self.assertIn("related_skills", report["agent_steps"])
+        events = (self.state / started["round_key"] / "debug" / "events.jsonl").read_text()
+        self.assertIn("<redacted>", events)
+        self.assertNotIn("secret-value", events)
+        self.assertTrue((self.state / started["round_key"] / "debug" / "debug-report.md").is_file())
+
+    def test_ordinary_round_does_not_write_a_debug_report(self):
+        baseline = "plain-" + next(tempfile._get_candidate_names())
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover", "--baseline", baseline).stdout)
+        self.assertFalse(started.get("debug"))
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "plain", "--retry", "none")
+        self.assertFalse((self.state / started["round_key"] / "debug").exists())
+        missing = self.run_round("debug-report")
+        self.assertNotEqual(missing.returncode, 0)
+
+    def test_debug_report_flags_missing_agent_steps(self):
+        baseline = "debug-gap-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "skipped discovery", "--retry", "record the missing steps")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertFalse(report["worked_as_expected"])
+        names = [row["name"] for row in report["gaps"]]
+        self.assertIn("inventory_recorded", names)
+        self.assertIn("agent_related_skills", names)
+
     def test_yardstick_is_rebuildable_and_fidelity_stays_diagnostic(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)

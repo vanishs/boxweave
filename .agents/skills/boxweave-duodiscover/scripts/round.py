@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import io
 import json
 import math
 import os
@@ -38,7 +39,23 @@ START_HEADS = (
     "duodiscover优化",
     "duodiscover 优化",
     "duodiscover optimization",
+    "duodiscover debug",
+    "duodiscover调试",
+    "duodiscover 调试",
 )
+DEBUG_HEADS = {
+    "duodiscover debug",
+    "duodiscover调试",
+    "duodiscover 调试",
+}
+DEBUG_AGENT_STEPS = (
+    "host_status_or_mcp_unavailable",
+    "attention_vs_issues_or_mcp_unavailable",
+    "source_ci_inspection",
+    "related_skills",
+)
+SECRET_KEY = re.compile(r"(token|secret|password|credential|authorization|api[_-]?key)", re.I)
+MAX_DEBUG_CHARS = 4000
 READ_ONLY = {
     "只调查不修改", "只调查", "仅调查", "只读", "不修改", "investigate only",
     "read-only", "status", "状态",
@@ -202,11 +219,20 @@ def classify(query):
     if DISCUSS.search(text) and not (clauses and clauses[0] in START_HEADS and len(clauses) == 1):
         if not (clauses and clauses[0] in START_HEADS and hint.get("constraint") == "READ_ONLY"):
             start = False
-    if quoted or folded in {"explain duodiscover", "what is duodiscover", "duodiscover status"}:
+    if quoted or folded in {
+        "explain duodiscover",
+        "what is duodiscover",
+        "duodiscover status",
+        "explain duodiscover debug",
+        "what is duodiscover debug",
+        "duodiscover debug status",
+    }:
         start = False
+    debug = bool(start and clauses and clauses[0] in DEBUG_HEADS)
     return {
         "query": query,
         "start_round": start,
+        "debug": debug,
         "read_only": (not start),
         "hint": hint,
         "note": "Classification is not authorization. Only a bare owner DuoDiscover request starts one round.",
@@ -375,9 +401,12 @@ def cmd_start(args):
             "true_evals_used": 0,
             "evaluations": [],
             "attempts": [],
+            "debug": bool(decision.get("debug")),
             "note": "A new explicit start after a finished round creates a new round identity.",
         }
         save_record(record)
+        if record["debug"]:
+            debug_dir(record).mkdir(parents=True, exist_ok=True)
         print(json.dumps(record, indent=2))
         return 0
 
@@ -1920,6 +1949,240 @@ def cmd_handoff(_args):
     return 0
 
 
+def debug_dir(record):
+    return STATE_DIR / record["round_key"] / "debug"
+
+
+def redact_debug(value, depth=0):
+    if depth > 8:
+        return "<truncated>"
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if SECRET_KEY.search(str(key)):
+                out[key] = "<redacted>"
+            else:
+                out[key] = redact_debug(item, depth + 1)
+        return out
+    if isinstance(value, list):
+        return [redact_debug(item, depth + 1) for item in value[:50]]
+    if isinstance(value, str) and len(value) > MAX_DEBUG_CHARS:
+        return value[:MAX_DEBUG_CHARS] + "...<truncated>"
+    return value
+
+
+def parse_debug_payload(text):
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        return redact_debug(json.loads(text))
+    except json.JSONDecodeError:
+        return redact_debug(text)
+
+
+def iter_records():
+    if not STATE_DIR.is_dir():
+        return []
+    records = []
+    for path in STATE_DIR.glob("*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if record.get("round_key"):
+            records.append(record)
+    records.sort(key=lambda item: (item.get("started_at_ns", item.get("started_at", 0) * 1_000_000_000), item.get("round_key", "")))
+    return records
+
+
+def latest_debug_record(live_only=False):
+    matches = [record for record in iter_records() if record.get("debug")]
+    if live_only:
+        matches = [record for record in matches if record.get("status") not in TERMINAL]
+    return matches[-1] if matches else None
+
+
+def append_debug_event(record, event):
+    path = debug_dir(record)
+    path.mkdir(parents=True, exist_ok=True)
+    event = redact_debug(event)
+    with open(path / "events.jsonl", "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+def load_debug_events(record):
+    path = debug_dir(record) / "events.jsonl"
+    if not path.is_file():
+        return []
+    events = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            events.append(json.loads(line))
+    return events
+
+
+def command_inputs(args):
+    payload = {}
+    for key, value in vars(args).items():
+        if key == "func" or value in (None, False, ""):
+            continue
+        if isinstance(value, str) and value[:1] in "{[":
+            payload[key] = parse_debug_payload(value)
+        else:
+            payload[key] = value
+        if key in {"opportunity", "contract", "patch", "script", "baseline_json", "candidate_json", "pairs"}:
+            path = Path(str(value))
+            if path.is_file() and path.stat().st_size <= 65536:
+                payload[key + "_contents"] = parse_debug_payload(path.read_text(encoding="utf-8", errors="replace"))
+            elif path.is_file():
+                payload[key + "_digest"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return redact_debug(payload)
+
+
+def recording_debug_record(cmd):
+    record = latest_debug_record(live_only=False)
+    if record is None:
+        return None
+    if not record.get("finished_at"):
+        return record
+    if cmd in {"finish", "status", "debug-report"}:
+        return record
+    return None
+
+
+def record_command_event(args, output, code, error):
+    record = recording_debug_record(args.cmd)
+    if record is None and getattr(args, "cmd", "") == "start":
+        parsed = parse_debug_payload(output)
+        if isinstance(parsed, dict) and parsed.get("debug"):
+            record = parsed
+        elif isinstance(parsed, dict) and parsed.get("record", {}).get("debug"):
+            record = parsed["record"]
+    if record is None or not record.get("debug"):
+        return
+    append_debug_event(record, {
+        "at_ns": time.time_ns(),
+        "kind": "runner",
+        "step": args.cmd,
+        "input": command_inputs(args),
+        "output": parse_debug_payload(output),
+        "exit": code,
+        "error": error,
+    })
+
+
+def evaluate_debug_round(record):
+    events = load_debug_events(record)
+    runner_steps = [event.get("step") for event in events if event.get("kind") == "runner"]
+    agent_steps = [event.get("step") for event in events if event.get("kind") == "agent"]
+    checks = []
+
+    def add(name, ok, detail):
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+    add("debug_round_started", "start" in runner_steps, "start must create the debug round identity")
+    add("inventory_recorded", "inventory" in runner_steps, "inventory is required discovery evidence")
+    add("opportunity_before_freeze",
+        "discover" in runner_steps and ("freeze" not in runner_steps or runner_steps.index("discover") < runner_steps.index("freeze")),
+        "opportunity must be recorded before the true evaluation is frozen")
+    if record.get("status") == "UNAVAILABLE":
+        add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
+            "an unavailable family needs the missing prerequisite")
+    else:
+        add("freeze_recorded", "freeze" in runner_steps or "select" in runner_steps,
+            "a feasible round freezes one contract")
+    add("finish_recorded", "finish" in runner_steps, "the round must finish with a retrievable handoff")
+    add("handoff_written", (STATE_DIR / "last-handoff.json").is_file(),
+        "finish must write last-handoff.json")
+    for step in DEBUG_AGENT_STEPS:
+        add("agent_" + step, step in agent_steps,
+            "debug rounds record this off-runner discovery step")
+    if record.get("opportunity"):
+        add("rejected_leads_recorded", bool((record.get("opportunity") or {}).get("rejected")),
+            "the chosen opportunity needs at least one rejected lead")
+    gaps = [row for row in checks if not row["ok"]]
+    return {
+        "round_key": record.get("round_key"),
+        "baseline": record.get("baseline"),
+        "outcome": record.get("status"),
+        "debug": True,
+        "event_count": len(events),
+        "runner_steps": runner_steps,
+        "agent_steps": agent_steps,
+        "checks": checks,
+        "gaps": gaps,
+        "worked_as_expected": not gaps,
+        "note": "This report evaluates the DuoDiscover process. It is not a product gain and not AT-AT evidence.",
+    }
+
+
+def write_debug_report(record):
+    report = evaluate_debug_round(record)
+    path = debug_dir(record)
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "debug-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    lines = [
+        "# DuoDiscover debug report",
+        "",
+        f"- round_key: `{report['round_key']}`",
+        f"- baseline: `{report['baseline']}`",
+        f"- outcome: `{report['outcome']}`",
+        f"- events: {report['event_count']}",
+        f"- worked_as_expected: {str(report['worked_as_expected']).lower()}",
+        "",
+        "## Checks",
+        "",
+    ]
+    for row in report["checks"]:
+        mark = "PASS" if row["ok"] else "GAP"
+        lines.append(f"- {mark}: {row['name']} — {row['detail']}")
+    if report["gaps"]:
+        lines.extend(["", "## Gaps", ""])
+        for row in report["gaps"]:
+            lines.append(f"- {row['name']}: {row['detail']}")
+    lines.extend(["", report["note"], ""])
+    (path / "debug-report.md").write_text("\n".join(lines), encoding="utf-8")
+    last = STATE_DIR / "last-debug-report.json"
+    last.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    record["debug_report"] = {
+        "path": str(path / "debug-report.json"),
+        "worked_as_expected": report["worked_as_expected"],
+        "gap_count": len(report["gaps"]),
+    }
+    return report
+
+
+def cmd_debug_note(args):
+    record = recording_debug_record("debug-note")
+    if record is None:
+        raise SystemExit("no live DuoDiscover debug round")
+    if args.step not in DEBUG_AGENT_STEPS and not args.step.startswith("agent_"):
+        raise SystemExit("unknown debug step")
+    append_debug_event(record, {
+        "at_ns": time.time_ns(),
+        "kind": "agent",
+        "step": args.step,
+        "input": parse_debug_payload(args.input),
+        "output": parse_debug_payload(args.output),
+        "note": args.note,
+    })
+    print(json.dumps({"status": "RECORDED", "step": args.step, "round_key": record["round_key"]}, indent=2))
+    return 0
+
+
+def cmd_debug_report(_args):
+    record = latest_debug_record(live_only=False)
+    if record is None:
+        raise SystemExit("no DuoDiscover debug round")
+    path = debug_dir(record) / "debug-report.json"
+    if path.is_file():
+        print(path.read_text(encoding="utf-8"), end="")
+        return 0
+    print(json.dumps(evaluate_debug_round(record), indent=2))
+    return 0
+
+
 def cmd_inventory(_args):
     families = load_families()
     payload = {
@@ -2057,10 +2320,52 @@ def main():
     p.set_defaults(func=cmd_inventory)
     p = sub.add_parser("handoff")
     p.set_defaults(func=cmd_handoff)
+    p = sub.add_parser("debug-note")
+    p.add_argument("--step", required=True)
+    p.add_argument("--input", default="")
+    p.add_argument("--output", default="")
+    p.add_argument("--note", default="")
+    p.set_defaults(func=cmd_debug_note)
+    p = sub.add_parser("debug-report")
+    p.set_defaults(func=cmd_debug_report)
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
     args = parser.parse_args()
-    return args.func(args)
+    captured = io.StringIO()
+    real_out = sys.stdout
+    error = None
+    code = 0
+    try:
+        sys.stdout = captured
+        try:
+            result = args.func(args)
+            code = 0 if result is None else int(result)
+        except SystemExit as exc:
+            if isinstance(exc.code, int):
+                code = exc.code
+            elif exc.code is None:
+                code = 0
+            else:
+                error = str(exc.code)
+                code = 1
+    finally:
+        sys.stdout = real_out
+    output = captured.getvalue()
+    if output:
+        real_out.write(output)
+    try:
+        record_command_event(args, output, code, error)
+        if args.cmd == "finish" and code == 0:
+            record = latest_debug_record(live_only=False)
+            if record and record.get("debug") and record.get("status") in TERMINAL:
+                fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
+                write_debug_report(fresh)
+                save_record(fresh)
+    except Exception as exc:
+        print(f"debug recording failed: {exc}", file=sys.stderr)
+    if error:
+        print(error, file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":
