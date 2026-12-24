@@ -1806,7 +1806,13 @@ def write_handoff(record, outcome, reason, retry):
         "nominated_diff": record.get("nominated_diff"),
         "confirmed_final": bool(record.get("confirmed_final")),
         "search_mode": record.get("search_mode") or "direct",
+        "round_key": record.get("round_key"),
     }
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    path = STATE_DIR / "last-handoff.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record["handoff"], indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
     return record
 
 
@@ -1842,11 +1848,11 @@ def cmd_status(args):
     return 0
 
 
-def cmd_atat_inventory(_args):
+def atat_inventory_payload():
     scenarios = sorted((ROOT / "tests" / "mcp" / "scenarios").glob("*.json"))
     evals = ROOT / "dev" / "evals" / "cases.json"
     journals = sorted((ROOT / "tests" / "mcp").glob("**/*.jsonl"))
-    payload = {
+    return {
         "status": "UNAVAILABLE",
         "success": False,
         "authoritative": False,
@@ -1862,6 +1868,78 @@ def cmd_atat_inventory(_args):
         ],
         "reusable_path": ".agents/skills/boxweave-duodiscover/references/atat-eval.md",
         "note": "MCP scenarios, lab journals and harness evals are not AT-AT traces. This inventory never claims SUCCESS.",
+    }
+
+
+def cmd_atat_inventory(_args):
+    print(json.dumps(atat_inventory_payload(), indent=2))
+    return 0
+
+
+RELATED_SKILLS = (
+    {
+        "id": "boxweave-diagnostics",
+        "path": ".agents/skills/boxweave-diagnostics/SKILL.md",
+        "when": "live controller, owned Box, UNKNOWN, capacity or version mismatch",
+    },
+    {
+        "id": "boxweave-verification",
+        "path": ".agents/skills/boxweave-verification/SKILL.md",
+        "when": "failing tests, CI jobs or required acceptance checks",
+    },
+    {
+        "id": "boxweave-dev-environment",
+        "path": ".agents/skills/boxweave-dev-environment/SKILL.md",
+        "when": "a matching installed candidate or disposable lab is missing",
+    },
+    {
+        "id": "boxweave-mcp-development",
+        "path": ".agents/skills/boxweave-mcp-development/SKILL.md",
+        "when": "MCP contract, schema or client friction",
+    },
+    {
+        "id": "boxweave-ci-optimization",
+        "path": ".agents/skills/boxweave-ci-optimization/SKILL.md",
+        "when": "CI cost after correctness of the failed or slow path is known",
+    },
+)
+
+
+def last_handoff_payload():
+    path = STATE_DIR / "last-handoff.json"
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def cmd_handoff(_args):
+    payload = last_handoff_payload()
+    if payload is None:
+        raise SystemExit("no retrievable handoff")
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
+def cmd_inventory(_args):
+    families = load_families()
+    payload = {
+        "start_round": False,
+        "baseline": git("rev-parse", "HEAD"),
+        "families": [family["id"] for family in families["families"]],
+        "helpers": [helper["id"] for helper in families.get("helpers", [])],
+        "related_skills": list(RELATED_SKILLS),
+        "required_discovery": [
+            "current SHA",
+            "last handoff if one exists",
+            "host_status, attention and installed commit match when MCP is connected",
+            "compare attention blockers with the first issues page",
+            "current source, failing tests, regressions and recent CI",
+            "open PRs as remaining baseline cost, not automatic skips",
+            "latency, correctness, recovery and other family opportunities",
+        ],
+        "atat": atat_inventory_payload(),
+        "last_handoff": last_handoff_payload(),
+        "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
     print(json.dumps(payload, indent=2))
     return 0
@@ -1975,6 +2053,10 @@ def main():
     p.set_defaults(func=cmd_status)
     p = sub.add_parser("atat-inventory")
     p.set_defaults(func=cmd_atat_inventory)
+    p = sub.add_parser("inventory")
+    p.set_defaults(func=cmd_inventory)
+    p = sub.add_parser("handoff")
+    p.set_defaults(func=cmd_handoff)
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
     args = parser.parse_args()

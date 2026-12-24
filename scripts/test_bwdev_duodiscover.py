@@ -1388,6 +1388,38 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(finished["handoff"]["outcome"], "NO_CHANGE")
         self.assertEqual(finished["handoff"]["retry"], "retry after the lab returns")
         self.assertTrue(finished["handoff"]["opportunity"])
+        retrieved = json.loads(self.run_round("handoff").stdout)
+        self.assertEqual(retrieved["outcome"], "NO_CHANGE")
+        self.assertEqual(retrieved["retry"], "retry after the lab returns")
+        self.assertTrue((self.state / "last-handoff.json").is_file())
+
+    def test_inventory_is_discovery_evidence_and_does_not_start_a_round(self):
+        inventory = json.loads(self.run_round("inventory").stdout)
+        self.assertFalse(inventory["start_round"])
+        self.assertEqual(inventory["baseline"], subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip())
+        self.assertIn("correctness-reliability", inventory["families"])
+        self.assertIn("source-latency", inventory["families"])
+        ids = [row["id"] for row in inventory["related_skills"]]
+        self.assertEqual(ids, [
+            "boxweave-diagnostics",
+            "boxweave-verification",
+            "boxweave-dev-environment",
+            "boxweave-mcp-development",
+            "boxweave-ci-optimization",
+        ])
+        self.assertEqual(inventory["atat"]["status"], "UNAVAILABLE")
+        self.assertIsNone(inventory["last_handoff"])
+        self.assertIn("compare attention blockers with the first issues page",
+                      inventory["required_discovery"])
+        self.assertFalse(list(self.state.glob("*.json")))
+        missing = self.run_round("handoff")
+        self.assertNotEqual(missing.returncode, 0)
+        skill = (ROOT / SKILL).read_text()
+        self.assertIn("round.py inventory", skill)
+        self.assertIn("boxweave-diagnostics", skill)
+        self.assertIn("separate Draft PR", skill)
+        self.assertIn("first issues page", skill)
 
     def test_yardstick_is_rebuildable_and_fidelity_stays_diagnostic(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()

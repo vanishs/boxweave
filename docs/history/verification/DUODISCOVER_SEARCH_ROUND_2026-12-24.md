@@ -136,6 +136,12 @@ Baseline issues-walk samples: 240 ms and 236 ms. Frozen noise: 0.0167.
 This is a source measurement of the issues walk, not installed evidence.
 The samples are millisecond-quantized from the test log.
 
+These 240/236 ms figures were independently extracted from
+`P1_ISSUES_100K_COUNT=... TOTAL_MS=`. They are not last-match `TOTAL_MS`
+samples. Later complete-round writeups that called ~1.3 s last-match
+samples an issues-walk measurement were reading the concurrent mixed-read
+line.
+
 Isolated candidate 1 dropped `UNKNOWN` from the issues state filter.
 The frozen oracle failed: `failed to recover old UNKNOWN originals: only 0`.
 `evaluate` refused the failed performance run as unusable timings.

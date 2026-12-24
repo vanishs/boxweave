@@ -77,7 +77,7 @@
       "kind": "engineering",
       "title": "CI, test or developer-tool cost",
       "evidence_tier": "engineering",
-      "acceptance": "Separate engineering cost from product latency. Delegate CI work to the CI optimization skill. Equivalent acceptance must remain.",
+      "acceptance": "Separate engineering cost from product latency. Use the CI optimization skill as evidence after a CI-cost opportunity is chosen. Equivalent acceptance must remain. That skill does not replace this round.",
       "invariants": [
         "CI wall-clock is not product speedup.",
         "Do not weaken acceptance, trust boundaries or native isolation for speed.",

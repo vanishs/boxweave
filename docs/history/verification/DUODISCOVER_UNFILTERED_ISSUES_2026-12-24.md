@@ -56,10 +56,21 @@ Discovery timings on `6fedd4db`, not frozen-round evidence:
 | Raise `MaxOpenConns` | 1 vs 8 workers took the same issues time | Wait cost unproven |
 
 The chosen opportunity is unfiltered issues reads. Equivalent work is 64
-unfiltered `ReadActivity` issues calls. Those calls recur on host attention.
-The recoverable cost is the issues query itself, not an 8-worker wait. A
-query-only change in `activity_query.go` is feasible. `store.go` stayed out of
-the allowlist.
+unfiltered `ReadActivity` issues calls. Those calls are the MCP `issues` view.
+They are not host attention. `host_status.attention` and Doctor both read
+`BlockersOnly` issues and skip retained address-fence and peer dependencies.
+The recoverable cost is the unfiltered issues query itself, not an 8-worker
+wait. A query-only change in `activity_query.go` is feasible. `store.go`
+stayed out of the allowlist.
+
+Correction after live inspection on controller `1.10.0` at `e598e173`:
+`host_status.attention` showed the `pr348-feat-l2` UNKNOWN
+`a2d11f97f844a86921699e1e36b9f0b2`. The first unfiltered issues page of 20
+items was retained dependencies. The same UNKNOWN appeared on the second
+page because issues order by `at_ns ASC` and peer rows use `at_ns=0`. That
+is a current usability lead. It is not installed evidence for this skill
+SHA, and it is not a reason to drop UNKNOWN or to treat the unfiltered
+1.2 s source fixture as host-attention cost.
 
 ## Frozen evaluation
 
