@@ -602,16 +602,29 @@ func readActivityHistory(ctx context.Context, tx *sql.Tx, q ActivityQuery, water
 	if err != nil {
 		return err
 	}
-	where, args := q.where()
-	args = append(args, watermark)
+	where, whereArgs := q.where()
 	limit := q.Limit
 	if limit > 5 {
 		limit = 5
 	}
+	// Split the mixed-state history sample so each branch can use the
+	// Layer/state index. The previous OR scanned the whole Layer and
+	// evaluated the released-claim predicate on retained SUCCEEDED rows.
+	cols := "o.id,o.box_uuid,o.resource_key,o.state,o.created_at"
+	failed := "SELECT " + cols + " FROM operations o WHERE " + where + " AND o.rowid<=? AND o.state='FAILED'"
+	recovered := "SELECT " + cols + " FROM operations o WHERE " + where +
+		" AND o.rowid<=? AND o.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RECOVERY_SETTLED')"
+	releasedUnknown := "SELECT " + cols + " FROM operations o WHERE " + where +
+		" AND o.rowid<=? AND o.state='UNKNOWN' AND (" + released + ")"
+	query := "SELECT id,box_uuid,resource_key,state,created_at FROM (" +
+		failed + " UNION ALL " + recovered + " UNION ALL " + releasedUnknown +
+		") ORDER BY created_at DESC,id DESC LIMIT ?"
+	args := make([]any, 0, len(whereArgs)*3+4)
+	for i := 0; i < 3; i++ {
+		args = append(args, whereArgs...)
+		args = append(args, watermark)
+	}
 	args = append(args, limit+1)
-	query := "SELECT o.id,o.box_uuid,o.resource_key,o.state,o.created_at FROM operations o WHERE " + where +
-		" AND o.rowid<=? AND (o.state='FAILED' OR (o.state='SUCCEEDED' AND EXISTS(SELECT 1 FROM recovery_audit r WHERE r.operation_id=o.id AND r.decision='RECOVERY_SETTLED')) OR (o.state='UNKNOWN' AND (" + released + "))) " +
-		"ORDER BY o.created_at DESC,o.id DESC LIMIT ?"
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
