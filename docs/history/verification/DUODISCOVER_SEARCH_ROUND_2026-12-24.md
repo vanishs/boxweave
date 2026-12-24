@@ -102,10 +102,57 @@ shows a baseline failure, candidate pass, screening nomination, final
 confirmation and `COMPLETED` on an isolated fixture. That fixture is not a
 product result.
 
+## P0 follow-up on `b7806aac`
+
+Before this fix, a seeded performance fixture with candidate
+`correct=false, tests_ok=false, exit=1` returned `SUCCESS`. Removing
+`nominated_diff` still allowed `SUCCESS`. Six unrecorded fidelity IDs
+returned `VERIFIED`. `evaluate` substituted `[1]` for missing samples.
+
+After `b7806aac84a2052232d858049e7f8e31eb0f9eca`:
+
+- Performance verdicts require a passing oracle on both sides.
+- Missing or malformed performance timings are rejected.
+- Final confirmation requires a matching nomination.
+- A material slowdown is `SLOWDOWN`, not `WITHIN_NOISE`.
+- Unrecorded fidelity pairs stay unverified and cannot promote.
+- `python3 -m unittest scripts.test_bwdev_duodiscover` PASS, 43 tests.
+
+## Bare search on `b7806aac`
+
+Installed lab remained `8657266b`, so the round did not spend itself there.
+Discarded alternatives: installed `native_network`, #354 ledger batching,
+OAuth page aggregate already grouped, overview walk about 24 ms.
+
+Runtime choices:
+
+- family `source-latency`
+- evaluator `frozen-check`
+- workload `TestActivityP1History100kOptIn` issues walk
+- oracle `internal/state/activity_p1_stress_test.go`
+- allowed path `internal/state/activity_query.go`
+
+Baseline issues-walk samples: 240 ms and 236 ms. Frozen noise: 0.0167.
+This is a source measurement of the issues walk, not installed evidence.
+The samples are millisecond-quantized from the test log.
+
+Isolated candidate 1 dropped `UNKNOWN` from the issues state filter.
+The frozen oracle failed: `failed to recover old UNKNOWN originals: only 0`.
+`evaluate` refused the failed performance run as unusable timings.
+
+Isolated candidate 2 added an unrelated comment. Screening returned
+`SLOWDOWN` (240 ms vs 247 ms). Outcome: `NO_CHANGE`. No product patch
+landed.
+
+A later invocation rechecked the lab SHA and the rejected UNKNOWN filter.
+Installed `native_network` remains blocked. Retry the issues walk only if a
+semantics-preserving query or index is found; do not retry dropping UNKNOWN.
+
 ## Limitations
 
-- Dual-loop advantage is unvalidated. The N4 evaluation is cheap, so this
-  round used direct measurement.
+- Dual-loop advantage is unvalidated. The issues-walk evaluation is cheap,
+  so this round used direct measurement.
 - AT-AT remains conditional on authorized evaluated traces; none were used.
-- N4 noise was large because one sample reached 58.8 ms.
+- The current noise cutoff is a global relative band, not Appendix A.1's
+  pair-relative rule.
 - No product PR was opened.
