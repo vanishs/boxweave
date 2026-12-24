@@ -724,6 +724,39 @@ def inspect_patch_bytes(baseline, patch_bytes, allowed):
             "patch_digest": hashlib.sha256(patch_bytes).hexdigest()}
 
 
+def applied_delta_ok(worktree, baseline, allowed):
+    raw = subprocess.check_output(
+        ["git", "-C", str(worktree), "diff", "--raw", "-z", "-M", baseline],
+    )
+    try:
+        rows = parse_raw_delta(raw)
+    except ValueError as exc:
+        return False, str(exc)
+    untracked = subprocess.check_output(
+        ["git", "-C", str(worktree), "ls-files", "--others", "--exclude-standard", "-z"],
+    )
+    extra_untracked = [path.decode() for path in untracked.split(b"\0") if path]
+    extra_untracked = [path for path in extra_untracked if path != "dd_ledger_measure.go"]
+    if extra_untracked:
+        return False, "applied delta has unexpected untracked files"
+    if not rows:
+        return False, "applied patch produced an empty delta"
+    paths = set()
+    for row in rows:
+        for path in (row["path"], row["other"]):
+            if path:
+                paths.add(path)
+        if row["status"].startswith("R") or row["status"].startswith("C"):
+            return False, "rename is out of scope"
+        for mode in (row["src_mode"], row["dst_mode"]):
+            if mode not in {"000000", "100644"}:
+                return False, f"unexpected mode {mode}"
+    extra = sorted(path for path in paths if path not in allowed)
+    if extra:
+        return False, "applied delta is outside the allowlist"
+    return True, ""
+
+
 def inspect_patch(baseline, patch, allowed):
     patch = Path(patch).expanduser().resolve()
     if not patch.is_file():
@@ -764,9 +797,9 @@ def cmd_slow_loop(args):
             if apply.returncode:
                 print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
                 return 2
-            applied = inspect_patch_bytes(baseline, patch_bytes, set(task["allowed_paths"]))
-            if applied.get("patch_digest") != inspect.get("patch_digest"):
-                print(json.dumps({"status": "REFUSED", "reason": "applied patch identity changed"}, indent=2))
+            applied_ok, applied_reason = applied_delta_ok(worktree, baseline, set(task["allowed_paths"]))
+            if not applied_ok:
+                print(json.dumps({"status": "REFUSED", "reason": applied_reason}, indent=2))
                 return 2
             timeout = remaining_seconds(record, task)
             tests = run_timed(

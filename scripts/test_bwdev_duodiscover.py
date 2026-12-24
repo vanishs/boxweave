@@ -367,6 +367,40 @@ class DuoDiscoverTests(unittest.TestCase):
             os.chdir(cwd)
         self.assertEqual(relative["status"], "ACCEPTED", relative)
 
+    def test_applied_delta_is_checked_before_go(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        baseline = self.start_selected(head)
+        fake_bin = Path(self.tmp.name) / "bin-delta"
+        fake_bin.mkdir()
+        marker = Path(self.tmp.name) / "go-invoked-delta"
+        go = fake_bin / "go"
+        go.write_text("#!/bin/sh\necho invoked >> '%s'\nexit 99\n" % marker)
+        go.chmod(go.stat().st_mode | stat.S_IEXEC)
+        env = dict(self.env, PATH=str(fake_bin) + os.pathsep + os.environ.get("PATH", ""))
+        edited = Path(self.tmp.name) / "delta.go"
+        original = (ROOT / ALLOWED).read_text()
+        edited.write_text(original.replace("package state\n", "package state\n// applied delta fixture\n", 1))
+        diff = subprocess.run(
+            ["git", "diff", "--no-index", "--", str(ROOT / ALLOWED), str(edited)],
+            capture_output=True, text=True)
+        lines = []
+        for line in diff.stdout.splitlines(True):
+            if line.startswith("diff --git "):
+                lines.append(f"diff --git a/{ALLOWED} b/{ALLOWED}\n")
+            elif line.startswith("--- "):
+                lines.append(f"--- a/{ALLOWED}\n")
+            elif line.startswith("+++ "):
+                lines.append(f"+++ b/{ALLOWED}\n")
+            else:
+                lines.append(line)
+        patch = self.write_patch("".join(lines), "delta.diff")
+        result = self.run_round(
+            "slow-loop", "--baseline", baseline,
+            "--worktree", str(Path(self.tmp.name) / "wt-delta"),
+            "--patch", str(patch), env=env)
+        self.assertTrue(marker.exists(), result.stdout + result.stderr)
+        self.assertNotEqual(json.loads(result.stdout).get("status"), "REFUSED")
+
     def test_relative_patch_is_resolved_before_worktree(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         baseline = self.start_selected(head)
