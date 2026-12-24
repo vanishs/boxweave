@@ -33,12 +33,14 @@ Zero product change is a valid result. A local faster read, a green unit test, o
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py classify --query 'DuoDiscover'
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py catalog
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py start --baseline "$(git rev-parse HEAD)"
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger --boxes 32 --repeats 2 --fixture proven-create --check-name-tamper
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py fidelity --pairs pairs.json --noise 0.02
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py select --task native-ledger-proven-create --reason 'locally repeatable'
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger --repeats 2 --check-name-tamper
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py fidelity --pairs pairs.json --noise 20
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py verdict --baseline-json baseline.json --candidate-json candidate.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py slow-loop --baseline SHA --worktree DIR --patch candidate.diff
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py finish --outcome NO_CHANGE --reason 'no net gain'
 ```
 
-`start` records a local round under `.tmp/duodiscover/` and deduplicates a second start for the same baseline and catalog. Lookup never starts a round.
+`start` records a local round under `.tmp/duodiscover/`. A second start of an unfinished round resumes it. A second start of a finished round deduplicates unless `--fresh` is given. Task selection freezes before measurement. Installed and AT-AT tasks have no SQLite evaluator. Lookup never starts a round. Fidelity `--noise` is an absolute threshold in the same units as the paired scores.
 
 No ordinary development step, timer, background job or automatic promotion.

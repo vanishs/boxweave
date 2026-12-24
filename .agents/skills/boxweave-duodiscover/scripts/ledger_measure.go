@@ -21,26 +21,38 @@ import (
 	"github.com/vanishs/boxweave/internal/state"
 )
 
+type semanticBox struct {
+	UUID, Incarnation, Name, OriginalState, OriginalResource string
+	OriginalCount, BindingCount                              int
+	OriginalProof, NameLineageOK                             bool
+	NIC, Bridge, ACL, MAC, IPv4, IPv6, BindingState          string
+	FenceCount, FenceIPv4, FenceIPv6                         int
+}
+
 type report struct {
-	Fixture           string  `json:"fixture"`
-	Boxes             int     `json:"boxes"`
-	Repeats           int     `json:"repeats"`
-	SamplesNS         []int64 `json:"samples_ns"`
-	MedianNS          int64   `json:"median_ns"`
-	MinNS             int64   `json:"min_ns"`
-	MaxNS             int64   `json:"max_ns"`
-	MaxAllocBytes     uint64  `json:"max_alloc_bytes"`
-	Correct           bool    `json:"correct"`
-	OriginalProofAll  bool    `json:"original_proof_all"`
-	NameLineageAll    bool    `json:"name_lineage_all"`
-	FenceProofAll     bool    `json:"fence_proof_all"`
-	LedgerDigest      string  `json:"ledger_digest"`
-	OrphanBindings    int     `json:"orphan_bindings"`
-	OrphanFences      int     `json:"orphan_fences"`
-	Unsettled         int     `json:"unsettled"`
-	BuildNS           int64   `json:"build_ns"`
-	Error             string  `json:"error,omitempty"`
-	CorrectnessDetail string  `json:"correctness_detail,omitempty"`
+	Schema               int           `json:"schema"`
+	Fixture              string        `json:"fixture"`
+	Boxes                int           `json:"boxes"`
+	Repeats              int           `json:"repeats"`
+	SamplesNS            []int64       `json:"samples_ns"`
+	MedianNS             int64         `json:"median_ns"`
+	MinNS                int64         `json:"min_ns"`
+	MaxNS                int64         `json:"max_ns"`
+	MaxAllocBytes        uint64        `json:"max_alloc_bytes"`
+	Correct              bool          `json:"correct"`
+	OriginalProofAll     bool          `json:"original_proof_all"`
+	NameLineageAll       bool          `json:"name_lineage_all"`
+	FenceProofAll        bool          `json:"fence_proof_all"`
+	WarmupSemanticDigest string        `json:"warmup_semantic_digest"`
+	SemanticDigest       string        `json:"semantic_digest"`
+	Semantic             []semanticBox `json:"semantic"`
+	OrphanBindings       int           `json:"orphan_bindings"`
+	OrphanFences         int           `json:"orphan_fences"`
+	Unsettled            int           `json:"unsettled"`
+	BuildNS              int64         `json:"build_ns"`
+	GeneratedIDNote      string        `json:"generated_id_note"`
+	Error                string        `json:"error,omitempty"`
+	CorrectnessDetail    string        `json:"correctness_detail,omitempty"`
 }
 
 func main() {
@@ -49,7 +61,10 @@ func main() {
 	repeats := flag.Int("repeats", 2, "timed reads after fixture build")
 	tamper := flag.Bool("check-name-tamper", false, "also require a forged Box name to clear NameLineageOK")
 	flag.Parse()
-	out := report{Fixture: *fixture, Boxes: *boxes, Repeats: *repeats}
+	out := report{
+		Schema: 1, Fixture: *fixture, Boxes: *boxes, Repeats: *repeats,
+		GeneratedIDNote: "OriginalID is generated per fixture build and is excluded from semantic comparison.",
+	}
 	if err := run(&out, *tamper); err != nil {
 		out.Error = err.Error()
 		enc := json.NewEncoder(os.Stdout)
@@ -105,12 +120,13 @@ func run(out *report, tamper bool) error {
 		out.CorrectnessDetail = err.Error()
 		return err
 	}
-	raw, err := json.Marshal(check)
+	warmup, digest, err := semanticSnapshot(check)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(raw)
-	out.LedgerDigest = hex.EncodeToString(sum[:])
+	out.WarmupSemanticDigest = digest
+	out.Semantic = warmup
+	out.SemanticDigest = digest
 	samples := make([]int64, 0, out.Repeats)
 	var maxAlloc uint64
 	for i := 0; i < out.Repeats; i++ {
@@ -129,6 +145,15 @@ func run(out *report, tamper bool) error {
 			out.CorrectnessDetail = err.Error()
 			return err
 		}
+		_, gotDigest, err := semanticSnapshot(got)
+		if err != nil {
+			return err
+		}
+		if gotDigest != out.WarmupSemanticDigest {
+			out.Correct = false
+			out.CorrectnessDetail = "timed read semantic digest differs from warmup"
+			return fmt.Errorf("%s", out.CorrectnessDetail)
+		}
 		samples = append(samples, elapsed)
 		if delta := end.TotalAlloc - start.TotalAlloc; delta > maxAlloc {
 			maxAlloc = delta
@@ -138,7 +163,7 @@ func run(out *report, tamper bool) error {
 	out.SamplesNS = samples
 	out.MinNS = samples[0]
 	out.MaxNS = samples[len(samples)-1]
-	out.MedianNS = samples[len(samples)/2]
+	out.MedianNS = medianNS(samples)
 	out.MaxAllocBytes = maxAlloc
 	if tamper {
 		if err := checkNameTamper(ctx, filepath.Join(dir, "ledger.db"), st); err != nil {
@@ -149,6 +174,43 @@ func run(out *report, tamper bool) error {
 	}
 	out.Correct = true
 	return nil
+}
+
+func medianNS(samples []int64) int64 {
+	n := len(samples)
+	if n == 0 {
+		return 0
+	}
+	if n%2 == 1 {
+		return samples[n/2]
+	}
+	return (samples[n/2-1] + samples[n/2]) / 2
+}
+
+func semanticSnapshot(ledger state.NativeNetworkLedger) ([]semanticBox, string, error) {
+	out := make([]semanticBox, 0, len(ledger.Boxes))
+	for _, box := range ledger.Boxes {
+		out = append(out, semanticBox{
+			UUID: box.UUID, Incarnation: box.Incarnation, Name: box.Name,
+			OriginalState: box.OriginalState, OriginalResource: box.OriginalResource,
+			OriginalCount: box.OriginalCount, BindingCount: box.BindingCount,
+			OriginalProof: box.OriginalProof, NameLineageOK: box.NameLineageOK,
+			NIC: box.NIC, Bridge: box.Bridge, ACL: box.ACL, MAC: box.MAC,
+			IPv4: box.IPv4, IPv6: box.IPv6, BindingState: box.BindingState,
+			FenceCount: box.FenceCount, FenceIPv4: box.FenceIPv4, FenceIPv6: box.FenceIPv6,
+		})
+	}
+	raw, err := json.Marshal(struct {
+		Boxes          []semanticBox
+		OrphanBindings int
+		OrphanFences   int
+		Unsettled      int
+	}{out, ledger.OrphanBindings, ledger.OrphanFences, ledger.Unsettled})
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(raw)
+	return out, hex.EncodeToString(sum[:]), nil
 }
 
 func checkNameTamper(ctx context.Context, path string, st *state.Store) error {
