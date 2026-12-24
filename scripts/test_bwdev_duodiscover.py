@@ -884,7 +884,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
             "text = (root / 'internal/state/credential_inventory.go').read_text()\n"
             f"ok = {marker!r} in text\n"
-            "print(json.dumps({'correct': ok, 'samples_ns': [1000, 1100], 'exit': 0 if ok else 1}))\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle', 'exit': 0 if ok else 1}))\n"
             "sys.exit(0 if ok else 1)\n"
         )
         contract = {
@@ -1005,6 +1005,201 @@ class DuoDiscoverTests(unittest.TestCase):
                         .replace(str(edited), "internal/state/network_native_inventory_test.go"))
         refused = self.run_round("inspect-patch", "--baseline", head, "--patch", str(diff))
         self.assertNotEqual(refused.returncode, 0)
+
+    def seed_frozen_performance_round(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        check = Path(self.tmp.name) / "perf_check.py"
+        check.write_text(
+            "import json\n"
+            "print(json.dumps({'correct': True, 'samples_ns': [1000, 1100], 'exit': 0}))\n"
+        )
+        contract = {
+            "family": "source-latency",
+            "title": "Controlled performance fixture",
+            "workload": "frozen performance check",
+            "primary_metric": "median_ns",
+            "correctness": ["Both sides must pass the frozen oracle."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 8,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "perf.json"
+        path.write_text(json.dumps(contract))
+        frozen = json.loads(self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "controlled performance fixture").stdout)
+        frozen["frozen_noise_ratio"] = 0.08
+        frozen["phase"] = "FINAL_RETEST"
+        rec_path = self.state / (frozen["round_key"] + ".json")
+        rec_path.write_text(json.dumps(frozen, indent=2) + "\n")
+        return head, frozen
+
+    def frozen_report(self, record, role, candidate_id, samples, **overrides):
+        samples = list(samples)
+        ordered = sorted(samples)
+        n = len(ordered)
+        median = ordered[n // 2] if n % 2 else (ordered[n // 2 - 1] + ordered[n // 2]) // 2
+        report = {
+            "role": role,
+            "candidate_id": candidate_id,
+            "round_key": record["round_key"],
+            "baseline": record["baseline"],
+            "harness_digest": record["harness_digest"],
+            "workload": record["workload"],
+            "evaluator": "frozen-check",
+            "decision": record["contract"]["decision"],
+            "check_digest": record["check_digest"],
+            "correct": True,
+            "tests_ok": True,
+            "exit": 0,
+            "samples_ns": samples,
+            "median_ns": median,
+            "min_ns": ordered[0],
+            "max_ns": ordered[-1],
+        }
+        report.update(overrides)
+        report["report_digest"] = duodiscover_round.report_digest(report)
+        return report
+
+    def write_pair(self, baseline, candidate, prefix):
+        base_path = Path(self.tmp.name) / f"{prefix}-base.json"
+        cand_path = Path(self.tmp.name) / f"{prefix}-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        return base_path, cand_path
+
+    def test_incorrect_performance_candidate_cannot_succeed(self):
+        head, record = self.seed_frozen_performance_round()
+        baseline = self.frozen_report(record, "final-baseline", "baseline", [1000, 1100])
+        candidate = self.frozen_report(
+            record, "final-candidate", "cand", [490, 510],
+            correct=False, tests_ok=False, exit=1)
+        self.record_reports(record, baseline, candidate)
+        base_path, cand_path = self.write_pair(baseline, candidate, "bad-perf")
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        self.assertNotEqual(result["status"], "SUCCESS")
+
+    def test_final_confirmation_requires_matching_nomination(self):
+        head, record = self.seed_bound_round()
+        baseline, candidate = self.final_pair(record)
+        self.record_reports(record, baseline, candidate)
+        path = self.state / (record["round_key"] + ".json")
+        saved = json.loads(path.read_text())
+        saved.pop("nominated_diff", None)
+        path.write_text(json.dumps(saved, indent=2) + "\n")
+        base_path, cand_path = self.write_pair(baseline, candidate, "no-nom")
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        self.assertNotEqual(result["status"], "SUCCESS")
+
+    def test_material_slowdown_is_not_within_noise(self):
+        head, record = self.seed_frozen_performance_round()
+        baseline = self.frozen_report(record, "final-baseline", "baseline", [1000, 1100])
+        candidate = self.frozen_report(record, "final-candidate", "cand", [2000, 2100])
+        self.record_reports(record, baseline, candidate)
+        base_path, cand_path = self.write_pair(baseline, candidate, "slow")
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "SLOWDOWN")
+
+    def test_unrecorded_fidelity_pairs_cannot_verify(self):
+        pairs = {"pairs": [
+            {"id": f"s{i}", "candidate_id": f"c{i}", "proxy": float(i),
+             "true": float(i + 1), "correct": True}
+            for i in range(6)
+        ]}
+        path = Path(self.tmp.name) / "unrecorded-pairs.json"
+        path.write_text(json.dumps(pairs))
+        baseline = "fid-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.seed_noise(baseline, 0.08)
+        result = json.loads(self.run_round(
+            "fidelity", "--pairs", str(path), "--baseline", baseline).stdout)
+        self.assertFalse(result["verified"])
+        self.assertNotEqual(result["status"], "VERIFIED")
+        self.assertFalse(result.get("promotes", False))
+
+    def test_noop_candidate_cannot_complete(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        check = Path(self.tmp.name) / "noop_check.py"
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'internal/state/credential_inventory.go').read_text()\n"
+            "ok = 'DUODISCOVER_CONTROLLED_REPAIR_MARKER' in text\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle', 'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "No-op cannot repair",
+            "workload": "frozen reproducer that the baseline fails",
+            "primary_metric": "pass/fail",
+            "correctness": ["A no-op must not win."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 8,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "noop.json"
+        path.write_text(json.dumps(contract))
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "noop control")
+        baseline = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        self.assertFalse(baseline["correct"])
+        original = (ROOT / "internal/state/credential_inventory.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/credential_inventory.go",
+            original + "\n// unrelated noop comment\n",
+            "noop.go",
+        )
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff)).stdout)
+        self.assertFalse(candidate["correct"])
+        base_path, cand_path = self.write_pair(baseline, candidate, "noop")
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        completed = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
+                                   "--reason", "noop")
+        self.assertNotEqual(completed.returncode, 0)
+
+    def test_evaluate_rejects_missing_performance_samples(self):
+        head, record = self.seed_frozen_performance_round()
+        check = Path(record["contract"]["check"]["frozen_path"])
+        check.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        # digest changed, so rewrite digest to the new bytes for this negative path
+        record["contract"]["check"]["digest"] = __import__("hashlib").sha256(check.read_bytes()).hexdigest()
+        record["check_digest"] = record["contract"]["check"]["digest"]
+        rec_path = self.state / (record["round_key"] + ".json")
+        rec_path.write_text(json.dumps(record, indent=2) + "\n")
+        result = self.run_round("evaluate", "--baseline", head, "--side", "baseline")
+        self.assertNotEqual(result.returncode, 0)
 
     def test_fresh_cannot_replace_an_unfinished_round(self):
         baseline = "fresh-" + next(tempfile._get_candidate_names())

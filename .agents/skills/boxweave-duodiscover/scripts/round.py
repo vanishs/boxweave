@@ -693,9 +693,26 @@ def cmd_fidelity(args):
     tau, compared = kendall_tau_pairs(kept)
     p_value = permutation_p(pairs, noise, tau)
     result.update({"kendall_tau": tau, "compared_pairs": compared, "p_value": p_value})
+    recorded = {
+        item.get("candidate_id")
+        for item in record.get("evaluations", [])
+        if item.get("correct") is True and item.get("candidate_id")
+    }
+    missing = sorted({item["candidate_id"] for item in pairs} - recorded)
+    result.update({
+        "authoritative": False,
+        "promotes": False,
+        "diagnostic": True,
+    })
+    if missing:
+        result["reason"] = "pairs are not joined to recorded correct evaluations"
+        result["missing_candidate_ids"] = missing
+        print(json.dumps(result, indent=2))
+        return 0
     if tau >= 0.5 and p_value < 0.05:
         result["verified"] = True
         result["status"] = "VERIFIED"
+        result["note"] = "Fidelity math passed on recorded states. This command does not authorize promotion."
     else:
         result["status"] = "DRIFT" if tau < 0.5 else "UNVERIFIED"
         result["reason"] = "ranking check failed"
@@ -786,23 +803,38 @@ def cmd_compare(args):
     return 0
 
 
+def usable_samples(samples):
+    return (
+        isinstance(samples, list) and samples
+        and all(isinstance(value, int) and value > 0 for value in samples)
+    )
+
+
 def generic_report_complete(report, record):
+    decision = (record.get("contract") or {}).get("decision")
     required = (
         "role", "candidate_id", "round_key", "baseline", "harness_digest",
-        "workload", "correct", "samples_ns", "median_ns", "min_ns", "max_ns",
-        "check_digest", "evaluator",
+        "workload", "correct", "check_digest", "evaluator",
     )
     missing = [key for key in required if key not in report]
     if missing:
         return False, f"missing fields: {missing}"
-    samples = report["samples_ns"]
-    if not isinstance(samples, list) or not samples:
-        return False, "incomplete samples"
-    if any(not isinstance(value, int) or value <= 0 for value in samples):
-        return False, "invalid samples"
-    median, min_ns, max_ns = recompute_stats(report)
-    if (report["median_ns"], report["min_ns"], report["max_ns"]) != (median, min_ns, max_ns):
-        return False, "summary statistics do not match samples"
+    if decision == "performance":
+        for key in ("samples_ns", "median_ns", "min_ns", "max_ns"):
+            if key not in report:
+                return False, f"missing fields: {[key]}"
+        samples = report["samples_ns"]
+        if not usable_samples(samples):
+            return False, "unusable timings"
+        median, min_ns, max_ns = recompute_stats(report)
+        if (report["median_ns"], report["min_ns"], report["max_ns"]) != (median, min_ns, max_ns):
+            return False, "summary statistics do not match samples"
+        if report.get("correct") is not True or report.get("tests_ok") is not True:
+            return False, "performance evidence requires a passing oracle"
+        if report.get("exit") not in (0, None) and report.get("exit") != 0:
+            return False, "performance evidence requires a successful run"
+    elif report.get("failure_kind") == "harness":
+        return False, "broken harness is not the intended failure"
     if report.get("round_key") != record["round_key"]:
         return False, "report is not bound to the active round"
     if report.get("baseline") != record["baseline"] or report.get("harness_digest") != record["harness_digest"]:
@@ -855,20 +887,36 @@ def cmd_verdict(args):
             print(json.dumps(result, indent=2))
             return 0
         decision = contract.get("decision") or ("performance" if sqlite else None)
+        pair_id = hashlib.sha256(
+            f"{baseline.get('report_digest')}:{candidate.get('report_digest')}".encode()
+        ).hexdigest()
         if decision == "correctness":
+            if baseline.get("failure_kind") not in {None, "oracle"} and baseline.get("correct") is not True:
+                clear_success(record)
+                save_record(record)
+                result.update({"status": "INVALID_EVIDENCE", "reason": "baseline failure is not the intended oracle failure"})
+                print(json.dumps(result, indent=2))
+                return 0
             if baseline.get("correct") is True or candidate.get("correct") is not True:
                 clear_success(record)
                 save_record(record)
                 result.update({"status": "FAIL_CORRECTNESS", "reason": "correctness repair needs a baseline failure and a candidate pass"})
                 print(json.dumps(result, indent=2))
                 return 0
+            if baseline.get("correct") is not True and baseline.get("failure_kind") != "oracle":
+                clear_success(record)
+                save_record(record)
+                result.update({"status": "INVALID_EVIDENCE", "reason": "baseline failure is not the intended oracle failure"})
+                print(json.dumps(result, indent=2))
+                return 0
             if screening:
                 record["nominated_diff"] = candidate["candidate_id"]
+                record["nominated_pair"] = pair_id
                 save_record(record)
                 result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
                 print(json.dumps(result, indent=2))
                 return 0
-            if record.get("nominated_diff") and record["nominated_diff"] != candidate["candidate_id"]:
+            if record.get("nominated_diff") != candidate["candidate_id"]:
                 clear_success(record)
                 save_record(record)
                 result.update({"status": "INVALID_EVIDENCE", "reason": "final candidate is not the nominated diff"})
@@ -876,8 +924,15 @@ def cmd_verdict(args):
                 return 0
             record["candidate_success"] = candidate["candidate_id"]
             record["confirmed_final"] = True
+            record["confirmed_pair"] = pair_id
             save_record(record)
             result.update({"status": "SUCCESS", "success": True})
+            print(json.dumps(result, indent=2))
+            return 0
+        if baseline.get("correct") is not True or candidate.get("correct") is not True:
+            clear_success(record)
+            save_record(record)
+            result.update({"status": "FAIL_CORRECTNESS", "reason": "performance evidence requires a passing oracle"})
             print(json.dumps(result, indent=2))
             return 0
         if "frozen_noise_ratio" not in record:
@@ -905,25 +960,31 @@ def cmd_verdict(args):
                 return 0
         gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
         result["gain_ratio"] = gain
-        if gain <= noise:
+        if gain < -noise:
+            if final:
+                clear_success(record)
+                save_record(record)
+            result.update({"status": "SLOWDOWN", "reason": "candidate is slower beyond the measured noise band"})
+        elif gain <= noise:
             if final:
                 clear_success(record)
                 save_record(record)
             result.update({"status": "WITHIN_NOISE", "reason": "gain is inside the measured noise band"})
         elif screening:
             record["nominated_diff"] = candidate["candidate_id"]
+            record["nominated_pair"] = pair_id
             save_record(record)
             result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
+        elif record.get("nominated_diff") != candidate["candidate_id"]:
+            clear_success(record)
+            save_record(record)
+            result.update({"status": "INVALID_EVIDENCE", "reason": "final candidate is not the nominated diff"})
         else:
-            if record.get("nominated_diff") and record["nominated_diff"] != candidate["candidate_id"]:
-                clear_success(record)
-                save_record(record)
-                result.update({"status": "INVALID_EVIDENCE", "reason": "final candidate is not the nominated diff"})
-            else:
-                record["candidate_success"] = candidate["candidate_id"]
-                record["confirmed_final"] = True
-                save_record(record)
-                result.update({"status": "SUCCESS", "success": True})
+            record["candidate_success"] = candidate["candidate_id"]
+            record["confirmed_final"] = True
+            record["confirmed_pair"] = pair_id
+            save_record(record)
+            result.update({"status": "SUCCESS", "success": True})
         print(json.dumps(result, indent=2))
         return 0
 
@@ -1092,10 +1153,12 @@ def run_frozen_check(record, worktree, timeout):
         try:
             payload = json.loads(proc.stdout)
         except json.JSONDecodeError:
-            payload = {"correct": False, "error": proc.stdout + proc.stderr}
+            payload = {"correct": False, "failure_kind": "harness", "error": proc.stdout + proc.stderr}
         payload["exit"] = proc.returncode
-        if proc.returncode != 0:
+        if proc.returncode != 0 and payload.get("correct") is True:
             payload["correct"] = False
+        if payload.get("correct") is not True and not payload.get("failure_kind"):
+            payload["failure_kind"] = "oracle" if proc.returncode != 0 or payload.get("correct") is False else "harness"
         return payload
     cmd = ["go", "test", "-count=1", check["package"], "-timeout", "180s"]
     if check.get("run"):
@@ -1103,8 +1166,11 @@ def run_frozen_check(record, worktree, timeout):
     started = time.time_ns()
     proc = run_timed(cmd, worktree, timeout)
     elapsed = max(time.time_ns() - started, 1)
+    text = proc.stdout + proc.stderr
+    unmatched = "no tests to run" in text or "[no tests to run]" in text
     return {
-        "correct": proc.returncode == 0,
+        "correct": proc.returncode == 0 and not unmatched,
+        "failure_kind": "harness" if unmatched or proc.returncode not in (0, 1) else ("oracle" if proc.returncode else None),
         "exit": proc.returncode,
         "samples_ns": [elapsed],
         "stdout_tail": proc.stdout[-1500:],
@@ -1158,11 +1224,16 @@ def cmd_evaluate(args):
                     print(json.dumps({"status": "REFUSED", "reason": applied_reason}, indent=2))
                     return 2
             payload = run_frozen_check(record, worktree, remaining_seconds(record, {"budget": contract["budget"]}))
-            samples = payload.get("samples_ns") or [1]
-            if not isinstance(samples, list) or not samples:
-                samples = [1]
-            samples = [int(value) for value in samples]
-            median, min_ns, max_ns = recompute_stats({"samples_ns": samples})
+            samples = payload.get("samples_ns")
+            if contract.get("decision") == "performance":
+                if not usable_samples(samples):
+                    print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "unusable timings"}, indent=2))
+                    return 2
+                samples = [int(value) for value in samples]
+                median, min_ns, max_ns = recompute_stats({"samples_ns": samples})
+            else:
+                samples = samples if usable_samples(samples) else []
+                median = min_ns = max_ns = None
             role = {
                 ("baseline", False): "baseline",
                 ("candidate", False): "candidate",
@@ -1180,6 +1251,7 @@ def cmd_evaluate(args):
                 "decision": contract.get("decision"),
                 "check_digest": record.get("check_digest"),
                 "correct": payload.get("correct") is True,
+                "failure_kind": payload.get("failure_kind"),
                 "exit": payload.get("exit"),
                 "samples_ns": samples,
                 "median_ns": median,
@@ -1195,8 +1267,6 @@ def cmd_evaluate(args):
                 "samples_ns": samples, "correct": report["correct"],
                 "report_digest": report["report_digest"],
             })
-            if args.side == "candidate" and report["correct"] and not args.final_retest:
-                record["nominated_diff"] = candidate_id
             if args.side == "baseline" and not args.final_retest and len([
                 item for item in record["evaluations"] if item.get("role") == "baseline"
             ]) >= 2:
