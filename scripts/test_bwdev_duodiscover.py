@@ -1130,7 +1130,10 @@ class DuoDiscoverTests(unittest.TestCase):
 
     def passing_workload_oracle(self):
         oracle = Path(self.tmp.name) / "pass_workload.py"
-        oracle.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        oracle.write_text(
+            "# covers OpenDiagnosticSnapshot query-only diagnostic reads\n"
+            "print('{\"correct\": true, \"exit\": 0}')\n"
+        )
         return str(oracle)
 
     def seed_frozen_performance_round(self):
@@ -1524,6 +1527,9 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("repaired_behavior", skill)
         self.assertIn("DuoDiscover DuoDiscover", skill)
         self.assertIn("round.py self-review", skill)
+        self.assertIn("process_ok", skill)
+        self.assertIn("not evidence that DuoDiscover itself needs no change", skill)
+        self.assertIn("query-only diagnostic snapshot", skill)
         self.assertIn("Evaluate the frozen performance baseline twice before the first screening verdict", skill)
         self.assertIn("lead catalog", skill)
         self.assertIn("not the default next topic", skill)
@@ -2043,6 +2049,7 @@ class DuoDiscoverTests(unittest.TestCase):
         )
         oracle = Path(self.tmp.name) / "unfiltered_oracle.py"
         oracle.write_text(
+            "# covers OpenDiagnosticSnapshot query-only diagnostic reads\n"
             "import json, os, pathlib, subprocess, sys, textwrap\n"
             "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
             "target = root / 'internal/state/dd_unfiltered_oracle_test.go'\n"
@@ -2240,7 +2247,10 @@ class DuoDiscoverTests(unittest.TestCase):
         check = Path(self.tmp.name) / "pass_perf.py"
         check.write_text("print('{\"correct\": true, \"samples_ns\": [1000], \"exit\": 0}')\n")
         oracle = Path(self.tmp.name) / "fail_workload.py"
-        oracle.write_text("print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
+        oracle.write_text(
+            "# covers OpenDiagnosticSnapshot query-only diagnostic reads\n"
+            "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n"
+        )
         contract = {
             "family": "source-latency",
             "title": "Failing workload oracle",
@@ -2679,6 +2689,78 @@ class DuoDiscoverTests(unittest.TestCase):
         refused = self.run_round("discover", "--baseline", second, "--opportunity", str(path))
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("last handoff topic", refused.stderr)
+
+    def test_performance_freeze_refuses_state_oracle_without_query_only_reads(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "state read without query-only oracle")
+        check = Path(self.tmp.name) / "state_perf.py"
+        check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
+        oracle = Path(self.tmp.name) / "writable_only_oracle.py"
+        oracle.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        contract = {
+            "family": "source-latency",
+            "title": "State read without query-only oracle",
+            "workload": "changed state read",
+            "primary_metric": "median_ns",
+            "correctness": ["The timed path stays correct."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "repaired_behavior": "The timed state read stays correct.",
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": str(oracle),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "missing-query-only.json"
+        path.write_text(json.dumps(contract))
+        refused = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("query-only diagnostic snapshot", refused.stderr)
+
+    def test_self_review_flags_sqlite_write_without_query_only_oracle(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["allowed_paths"] = ["internal/state/activity_query.go"]
+        record["contract"]["decision"] = "performance"
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        frozen_oracle = Path(record["contract"]["check"]["workload_oracle_path"])
+        frozen_oracle.write_text("print('{\"correct\": true, \"exit\": 0}')\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "exit": 0,
+            "input": {
+                "cmd": "inspect-patch",
+                "patch_contents": (
+                    "diff --git a/internal/state/activity_query.go b/internal/state/activity_query.go\n"
+                    "+func prepare() { _, _ = tx.Exec(`CREATE TEMP TABLE activity_name_lineage(id TEXT)`) }\n"
+                ),
+            },
+            "output": {"status": "ACCEPTED"},
+        }) + "\n")
+        self.run_round("inventory")
+        self.record_debug_notes()
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("oracle_missed_query_only_reads", ids)
+        self.assertIn("candidate_write_without_query_only_oracle", ids)
+        self.assertTrue(review["optimize_duodiscover"], review)
+        self.assertGreater(review["apply_count"], 0)
 
 
 if __name__ == "__main__":

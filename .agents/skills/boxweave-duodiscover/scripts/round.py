@@ -1553,6 +1553,46 @@ def oracle_unchanged(worktree, contract):
     return True, ""
 
 
+QUERY_ONLY_MARKERS = ("OpenDiagnosticSnapshot", "query_only", "query-only")
+SQLITE_WRITE = re.compile(
+    r"\b(CREATE\s+TEMP(?:ORARY)?\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|"
+    r"INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b",
+    re.IGNORECASE,
+)
+
+
+def read_text_if_file(path):
+    if not path:
+        return ""
+    source = Path(str(path)).expanduser()
+    if not source.is_file():
+        return ""
+    return source.read_text(encoding="utf-8", errors="replace")
+
+
+def oracle_covers_query_only(text):
+    return any(marker in (text or "") for marker in QUERY_ONLY_MARKERS)
+
+
+def contract_changes_state_reads(contract):
+    return any(str(path).startswith("internal/state/") for path in (contract or {}).get("allowed_paths") or [])
+
+
+def require_query_only_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "performance":
+        return
+    if not contract_changes_state_reads(contract):
+        return
+    oracle = ((contract.get("check") or {}).get("workload_oracle")
+              or (contract.get("check") or {}).get("workload_oracle_path") or "")
+    if not oracle_covers_query_only(read_text_if_file(oracle)):
+        raise SystemExit(
+            "performance workload oracle must cover query-only diagnostic snapshot reads of the changed state path"
+        )
+
+
 def workload_oracle_digest(path):
     source = Path(path).expanduser().resolve()
     if not source.is_file():
@@ -1659,6 +1699,7 @@ def require_baseline_dry_run(record, contract):
         raise SystemExit("performance dry-run must pass the workload oracle on the baseline")
     if dry.get("workload_oracle_digest") != workload_oracle_digest(check.get("workload_oracle") or ""):
         raise SystemExit("dry-run the discovered workload oracle on the baseline before freeze")
+    require_query_only_oracle(contract)
     repeats = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
     if int(dry.get("repeats") or 0) != repeats:
         raise SystemExit("dry-run repeats must match the frozen performance check")
@@ -1786,6 +1827,7 @@ def cmd_dry_run(args):
         validate_contract(contract)
         if contract.get("evaluator") != "frozen-check":
             raise SystemExit("dry-run requires a frozen-check contract")
+        require_query_only_oracle(contract)
         baseline = resolve_commit(record["baseline"])
         worktree = Path(tempfile.mkdtemp(prefix="dd-dry-"))
         check = dict(contract["check"])
@@ -2866,10 +2908,64 @@ def proposal_for_gap(gap):
     }
 
 
+def candidate_patch_texts(events):
+    texts = []
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") not in {"inspect-patch", "evaluate"}:
+            continue
+        contents = (event.get("input") or {}).get("patch_contents")
+        if isinstance(contents, str) and contents.strip():
+            texts.append(contents)
+        elif contents:
+            texts.append(json.dumps(contents))
+    return texts
+
+
+def frozen_oracle_text(record):
+    check = ((record.get("contract") or {}).get("check") or {})
+    for key in ("workload_oracle_path", "workload_oracle"):
+        text = read_text_if_file(check.get(key))
+        if text:
+            return text
+    return ""
+
+
 def evaluate_self_review(record):
     report = evaluate_debug_round(record)
     events = load_debug_events(record)
     findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []]
+    contract = record.get("contract") or {}
+    oracle_text = frozen_oracle_text(record)
+    patch_text = "\n".join(candidate_patch_texts(events))
+    query_only_ok = oracle_covers_query_only(oracle_text)
+    if contract_changes_state_reads(contract) and contract.get("decision") == "performance" and not query_only_ok:
+        findings.append({
+            "id": "oracle_missed_query_only_reads",
+            "kind": "evaluation_gap",
+            "evidence": "The frozen performance oracle does not cover query-only diagnostic snapshot reads of the changed state path.",
+            "proposal": "Require the workload oracle to cover query-only diagnostic snapshot reads whenever a candidate may change a state read. A writable evaluation store is not enough.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    if patch_text and SQLITE_WRITE.search(patch_text) and not query_only_ok:
+        findings.append({
+            "id": "candidate_write_without_query_only_oracle",
+            "kind": "evaluation_gap",
+            "evidence": "The confirmed candidate writes SQLite, and the frozen oracle does not cover query-only diagnostic snapshot reads.",
+            "proposal": "Refuse or re-evaluate a read-path candidate that writes SQLite unless the workload oracle proves the same read still works on a query-only diagnostic snapshot.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
     noise_refusals = []
     for event in events:
         if event.get("kind") != "runner" or event.get("step") != "verdict":
@@ -2992,7 +3088,7 @@ def evaluate_self_review(record):
             ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
             "scripts/test_bwdev_duodiscover.py",
         ],
-        "note": "Self-review analyzes the finished DuoDiscover DuoDiscover round and proposes DuoDiscover repairs. It is not a product gain, not a second product round, and not authorization to change product code.",
+        "note": "Self-review analyzes the finished DuoDiscover DuoDiscover round and proposes DuoDiscover repairs. process_ok is not evidence that DuoDiscover needs no change. Self-review also inspects the confirmed candidate patch, frozen check and workload oracle. It is not a product gain, not a second product round, and not authorization to change product code.",
     }
 
 
@@ -3020,7 +3116,12 @@ def write_self_review(record):
             lines.append(f"  Evidence: {row['evidence']}")
     else:
         lines.append("- No DuoDiscover repair is justified by this round.")
-    lines.extend(["", review["note"], ""])
+    lines.extend([
+        "",
+        "process_ok is not evidence that DuoDiscover needs no change.",
+        review["note"],
+        "",
+    ])
     (path / "self-review.md").write_text("\n".join(lines), encoding="utf-8")
     (STATE_DIR / "last-self-review.json").write_text(json.dumps(review, indent=2) + "\n", encoding="utf-8")
     record["self_review"] = {
