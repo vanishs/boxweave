@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""DuoDiscover round helper: classify, families, freeze, inspect, fidelity, verdict.
+"""DuoDiscover round helper: opportunity, freeze, evaluate, fidelity, verdict.
 
 Lookup and classification never start a round. Authoritative commands bind to a
-local round record, freeze the discovered contract, and refuse incomplete evidence.
+local round record, freeze the true evaluation, and refuse incomplete evidence.
 The SQLite ledger path is an optional helper, not the default round.
+Nomination happens only through verdict.
 """
 from __future__ import annotations
 
@@ -156,7 +157,24 @@ def validate_contract(contract, families=None):
             raise SystemExit("python frozen-check needs a source file")
         if check.get("kind") == "go-test" and not check.get("package"):
             raise SystemExit("go-test frozen-check needs a package")
-    elif contract["evaluator"] not in {"sqlite-ledger", "direct", "none", "unavailable"}:
+        if check.get("kind") == "go-test" and contract.get("decision") == "performance":
+            if not check.get("metric_key"):
+                raise SystemExit("performance go-test needs a frozen metric_key")
+            if check.get("metric_unit") not in {"ms", "ns"}:
+                raise SystemExit("performance go-test metric_unit must be ms or ns")
+            repeats = int(check.get("repeats") or budget["noise_repeats"])
+            if repeats < 2:
+                raise SystemExit("performance go-test needs at least 2 repeats")
+        env = check.get("env") or {}
+        if env and (not isinstance(env, dict) or any(
+                not re.fullmatch(r"[A-Z][A-Z0-9_]*", str(key)) or not isinstance(value, str) or "\n" in value
+                for key, value in env.items())):
+            raise SystemExit("frozen check env must be uppercase names and single-line strings")
+    elif contract["evaluator"] == "sqlite-ledger":
+        pass
+    elif contract["evaluator"] in {"none", "unavailable"}:
+        pass
+    else:
         raise SystemExit("unknown evaluator")
     return family
 
@@ -375,9 +393,17 @@ def freeze_check(record, contract):
         check["frozen_path"] = str(frozen)
         check["digest"] = hashlib.sha256(frozen.read_bytes()).hexdigest()
     else:
+        repeats = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
+        check["repeats"] = repeats
         check["digest"] = hashlib.sha256(
-            json.dumps({"package": check.get("package"), "run": check.get("run", "")},
-                       sort_keys=True, separators=(",", ":")).encode()
+            json.dumps({
+                "package": check.get("package"),
+                "run": check.get("run", ""),
+                "metric_key": check.get("metric_key"),
+                "metric_unit": check.get("metric_unit"),
+                "env": check.get("env") or {},
+                "repeats": repeats,
+            }, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
     baseline = resolve_commit(record["baseline"])
     oracle_digests = {}
@@ -389,11 +415,19 @@ def freeze_check(record, contract):
     record["check_digest"] = check["digest"]
 
 
+def require_opportunity(record):
+    opportunity = record.get("opportunity")
+    if not opportunity:
+        raise SystemExit("record the compared opportunity before freezing the true evaluation")
+    return opportunity
+
+
 def apply_contract(record, contract, reason, rejected=""):
     if record.get("contract"):
         raise SystemExit("round contract is frozen")
     if record.get("true_evals_used"):
         raise SystemExit("cannot freeze after measurement")
+    require_opportunity(record)
     family = validate_contract(contract)
     freeze_check(record, contract)
     record["contract"] = contract
@@ -415,6 +449,7 @@ def apply_contract(record, contract, reason, rejected=""):
         return record
     record["status"] = "SELECTED"
     record["phase"] = "NOISE"
+    record["search_mode"] = "direct"
     save_record(record)
     return record
 
@@ -436,7 +471,43 @@ def cmd_select(args):
             "budget": helper["budget"],
             "resource_bounds": family.get("resource_bounds", {}),
         }
+        if not record.get("opportunity"):
+            record["opportunity"] = {
+                "chosen": helper["id"],
+                "reason": args.reason,
+                "rejected": [{
+                    "lead": args.rejected or "other helpers",
+                    "why": args.rejected or "this helper was selected explicitly",
+                }],
+                "feasibility": "optional source helper",
+            }
         record = apply_contract(record, contract, args.reason, args.rejected)
+        print(json.dumps(record, indent=2))
+        return 0
+
+
+def cmd_discover(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        if record.get("contract"):
+            raise SystemExit("opportunity cannot change after the true evaluation is frozen")
+        payload = json.loads(Path(args.opportunity).read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or not payload.get("chosen") or not payload.get("reason"):
+            raise SystemExit("opportunity needs chosen and reason")
+        rejected = payload.get("rejected")
+        if not isinstance(rejected, list) or not rejected:
+            raise SystemExit("opportunity needs at least one rejected lead")
+        for item in rejected:
+            if not isinstance(item, dict) or not item.get("lead") or not item.get("why"):
+                raise SystemExit("each rejected lead needs lead and why")
+        record["opportunity"] = {
+            "chosen": payload["chosen"],
+            "reason": payload["reason"],
+            "rejected": rejected,
+            "feasibility": payload.get("feasibility") or "",
+        }
+        record["phase"] = "DISCOVER"
+        save_record(record)
         print(json.dumps(record, indent=2))
         return 0
 
@@ -475,11 +546,17 @@ def clean_worktree(path):
         raise SystemExit("worktree is dirty")
 
 
-def run_timed(cmd, cwd, timeout):
+def frozen_env(check=None):
+    env = dict(os.environ, CGO_ENABLED="1")
+    env.update((check or {}).get("env") or {})
+    return env
+
+
+def run_timed(cmd, cwd, timeout, env=None):
     if timeout <= 0:
         raise SystemExit("wall clock budget exhausted")
     try:
-        return subprocess.run(cmd, cwd=cwd, env=dict(os.environ, CGO_ENABLED="1"),
+        return subprocess.run(cmd, cwd=cwd, env=env or frozen_env(),
                               text=True, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise SystemExit("evaluation timed out") from exc
@@ -537,19 +614,56 @@ def measure_at_commit(commit, task, timeout):
         shutil.rmtree(worktree, ignore_errors=True)
 
 
+CHI2_005 = {
+    1: 0.00393214, 2: 0.10258659, 3: 0.35184632, 4: 0.71072302, 5: 1.14547623,
+    6: 1.63538289, 7: 2.16734991, 8: 2.73263679, 9: 3.32511284, 10: 3.94029914,
+    11: 4.57481308, 12: 5.22602949, 13: 5.89186434, 14: 6.57063138, 15: 7.26094393,
+    16: 7.96164557, 17: 8.67176020, 18: 9.39045508, 19: 10.11701306, 20: 10.85081139,
+    21: 11.59130521, 22: 12.33801461, 23: 13.09051419, 24: 13.84842503, 25: 14.61140764,
+    26: 15.37915658, 27: 16.15139582, 28: 16.92787757, 29: 17.70836618, 30: 18.49266098,
+}
+
+
+def estimate_sigma(sample_groups):
+    """Appendix A.1: pooled log residuals and a 95% upper confidence bound."""
+    ssr = 0.0
+    df = 0
+    for scores in sample_groups:
+        values = [float(score) for score in scores if isinstance(score, (int, float)) and score > 0]
+        if len(values) < 2:
+            continue
+        logs = [math.log(value) for value in values]
+        mean = sum(logs) / len(logs)
+        ssr += sum((value - mean) ** 2 for value in logs)
+        df += len(values) - 1
+    if df <= 0:
+        return None, df
+    chi = CHI2_005[min(df, 30)]
+    sigma = math.sqrt(ssr / chi) if ssr > 0 else 0.0
+    return sigma, df
+
+
+def pair_resolved(left, right, sigma):
+    if sigma is None or not math.isfinite(sigma) or sigma < 0:
+        return False
+    mean = 0.5 * (float(left) + float(right))
+    if mean <= 0:
+        return False
+    return abs(float(left) - float(right)) > max(2.0 * sigma, 0.01) * mean
+
+
 def freeze_noise(record):
     baselines = [item for item in record.get("evaluations", []) if item.get("role") == "baseline"]
     if len(baselines) < 2:
         return
-    medians = [item["median_ns"] for item in baselines]
-    spreads = []
-    for item in baselines:
-        samples = item.get("samples_ns") or [item["median_ns"]]
-        low = item.get("min_ns", min(samples))
-        high = item.get("max_ns", max(samples))
-        spreads.append((high - low) / item["median_ns"])
-    cross = abs(medians[0] - medians[1]) / max(medians[0], 1)
-    record["frozen_noise_ratio"] = max(spreads + [cross, 0.0])
+    groups = [item.get("samples_ns") or [] for item in baselines]
+    sigma, df = estimate_sigma(groups)
+    if sigma is None:
+        return
+    record["sigma_hat"] = sigma
+    record["noise_df"] = df
+    record["noise_model"] = "a1"
+    record["frozen_noise_ratio"] = max(2.0 * sigma, 0.01)
     record["phase"] = "SCREEN"
     save_record(record)
 
@@ -590,11 +704,11 @@ def cmd_measure_ledger(args):
         return 0
 
 
-def eligible_pairs(pairs, noise):
+def eligible_pairs(pairs, sigma):
     kept = []
     for i, left in enumerate(pairs):
         for right in pairs[i + 1:]:
-            if abs(left["true"] - right["true"]) > noise and left["proxy"] != right["proxy"]:
+            if pair_resolved(left["true"], right["true"], sigma) and left["proxy"] != right["proxy"]:
                 kept.append((left, right))
     return kept
 
@@ -613,7 +727,7 @@ def kendall_tau_pairs(kept):
     return (concord - discord) / denom, denom
 
 
-def permutation_p(pairs, noise, observed, trials=999, seed=1):
+def permutation_p(pairs, sigma, observed, trials=999, seed=1):
     rng = random.Random(seed)
     truths = [item["true"] for item in pairs]
     ge = 0
@@ -623,7 +737,7 @@ def permutation_p(pairs, noise, observed, trials=999, seed=1):
         fake = [{"id": item["id"], "proxy": item["proxy"], "true": value, "correct": True,
                  "candidate_id": item["candidate_id"]}
                 for item, value in zip(pairs, shuffled)]
-        tau, compared = kendall_tau_pairs(eligible_pairs(fake, noise))
+        tau, compared = kendall_tau_pairs(eligible_pairs(fake, sigma))
         if compared == 0:
             tau = 0.0
         if tau >= observed:
@@ -660,8 +774,13 @@ def validate_pairs(pairs):
 
 
 def cmd_fidelity(args):
+    with state_lock():
+        return fidelity_locked(args)
+
+
+def fidelity_locked(args):
     record = require_live_round(load_active_record(args.baseline))
-    if "frozen_noise_ratio" not in record:
+    if record.get("noise_model") != "a1" or "sigma_hat" not in record:
         print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": "noise is not frozen"}, indent=2))
         return 0
     payload = json.loads(Path(args.pairs).read_text(encoding="utf-8"))
@@ -671,18 +790,18 @@ def cmd_fidelity(args):
     except ValueError as exc:
         print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": str(exc)}, indent=2))
         return 0
-    truths = [item["true"] for item in pairs]
-    noise = float(record["frozen_noise_ratio"]) * (sorted(truths)[len(truths) // 2])
-    if not math.isfinite(noise) or noise <= 0:
+    sigma = float(record["sigma_hat"])
+    if not math.isfinite(sigma) or sigma < 0:
         print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": "invalid frozen noise"}, indent=2))
         return 0
-    kept = eligible_pairs(pairs, noise)
+    kept = eligible_pairs(pairs, sigma)
     states = {item["id"] for pair in kept for item in pair}
     result = {
         "pairs": len(pairs),
         "distinguishable_states": len(states),
-        "noise": noise,
-        "noise_unit": "absolute score units converted from frozen relative noise",
+        "sigma_hat": sigma,
+        "noise_model": "a1",
+        "noise_unit": "relative log-residual upper bound with a 1% pair floor",
         "verified": False,
         "status": "UNVERIFIED",
     }
@@ -691,7 +810,7 @@ def cmd_fidelity(args):
         print(json.dumps(result, indent=2))
         return 0
     tau, compared = kendall_tau_pairs(kept)
-    p_value = permutation_p(pairs, noise, tau)
+    p_value = permutation_p(pairs, sigma, tau)
     result.update({"kendall_tau": tau, "compared_pairs": compared, "p_value": p_value})
     recorded = {
         item.get("candidate_id")
@@ -699,23 +818,44 @@ def cmd_fidelity(args):
         if item.get("correct") is True and item.get("candidate_id")
     }
     missing = sorted({item["candidate_id"] for item in pairs} - recorded)
+    yardstick = record.get("yardstick") or {}
+    proxy_scores = yardstick.get("scores") or {}
+    unbound = []
+    for item in pairs:
+        recorded_proxy = proxy_scores.get(item["candidate_id"])
+        if recorded_proxy is None or float(recorded_proxy) != float(item["proxy"]):
+            unbound.append(item["candidate_id"])
+        true_eval = next((
+            row for row in record.get("evaluations", [])
+            if row.get("candidate_id") == item["candidate_id"] and row.get("correct") is True
+        ), None)
+        if true_eval is None or true_eval.get("median_ns") is None or float(true_eval["median_ns"]) != float(item["true"]):
+            unbound.append(item["candidate_id"])
     result.update({
         "authoritative": False,
         "promotes": False,
         "diagnostic": True,
     })
-    if missing:
-        result["reason"] = "pairs are not joined to recorded correct evaluations"
-        result["missing_candidate_ids"] = missing
+    if missing or unbound or yardstick.get("status") in {None, "invalidated"}:
+        result["reason"] = "pairs are not joined to recorded yardstick and true evaluations"
+        result["missing_candidate_ids"] = sorted(set(missing + unbound))
         print(json.dumps(result, indent=2))
         return 0
     if tau >= 0.5 and p_value < 0.05:
         result["verified"] = True
         result["status"] = "VERIFIED"
+        yardstick["status"] = "validated"
+        record["yardstick"] = yardstick
+        save_record(record)
         result["note"] = "Fidelity math passed on recorded states. This command does not authorize promotion."
     else:
         result["status"] = "DRIFT" if tau < 0.5 else "UNVERIFIED"
         result["reason"] = "ranking check failed"
+        if yardstick:
+            yardstick["status"] = "invalidated" if tau < 0.5 else yardstick.get("status", "untested")
+            record["yardstick"] = yardstick
+            record["search_mode"] = "direct"
+            save_record(record)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -935,20 +1075,21 @@ def cmd_verdict(args):
             result.update({"status": "FAIL_CORRECTNESS", "reason": "performance evidence requires a passing oracle"})
             print(json.dumps(result, indent=2))
             return 0
-        if "frozen_noise_ratio" not in record:
+        if record.get("noise_model") != "a1" or "sigma_hat" not in record:
             result.update({"status": "INVALID_EVIDENCE", "reason": "noise is not frozen"})
             print(json.dumps(result, indent=2))
             return 0
-        noise = float(record["frozen_noise_ratio"])
-        if not math.isfinite(noise) or noise < 0:
+        sigma = float(record["sigma_hat"])
+        if not math.isfinite(sigma) or sigma < 0:
             result.update({"status": "INVALID_EVIDENCE", "reason": "invalid frozen noise"})
             print(json.dumps(result, indent=2))
             return 0
         result.update({
             "baseline_median_ns": baseline["median_ns"],
             "candidate_median_ns": candidate["median_ns"],
-            "noise_ratio": noise,
-            "noise_unit": "relative to baseline median",
+            "sigma_hat": sigma,
+            "noise_model": "a1",
+            "noise_unit": "relative pair threshold max(2*sigma, 1%)",
         })
         if sqlite:
             ratio = float(task["resource_bounds"]["max_alloc_ratio"])
@@ -960,16 +1101,17 @@ def cmd_verdict(args):
                 return 0
         gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
         result["gain_ratio"] = gain
-        if gain < -noise:
+        resolved = pair_resolved(baseline["median_ns"], candidate["median_ns"], sigma)
+        if not resolved:
             if final:
                 clear_success(record)
                 save_record(record)
-            result.update({"status": "SLOWDOWN", "reason": "candidate is slower beyond the measured noise band"})
-        elif gain <= noise:
+            result.update({"status": "WITHIN_NOISE", "reason": "the pair is unresolved under Appendix A.1"})
+        elif candidate["median_ns"] > baseline["median_ns"]:
             if final:
                 clear_success(record)
                 save_record(record)
-            result.update({"status": "WITHIN_NOISE", "reason": "gain is inside the measured noise band"})
+            result.update({"status": "SLOWDOWN", "reason": "candidate is slower beyond the A.1 pair threshold"})
         elif screening:
             record["nominated_diff"] = candidate["candidate_id"]
             record["nominated_pair"] = pair_id
@@ -1133,6 +1275,31 @@ def cmd_inspect_patch(args):
     return 0 if result["status"] == "ACCEPTED" else 2
 
 
+SKIP_RE = re.compile(r"(--- SKIP:|\bSKIP\b)", re.M)
+
+
+def metric_to_ns(value, unit):
+    number = int(value)
+    if unit == "ms":
+        return max(number * 1_000_000, 1)
+    return max(number, 1)
+
+
+def parse_metric(text, key, unit):
+    matches = re.findall(rf"(?:^|[^A-Z0-9_]){re.escape(key)}=([0-9]+)", text)
+    if not matches:
+        return None
+    return metric_to_ns(matches[-1], unit)
+
+
+def oracle_unchanged(worktree, contract):
+    for path, digest in ((contract.get("check") or {}).get("oracle_digests") or {}).items():
+        target = worktree / path
+        if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            return False, path
+    return True, ""
+
+
 def run_frozen_check(record, worktree, timeout):
     contract = frozen_contract(record)
     check = contract["check"]
@@ -1142,11 +1309,12 @@ def run_frozen_check(record, worktree, timeout):
             raise SystemExit("frozen check digest changed")
         if timeout <= 0:
             raise SystemExit("wall clock budget exhausted")
+        env = frozen_env(check)
+        env["DUODISCOVER_WORKTREE"] = str(worktree)
         try:
             proc = subprocess.run(
                 [sys.executable, str(frozen)], cwd=worktree,
-                env=dict(os.environ, DUODISCOVER_WORKTREE=str(worktree), CGO_ENABLED="1"),
-                text=True, capture_output=True, timeout=timeout,
+                env=env, text=True, capture_output=True, timeout=timeout,
             )
         except subprocess.TimeoutExpired as exc:
             raise SystemExit("evaluation timed out") from exc
@@ -1160,21 +1328,65 @@ def run_frozen_check(record, worktree, timeout):
         if payload.get("correct") is not True and not payload.get("failure_kind"):
             payload["failure_kind"] = "oracle" if proc.returncode != 0 or payload.get("correct") is False else "harness"
         return payload
-    cmd = ["go", "test", "-count=1", check["package"], "-timeout", "180s"]
+    cmd = ["go", "test", "-count=1", "-v", check["package"], "-timeout", "180s"]
     if check.get("run"):
         cmd.extend(["-run", check["run"]])
-    started = time.time_ns()
-    proc = run_timed(cmd, worktree, timeout)
-    elapsed = max(time.time_ns() - started, 1)
-    text = proc.stdout + proc.stderr
-    unmatched = "no tests to run" in text or "[no tests to run]" in text
+    repeats = int(check.get("repeats") or 1)
+    performance = contract.get("decision") == "performance"
+    samples = []
+    last = None
+    env = frozen_env(check)
+    for _ in range(max(repeats, 1)):
+        proc = run_timed(cmd, worktree, timeout, env=env)
+        last = proc
+        text = proc.stdout + proc.stderr
+        unmatched = "no tests to run" in text or "[no tests to run]" in text
+        skipped = bool(SKIP_RE.search(text))
+        metric = None
+        if performance:
+            metric = parse_metric(text, check["metric_key"], check["metric_unit"])
+        if unmatched or skipped or proc.returncode not in (0, 1):
+            return {
+                "correct": False,
+                "failure_kind": "harness",
+                "exit": proc.returncode,
+                "samples_ns": [],
+                "stdout_tail": proc.stdout[-1500:],
+                "stderr_tail": proc.stderr[-1500:],
+                "reason": (
+                    "skipped test" if skipped else
+                    "unmatched test" if unmatched else
+                    "go test harness failure"
+                ),
+            }
+        if proc.returncode != 0:
+            return {
+                "correct": False,
+                "failure_kind": "oracle",
+                "exit": proc.returncode,
+                "samples_ns": samples,
+                "stdout_tail": proc.stdout[-1500:],
+                "stderr_tail": proc.stderr[-1500:],
+            }
+        if performance and metric is None:
+            return {
+                "correct": False,
+                "failure_kind": "harness",
+                "exit": proc.returncode,
+                "samples_ns": [],
+                "stdout_tail": proc.stdout[-1500:],
+                "stderr_tail": proc.stderr[-1500:],
+                "reason": "missing operation metric",
+            }
+        if metric is not None:
+            samples.append(metric)
     return {
-        "correct": proc.returncode == 0 and not unmatched,
-        "failure_kind": "harness" if unmatched or proc.returncode not in (0, 1) else ("oracle" if proc.returncode else None),
-        "exit": proc.returncode,
-        "samples_ns": [elapsed],
-        "stdout_tail": proc.stdout[-1500:],
-        "stderr_tail": proc.stderr[-1500:],
+        "correct": True,
+        "failure_kind": None,
+        "exit": last.returncode if last else 1,
+        "samples_ns": samples,
+        "stdout_tail": (last.stdout if last else "")[-1500:],
+        "stderr_tail": (last.stderr if last else "")[-1500:],
     }
 
 
@@ -1223,14 +1435,23 @@ def cmd_evaluate(args):
                 if not applied_ok:
                     print(json.dumps({"status": "REFUSED", "reason": applied_reason}, indent=2))
                     return 2
+            oracle_ok, oracle_path = oracle_unchanged(worktree, contract)
+            if not oracle_ok:
+                print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
+                return 2
             payload = run_frozen_check(record, worktree, remaining_seconds(record, {"budget": contract["budget"]}))
             samples = payload.get("samples_ns")
+            correct = payload.get("correct") is True
             if contract.get("decision") == "performance":
-                if not usable_samples(samples):
+                if correct and not usable_samples(samples):
                     print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "unusable timings"}, indent=2))
                     return 2
-                samples = [int(value) for value in samples]
-                median, min_ns, max_ns = recompute_stats({"samples_ns": samples})
+                if usable_samples(samples):
+                    samples = [int(value) for value in samples]
+                    median, min_ns, max_ns = recompute_stats({"samples_ns": samples})
+                else:
+                    samples = []
+                    median = min_ns = max_ns = None
             else:
                 samples = samples if usable_samples(samples) else []
                 median = min_ns = max_ns = None
@@ -1343,10 +1564,6 @@ def cmd_slow_loop(args):
                 "median_ns": measured.get("median_ns"), "samples_ns": measured.get("samples_ns"),
                 "correct": bool(ok), "report_digest": measured["report_digest"],
             })
-            if args.final_retest:
-                record["nominated_diff"] = record.get("nominated_diff") or inspect["patch_digest"]
-            elif ok:
-                record["nominated_diff"] = inspect["patch_digest"]
             if not ok:
                 record_attempt(record, {"status": "FAILED", "role": role, "candidate_id": inspect["patch_digest"]})
             else:
@@ -1382,6 +1599,106 @@ def cmd_open_retest(args):
         return 0
 
 
+def cmd_register_yardstick(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        frozen_contract(record)
+        source = Path(args.script).expanduser().resolve()
+        if not source.is_file():
+            raise SystemExit("yardstick script is not a file")
+        dest_dir = STATE_DIR / record["round_key"]
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        frozen = dest_dir / "yardstick.py"
+        frozen.write_bytes(source.read_bytes())
+        record["yardstick"] = {
+            "target": args.target,
+            "digest": hashlib.sha256(frozen.read_bytes()).hexdigest(),
+            "frozen_path": str(frozen),
+            "status": "untested",
+            "scores": {},
+            "snapshot": record["baseline"],
+        }
+        record["search_mode"] = "dual"
+        save_record(record)
+        print(json.dumps(record["yardstick"], indent=2))
+        return 0
+
+
+def cmd_yardstick(args):
+    patch_bytes = b""
+    if args.patch:
+        patch_path = Path(args.patch).expanduser().resolve()
+        patch_bytes = patch_path.read_bytes() if patch_path.is_file() else b""
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        contract = frozen_contract(record)
+        yardstick = record.get("yardstick") or {}
+        frozen = Path(yardstick.get("frozen_path") or "")
+        if not frozen.is_file() or hashlib.sha256(frozen.read_bytes()).hexdigest() != yardstick.get("digest"):
+            raise SystemExit("yardstick is missing or changed; register a rebuilt yardstick")
+        if yardstick.get("status") == "invalidated":
+            raise SystemExit("invalidated yardstick must be rebuilt before reuse")
+        baseline = resolve_commit(record["baseline"])
+        candidate_id = "baseline"
+        if args.side == "candidate":
+            inspect = inspect_patch_bytes(baseline, patch_bytes, set(contract["allowed_paths"]))
+            if inspect["status"] != "ACCEPTED":
+                print(json.dumps(inspect, indent=2))
+                return 2
+            candidate_id = inspect["patch_digest"]
+        worktree = Path(tempfile.mkdtemp(prefix="dd-yard-"))
+        try:
+            subprocess.check_call(
+                ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), baseline],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            clean_worktree(worktree)
+            if args.side == "candidate":
+                frozen_patch = Path(tempfile.mkdtemp(prefix="dd-patch-")) / "candidate.diff"
+                frozen_patch.write_bytes(patch_bytes)
+                apply = subprocess.run(
+                    ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(frozen_patch)],
+                    text=True, capture_output=True,
+                )
+                if apply.returncode:
+                    print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
+                    return 2
+            oracle_ok, oracle_path = oracle_unchanged(worktree, contract)
+            if not oracle_ok:
+                print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
+                return 2
+            proc = subprocess.run(
+                [sys.executable, str(frozen)], cwd=worktree,
+                env=dict(frozen_env(), DUODISCOVER_WORKTREE=str(worktree)),
+                text=True, capture_output=True, timeout=max(remaining_seconds(record, {"budget": contract["budget"]}), 1),
+            )
+            try:
+                payload = json.loads(proc.stdout)
+            except json.JSONDecodeError:
+                payload = {"correct": False, "error": proc.stdout + proc.stderr}
+            if payload.get("correct") is not True or not isinstance(payload.get("score"), (int, float)):
+                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick needs a correct score", "payload": payload}, indent=2))
+                return 2
+            scores = dict(yardstick.get("scores") or {})
+            scores[candidate_id] = float(payload["score"])
+            yardstick["scores"] = scores
+            record["yardstick"] = yardstick
+            save_record(record)
+            print(json.dumps({
+                "authoritative": False,
+                "promotes": False,
+                "candidate_id": candidate_id,
+                "score": payload["score"],
+                "correct": True,
+                "yardstick_status": yardstick.get("status"),
+            }, indent=2))
+            return 0
+        finally:
+            subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            shutil.rmtree(worktree, ignore_errors=True)
+
+
 def cmd_finish(args):
     with state_lock():
         record = load_active_record(args.baseline)
@@ -1400,6 +1717,18 @@ def cmd_finish(args):
         record["status"] = args.outcome
         record["terminal_reason"] = args.reason
         record["finished_at"] = int(time.time())
+        record["handoff"] = {
+            "outcome": args.outcome,
+            "reason": args.reason,
+            "retry": args.retry,
+            "baseline": record.get("baseline"),
+            "opportunity": record.get("opportunity"),
+            "rejected": ((record.get("opportunity") or {}).get("rejected")
+                         or record.get("rejected")),
+            "nominated_diff": record.get("nominated_diff"),
+            "confirmed_final": bool(record.get("confirmed_final")),
+            "search_mode": record.get("search_mode") or "direct",
+        }
         save_record(record)
         print(json.dumps(record, indent=2))
         return 0
@@ -1474,6 +1803,10 @@ def main():
     p.add_argument("--reason", required=True)
     p.add_argument("--rejected", default="")
     p.set_defaults(func=cmd_select)
+    p = sub.add_parser("discover")
+    p.add_argument("--baseline")
+    p.add_argument("--opportunity", required=True)
+    p.set_defaults(func=cmd_discover)
     p = sub.add_parser("freeze")
     p.add_argument("--baseline")
     p.add_argument("--contract", required=True)
@@ -1495,6 +1828,16 @@ def main():
     p.add_argument("--final-retest", action="store_true")
     p.add_argument("--explore", action="store_true")
     p.set_defaults(func=cmd_measure_ledger)
+    p = sub.add_parser("register-yardstick")
+    p.add_argument("--baseline")
+    p.add_argument("--script", required=True)
+    p.add_argument("--target", required=True)
+    p.set_defaults(func=cmd_register_yardstick)
+    p = sub.add_parser("yardstick")
+    p.add_argument("--baseline")
+    p.add_argument("--side", choices=("baseline", "candidate"), required=True)
+    p.add_argument("--patch")
+    p.set_defaults(func=cmd_yardstick)
     p = sub.add_parser("fidelity")
     p.add_argument("--pairs", required=True)
     p.add_argument("--baseline")
@@ -1523,6 +1866,7 @@ def main():
     p.add_argument("--baseline")
     p.add_argument("--outcome", required=True)
     p.add_argument("--reason", default="")
+    p.add_argument("--retry", default="")
     p.set_defaults(func=cmd_finish)
     p = sub.add_parser("status")
     p.add_argument("--baseline")
