@@ -52,6 +52,9 @@ class HostPrepHelperTests(unittest.TestCase):
             "23 21 8:3 / /home rw,relatime - ext4 /dev/sda3 rw",
             "24 21 8:4 / /mnt/my\\040disk rw,relatime - btrfs /dev/sdb1 rw",
             "25 21 8:5 / /data rw,relatime - ext4 /dev/sdc1 rw,prjquota",
+            "26 21 8:1 / /var/lib/incus/storage-pools/default rw,relatime - btrfs /dev/sda1 rw",
+            "27 21 8:1 / /mnt/shares rw,relatime - btrfs /dev/sda1 rw",
+            "28 21 8:1 / /var/lib/boxweave rw,relatime - btrfs /dev/sda1 rw",
         ))
         free = {
             "/": 8 << 30,
@@ -59,11 +62,17 @@ class HostPrepHelperTests(unittest.TestCase):
             "/home": 40 << 30,
             "/mnt/my disk": 12 << 30,
             "/data": 10 << 30,
+            "/var/lib/incus/storage-pools/default": 40 << 30,
+            "/mnt/shares": 40 << 30,
+            "/var/lib/boxweave": 40 << 30,
         }
         rows = core.storage_candidates(mountinfo, usage=lambda point: free[point])
         mounts = [row["mount"] for row in rows]
         self.assertNotIn("/boot", mounts)
         self.assertNotIn("/home", mounts)
+        self.assertNotIn("/var/lib/incus/storage-pools/default", mounts)
+        self.assertNotIn("/mnt/shares", mounts)
+        self.assertNotIn("/var/lib/boxweave", mounts)
         self.assertEqual(rows[0]["mount"], "/mnt/my disk")
         self.assertEqual(rows[0]["fstype"], "btrfs")
         self.assertIn("/data", mounts)

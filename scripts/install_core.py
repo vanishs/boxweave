@@ -1418,7 +1418,8 @@ def unescape_mountinfo(path):
 def storage_mount_allowed(point):
     if point == "/":
         return True
-    blocked = ("/boot", "/home", "/usr", "/snap", "/tmp", "/proc", "/sys", "/dev", "/run")
+    blocked = ("/boot", "/home", "/usr", "/snap", "/tmp", "/proc", "/sys", "/dev", "/run",
+               "/var/lib/incus", "/var/lib/boxweave", "/mnt/shares")
     return not any(point == prefix or point.startswith(prefix + "/") for prefix in blocked)
 
 
