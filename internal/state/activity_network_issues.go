@@ -6,7 +6,7 @@ package state
 func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere string, labelArgs []any) (string, []any) {
 	query := `SELECT reason,original,box_uuid,resource,state,at_ns FROM (
 	 SELECT CASE
-	   WHEN (SELECT COUNT(*) FROM operations z WHERE z.layer=b.project AND z.action='box_create' AND z.box_uuid=b.uuid AND z.incarnation=b.incarnation AND z.rowid<=?)>1
+	   WHEN COALESCE(cr.n,0)>1
 	     OR (o.id IS NOT NULL AND (o.state!='SUCCEEDED' OR (o.resource_key!='box:'||b.name AND NOT EXISTS (
 	       WITH RECURSIVE chain(name, depth) AS (
 	         SELECT substr(o.resource_key, 5), 0
@@ -46,10 +46,16 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere s
 	   COALESCE(o.state,'UNVERIFIED') AS state,b.created_at AS at_ns
 	 FROM owned_boxes b
 	 LEFT JOIN network_bindings n ON n.project=b.project AND n.box_uuid=b.uuid AND n.incarnation=b.incarnation AND n.nic='eth0'
-	 LEFT JOIN operations o ON o.id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(z.id) ELSE NULL END FROM operations z
-	   WHERE z.layer=b.project AND z.action='box_create' AND z.box_uuid=b.uuid AND z.incarnation=b.incarnation AND z.rowid<=?)
+	 LEFT JOIN (
+	   SELECT z.box_uuid AS box_uuid, z.incarnation AS incarnation, COUNT(*) AS n,
+	          CASE WHEN COUNT(*)=1 THEN MIN(z.id) ELSE NULL END AS create_id
+	   FROM operations z
+	   WHERE z.layer=? AND z.action='box_create' AND z.rowid<=?
+	   GROUP BY z.box_uuid, z.incarnation
+	 ) cr ON cr.box_uuid=b.uuid AND cr.incarnation=b.incarnation
+	 LEFT JOIN operations o ON o.id=cr.create_id
 	 WHERE b.project=? AND b.state='OWNED'`
-	args := []any{watermark, watermark, watermark, q.Layer}
+	args := []any{watermark, q.Layer, watermark, q.Layer}
 	if q.BoxUUID != "" {
 		query += " AND b.uuid=?"
 		args = append(args, q.BoxUUID)
@@ -66,13 +72,18 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, labelWhere s
 func activityOrphanNetworkBindings(q ActivityQuery, watermark int64, labelWhere string, labelArgs []any) (string, []any) {
 	query := `SELECT 'NETWORK_ORPHAN_BINDING',COALESCE(o.id,''),n.box_uuid,
 	 'network-binding:'||n.box_uuid||'/'||n.incarnation,n.state,n.observed_at
-	 FROM network_bindings n LEFT JOIN operations o ON o.id=(
-	   SELECT CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE NULL END
-	   FROM operations c WHERE c.layer=n.project AND c.action='box_create'
-	    AND c.box_uuid=n.box_uuid AND c.incarnation=n.incarnation AND c.rowid<=?)
+	 FROM network_bindings n
+	 LEFT JOIN (
+	   SELECT c.box_uuid AS box_uuid, c.incarnation AS incarnation,
+	          CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE NULL END AS create_id
+	   FROM operations c
+	   WHERE c.layer=? AND c.action='box_create' AND c.rowid<=?
+	   GROUP BY c.box_uuid, c.incarnation
+	 ) cr ON cr.box_uuid=n.box_uuid AND cr.incarnation=n.incarnation
+	 LEFT JOIN operations o ON o.id=cr.create_id
 	 WHERE n.project=? AND n.state='PINNED'
 	  AND NOT EXISTS(SELECT 1 FROM owned_boxes b WHERE b.project=n.project AND b.uuid=n.box_uuid AND b.incarnation=n.incarnation AND b.state='OWNED')`
-	args := []any{watermark, q.Layer}
+	args := []any{q.Layer, watermark, q.Layer}
 	if q.BoxUUID != "" {
 		query += " AND n.box_uuid=?"
 		args = append(args, q.BoxUUID)
