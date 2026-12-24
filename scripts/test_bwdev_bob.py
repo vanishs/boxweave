@@ -58,6 +58,7 @@ class BobTests(unittest.TestCase):
                             ("lab-preflight", "scripts/bob_lab_preflight.py"),
                             ("lab-harness", "scripts/bob_lab_harness.py"),
                             ("nested-host", "scripts/bob_nested_host_setup.sh"),
+                            ("lab-service-identity", "scripts/bob_lab_service_identity.sh"),
                             ("lab-image", "scripts/bob_lab_image.sh"),
                             ("lab-build", "scripts/bob_lab_build.sh"),
                             ("lab-install", "scripts/bob_lab_install.py"),

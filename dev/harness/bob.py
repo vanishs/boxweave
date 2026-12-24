@@ -27,6 +27,7 @@ ROUTES = (
     ("lab-unlock-resource", "scripts/bob_unknown_unlock_resource.py", "docs/development/LAB_TOOLS.md"),
     ("lab-unlock-network", "scripts/bob_unknown_unlock_network.py", "docs/development/LAB_TOOLS.md"),
     ("nested-host", "scripts/bob_nested_host_setup.sh", "docs/development/LAB_TOOLS.md"),
+    ("lab-service-identity", "scripts/bob_lab_service_identity.sh", "docs/development/LAB_TOOLS.md"),
     ("lab-image", "scripts/bob_lab_image.sh", "docs/development/LAB_TOOLS.md"),
     ("lab-build", "scripts/bob_lab_build.sh", "docs/development/LAB_TOOLS.md"),
     ("lab-install", "scripts/bob_lab_install.py", "docs/development/LAB_TOOLS.md"),
