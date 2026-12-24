@@ -13,7 +13,7 @@ GUIDE = HERE / "duodiscover.md"
 SHA256 = "7e2f3b23b12b5673ed51eebc105672b0e9ebc661e6c39293b764b0a55c6bc80b"
 
 REQUIRED = (
-    ["abstract", "references", "acknowledgments", "eq-1", "boxweave-practice", "verification-record"]
+    ["authors", "abstract", "references", "acknowledgments", "appendix", "eq-1", "boxweave-practice", "verification-record"]
     + [f"sec-{n}" for n in range(1, 7)]
     + [f"sec-2-{n}" for n in range(1, 5)]
     + [f"sec-3-{n}" for n in range(1, 3)]
@@ -126,6 +126,11 @@ def check_guide(guide, captions):
         rows = [line for line in part.splitlines() if line.startswith("| ")]
         require(len(rows) >= 3, f"Table {n} has no data")
         require(len({row.count("|") for row in rows}) == 1, f"Uneven columns in table {n}")
+        require(part.index("**Caption.**") < part.index("| "), f"Table {n} caption is not above the table")
+    require("| MLA | P | P/C | P | C† | C | P† |" in guide, "Figure 7 MLA winners drifted")
+    require("| Sparse MLA | D | D | D | D | C/D | C |" in guide, "Figure 7 Sparse MLA winners drifted")
+    require("| Kimi Delta Attention | D | P/D | D | D |" in guide, "Figure 7 KDA winners drifted")
+    require("| Workload | True evaluation | Yardstick |" in guide, "Table 3 headers drifted")
 
 
 def main():

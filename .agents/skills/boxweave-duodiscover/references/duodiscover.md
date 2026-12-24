@@ -4,7 +4,7 @@
 
 Shubham Agarwal et al. · 12 October 2026 · [PDF v1, p. 1](duodiscover-original.pdf#page=1) · [arXiv](https://arxiv.org/abs/2610.17184v1) · [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/)
 
-This file is the paper in reading order. Wrapped lines are joined, tables are set in columns, and each figure is described in text. The authors’ caption stays with the figure or table. A reference such as [§2.1](#sec-2-1), [Figure 2](#figure-2), [Table 8](#table-8) or [Appendix D.1](#sec-d-1) jumps inside this file, as it does in the PDF. The pinned PDF remains beside this guide for the original pages. Page furniture that repeats on every sheet is the running title, the page number, and on page 1 the Google mark, the date 2026-10-12, the arXiv stamp and “© 2026 Google. All rights reserved.”
+This file is the paper in reading order. Wrapped lines are joined, tables are set in columns, and each figure is described in text. The authors’ caption stays with the figure or table. Table captions sit above the table, as in the PDF. Figure captions stay below the reading. A reference such as [§2.1](#sec-2-1), [Figure 2](#figure-2), [Table 8](#table-8) or [Appendix D.1](#sec-d-1) jumps inside this file, as it does in the PDF. The pinned PDF remains beside this guide for the original pages. Page furniture that repeats on every sheet is the running title, the page number, and on page 1 the Google mark, the date 2026-10-12, the arXiv stamp and “© 2026 Google. All rights reserved.”
 
 **Image description** is a reading of the drawing: printed labels, axis ticks, printed numbers, and bar order where a bar prints no value. Unlabeled heights are not turned into percentages.
 
@@ -12,6 +12,7 @@ This file is the paper in reading order. Wrapped lines are joined, tables are se
 
 The paper follows the PDF order. A section number, figure, table, appendix or citation jumps to that place in this file. Each PDF link includes the page number.
 
+- [Authors](#authors) · [PDF p. 1](duodiscover-original.pdf#page=1)
 - [Abstract](#abstract) · [PDF p. 1](duodiscover-original.pdf#page=1)
 - [1. Introduction](#sec-1)
 - [2. DuoDiscover: Co-discovering targets and yardsticks](#sec-2)
@@ -25,6 +26,7 @@ The paper follows the PDF order. A section number, figure, table, appendix or ci
 - [4. Analysis](#sec-4)
 - [5. Related work](#sec-5)
 - [6. Conclusion](#sec-6)
+- [Appendix](#appendix) · [PDF p. 17](duodiscover-original.pdf#page=17)
 - [A. Method details](#sec-a)
   - [A.1. Fidelity test details](#sec-a-1)
 - [B. Benchmark and baseline details](#sec-b)
@@ -60,9 +62,13 @@ The paper follows the PDF order. A section number, figure, table, appendix or ci
 
 **Tables.** [1](#table-1) · [2](#table-2) · [3](#table-3) · [4](#table-4) · [5](#table-5) · [6](#table-6) · [7](#table-7) · [8](#table-8) · [9](#table-9) · [10](#table-10) · [11](#table-11) · [12](#table-12) · [13](#table-13) · [14](#table-14) · [15](#table-15) · [16](#table-16) · [17](#table-17) · [18](#table-18)
 
+**Also.** [Equation (1)](#eq-1) · [Footnote 1](#fn-1) · [Footnote 2](#fn-2) · [Footnote 3](#fn-3) · [Footnote 4](#fn-4) · [Footnote 5](#fn-5)
+
 **PDF pages.** [1](duodiscover-original.pdf#page=1) · [2](duodiscover-original.pdf#page=2) · [3](duodiscover-original.pdf#page=3) · [4](duodiscover-original.pdf#page=4) · [5](duodiscover-original.pdf#page=5) · [6](duodiscover-original.pdf#page=6) · [7](duodiscover-original.pdf#page=7) · [8](duodiscover-original.pdf#page=8) · [9](duodiscover-original.pdf#page=9) · [10](duodiscover-original.pdf#page=10) · [11](duodiscover-original.pdf#page=11) · [12](duodiscover-original.pdf#page=12) · [13](duodiscover-original.pdf#page=13) · [14](duodiscover-original.pdf#page=14) · [15](duodiscover-original.pdf#page=15) · [16](duodiscover-original.pdf#page=16) · [17](duodiscover-original.pdf#page=17) · [18](duodiscover-original.pdf#page=18) · [19](duodiscover-original.pdf#page=19) · [20](duodiscover-original.pdf#page=20) · [21](duodiscover-original.pdf#page=21) · [22](duodiscover-original.pdf#page=22) · [23](duodiscover-original.pdf#page=23) · [24](duodiscover-original.pdf#page=24) · [25](duodiscover-original.pdf#page=25) · [26](duodiscover-original.pdf#page=26) · [27](duodiscover-original.pdf#page=27) · [28](duodiscover-original.pdf#page=28) · [29](duodiscover-original.pdf#page=29) · [30](duodiscover-original.pdf#page=30) · [31](duodiscover-original.pdf#page=31) · [32](duodiscover-original.pdf#page=32) · [33](duodiscover-original.pdf#page=33) · [34](duodiscover-original.pdf#page=34) · [35](duodiscover-original.pdf#page=35)
 
 Local notes, not part of the paper: [BoxWeave practice](#boxweave-practice) · [Verification](#verification-record)
+
+<a id="authors"></a>
 
 ## Authors
 
@@ -98,11 +104,9 @@ Read the three panels left to right. The lettering inside panel (a) is part of t
 
 **(b) vLLM speedup.** The horizontal axis is Search time (hours), with ticks 0, 4, 8, 12, 16 and 20. The vertical axis is Gain over base (x), with ticks 1.0, 1.5 and 2.0. Both staircases start at 1×. The blue DuoDiscover trace ends at the printed label 1.92x. The red Claude Code trace ends at 1.07x. The blue trace briefly steps down before its final rise.
 
-**(c) SOL-Exec B200 kernels.** The horizontal axis is Kernels (of 235), with ticks 0, 50, 100, 150, 200 and 235. The legend reads 1st, 2nd, 3rd and 4th+. Rows from top to bottom are DuoDiscover, SF Tensor, Geometric, Hyra and ac4k. Printed segment counts are DuoDiscover 121, 61, 30, 23; SF Tensor 41, 65, 63, 66; Geometric 25, 42, 156; Hyra 199; ac4k 206. A short colored segment with no printed number is still a finish count, not a zero. [Figure 5](#figure-5) repeats these counts and prints mean SOL.
+**(c) SOL-Exec B200 kernels.** The horizontal axis is Kernels (of 235), with ticks 0, 50, 100, 150, 200 and 235. The legend reads 1st, 2nd, 3rd and 4th+. Rows from top to bottom are DuoDiscover, SF Tensor, Geometric, Hyra and ac4k. Printed segment counts are DuoDiscover 121, 61, 30, 23; SF Tensor 41, 65, 63, 66; Geometric 25, 42, 156; Hyra 199; ac4k 206. Geometric’s blue first-place segment prints no number. Hyra and ac4k each draw short blue, green and orange segments with no printed numbers, then the gray counts 199 and 206. A short colored segment with no printed number is still a finish count, not a zero. [Figure 5](#figure-5) repeats these counts and prints mean SOL.
 
 **Caption.** DuoDiscover at a glance. (a) A worker agent hill-climbs a cheap yardstick in an inner loop (seconds per edit), while an outer loop of true evaluations (hours each) confirms gains and runs the fidelity test. (b) On vLLM, DuoDiscover reaches 1.92× on a four-objective geometric mean, against Claude Code’s 1.07×. (c) On NVIDIA’s SOL-Exec leaderboard, DuoDiscover takes first place.
-
-
 
 
 <a id="sec-1"></a>
@@ -238,6 +242,8 @@ On these tasks ([Table 1](#table-1)), OpenEvolve barely clears the human bar at 
 
 [PDF p. 6](duodiscover-original.pdf#page=6)
 
+**Caption.** Benchmark results under an 8-hour, four-agent budget (24 hours on the long FormulaCode tasks, 10 hours on TPU-Inference), higher is better. Numbers are speedups over the base code, except FA4 (% over Flash Attention 4), JAXBench (over XLA), TPU-Inference (over tuned Pallas kernels), and SOL-Exec, the mean % of speed-of-light over 235 leaderboard kernels. Dashes mark benchmarks a method does not target.
+
 Column groups on the PDF: Repositories (FormulaCode, SWE-fficiency), GPU Kernels (SOL-Exec, FA4), TPU Kernels (JAXBench, TPU-Inference). The DuoDiscover row is bold.
 
 | Method | FormulaCode (×) | SWE-fficiency (×) | SOL-Exec (% SOL) | FA4 (%) | JAXBench (×) | TPU-Inference (×) |
@@ -247,8 +253,6 @@ Column groups on the PDF: Repositories (FormulaCode, SWE-fficiency), GPU Kernels
 | PerfAgent | 1.774 | 12.27 | 64.10 | 6.86 | 4.08 | 2.14 |
 | KDA | – | – | 70.22 | 8.93 | – | – |
 | **DuoDiscover (ours)** | **2.156** | **15.02** | **79.74** | **11.97** | **4.62** | **2.68** |
-
-**Caption.** Benchmark results under an 8-hour, four-agent budget (24 hours on the long FormulaCode tasks, 10 hours on TPU-Inference), higher is better. Numbers are speedups over the base code, except FA4 (% over Flash Attention 4), JAXBench (over XLA), TPU-Inference (over tuned Pallas kernels), and SOL-Exec, the mean % of speed-of-light over 235 leaderboard kernels. Dashes mark benchmarks a method does not target.
 
 
 **SWE-fficiency.** We evaluate DuoDiscover on the 100 SWE-fficiency-Lite ([Ma et al., 2025](#ref-47)) tasks, which require agents to speed up pull-request workloads in major Python libraries like NumPy and pandas without breaking tests.
@@ -312,12 +316,12 @@ DuoDiscover advances all four ([Figure 3(a)](#figure-3)) and after 7 true evalua
 
 <a id="fn-2"></a>
 
-**2.** https://www.sqlite.org
+**2.** [https://www.sqlite.org](https://www.sqlite.org)
 
 
 <a id="fn-3"></a>
 
-**3.** https://github.com/facebook/zstd
+**3.** [https://github.com/facebook/zstd](https://github.com/facebook/zstd)
 
 
 **FreeToken: On-Device LLM Inference.** FreeToken is an open-source engine that serves mixture-of-experts (MoE) models on a single GPU by keeping most weights in host memory ([Yang et al., 2026](#ref-72)). The task is to serve GLM-5.2-NVFP4 (a 753B-parameter MoE model with 433 GB of weights) on a single 48 GB L40S GPU, scored by a 70-minute true evaluation of decode throughput at batch sizes 1 and 8.
@@ -334,13 +338,13 @@ For zstd, each 15- to 25-minute true evaluation counts instructions across 16 wo
 
 [PDF p. 8](duodiscover-original.pdf#page=8)
 
+**Caption.** Official DPC4 scores, geometric-mean performance gain over the reference core (610 traces for FullBW and LimitBW, 484 mixes for Multi-Core). BertiGO (the best human design) and ArchAgent v2 are as reported in the ArchAgent v2 paper ([Gonzalez et al., 2026](#ref-26)).
+
 | Design | FullBW | LimitBW | Multi-Core | Overall |
 | --- | --- | --- | --- | --- |
 | BertiGO | +5.16% | +2.57% | +2.85% | +3.52% |
 | ArchAgent v2 | +5.61% | +4.56% | +1.33% | +3.82% |
 | DuoDiscover | +9.08% | +5.93% | +3.93% | +6.31% |
-
-**Caption.** Official DPC4 scores, geometric-mean performance gain over the reference core (610 traces for FullBW and LimitBW, 484 mixes for Multi-Core). BertiGO (the best human design) and ArchAgent v2 are as reported in the ArchAgent v2 paper ([Gonzalez et al., 2026](#ref-26)).
 
 
 **Computer Architecture Design.** Following recent advances in autonomous chip design ([Goldie and Mirhoseini, 2024](#ref-25); [OpenAI, 2026](#ref-51); [Sankaralingam, 2026](#ref-54); [Team et al., 2026](#ref-63)), we evaluate DuoDiscover on data-prefetcher optimization, a CPU microarchitecture design problem. The task comes from DPC4 ([Bera et al., 2026](#ref-7)) ([Table 2](#table-2)), a well-established competition in which prefetchers are scored on a common simulator, workload traces, and storage budget. A single true evaluation takes up to 28 hours running over 1,700 simulations.
@@ -373,12 +377,12 @@ We evaluate DuoDiscover on 20 SWE-fficiency tasks and 50 SOL-Exec kernels, exami
 
 [PDF p. 9](duodiscover-original.pdf#page=9)
 
-| Workload | Full time | Local time | Faster by | Validated | Invalidated | τ |
+**Caption.** Yardstick speed and fidelity across SWE-fficiency tasks and SOL-Exec kernels. Here Validated: targets whose yardstick passes the fidelity test. Invalidated: percentage invalidated later for drift. 𝜏: median rank correlation with the true evaluation.
+
+| Workload | True evaluation | Yardstick | Faster by | Validated | Invalidated | τ |
 | --- | --- | --- | --- | --- | --- | --- |
 | SWE-fficiency tasks | 15 min | 40 s | 22× | 5.3 of 9.2 | 41% | 0.66 |
 | SOL-Exec kernels | 14 min | 16 s | 53× | 11 of 15 | 45% | 0.76 |
-
-**Caption.** Yardstick speed and fidelity across SWE-fficiency tasks and SOL-Exec kernels. Here Validated: targets whose yardstick passes the fidelity test. Invalidated: percentage invalidated later for drift. 𝜏: median rank correlation with the true evaluation.
 
 
 <a id="figure-4"></a>
@@ -418,6 +422,8 @@ Removing any single action costs 0.63 to 1.01× in repository speedup and 2.3 to
 
 [PDF p. 10](duodiscover-original.pdf#page=10)
 
+**Caption.** Adding one component at a time, up to the full DuoDiscover (shaded).
+
 | Configuration | SWE-fficiency (×) | SOL-Exec (% SOL) |
 | --- | --- | --- |
 | Claude Code (𝑁= 4) | 12.85 | 69.12 |
@@ -425,9 +431,7 @@ Removing any single action costs 0.63 to 1.01× in repository speedup and 2.3 to
 | + yardstick (no fidelity test) | 10.33 | 66.91 |
 | + fidelity test | 13.25 | 72.57 |
 | + co-discovery | 13.76 | 74.43 |
-| + orchestrator (DuoDiscover), shaded | **14.93** | **80.80** |
-
-**Caption.** Adding one component at a time, up to the full DuoDiscover (shaded).
+| + orchestrator (DuoDiscover) | **14.93** | **80.80** |
 
 
 <a id="table-5"></a>
@@ -436,16 +440,16 @@ Removing any single action costs 0.63 to 1.01× in repository speedup and 2.3 to
 
 [PDF p. 10](duodiscover-original.pdf#page=10)
 
+**Caption.** Removing one mechanism at a time from the full DuoDiscover (shaded).
+
 | Configuration | SWE-fficiency (×) | SOL-Exec (% SOL) |
 | --- | --- | --- |
-| DuoDiscover (full), shaded | **14.93** | **80.80** |
+| DuoDiscover (full) | **14.93** | **80.80** |
 | −spawn and terminate | 14.10 | 77.93 |
 | −allocate by progress | 14.30 | 78.23 |
 | −brief | 14.28 | 78.49 |
 | −transfer | 13.92 | 77.46 |
 | −combine | 14.03 | 76.38 |
-
-**Caption.** Removing one mechanism at a time from the full DuoDiscover (shaded).
 
 
 <a id="table-6"></a>
@@ -454,17 +458,17 @@ Removing any single action costs 0.63 to 1.01× in repository speedup and 2.3 to
 
 [PDF p. 10](duodiscover-original.pdf#page=10)
 
+**Caption.** Generalization across coding-agent backbones under the 8-hour, 4-agent budget.
+
 | Configuration | SWE-fficiency (×) | SOL-Exec (% SOL) |
 | --- | --- | --- |
 | Claude Code/Opus 5 | 12.85 | 69.12 |
-| +DuoDiscover, shaded | **14.93** | **80.80** |
+| +DuoDiscover | **14.93** | **80.80** |
 | Antigravity/Gemini 3.8 Flash | 9.72 | 58.79 |
-| +DuoDiscover, shaded | **12.66** | **73.26** |
-
-**Caption.** Generalization across coding-agent backbones under the 8-hour, 4-agent budget.
+| +DuoDiscover | **12.66** | **73.26** |
 
 
-Backbone Coding-Agent Generalization. We also run DuoDiscover on Antigravity/Gemini 3.8 Flash, a different coding-agent backbone, under the same 8-hour, 4-agent budget ([Table 6](#table-6)). With Antigravity, DuoDiscover raises repository speedup from 9.72× to 12.66× and kernel SOL score from 58.79% to 73.26%, corresponding to 1.30× and 1.25× gains, larger than the 1.16× and 1.17× gains with Claude Code/Opus 5.
+**Backbone Coding-Agent Generalization.** We also run DuoDiscover on Antigravity/Gemini 3.8 Flash, a different coding-agent backbone, under the same 8-hour, 4-agent budget ([Table 6](#table-6)). With Antigravity, DuoDiscover raises repository speedup from 9.72× to 12.66× and kernel SOL score from 58.79% to 73.26%, corresponding to 1.30× and 1.25× gains, larger than the 1.16× and 1.17× gains with Claude Code/Opus 5.
 
 DuoDiscover largely closes the gap between the two agents. With DuoDiscover, Antigravity/Gemini 3.8 Flash nearly matches Claude Code/Opus 5 on repositories (12.66× vs. 12.85×) and surpasses it on kernels (73.26% vs. 69.12%). As expected for the faster model, Gemini 3.8 Flash generates 32% more tokens, but its 6.7× lower per-token API cost makes the overall run 5.1× cheaper than Claude Code/Opus 5 ([Appendix F.3](#sec-f-3)).
 
@@ -486,11 +490,11 @@ Discovery agents have been proposed for a variety of tasks, including repository
 
 For some tasks, the cost of evaluations can be a major bottleneck for optimization. To mitigate this bottleneck, SIFT ([Fu et al., 2026](#ref-22)) uses the expensive evaluations only for the most promising solutions. While prior methods like AlphaEvolve allow users to specify cheaper checks ahead of the full evaluation, DuoDiscover is the first discovery agent that finds both the solution and cheap evaluators which are validated or invalidated during the discovery process.
 
-LLM-generated tests and evaluators. Prior work has also used LLMs to synthesize test cases and evaluators to guide code search. Generated unit tests are used to rank candidate implementations ([Chen et al., 2023](#ref-10)) and to drive iterative refinement ([Chen et al., 2024](#ref-13); [Ehrlich et al., 2025](#ref-18); [Huang et al., 2023](#ref-32); [Ruan et al., 2025](#ref-53); [Shinn et al., 2023](#ref-59)). Alternatively, ExecCritic ([Tao et al., 2026](#ref-62)) freezes generated tests before changing the implementation so unverified checks cannot misguide revisions ([Chen et al., 2026b](#ref-14)).
+**LLM-generated tests and evaluators.** Prior work has also used LLMs to synthesize test cases and evaluators to guide code search. Generated unit tests are used to rank candidate implementations ([Chen et al., 2023](#ref-10)) and to drive iterative refinement ([Chen et al., 2024](#ref-13); [Ehrlich et al., 2025](#ref-18); [Huang et al., 2023](#ref-32); [Ruan et al., 2025](#ref-53); [Shinn et al., 2023](#ref-59)). Alternatively, ExecCritic ([Tao et al., 2026](#ref-62)) freezes generated tests before changing the implementation so unverified checks cannot misguide revisions ([Chen et al., 2026b](#ref-14)).
 
 While these works use LLMs and coding agents to construct software correctness tests, DuoDiscover extends this idea beyond correctness testing to discover cheap, target-specific yardsticks for fast optimization.
 
-Multi-fidelity optimization (MFO). MFO methods balance cheap, approximate evaluations and expensive, accurate ones by spending most of the budget on a low-cost proxy and querying the expensive objective sparingly ([Li and Li, 2026](#ref-40)). There are two common approaches. The first is to fit a cheap surrogate model that predicts the objective and is corrected as real measurements arrive ([Chen et al., 2018](#ref-11); [Fernández-Godino et al., 2019](#ref-20); [Forrester et al., 2007](#ref-21); [Kandasamy et al., 2016](#ref-34); [Kennedy and O’Hagan, 2000](#ref-37)).
+**Multi-fidelity optimization (MFO).** MFO methods balance cheap, approximate evaluations and expensive, accurate ones by spending most of the budget on a low-cost proxy and querying the expensive objective sparingly ([Li and Li, 2026](#ref-40)). There are two common approaches. The first is to fit a cheap surrogate model that predicts the objective and is corrected as real measurements arrive ([Chen et al., 2018](#ref-11); [Fernández-Godino et al., 2019](#ref-20); [Forrester et al., 2007](#ref-21); [Kandasamy et al., 2016](#ref-34); [Kennedy and O’Hagan, 2000](#ref-37)).
 
 The second is adaptive resource allocation, which evaluates many candidates cheaply, then progressively concentrates budget on the promising ones and discards the rest ([Falkner et al., 2018](#ref-19); [Li et al., 2018](#ref-41)). Uniquely, our method uses agents to synthesize cheap proxy evaluators and validate or invalidate them during search.
 
@@ -622,7 +626,7 @@ Source · PDF pp. 12–16 · [PDF p. 12](duodiscover-original.pdf#page=12) · [P
 
 <a id="ref-26"></a>
 
-- A. Gonzalez, R. Gupta, A. Jain, H. Alam, A. Novikov, P.-S. Huang, M. Balog, M. Eisenberger, S. Shirobokov, N. V˜u, H. Levy, B. Nikolić, S. Karandikar, M. Dixon, and P. Ranganathan. Archagent v2: A case study with the data prefetching championship. arXiv preprint arXiv:2608.09874, 2026.
+- A. Gonzalez, R. Gupta, A. Jain, H. Alam, A. Novikov, P.-S. Huang, M. Balog, M. Eisenberger, S. Shirobokov, N. Vũ, H. Levy, B. Nikolić, S. Karandikar, M. Dixon, and P. Ranganathan. Archagent v2: A case study with the data prefetching championship. arXiv preprint arXiv:2608.09874, 2026.
 
 <a id="ref-27"></a>
 
@@ -634,7 +638,7 @@ Source · PDF pp. 12–16 · [PDF p. 12](duodiscover-original.pdf#page=12) · [P
 
 <a id="ref-29"></a>
 
-- R. Gupta, A. Jain, A. Gonzalez, A. Novikov, P.-S. Huang, M. Balog, M. Eisenberger, S. Shirobokov, N. V˜u, M. Dixon, B. Nikolić, P. Ranganathan, and S. Karandikar. Archagent: Agentic AI-driven computer architecture discovery. arXiv preprint arXiv:2602.22425, 2026.
+- R. Gupta, A. Jain, A. Gonzalez, A. Novikov, P.-S. Huang, M. Balog, M. Eisenberger, S. Shirobokov, N. Vũ, M. Dixon, B. Nikolić, P. Ranganathan, and S. Karandikar. Archagent: Agentic AI-driven computer architecture discovery. arXiv preprint arXiv:2602.22425, 2026.
 
 <a id="ref-30"></a>
 
@@ -718,7 +722,7 @@ Source · PDF pp. 12–16 · [PDF p. 12](duodiscover-original.pdf#page=12) · [P
 
 <a id="ref-50"></a>
 
-- A. Novikov, N. V˜u, M. Eisenberger, E. Dupont, P.-S. Huang, A. Z. Wagner, S. Shirobokov, B. Kozlovskii, F. J. R. Ruiz, A. Mehrabian, M. P. Kumar, A. See, S. Chaudhuri, G. Holland, A. Davies, S. Nowozin, P. Kohli, and M. Balog. AlphaEvolve: A coding agent for scientific and algorithmic discovery. arXiv preprint arXiv:2506.13131, 2025.
+- A. Novikov, N. Vũ, M. Eisenberger, E. Dupont, P.-S. Huang, A. Z. Wagner, S. Shirobokov, B. Kozlovskii, F. J. R. Ruiz, A. Mehrabian, M. P. Kumar, A. See, S. Chaudhuri, G. Holland, A. Davies, S. Nowozin, P. Kohli, and M. Balog. AlphaEvolve: A coding agent for scientific and algorithmic discovery. arXiv preprint arXiv:2506.13131, 2025.
 
 <a id="ref-51"></a>
 
@@ -820,6 +824,12 @@ Source · PDF pp. 12–16 · [PDF p. 12](duodiscover-original.pdf#page=12) · [P
 
 - D. Zou, L. Zhu, and Y. Dong. KDA: Kernel design agents for high-performance cuda kernels, 2026. URL [https://github.com/NVlabs/kda](https://github.com/NVlabs/kda). GitHub repository.
 
+<a id="appendix"></a>
+
+## Appendix
+
+Source · [PDF p. 17](duodiscover-original.pdf#page=17)
+
 <a id="sec-a"></a>
 
 ## A. Method details
@@ -834,6 +844,8 @@ This appendix expands [§2](#sec-2), and the notation dictionary is given in [Ta
 
 [PDF p. 17](duodiscover-original.pdf#page=17)
 
+**Caption.** Notation of [§2](#sec-2), in the order it is introduced.
+
 | Symbol | Meaning | Defined in |
 | --- | --- | --- |
 | 𝑥, X | a program state (a version of the code); the set of all states | [§2.1](#sec-2-1) |
@@ -842,12 +854,10 @@ This appendix expands [§2](#sec-2), and the notation dictionary is given in [Ta
 | c<sub>f</sub> | the cost of one call to 𝑓, measured as its running time | [§2.1](#sec-2-1) |
 | 𝑁 | the number of agents in a run | [§2.1](#sec-2-1) |
 | 𝑇, X<sub>T</sub> | a target (a region of the code); the states reachable by editing only inside 𝑇 | [§2.2](#sec-2-2) |
-| w<sub>T</sub> | the agent’s rough guess of the share of the true score that 𝑇accounts for | [§2.2](#sec-2-2) |
+| w<sub>T</sub> | the agent’s rough guess of the share of the true score that 𝑇 accounts for | [§2.2](#sec-2-2) |
 | g<sub>T</sub> | the yardstick for 𝑇, g<sub>T</sub>: X<sub>T</sub> → ℝ ∪ {⊥} | [§2.2](#sec-2-2) |
 | c<sub>g</sub>, 𝑟 = c<sub>f</sub>/c<sub>g</sub> | the cost of one yardstick run; how many yardstick runs fit in one true evaluation | [§2.2](#sec-2-2) |
 | 𝜏 | Kendall’s rank correlation between g<sub>T</sub> and 𝑓 over the resolved pairs ([Eq. 1](#eq-1)) | [§2.4](#sec-2-4) |
-
-**Caption.** Notation of [§2](#sec-2), in the order it is introduced.
 
 
 <a id="sec-a-1"></a>
@@ -880,6 +890,8 @@ Until at least one snapshot has been evaluated twice, the noise is unmeasured an
 
 [PDF p. 18](duodiscover-original.pdf#page=18)
 
+**Caption.** The benchmarks, with their task type, score, comparison baseline, task count 𝑛, budget, and true-evaluation time. On each benchmark, every method we run shares the same hardware, budget, agent count (four), and concurrency limit (four concurrent true evaluations on the benchmarks, one on the case studies). A true evaluation is one sequential run of the full workload, so adding machines cannot shorten it. The data-prefetcher study is the exception. It uses three agents, runs its traces in parallel, and takes its baselines as reported rather than rerun.
+
 | Benchmark | Task | Score | Compares against | 𝑛 | Budget | Eval time |
 | --- | --- | --- | --- | --- | --- | --- |
 | FormulaCode | repo runtime | speedup (×) | base code | 25 | 8 h / 24 h | 7 min - 6.8 h |
@@ -894,12 +906,10 @@ Until at least one snapshot has been evaluated twice, the noise is unmeasured an
 | zstd | open-source | instruction ratio (×) | base code | 1 | 10 h | 15 to 25 min |
 | Data prefetcher | hardware design | speedup (×) | reference core | 1 | 16.7 d | up to 28 h |
 
-**Caption.** The benchmarks, with their task type, score, comparison baseline, task count 𝑛, budget, and true-evaluation time. On each benchmark, every method we run shares the same hardware, budget, agent count (four), and concurrency limit (four concurrent true evaluations on the benchmarks, one on the case studies). A true evaluation is one sequential run of the full workload, so adding machines cannot shorten it. The data-prefetcher study is the exception. It uses three agents, runs its traces in parallel, and takes its baselines as reported rather than rerun.
-
 
 **Statistic and significance test.** Rank correlation between a proxy and the objective is a commonly used test ([Abdelfattah et al., 2021](#ref-1); [Akhauri et al., 2022](#ref-3); [Shen et al., 2023](#ref-58); [White et al., 2021](#ref-69)). All runs in this paper use Kendall’s 𝜏 ([Kendall, 1938](#ref-36)) over the resolved pairs, with yardstick ties excluded, and a one-sided permutation test in each direction. The test permutes the yardstick scores across states and recomputes the restricted 𝜏 under each permutation; the 𝑝-value is the share of permutations at or beyond the observed value.
 
-When a yardstick is validated or invalidated. A yardstick is validated when the noise has been measured, at least 𝑚 = 6 distinct states resolve beyond it, 𝜏 ≥ 𝜏 min = 0.5, and the permutation test rejects independence at level 𝛼 = 0.05. Until then the yardstick is simply untested, and the agent is told what evidence would settle the question, typically more confirmed states that are far apart. A yardstick is invalidated when it has that much evidence yet 𝜏< 𝜏 min. A significantly negative 𝜏 also forces a switch to a different kind of yardstick at once.
+**When a yardstick is validated or invalidated.** A yardstick is *validated* when the noise has been measured, at least 𝑚 = 6 distinct states resolve beyond it, 𝜏 ≥ 𝜏_min = 0.5, and the permutation test rejects independence at level 𝛼 = 0.05. Until then the yardstick is simply *untested*, and the agent is told what evidence would settle the question, typically more confirmed states that are far apart. A yardstick is *invalidated* when it has that much evidence yet 𝜏 < 𝜏_min. A significantly negative 𝜏 also forces a switch to a different kind of yardstick at once.
 
 After an invalidation, the orchestrator stops spending true evaluations on confirming states climbed under that yardstick, and the agent either rebuilds the yardstick or moves on to a new target. The agent sees the measured 𝜏 and the ratio 𝑟 whenever it is launched, and it may rebuild on its own before the test has reached a conclusion. If no yardstick for the target validates, the agent scores candidates with 𝑓 alone.
 
@@ -929,6 +939,8 @@ The data-prefetcher study runs on the ChampSim simulator ([Gober et al., 2022](#
 
 [PDF p. 19](duodiscover-original.pdf#page=19)
 
+**Caption.** Summary of baseline methods, benchmark coverage, and execution configurations.
+
 | Baseline | Benchmarks | Setup |
 | --- | --- | --- |
 | Claude Code | all | Four independent agents on Opus 5, same prompt as DuoDiscover, each on its own copy of the code. Every candidate scored by a true evaluation. Best of four reported. |
@@ -940,8 +952,6 @@ The data-prefetcher study runs on the ChampSim simulator ([Gober et al., 2022](#
 | Antigravity | SWE-fficiency, SOL-Exec | Antigravity harness on Gemini 3.8 Flash, run as Claude Code above, on the 20-task and 50-kernel sample ([§4](#sec-4)). |
 | ArchAgent v2 | data prefetcher | AlphaEvolve-based system; its first of five search stages alone ran over 40 days and evaluated 12,000+ candidates. Numbers as reported ([Gonzalez et al., 2026](#ref-26)). |
 | BertiGO | data prefetcher | Best human-designed prefetcher, no search ([Singh et al., 2026](#ref-60)). Numbers as reported in the ArchAgent v2 paper ([Gonzalez et al., 2026](#ref-26)). |
-
-**Caption.** Summary of baseline methods, benchmark coverage, and execution configurations.
 
 
 **Budget.** On the benchmarks every method gets 8 hours (24 hours on the FormulaCode tasks whose true evaluation exceeds 2 hours, and 10 hours on TPU-Inference), four agents, and at most four concurrent true evaluations. The other four case studies run true evaluations one at a time, since each uses a single machine (the 8-GPU node for vLLM, the L40S for FreeToken, and one node for SQLite and zstd).
@@ -961,6 +971,8 @@ Source · [PDF p. 19](duodiscover-original.pdf#page=19)
 #### Table 10 · FormulaCode tasks
 
 [PDF p. 20](duodiscover-original.pdf#page=20)
+
+**Caption.** Speedup comparison across 25 tasks for FormulaCode. Entries report geometric mean speedups (higher is better). The best result in each row is bold. Mean Speedup is the arithmetic mean of the task scores, and Wins counts first-place finishes.
 
 | Task | OpenEvolve | Claude Code | PerfAgent | DuoDiscover |
 | --- | --- | --- | --- | --- |
@@ -991,8 +1003,6 @@ Source · [PDF p. 19](duodiscover-original.pdf#page=19)
 | pandas_62623 | 0.999 | 1.071 | 1.028 | **1.100** |
 | Mean Speedup | 1.161 | 1.778 | 1.774 | **2.156** |
 | Wins (out of 25) | 0 | 6 | 3 | **16** |
-
-**Caption.** Speedup comparison across 25 tasks for FormulaCode. Entries report geometric mean speedups (higher is better). The best result in each row is bold. Mean Speedup is the arithmetic mean of the task scores, and Wins counts first-place finishes.
 
 
 <a id="sec-c"></a>
@@ -1046,6 +1056,8 @@ Hyra has fewer finishes outside the top three than ac4k, yet ac4k has a higher m
 
 [PDF p. 21](duodiscover-original.pdf#page=21)
 
+**Caption.** Geometric-mean speedup over Flash Attention 4 across the 24 FA4 configurations. cuDNN and AVO are as reported in the AVO paper ([Chen et al., 2026a](#ref-12)). The rest are our runs.
+
 | Method | Speedup over FA4 (%) |
 | --- | --- |
 | FA4 | 0.00 |
@@ -1056,8 +1068,6 @@ Hyra has fewer finishes outside the top three than ac4k, yet ac4k has a higher m
 | PerfAgent | 6.86 |
 | OpenEvolve | 1.48 |
 | DuoDiscover (ours) | 11.97 |
-
-**Caption.** Geometric-mean speedup over Flash Attention 4 across the 24 FA4 configurations. cuDNN and AVO are as reported in the AVO paper ([Chen et al., 2026a](#ref-12)). The rest are our runs.
 
 
 <a id="sec-c-3"></a>
@@ -1138,17 +1148,17 @@ The black line marks parity with Pallas. Each column below is a configuration nu
 
 | Kernel | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| MLA | P | C† | P | C† | C | P† | — | — | — |
+| MLA | P | P/C | P | C† | C | P† | — | — | — |
 | MLA SWA | D | C | C | D | D | D | — | — | — |
-| Sparse MLA | D | D | D | D | D† | C | — | — | — |
+| Sparse MLA | D | D | D | D | C/D | C | — | — | — |
 | Masked Dense MLA | D | O | D | — | — | — | — | — | — |
 | Stream Index Top-k | D† | D† | P† | P† | D | D† | — | — | — |
-| GLM-5.2 Stream Index Top-k | D | D | D | D | P | P | D | D | P |
-| Kimi Delta Attention | D | D† | D | D | — | — | — | — | — |
+| GLM-5.2 Stream Index Top-k | D | D | D | D | P† | P | D | D | P |
+| Kimi Delta Attention | D | P/D | D | D | — | — | — | — | — |
 
-D = DuoDiscover (blue), C = Claude Code (green), P = PerfAgent (orange), O = OpenEvolve (red). A dash means no configuration. † marks a gap under 0.25 PDF point. These letters encode bar order only.
+D = DuoDiscover (blue), C = Claude Code (green), P = PerfAgent (orange), O = OpenEvolve (red). A dash means no configuration. A slash marks bars whose tops are equal in the drawing. † marks a gap under 0.25 PDF point. These letters encode bar order only.
 
-The two stream-index plots spike at configurations 4 and 8 respectively. The paper reports five kernel-level wins for DuoDiscover. Counting individual configurations would answer a different question.
+The two stream-index plots spike at configurations 4 and 8 respectively. MLA configuration 1 is a tie between PerfAgent and Claude Code. Sparse MLA configuration 4 is a tie between Claude Code and DuoDiscover. Kimi configuration 1 is a tie between PerfAgent and DuoDiscover. The paper reports five kernel-level wins for DuoDiscover. Counting individual configurations would answer a different question.
 
 **Caption.** Speedup over the optimized production Pallas reference (horizontal line at 1.00×) on every evaluated configuration of each TPU-Inference kernel, for DuoDiscover, Claude Code, PerfAgent, and OpenEvolve.
 
@@ -1205,6 +1215,8 @@ The dashed vLLM endpoints are 3.61× for first token, 2.94× for p99 latency, 1.
 
 [PDF p. 25](duodiscover-original.pdf#page=25)
 
+**Caption.** Each mechanism of the vLLM solution measured after the run on 8×B200 serving GLM-5.2-NVFP4, under the fixed-rate conditions given in the text. The first-token row is against first-come-first-served scheduling, the throughput row is the full solution.
+
 | Measure | Tuned unmodified vLLM | DuoDiscover | Change |
 | --- | --- | --- | --- |
 | p99 decode latency (inter-token latency), real workload | 141 to 337 ms | 22 to 26 ms | 6 to 13× lower |
@@ -1213,8 +1225,6 @@ The dashed vLLM endpoints are 3.61× for first token, 2.94× for p99 latency, 1.
 | Light-client first-token latency under a heavy client (vs. first come first served) | 9654 ms | 1114 ms | 8.7× lower |
 | p99 decode latency under 8 concurrent long prefills | 221.6 to 507.7 ms (baseline cap) | 24.3 ms | 9 to 21× lower |
 | Peak throughput | baseline | unchanged | within 1% |
-
-**Caption.** Each mechanism of the vLLM solution measured after the run on 8×B200 serving GLM-5.2-NVFP4, under the fixed-rate conditions given in the text. The first-token row is against first-come-first-served scheduling, the throughput row is the full solution.
 
 
 **Solution.** The solution is about 500 lines in four pieces. None of it touches a kernel, and greedy output equaled the unmodified build’s byte for byte on all six check prompts. scheduler.py caps the prefill tokens per step from the cost model, so a decode step cannot stall behind a long prefill. The cap is recomputed each step from the current decode batch. The unmodified server’s per-step limit, max-num-batched-tokens, is static and cannot do that. dvfs_governor.py lowers the GPU clock while decode latency has slack, which cuts power. A per-client fair scheduler, a virtual token counter, gives each client a weighted share of served tokens, so the light client’s first token no longer waits behind the heavy client’s backlog.
@@ -1257,12 +1267,12 @@ The others passed the greedy-output gate. The final engine also carries edits co
 
 [PDF p. 26](duodiscover-original.pdf#page=26)
 
+**Caption.** FreeToken on one L40S, decode tokens per second against the unmodified build, measured by the true evaluation, three runs each.
+
 | Model | Batch | Unmodified | DuoDiscover | Speedup |
 | --- | --- | --- | --- | --- |
 | GLM-5.2-NVFP4 (753B, 40B active) | 1 | 6.75 | 7.9 | 1.17× |
 | GLM-5.2-NVFP4 (753B, 40B active) | 8 | 10.10 | 17.8 | 1.76× |
-
-**Caption.** FreeToken on one L40S, decode tokens per second against the unmodified build, measured by the true evaluation, three runs each.
 
 
 <a id="sec-d-3"></a>
@@ -1349,14 +1359,14 @@ Of about 8,000 candidates scored on the 131 released traces, 38 reached a true e
 
 [PDF p. 29](duodiscover-original.pdf#page=29)
 
+**Caption.** A yardstick per target against one evaluator per task. Validated is the share of targets (DuoDiscover rows) or tasks (one-evaluator rows) whose yardstick passes the fidelity test, Cost the run time over one true evaluation.
+
 | Workload | Method | Score | Validated | Cost |
 | --- | --- | --- | --- | --- |
 | SWE-fficiency | DuoDiscover | 14.93× | 58% | 4% |
 | SWE-fficiency | one evaluator | 12.98× | 21% | 29% |
 | SOL-Exec | DuoDiscover | 80.80% | 73% | 2% |
 | SOL-Exec | one evaluator | 71.36% | 33% | 18% |
-
-**Caption.** A yardstick per target against one evaluator per task. Validated is the share of targets (DuoDiscover rows) or tasks (one-evaluator rows) whose yardstick passes the fidelity test, Cost the run time over one true evaluation.
 
 
 <a id="figure-10"></a>
@@ -1481,7 +1491,7 @@ Source · PDF pp. 31–33 · [PDF p. 31](duodiscover-original.pdf#page=31) · [P
 
 The run logs of the 50 SOL-Exec kernels and 20 SWE-fficiency tasks show how agents discover targets, build yardsticks and hill-climb. All counts are means over the 50 kernels or the 20 tasks unless a median is named.
 
-Target and yardstick co-discovery. Agents pick their own targets and build a yardstick for each, with no manual rule. A run pursues 15 targets per kernel, 11 of which get a validated yardstick, against 3 to 7 targets for Claude Code ([Table 16](#table-16)). On repository tasks it pursues 9.2 targets per task, 5.3 validated, against Claude Code’s 2 to 4. Two of the 20 tasks end with no validated yardstick.
+**Target and yardstick co-discovery.** Agents pick their own targets and build a yardstick for each, with no manual rule. A run pursues 15 targets per kernel, 11 of which get a validated yardstick, against 3 to 7 targets for Claude Code ([Table 16](#table-16)). On repository tasks it pursues 9.2 targets per task, 5.3 validated, against Claude Code’s 2 to 4. Two of the 20 tasks end with no validated yardstick.
 
 The yardsticks fall into four kinds ([Table 15](#table-15)), the same four on both benchmarks with different shares: reduced inputs, a profiling harness, a filtered test subsuite, and a static cost model. The filtered test subsuite times the tests on the changed code, so it scores speed like the others, and it also has to keep those tests passing. Static cost models are the fastest kind and the least often validated, 32% on kernels and 18% on repositories, and one found the fp8 dispatch misroute in FreeToken that no test could catch ([Appendix D.2](#sec-d-2)).
 
@@ -1490,6 +1500,8 @@ The yardsticks fall into four kinds ([Table 15](#table-15)), the same four on bo
 #### Table 15 · Kinds of yardsticks
 
 [PDF p. 32](duodiscover-original.pdf#page=32)
+
+**Caption.** The four kinds of yardstick agents build on the 50 SOL-Exec kernels and the 20 SWE-fficiency tasks. Weighted by share, the kernel columns give the 53× and 11 of 15 of [Table 3](#table-3), the repository columns the 22× and 5.3 of 9.2.
 
 **SOL-Exec kernels**
 
@@ -1509,14 +1521,14 @@ The yardsticks fall into four kinds ([Table 15](#table-15)), the same four on bo
 | Filtered test subsuite | tests on the changed code | 24% | 31× | 51% |
 | Static cost model | instruction or memory counts | 5% | 52× | 18% |
 
-**Caption.** The four kinds of yardstick agents build on the 50 SOL-Exec kernels and the 20 SWE-fficiency tasks. Weighted by share, the kernel columns give the 53× and 11 of 15 of [Table 3](#table-3), the repository columns the 22× and 5.3 of 9.2.
-
 
 <a id="table-16"></a>
 
 #### Table 16 · Search behavior
 
 [PDF p. 32](duodiscover-original.pdf#page=32)
+
+**Caption.** Search per task, means over 20 SWE-fficiency tasks and 50 SOL-Exec kernels, times are medians. Ratio is DuoDiscover over Claude Code, arrow up for more or faster, down for fewer true evaluations. Confirmed gains include the combined edits. Gains per true evaluation counts only edits found on a yardstick.
 
 **SWE-fficiency (20 tasks)**
 
@@ -1544,12 +1556,10 @@ The yardsticks fall into four kinds ([Table 15](#table-15)), the same four on bo
 | Gains per true evaluation | 21.1% | 37.0% | 1.8× ↑ |
 | Score | 69.12% | 80.80% | 1.17× ↑ |
 
-**Caption.** Search per task, means over 20 SWE-fficiency tasks and 50 SOL-Exec kernels, times are medians. Ratio is DuoDiscover over Claude Code, arrow up for more or faster, down for fewer true evaluations. Confirmed gains include the combined edits. Gains per true evaluation counts only edits found on a yardstick.
-
 
 Per kernel, the 50-kernel sample behind [Figure 4](#figure-4) ends with DuoDiscover ahead of Claude Code on 41 kernels, level on 5 and behind on 4.
 
-Hill-climbing and drift. Agents try 285 candidates per kernel and 358 per repository task on their yardsticks, which run far faster than a true evaluation ([Table 16](#table-16)). The yardstick screens out 81% of kernel candidates and 84% of repository candidates before any true evaluation. The rest yield 20 gains plus 1 combined edit on kernels, one gain per 14 candidates and 1.4 per pursued target.
+**Hill-climbing and drift.** Agents try 285 candidates per kernel and 358 per repository task on their yardsticks, which run far faster than a true evaluation ([Table 16](#table-16)). The yardstick screens out 81% of kernel candidates and 84% of repository candidates before any true evaluation. The rest yield 20 gains plus 1 combined edit on kernels, one gain per 14 candidates and 1.4 per pursued target.
 
 On repositories they yield 10.3 gains plus about 2 combined edits, one per 29 candidates. As later edits change the code a yardstick was built on, its ranking can drift. The fidelity test rechecks each yardstick after every true evaluation and invalidates it when it drifts, each recheck a significance test at level 𝛼 ([Appendix A.1](#sec-a-1)). In a run, 45% of validated kernel yardsticks are invalidated, each after roughly 15 candidates, and 41% of repository yardsticks, after 19.
 
@@ -1569,25 +1579,14 @@ The orchestrator drops them early, so they take only 19% of the true evaluations
 
 [PDF p. 33](duodiscover-original.pdf#page=33)
 
-**DuoDiscover**
-
-| Token class | $ per M tokens | tokens | cost |
-| --- | --- | --- | --- |
-| generated | 25 | 4.4M | $110 |
-| cache writes | 10 | 13.6M | $136 |
-| cache reads | 0.50 | 258.7M | $129 |
-| total | — | 276.7M | $375 |
-
-**Claude Code**
-
-| Token class | $ per M tokens | tokens | cost |
-| --- | --- | --- | --- |
-| generated | 25 | 3.6M | $90 |
-| cache writes | 10 | 11.2M | $112 |
-| cache reads | 0.50 | 213.2M | $107 |
-| total | — | 228.0M | $309 |
-
 **Caption.** Tokens and API cost of one 8-hour, four-agent run on one SOL-Exec kernel, mean over 50 kernels, at Opus 5 list prices with cache writes billed at the one-hour rate. GPU time for true evaluations is not included.
+
+| Token class | $ per M tokens | DuoDiscover tokens | DuoDiscover cost | Claude Code tokens | Claude Code cost |
+| --- | --- | --- | --- | --- | --- |
+| generated | 25 | 4.4M | $110 | 3.6M | $90 |
+| cache writes | 10 | 13.6M | $136 | 11.2M | $112 |
+| cache reads | 0.50 | 258.7M | $129 | 213.2M | $107 |
+| total | — | 276.7M | $375 | 228.0M | $309 |
 
 
 <a id="sec-f-3"></a>
@@ -1652,6 +1651,8 @@ Its GEMM with in-place buffer reuse brought it to 74% on top of the tiling. The 
 
 [PDF p. 35](duodiscover-original.pdf#page=35)
 
+**Caption.** DuoDiscover under missing, unreliable or noisy yardsticks, and its score sensitivity to 𝛼 and seed, on the 50 SOL-Exec kernels and 20 SWE-fficiency tasks.
+
 | Condition | What happens | Confirmed score |
 | --- | --- | --- |
 | No reliable yardstick | search runs on true evaluations alone until the orchestrator moves the agent on | equals Claude Code’s search, the method’s floor |
@@ -1660,8 +1661,6 @@ Its GEMM with in-place buffer reuse brought it to 74% on top of the tiling. The 
 | 𝛼 from 0.01 to 0.10 | the fidelity test is stricter or looser | within a 1.4% band, lowest at 0.01 |
 | Three seeds, 50 kernels | each kernel rerun three times | within ±1.12% of the mean, 78% of gains shared, Claude Code ±3.27% |
 | Three seeds, 20 repository tasks | each task rerun three times | within ±1.8% of the mean, 81% of gains shared, Claude Code ±5.21% |
-
-**Caption.** DuoDiscover under missing, unreliable or noisy yardsticks, and its score sensitivity to 𝛼 and seed, on the 50 SOL-Exec kernels and 20 SWE-fficiency tasks.
 
 
 <a id="sec-f-5"></a>
@@ -1676,7 +1675,7 @@ We stress DuoDiscover where a fast yardstick that correlates with the true evalu
 
 **Unreliable yardstick or noisy evaluation.** We plant a misleading yardstick. The fidelity test catches the disagreement within 3 to 5 true evaluations, rejects it, and the search recovers on a rebuilt one. For a noisy true evaluation, the fidelity test measures the run’s own noise and folds it into its test, so timing jitter does not raise a false gain.
 
-𝛼 and seeds. 𝛼 is the significance level of each fidelity-test recheck ([Appendix A.1](#sec-a-1)). It is 0.05 throughout. Sweeping it from 0.01 to 0.10 keeps the confirmed score within a 1.4% band, lowest at 0.01. A smaller 𝛼 validates a yardstick only after more of the run’s true evaluations, so fewer go to hill-climbing, and a larger 𝛼 lets more drifted yardsticks through, which the true evaluations catch. Three seeds per task give the spreads in [Table 18](#table-18), summarized in [Section 4](#sec-4), and 78% and 81% of confirmed gains recur in at least two of the three runs.
+**𝛼 and seeds.** 𝛼 is the significance level of each fidelity-test recheck ([Appendix A.1](#sec-a-1)). It is 0.05 throughout. Sweeping it from 0.01 to 0.10 keeps the confirmed score within a 1.4% band, lowest at 0.01. A smaller 𝛼 validates a yardstick only after more of the run’s true evaluations, so fewer go to hill-climbing, and a larger 𝛼 lets more drifted yardsticks through, which the true evaluations catch. Three seeds per task give the spreads in [Table 18](#table-18), summarized in [Section 4](#sec-4), and 78% and 81% of confirmed gains recur in at least two of the three runs.
 
 ---
 
@@ -1738,4 +1737,4 @@ python3 source_reader.py
 python3 source_reader.py --page 17
 ```
 
-Display notes that belong to the PDF extraction, not to the reading order: page 3 keeps trailing spaces; equation (1) on page 17 uses encoded braces; pages 29–31 draw N and τ with misencoded glyphs. Image descriptions were checked against the rendered figures. Unlabeled bar heights were not digitized into invented percentages. The BoxWeave examples are local guidance. No benchmark was rerun to reproduce the paper.
+Display notes that belong to the PDF extraction, not to the reading order: page 3 keeps trailing spaces; equation (1) on page 17 uses encoded braces; pages 29–31 draw N and τ with misencoded glyphs. The bibliography extraction writes `N. V˜u`; the printed name is N. Vũ, and this guide uses the printed form. Image descriptions were checked against the rendered figures. Unlabeled bar heights were not digitized into invented percentages. Equal bar tops are marked as ties. The BoxWeave examples are local guidance. No benchmark was rerun to reproduce the paper.
