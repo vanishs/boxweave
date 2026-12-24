@@ -1,0 +1,39 @@
+{
+  "chosen": "unfiltered issues reads over retained history",
+  "reason": "Diagnostics on a 20k fixture showed 64 unfiltered issues reads at about 1.22 s for both 1 and 8 workers, while 64 overview reads stayed about 0.12 s. Mixed concurrent activity time is therefore issues-dominated, not an 8-worker connection-wait effect. Callers of box_activity_get issues recur on host attention. A query-only change is feasible inside activity_query.go. store.go MaxOpenConns(1) stays out of this allowlist because wait was not shown.",
+  "rejected": [
+    {
+      "lead": "installed native_network",
+      "why": "controller e598e173 does not match 6fedd4db"
+    },
+    {
+      "lead": "AT-AT",
+      "why": "no authorized evaluated traces"
+    },
+    {
+      "lead": "#354 ledger batching",
+      "why": "independent open PR, not a dependency"
+    },
+    {
+      "lead": "issues walk with WorkRef",
+      "why": "about 233 ms for 4 filtered pages; different work from unfiltered issues"
+    },
+    {
+      "lead": "overview 2000-result walk",
+      "why": "about 21 ms"
+    },
+    {
+      "lead": "C8 ListOperations first page",
+      "why": "about 38 ms"
+    },
+    {
+      "lead": "drop UNKNOWN from issues",
+      "why": "known correctness failure; previous handoff forbids retrying it as search"
+    },
+    {
+      "lead": "raise store MaxOpenConns",
+      "why": "1 vs 8 workers took the same issues time; wait cost is unproven"
+    }
+  ],
+  "feasibility": "source query change in activity_query.go; installed lab unmatched"
+}
