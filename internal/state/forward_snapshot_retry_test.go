@@ -232,3 +232,107 @@ func TestForwardSchemaSnapshotBusyRetryHonorsContext(t *testing.T) {
 	}
 	fmt.Fprintln(in, "exit")
 }
+
+func TestMaintenanceSnapshotRetriesUntilHeldWriterCommits(t *testing.T) {
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	path := filepath.Join(dir, "ledger.sqlite")
+	cmd, in, scan := startForwardSnapshotRetryWriter(t, path)
+	if _, e := fmt.Fprintln(in, "hold"); e != nil {
+		t.Fatal(e)
+	}
+	if !scan.Scan() || scan.Text() != "HELD" {
+		t.Fatal("writer not held", scan.Text(), scan.Err())
+	}
+	if s, e := OpenDiagnosticSnapshot(context.Background(), path); !errors.Is(e, ErrDiagnosticBusy) {
+		if s != nil {
+			s.Close()
+		}
+		t.Fatal("doctor capture must still refuse a held writer immediately", e)
+	}
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		fmt.Fprintln(in, "commit")
+	}()
+	snap, e := OpenMaintenanceSnapshot(context.Background(), path)
+	if e != nil {
+		t.Fatal("maintenance capture did not wait for the held writer", e)
+	}
+	if e = snap.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if !scan.Scan() || scan.Text() != "COMMITTED" {
+		t.Fatal("writer did not commit", scan.Text(), scan.Err())
+	}
+	fmt.Fprintln(in, "exit")
+	_ = cmd.Wait()
+}
+
+func TestMaintenanceSnapshotPersistentBusyStillFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	path := filepath.Join(dir, "ledger.sqlite")
+	cmd, in, scan := startForwardSnapshotRetryWriter(t, path)
+	if _, e := fmt.Fprintln(in, "hold"); e != nil {
+		t.Fatal(e)
+	}
+	if !scan.Scan() || scan.Text() != "HELD" {
+		t.Fatal("writer not held", scan.Text(), scan.Err())
+	}
+	start := time.Now()
+	snap, e := OpenMaintenanceSnapshot(context.Background(), path)
+	elapsed := time.Since(start)
+	if snap != nil {
+		snap.Close()
+	}
+	if !errors.Is(e, ErrDiagnosticBusy) {
+		t.Fatal("persistent writer must remain unverified", e)
+	}
+	if elapsed < diagnosticLockBudget {
+		t.Fatal("persistent busy returned before the retry budget", elapsed)
+	}
+	fmt.Fprintln(in, "commit")
+	if !scan.Scan() || scan.Text() != "COMMITTED" {
+		t.Fatal("writer did not commit", scan.Text(), scan.Err())
+	}
+	fmt.Fprintln(in, "exit")
+	_ = cmd.Wait()
+}
+
+func TestMaintenanceSnapshotBusyRetryHonorsContext(t *testing.T) {
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	path := filepath.Join(dir, "ledger.sqlite")
+	_, in, scan := startForwardSnapshotRetryWriter(t, path)
+	if _, e := fmt.Fprintln(in, "hold"); e != nil {
+		t.Fatal(e)
+	}
+	if !scan.Scan() || scan.Text() != "HELD" {
+		t.Fatal("writer not held", scan.Text(), scan.Err())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	snap, e := OpenMaintenanceSnapshot(ctx, path)
+	elapsed := time.Since(start)
+	if snap != nil {
+		snap.Close()
+	}
+	if !errors.Is(e, ErrDiagnosticBusy) {
+		t.Fatal("cancelled busy capture must stay unverified", e)
+	}
+	if elapsed >= diagnosticLockBudget {
+		t.Fatal("cancelled retry waited for the full budget", elapsed)
+	}
+	fmt.Fprintln(in, "commit")
+	if !scan.Scan() || scan.Text() != "COMMITTED" {
+		t.Fatal("writer did not commit", scan.Text(), scan.Err())
+	}
+	fmt.Fprintln(in, "exit")
+}
