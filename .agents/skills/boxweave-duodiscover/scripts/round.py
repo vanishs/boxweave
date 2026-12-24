@@ -182,14 +182,15 @@ def validate_contract(contract, families=None):
             raise SystemExit("python frozen-check needs a source file")
         if check.get("kind") == "go-test" and not check.get("package"):
             raise SystemExit("go-test frozen-check needs a package")
+        if contract.get("decision") == "performance":
+            repeats = int(check.get("repeats") or budget["noise_repeats"])
+            if repeats < 2:
+                raise SystemExit("performance frozen-check needs at least 2 repeats")
         if check.get("kind") == "go-test" and contract.get("decision") == "performance":
             if not check.get("metric_key") and not check.get("metric_selector"):
                 raise SystemExit("performance go-test needs a frozen unique metric_key or metric_selector")
             if check.get("metric_unit") not in {"ms", "ns"}:
                 raise SystemExit("performance go-test metric_unit must be ms or ns")
-            repeats = int(check.get("repeats") or budget["noise_repeats"])
-            if repeats < 2:
-                raise SystemExit("performance go-test needs at least 2 repeats")
         if check.get("kind") == "go-test" and contract.get("decision") == "correctness" and not check.get("oracle_fail"):
             raise SystemExit("correctness go-test needs a frozen oracle_fail marker")
         if contract.get("decision") == "performance" and not check.get("workload_oracle"):
@@ -434,6 +435,8 @@ def freeze_check(record, contract):
         frozen.write_bytes(source.read_bytes())
         check["frozen_path"] = str(frozen)
         check["digest"] = hashlib.sha256(frozen.read_bytes()).hexdigest()
+        if contract.get("decision") == "performance":
+            check["repeats"] = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
     else:
         repeats = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
         check["repeats"] = repeats
@@ -920,7 +923,7 @@ REPORT_DIGEST_KEYS = (
     "role", "candidate_id", "samples_ns", "median_ns", "min_ns", "max_ns",
     "correct", "tests_ok", "tamper_ok", "semantic_digest", "workload",
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
-    "evaluator", "decision",
+    "evaluator", "decision", "workload_ok",
 )
 
 
@@ -1028,6 +1031,10 @@ def generic_report_complete(report, record):
                 return False, "summary statistics do not match samples"
             if report.get("tests_ok") is not True:
                 return False, "performance evidence requires a passing oracle"
+            check = (record.get("contract") or {}).get("check") or {}
+            if check.get("workload_oracle") or check.get("workload_oracle_path"):
+                if report.get("workload_ok") is not True:
+                    return False, "performance evidence requires a passing workload oracle"
             if report.get("exit") not in (0, None) and report.get("exit") != 0:
                 return False, "performance evidence requires a successful run"
         elif report.get("failure_kind") == "harness":
@@ -1390,18 +1397,19 @@ def oracle_unchanged(worktree, contract):
     return True, ""
 
 
-def run_workload_oracle(record, worktree, timeout):
-    contract = frozen_contract(record)
-    check = contract["check"]
-    frozen = Path(check.get("workload_oracle_path") or "")
-    digest = check.get("workload_oracle_digest")
-    if not frozen.is_file() or hashlib.sha256(frozen.read_bytes()).hexdigest() != digest:
-        raise SystemExit("frozen workload oracle digest changed")
+def workload_oracle_digest(path):
+    source = Path(path).expanduser().resolve()
+    if not source.is_file():
+        raise SystemExit("workload oracle source is not a file")
+    return hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def run_workload_oracle_path(path, check, worktree, timeout):
     env = frozen_env(check)
     env["DUODISCOVER_WORKTREE"] = str(worktree)
     try:
         proc = subprocess.run(
-            [sys.executable, str(frozen)], cwd=worktree,
+            [sys.executable, str(path)], cwd=worktree,
             env=env, text=True, capture_output=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
@@ -1415,7 +1423,17 @@ def run_workload_oracle(record, worktree, timeout):
         payload["correct"] = False
     if payload.get("correct") is not True and not payload.get("failure_kind"):
         payload["failure_kind"] = "harness"
-    return payload
+    return attach_check_output(payload, proc.stdout, proc.stderr)
+
+
+def run_workload_oracle(record, worktree, timeout):
+    contract = frozen_contract(record)
+    check = contract["check"]
+    frozen = Path(check.get("workload_oracle_path") or "")
+    digest = check.get("workload_oracle_digest")
+    if not frozen.is_file() or hashlib.sha256(frozen.read_bytes()).hexdigest() != digest:
+        raise SystemExit("frozen workload oracle digest changed")
+    return run_workload_oracle_path(frozen, check, worktree, timeout)
 
 
 def failure_excerpt(text):
@@ -1472,6 +1490,40 @@ def require_baseline_dry_run(record, contract):
     dry = record.get("baseline_dry_run") or {}
     if dry.get("digest") != contract_check_digest(contract):
         raise SystemExit("dry-run the discovered check on the baseline before freeze")
+    if contract.get("decision") != "performance":
+        return
+    check = contract.get("check") or {}
+    if dry.get("workload_ok") is not True:
+        raise SystemExit("performance dry-run must pass the workload oracle on the baseline")
+    if dry.get("workload_oracle_digest") != workload_oracle_digest(check.get("workload_oracle") or ""):
+        raise SystemExit("dry-run the discovered workload oracle on the baseline before freeze")
+    repeats = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
+    if int(dry.get("repeats") or 0) != repeats:
+        raise SystemExit("dry-run repeats must match the frozen performance check")
+
+
+def run_python_check_once(path, check, worktree, timeout):
+    if timeout <= 0:
+        raise SystemExit("wall clock budget exhausted")
+    env = frozen_env(check)
+    env["DUODISCOVER_WORKTREE"] = str(worktree)
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(path)], cwd=worktree,
+            env=env, text=True, capture_output=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit("evaluation timed out") from exc
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        payload = {"correct": False, "failure_kind": "harness", "error": proc.stdout + proc.stderr}
+    payload["exit"] = proc.returncode
+    if proc.returncode != 0 and payload.get("correct") is True:
+        payload["correct"] = False
+    if payload.get("correct") is not True and not payload.get("failure_kind"):
+        payload["failure_kind"] = "harness"
+    return attach_check_output(payload, proc.stdout, proc.stderr)
 
 
 def run_check_payload(check, decision, worktree, timeout, frozen=False):
@@ -1482,27 +1534,21 @@ def run_check_payload(check, decision, worktree, timeout, frozen=False):
                 raise SystemExit("frozen check digest changed")
         elif not path.is_file():
             raise SystemExit("frozen check source is not a file")
-        if timeout <= 0:
-            raise SystemExit("wall clock budget exhausted")
-        env = frozen_env(check)
-        env["DUODISCOVER_WORKTREE"] = str(worktree)
-        try:
-            proc = subprocess.run(
-                [sys.executable, str(path)], cwd=worktree,
-                env=env, text=True, capture_output=True, timeout=timeout,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise SystemExit("evaluation timed out") from exc
-        try:
-            payload = json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            payload = {"correct": False, "failure_kind": "harness", "error": proc.stdout + proc.stderr}
-        payload["exit"] = proc.returncode
-        if proc.returncode != 0 and payload.get("correct") is True:
-            payload["correct"] = False
-        if payload.get("correct") is not True and not payload.get("failure_kind"):
-            payload["failure_kind"] = "harness"
-        return attach_check_output(payload, proc.stdout, proc.stderr)
+        repeats = 1
+        if decision == "performance":
+            repeats = int(check.get("repeats") or 1)
+        samples = []
+        last = None
+        for _ in range(max(repeats, 1)):
+            payload = run_python_check_once(path, check, worktree, timeout)
+            last = payload
+            if payload.get("correct") is not True:
+                return payload
+            samples.extend(payload.get("samples_ns") or [])
+        last = dict(last or {})
+        if decision == "performance":
+            last["samples_ns"] = samples
+        return last
     cmd = ["go", "test", "-count=1", "-v", check["package"], "-timeout", "180s"]
     if check.get("run"):
         cmd.extend(["-run", check["run"]])
@@ -1580,6 +1626,11 @@ def cmd_dry_run(args):
             raise SystemExit("dry-run requires a frozen-check contract")
         baseline = resolve_commit(record["baseline"])
         worktree = Path(tempfile.mkdtemp(prefix="dd-dry-"))
+        check = dict(contract["check"])
+        if contract.get("decision") == "performance":
+            check["repeats"] = int(check.get("repeats") or contract["budget"]["noise_repeats"])
+            contract["check"]["repeats"] = check["repeats"]
+        workload = None
         try:
             subprocess.check_call(
                 ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), baseline],
@@ -1588,8 +1639,18 @@ def cmd_dry_run(args):
             clean_worktree(worktree)
             timeout = int(contract["budget"]["wall_clock_seconds"])
             payload = run_check_payload(
-                contract["check"], contract.get("decision"), worktree, timeout, frozen=False,
+                check, contract.get("decision"), worktree, timeout, frozen=False,
             )
+            if contract.get("decision") == "performance":
+                oracle = Path(check.get("workload_oracle") or "").expanduser().resolve()
+                workload = run_workload_oracle_path(oracle, check, worktree, timeout)
+                if workload.get("correct") is not True:
+                    payload["correct"] = False
+                    payload["failure_kind"] = workload.get("failure_kind") or "oracle"
+                    payload["failure_excerpt"] = (
+                        workload.get("failure_excerpt") or workload.get("stdout_tail")
+                        or payload.get("failure_excerpt")
+                    )
         finally:
             subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1602,6 +1663,11 @@ def cmd_dry_run(args):
             "failure_excerpt": payload.get("failure_excerpt") or payload.get("reason") or payload.get("error"),
             "exit": payload.get("exit"),
         }
+        if contract.get("decision") == "performance":
+            record["baseline_dry_run"]["repeats"] = int(check.get("repeats") or 1)
+            record["baseline_dry_run"]["workload_ok"] = bool(workload and workload.get("correct") is True)
+            record["baseline_dry_run"]["workload_oracle_digest"] = workload_oracle_digest(
+                check.get("workload_oracle") or "")
         save_record(record)
         result = dict(record["baseline_dry_run"])
         result["status"] = "DRY_RUN"
@@ -1667,6 +1733,11 @@ def cmd_evaluate(args):
                     payload["failure_kind"] = workload.get("failure_kind") or "oracle"
                     payload["workload_ok"] = False
                     payload["samples_ns"] = []
+                    payload["stdout_tail"] = workload.get("stdout_tail") or payload.get("stdout_tail")
+                    payload["failure_excerpt"] = (
+                        workload.get("failure_excerpt") or workload.get("stdout_tail")
+                        or payload.get("failure_excerpt")
+                    )
                 else:
                     payload["workload_ok"] = True
             samples = payload.get("samples_ns")
@@ -1710,16 +1781,21 @@ def cmd_evaluate(args):
                 "tests_ok": payload.get("correct") is True,
                 "authoritative": True,
             }
+            if "workload_ok" in payload:
+                report["workload_ok"] = payload.get("workload_ok") is True
             for key in ("stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"):
                 if payload.get(key):
                     report[key] = payload[key]
             report["report_digest"] = report_digest(report)
-            record.setdefault("evaluations", []).append({
+            stored = {
                 "role": role, "candidate_id": candidate_id, "median_ns": median,
                 "min_ns": min_ns, "max_ns": max_ns,
                 "samples_ns": samples, "correct": report["correct"],
                 "report_digest": report["report_digest"],
-            })
+            }
+            if "workload_ok" in report:
+                stored["workload_ok"] = report["workload_ok"]
+            record.setdefault("evaluations", []).append(stored)
             if args.side == "baseline" and not args.final_retest and len([
                 item for item in record["evaluations"] if item.get("role") == "baseline"
             ]) >= 2:
@@ -2313,6 +2389,34 @@ def evaluate_debug_round(record):
                 add("correctness_dry_run_failed",
                     dry.get("correct") is False and dry.get("failure_kind") == "oracle",
                     "a correctness dry-run must fail on the baseline with the intended oracle")
+            if contract.get("decision") == "performance":
+                add("performance_dry_run_passed_workload_oracle",
+                    dry.get("workload_ok") is True,
+                    "a performance dry-run must pass the workload oracle")
+                timed = [item for item in evaluations if item.get("correct") is True]
+                add("performance_evaluations_record_workload_oracle",
+                    bool(timed) and all(item.get("workload_ok") is True for item in timed),
+                    "a passing performance evaluation must record that the workload oracle passed")
+                repeats = int((contract.get("check") or {}).get("repeats")
+                              or (contract.get("budget") or {}).get("noise_repeats") or 1)
+                sampled = [item for item in evaluations if item.get("samples_ns")]
+                add("performance_evaluations_repeat_samples",
+                    bool(sampled) and all(len(item.get("samples_ns") or []) >= repeats for item in sampled),
+                    "a performance evaluation must keep at least noise_repeats samples")
+    invalid_verdicts = []
+    last_verdict_ok = True
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") != "verdict":
+            continue
+        status = (event.get("output") or {}).get("status")
+        if status == "INVALID_EVIDENCE":
+            invalid_verdicts.append(status)
+            last_verdict_ok = False
+        elif status:
+            last_verdict_ok = True
+    if invalid_verdicts:
+        add("verdict_evidence_complete", False,
+            "a verdict must use the full evaluate JSON; INVALID_EVIDENCE is a process gap")
     unexpected = []
     for event in events:
         if event.get("kind") != "runner":

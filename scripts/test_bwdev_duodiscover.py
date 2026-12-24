@@ -1126,6 +1126,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "median_ns": median,
             "min_ns": ordered[0],
             "max_ns": ordered[-1],
+            "workload_ok": True,
         }
         report.update(overrides)
         report["report_digest"] = duodiscover_round.report_digest(report)
@@ -2115,6 +2116,95 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(report["product_outcome"], "NO_CHANGE")
         self.assertFalse(report["process_ok"], report)
         self.assertIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
+
+    def test_python_performance_evaluate_repeats_and_records_workload_ok(self):
+        head, record = self.seed_frozen_performance_round()
+        self.assertEqual(record["contract"]["check"]["repeats"], 2)
+        measured = self.run_round("evaluate", "--baseline", head, "--side", "baseline")
+        self.assertEqual(measured.returncode, 0, measured.stdout + measured.stderr)
+        payload = json.loads(measured.stdout)
+        self.assertTrue(payload["correct"])
+        self.assertTrue(payload["workload_ok"])
+        self.assertGreaterEqual(len(payload["samples_ns"]), 2)
+
+    def test_performance_freeze_refuses_failing_workload_oracle_dry_run(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "failing workload oracle")
+        check = Path(self.tmp.name) / "pass_perf.py"
+        check.write_text("print('{\"correct\": true, \"samples_ns\": [1000], \"exit\": 0}')\n")
+        oracle = Path(self.tmp.name) / "fail_workload.py"
+        oracle.write_text("print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
+        contract = {
+            "family": "source-latency",
+            "title": "Failing workload oracle",
+            "workload": "baseline oracle must pass",
+            "primary_metric": "median_ns",
+            "correctness": ["The workload oracle covers the timed path."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": str(oracle),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "fail-oracle.json"
+        path.write_text(json.dumps(contract))
+        dry = json.loads(self.run_round("dry-run", "--baseline", head, "--contract", str(path)).stdout)
+        self.assertFalse(dry["correct"])
+        self.assertFalse(dry["workload_ok"])
+        refused = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "oracle failed on baseline")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("workload oracle", refused.stderr)
+
+    def test_debug_report_flags_truncated_verdict_json(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "SELECTED"
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text("")
+        baseline = self.frozen_report(record, "baseline", "baseline", [1000, 1100])
+        candidate = self.frozen_report(record, "candidate", "cand", [900, 910])
+        self.record_reports(record, baseline, candidate)
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        truncated = {
+            "role": "baseline",
+            "candidate_id": "baseline",
+            "median_ns": baseline["median_ns"],
+            "samples_ns": baseline["samples_ns"],
+            "correct": True,
+            "report_digest": baseline["report_digest"],
+        }
+        base_path = Path(self.tmp.name) / "truncated-base.json"
+        cand_path = Path(self.tmp.name) / "truncated-cand.json"
+        base_path.write_text(json.dumps(truncated))
+        cand_path.write_text(json.dumps(candidate))
+        verdict = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertEqual(verdict["status"], "INVALID_EVIDENCE")
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "truncated verdict", "--retry", "pass full evaluate JSON")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertFalse(report["process_ok"], report)
+        self.assertIn("verdict_evidence_complete", [row["name"] for row in report["gaps"]])
 
 
 if __name__ == "__main__":
