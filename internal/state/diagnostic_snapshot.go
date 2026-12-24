@@ -33,6 +33,7 @@ var (
 
 const diagnosticFallbackBytes int64 = 32 << 20
 const diagnosticLockBudget = 2 * time.Second
+const diagnosticBusyRetryPause = 20 * time.Millisecond
 
 // SQLite's pinned default Unix VFS (go-sqlite3 v1.14.53):
 // PENDING_BYTE, RESERVED_BYTE, SHARED_FIRST/SHARED_SIZE; WAL write,
@@ -280,8 +281,38 @@ func OpenDiagnosticSnapshot(ctx context.Context, path string) (*DiagnosticSnapsh
 // The caller selects one exact version from its original route/phase.
 // It captures a private read-only copy, not a live writer or authority to
 // migrate. Ordinary Doctor/retirement remain current-schema-only.
+//
+// Live capture remains nonblocking and fail-closed. The forward coordinator
+// retries only DIAGNOSTIC_DB_BUSY_OR_UNSTABLE for a bounded interval so a
+// concurrent controller commit or checkpoint can finish. Persistent busy,
+// unsafe identity, schema or bound failures still refuse immediately or
+// after that interval. Doctor keeps the original single-attempt observer.
 func OpenForwardSchemaSnapshot(ctx context.Context, path string, version int) (*DiagnosticSnapshot, error) {
-	return productionSchemaCatalog().openSnapshot(ctx, path, version)
+	return retryForwardBusySnapshot(ctx, func() (*DiagnosticSnapshot, error) {
+		return productionSchemaCatalog().openSnapshot(ctx, path, version)
+	})
+}
+
+func retryForwardBusySnapshot(ctx context.Context, open func() (*DiagnosticSnapshot, error)) (*DiagnosticSnapshot, error) {
+	deadline := time.Now().Add(diagnosticLockBudget)
+	var last error
+	for {
+		snap, err := open()
+		if err == nil || !errors.Is(err, ErrDiagnosticBusy) {
+			return snap, err
+		}
+		last = err
+		if ctx.Err() != nil || !time.Now().Before(deadline) {
+			return nil, last
+		}
+		timer := time.NewTimer(diagnosticBusyRetryPause)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, last
+		case <-timer.C:
+		}
+	}
 }
 
 func (c schemaMigrationCatalog) openSnapshot(ctx context.Context, path string, version int) (*DiagnosticSnapshot, error) {
