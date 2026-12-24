@@ -81,6 +81,27 @@ assumptions: the lab SHA is still `8657266b`, and the per-Box ledger loop plus
 the second `native_network` ledger read are still present. The installed retry
 remains blocked. Round `d92b00db` finished `UNAVAILABLE`.
 
+## Fresh unseen-problem invocation
+
+A later bare invocation on `7fcce87aa0675d2696c61d400b5f52989ed55255` did not
+reuse the ledger helper or a registered task ID. Runtime choices:
+
+- family `correctness-reliability`
+- evaluator `frozen-check`
+- check `go test ./internal/state -run TestP4OAuthClientPageAggregate`
+- oracle `internal/state/credential_inventory_scale_test.go`
+- allowed path `internal/state/credential_inventory.go`
+
+The baseline passed twice. Source already groups OAuth page counts once. The
+`go test` wall samples of about 5.2 s include compile time and are not a
+measurement of the page operation. Outcome: `NO_CHANGE`.
+
+The controlled regression
+`test_correctness_repair_can_complete_without_a_registered_task` separately
+shows a baseline failure, candidate pass, screening nomination, final
+confirmation and `COMPLETED` on an isolated fixture. That fixture is not a
+product result.
+
 ## Limitations
 
 - Dual-loop advantage is unvalidated. The N4 evaluation is cheap, so this
