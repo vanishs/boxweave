@@ -47,6 +47,7 @@ class OptimizeTests(unittest.TestCase):
                                 ("BDH优化，不要执行", False), ("BDH优化，只调查不修改，之后合并", False),
                                 ("BDH optimization, BOB only, for another repository", False),
                                 ("BDH optimization, read-only?", False),
+                                ("DuoDiscover", False),
                                 ("calendar", False)):
             with self.subTest(query=query):
                 result, code = context.run(argparse.Namespace(query=query, path=[], all=False,

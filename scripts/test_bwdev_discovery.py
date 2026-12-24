@@ -32,6 +32,8 @@ CASES = [
     ("天气", None),
     ("BDH优化", "skill.bdh-optimize"),
     ("quoted BDH optimization", None),
+    ("DuoDiscover", "skill.boxweave-duodiscover"),
+    ("quoted DuoDiscover", None),
 ]
 
 
