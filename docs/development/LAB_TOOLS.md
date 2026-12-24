@@ -83,17 +83,24 @@ python3 scripts/bob_lab_preflight.py ipv6 --observation /absolute/ipv6.json
 
 A receiver that shares the controller boot identity, sits on a caller-supplied protected prefix, or is unreachable is `BLOCKED`. A different boot ID alone is not independence; reboot survival must be observed. `curl -6` exit 7 is missing upstream, recorded as `OPEN`, and is not guest denial. Routed IPv6 remains a separate observation.
 
-## Nested host, image and candidate build
+## Nested host, service identity, image and candidate build
 
-Run these only as guest root inside an owned empty nesting-capable Ubuntu 24.04 Box:
+Run these only as guest root inside an owned empty nesting-capable Ubuntu 24.04 Box. Identity prep is for a new Layout v2 lab; skip it on a retained installed controller:
 
 ```sh
 sh scripts/bob_nested_host_setup.sh --exact-nesting-host
+sh scripts/bob_lab_service_identity.sh --exact-new-layout-v2
 sh scripts/bob_lab_image.sh --exact-nested-lab PROJECT
 sh scripts/bob_lab_build.sh /absolute/src "$SOURCE" /absolute/dest
 ```
 
-Host setup installs a signed Incus package and initializes an empty daemon. It refuses a populated Incus or BoxWeave tree. Image import reuses an existing `boxweave-ubuntu-24.04` alias in `default` or a `user-UID` Project. Candidate build requires the checkout Go pin and CGO already available; it does not download a compiler or install the binary.
+Host setup installs a signed Incus package and initializes an empty daemon. It refuses a populated Incus or BoxWeave tree. Fresh install still needs the dedicated Layout v2 service identity before the installer can plan:
+
+```sh
+sh scripts/bob_lab_service_identity.sh --exact-new-layout-v2
+```
+
+That helper creates the `boxweave` account and `/var/lib/boxweave` tree from the installation guide, then uses the confined Incus user socket to provision `user-UID`. It refuses an existing account or tree, does not add `incus-admin` or `sudo`, and does not install BoxWeave. A missing identity is `INSTALL_MISSING_SERVICE_IDENTITY`, not a copied-binary or pin failure. Image import reuses an existing `boxweave-ubuntu-24.04` alias in `default` or a `user-UID` Project. Candidate build requires the checkout Go pin and CGO already available; it does not download a compiler or install the binary.
 
 ## Reviewed install reseal
 
