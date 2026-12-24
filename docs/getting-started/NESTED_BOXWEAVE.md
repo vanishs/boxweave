@@ -11,7 +11,7 @@ Nested BoxWeave is a real product path on a suitable host. It is not a promise t
 ## What you get
 
 - The containing Box is an ordinary owned Box of the outer controller.
-- Inside that Box you can install Incus and BoxWeave with the same [host preparation](MANUAL_INSTALL.md#1-prepare-the-host) used on a physical machine.
+- Inside that Box you can install Incus and BoxWeave with the same [host preparation](MANUAL_INSTALL.md#1-prepare-the-host) used on a physical machine. On Debian 12/13 that preparation keeps AppArmor enabled and compiles parser policy against kernel features when the distro pin omits unix mediation.
 - The inner controller manages only its own Boxes. The outer controller does not automatically inventory, upgrade or authenticate the inner one.
 - Each layer keeps its own credentials. A parent token does not log you into the child controller.
 - You can stop, clone or delete the containing Box with the ordinary lifecycle rules. Deleting it destroys the inner installation and its data unless you backed them up separately.
@@ -24,8 +24,8 @@ On a published v1.9.0 controller, the common first step is:
 
 1. Create a Box with `security.nesting=true`, enough CPU, memory and disk for Incus plus BoxWeave, internet access if the guest must download packages, and autostart off unless you need it.
 2. Wait until the Box is ready. Running is not the same as ready.
-3. Inside the Box, install and initialize Incus with a storage pool and a managed bridge. Nested storage and network ranges usually differ from the outer host.
-4. Install BoxWeave inside the Box with the matching release installer, then check Doctor and an authenticated `host_status`.
+3. Inside the Box, run the matching release installer. On a first-wave guest it can prepare Incus, a storage pool and a managed bridge after you approve that host plan. Nested storage and network ranges usually differ from the outer host. You can still install and initialize Incus yourself first.
+4. Finish the BoxWeave controller installation with the same installer, then check Doctor and an authenticated `host_status`.
 5. Connect a client to the inner MCP endpoint. The default inner listener is loopback `http://127.0.0.1:18650/mcp` inside that Box. An outer forward to the guest bridge IP does not by itself reach that loopback listener. Use a guest-local client, or an explicitly authorized supported endpoint.
 
 A first nested host often reports the AppArmor label `unconfined` for PID 1. That printout is relative to the nested namespace. It does not mean the Box escaped the outer host's confinement.

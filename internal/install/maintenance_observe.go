@@ -155,6 +155,18 @@ func maintenanceDirectory(id, path string, filter *regexp.Regexp) MaintenanceDir
 const knownLXC255PolicyPath = "/run/systemd/system/service.d/zzz-lxc-service.conf"
 const knownLXC255PolicySHA = "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
 
+// Exact inherited Incus LXC generator bytes on first-wave nested guests.
+func knownLXCPolicyHash(sum string) bool {
+	switch sum {
+	case knownLXC255PolicySHA,
+		"36cf5862481b33a31673c0bfa11d1fe7cf33038ae6794d1e3c236bd97f71a001",
+		"384d7ac5a5316a90e8991bdae8ad54142aa0417ca45695dbae6b635f9d515677":
+		return true
+	default:
+		return false
+	}
+}
+
 // This is an observation hint, not authorization. Never classify another
 // path or additional override as the reviewed candidate.
 func knownLXC255DropIn(paths string) bool {
@@ -169,7 +181,7 @@ func knownLXC255DropIn(paths string) bool {
 		return false
 	}
 	raw, st, e := diagnosticReadFile(paths, 0, false, 4096)
-	return e == nil && st.Mode().Perm() == 0644 && diagnosticHash(raw) == knownLXC255PolicySHA
+	return e == nil && st.Mode().Perm() == 0644 && knownLXCPolicyHash(diagnosticHash(raw))
 }
 
 func maintenanceUnit(ctx context.Context, name, path string) MaintenanceUnit {

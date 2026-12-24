@@ -7,12 +7,23 @@ func TestScopedRetirementLXCPolicyExact(t *testing.T) {
 	if !knownScopedRetirementPolicy(p) {
 		t.Fatal(p)
 	}
+	for _, sha := range []string{
+		"36cf5862481b33a31673c0bfa11d1fe7cf33038ae6794d1e3c236bd97f71a001",
+		"384d7ac5a5316a90e8991bdae8ad54142aa0417ca45695dbae6b635f9d515677",
+	} {
+		if !knownScopedRetirementPolicy(ScopedRetirementPolicy{knownLXC255PolicyPath, sha, 0644, "EXACT_LXC255_SCOPED_RETIREMENT"}) {
+			t.Fatal(sha)
+		}
+	}
 	for _, q := range []ScopedRetirementPolicy{
 		{p.Path + " /tmp/extra", p.SHA, p.Mode, p.Kind}, {p.Path, "bad", p.Mode, p.Kind}, {p.Path, p.SHA, 0666, p.Kind}, {p.Path, p.SHA, p.Mode, "runtime"},
 	} {
 		if knownScopedRetirementPolicy(q) {
 			t.Fatal(q)
 		}
+	}
+	if knownLXCPolicyHash("bad") || knownScopedRetirementPolicy(ScopedRetirementPolicy{p.Path, "00", p.Mode, p.Kind}) {
+		t.Fatal("unknown policy hash accepted")
 	}
 	for _, v := range []string{"", "0 0 4294967295", "1 1000 1", "0 1000 0", "0 bad 1"} {
 		if mappedRoot(v) {

@@ -2,15 +2,15 @@
 
 [Back to README](../../README.md) · [Product overview](../product/PRODUCT.md) · [Detailed installation](MANUAL_INSTALL.md) · [Usage guide](USE_BOXWEAVE.md)
 
-This guide starts with the common published installation workflow, then points to version-specific features. Choose an exact verified published release; see the [current stable record](../../CURRENT_STABLE_RELEASE.md) and [release compatibility](RELEASE_COMPATIBILITY.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host (which may be an independent [nested Box](NESTED_BOXWEAVE.md)) and have a compatible initialized Incus daemon. With a release containing the unified installer, the same verified script detects eligible existing controllers and reviews a forward upgrade; see [upgrade details](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). Older release wrappers remain fresh-only.
+This guide starts with the common published installation workflow, then points to version-specific features. Choose an exact verified published release; see the [current stable record](../../CURRENT_STABLE_RELEASE.md) and [release compatibility](RELEASE_COMPATIBILITY.md). The default installer follows the [stable selector](../../V1_PUBLISHED_RELEASE), independently of the explicit tag used here. It assumes you control an approved Linux host, which may be an independent [nested Box](NESTED_BOXWEAVE.md). On Ubuntu 24.04, Ubuntu 26.04, Debian 12 and Debian 13 the installer can prepare missing Python 3, a current signed Incus package, storage, networking and the restricted service account after you approve that host plan. Other Linux hosts can still install BoxWeave when those prerequisites are already present. With a release containing the unified installer, the same verified script detects eligible existing controllers and reviews a forward upgrade; see [upgrade details](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline). Older release wrappers remain fresh-only.
 
 **Existing installation?** The published Schema 10 / Layout v2 baseline is a clean-install boundary: do not use a v1.7.0 or earlier upgrade or downgrade route to cross it. Review the matching published compatibility and maintenance contract before touching any existing data.
 
-Before the following steps, complete [host preparation](MANUAL_INSTALL.md#1-prepare-the-host), including the dedicated restricted service account, even if Incus is already installed. Skip new-daemon initialization on an existing host.
+Read [host preparation](MANUAL_INSTALL.md#1-prepare-the-host) before approving changes. On a first-wave host the installer prints a preparation plan when Python, Incus, storage or the service account is missing. Skip new-daemon initialization on an existing host. Installer targets are not the same as certified combinations. Nested lab install and uninstall proof exists for the four first-wave systems; physical-host certification remains separate.
 
 ## 1. Download and verify
 
-Run on the Linux host in a new directory. You need Python 3, systemd, compatible Incus and the native prerequisites described in the installation guide. Replace the placeholder with the verified tag in the current stable record.
+Run on the Linux host in a new directory. systemd is required. On a first-wave host the installer can install missing Python 3 after you confirm. Replace the placeholder with the verified tag in the current stable record.
 
 ```sh
 RELEASE=REPLACE_WITH_VERIFIED_TAG
@@ -26,19 +26,40 @@ Proceed only if the checksum check reports install.sh OK. Release checksums chec
 
 ## 2. Preview and install
 
-For a published v1.8.0 or v1.9.0 fresh install, include `--lan-uplink` in both
-commands and review any shared-exit protected ranges using the
+No arguments prints help and changes nothing. For a published v1.8.0 or later
+fresh install, review one LAN exit. If the main IPv4 and IPv6 default routes
+select a single exit, the installer can use `--lan-uplink @default`
+automatically. Review shared-exit protected ranges using the
 [fresh installation guide](MANUAL_INSTALL.md#3-reviewed-fresh-installation).
 Keep using the matching installer for published releases.
 
-With the verified installer and RELEASE set:
+Interactive path, with the verified installer and RELEASE set:
 
 ```sh
 sudo sh install.sh --plan --version "$RELEASE"
 sudo sh install.sh --interactive --version "$RELEASE"
 ```
 
-Read the actual plan before approving changes; missing or conflicting prerequisites must be resolved rather than bypassed. The unified installer selects fresh installation or eligible forward upgrade from local evidence. Use `--fresh` or `--upgrade` to assert the intended path. It refuses unknown or interrupted installations rather than starting over. Pin `--version "$RELEASE"` to use the downloaded release; omitting it follows the current stable selector, not necessarily the version of the downloaded script. Optional OAuth configuration is offered only for a fresh interactive installation; upgrade retains existing credentials. See [reviewed fresh installation](MANUAL_INSTALL.md#3-reviewed-fresh-installation), [forward upgrade](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and [original recovery](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication).
+If the first plan is a host-preparation review, approve it. Guided mode then
+continues into the controller installation review in the same process after
+you type `PREPARE HOST`. Noninteractive host-preparation apply also continues
+into that controller review. A later `--plan` remains valid.
+
+Agent or other noninteractive path:
+
+```sh
+sudo sh install.sh --plan --version "$RELEASE"
+# If the plan prints host_prep_sha256, apply that exact digest.
+# Keep --version on this command; the installer then prints the controller review.
+sudo sh install.sh --apply --confirm-host-prep-sha256 "$HOST_PREP_REVIEW" --version "$RELEASE"
+# Then apply the controller digests from that review:
+PROJECT="user-$(id -u boxweave)"
+sudo sh install.sh --apply --project "$PROJECT" --version "$RELEASE" \
+  --confirm-host-sha256 "$HOST_REVIEW" \
+  --scoped-fresh-review-sha256 "$NATIVE_REVIEW"
+```
+
+Read the actual plan before approving changes; missing or conflicting prerequisites must be resolved rather than bypassed. The unified installer selects fresh installation or eligible forward upgrade from local evidence. Use `--fresh` or `--upgrade` to assert the intended path. It refuses unknown or interrupted installations rather than starting over. Pin `--version "$RELEASE"` to use the downloaded release; omitting it follows the current stable selector, not necessarily the version of the downloaded script. Guided fresh installation can offer optional OAuth. A noninteractive fresh apply can set `--public-origin` after install when an OAuth password is already configured; password setup remains a later local `oauth-setup`. Upgrade retains existing credentials. See [reviewed fresh installation](MANUAL_INSTALL.md#3-reviewed-fresh-installation), [forward upgrade](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and [original recovery](../process/DOCTOR_RECOVER.md#upgrade-interruption-before-candidate-publication).
 
 ## 3. Connect a client
 

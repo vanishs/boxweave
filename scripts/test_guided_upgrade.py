@@ -159,6 +159,9 @@ class FreshInstallerTests(unittest.TestCase):
                 "scoped_review": reader,
                 "require_layout_v2": Mock(),
                 "command_json": Mock(return_value={"filesystem_layout": 2, "lan_protocol": "scoped-lan-v1"}),
+                "host_prep_needed": Mock(return_value=False),
+                "maybe_prepare_host": Mock(return_value=False),
+                "maybe_default_lan_uplink": Mock(),
             }), patch("subprocess.run") as run, patch("sys.stdout", new_callable=io.StringIO) as out:
                 NS["main"]()
                 reader.assert_called_once()
@@ -902,7 +905,8 @@ class UpgradeInstallerTests(unittest.TestCase):
     def test_main_dispatch_rejects_mixed_approval_and_avoids_release_lookup_in_recovery(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
                 "current_host_digest": Mock(return_value=OLD), "select_release": Mock(),
-                "original_upgrade": Mock(), "compatible_manifest": Mock(), "require_layout_v2": Mock()}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
+                "original_upgrade": Mock(), "compatible_manifest": Mock(), "require_layout_v2": Mock(),
+                "maybe_prepare_host": Mock(return_value=False)}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
             NS["STATE_DIR"].mkdir()
             (NS["STATE_DIR"]/"install-manifest.json").write_text("{}")
             for argv in (
@@ -924,7 +928,8 @@ class UpgradeInstallerTests(unittest.TestCase):
     def test_resume_rejects_lan_flags_before_original_upgrade(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(NS, self.path_fixture(folder)), patch.dict(NS, {
                 "current_host_digest": Mock(return_value=OLD), "select_release": Mock(),
-                "original_upgrade": Mock(), "compatible_manifest": Mock(), "require_layout_v2": Mock()}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
+                "original_upgrade": Mock(), "compatible_manifest": Mock(), "require_layout_v2": Mock(),
+                "maybe_prepare_host": Mock(return_value=False)}), patch("os.geteuid", return_value=0), patch("pwd.getpwnam", return_value=Mock(pw_uid=1001)):
             NS["STATE_DIR"].mkdir()
             (NS["STATE_DIR"] / "install-manifest.json").write_text("{}")
             for argv in (

@@ -62,6 +62,7 @@ class BobTests(unittest.TestCase):
                             ("lab-image", "scripts/bob_lab_image.sh"),
                             ("lab-build", "scripts/bob_lab_build.sh"),
                             ("lab-install", "scripts/bob_lab_install.py"),
+                            ("nanny-accept", "scripts/bob_nanny_accept.py"),
                             ("inner-token", "scripts/bob_inner_token.sh"),
                             ("inner-mcp", "scripts/bob_inner_mcp.py"),
                             ("ci-schedule", "scripts/bob_ci_schedule.py")):

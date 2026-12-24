@@ -117,6 +117,7 @@ HISTORICAL_FORWARD_SCHEMA_ROUTES[((HISTORICAL_SCHEMA9_FORWARD_BASELINE, 9), (FOR
 }]
 HISTORICAL_PREPARATION = "UPGRADE_HISTORICAL_PROJECT_PREPARATION_REQUIRED"
 RESTRICTED_SOCKET = "/var/lib/incus/unix.socket.user"
+HOST_PREP_JOURNAL = LAYOUT_V2_MAINTENANCE_DIR + "/boxweave-host-prep-v1.json"
 SCOPED_PATHS = (
     Path(LAYOUT_V2_PURGE_FENCE),
     Path(LAYOUT_V2_SCOPED_RETIREMENT),
@@ -348,10 +349,12 @@ def reviewed_default_uplink():
         if not isinstance(routes, list):
             raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
         for row in routes:
+            # Newer iproute2 reports nhid on a single IPv6 default. That is
+            # not multipath; nexthops/encap remain unverified.
             if (not isinstance(row, dict) or row.get("dst") != "default"
                     or row.get("type", "unicast") != "unicast"
                     or not isinstance(row.get("dev"), str) or not row["dev"]
-                    or "nexthops" in row or "nhid" in row or "encap" in row
+                    or "nexthops" in row or "encap" in row
                     or row.get("flags", [])):
                 raise InstallError("LAN_DEFAULT_ROUTE_UNVERIFIED")
             exits.add(row["dev"])
@@ -410,6 +413,14 @@ def scoped_review(candidate, project, flags=()):
 # observer and exact uninstaller; never change the inherited policy here.
 KNOWN_LXC_POLICY_PATH = Path("/run/systemd/system/service.d/zzz-lxc-service.conf")
 KNOWN_LXC_POLICY_SHA = "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+# Exact inherited Incus LXC generator bytes observed on first-wave guests.
+# Ubuntu 24.04 is the historical systemd-255 file. Debian 12 omits
+# PrivateNetwork=no. Debian 13 and Ubuntu 26.04 add ImportCredential=.
+KNOWN_LXC_POLICY_SHAS = frozenset((
+    KNOWN_LXC_POLICY_SHA,
+    "36cf5862481b33a31673c0bfa11d1fe7cf33038ae6794d1e3c236bd97f71a001",
+    "384d7ac5a5316a90e8991bdae8ad54142aa0417ca45695dbae6b635f9d515677",
+))
 
 
 def known_lxc_policy_bytes(path):
@@ -427,7 +438,8 @@ def known_lxc_policy_bytes(path):
         return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_gid,
                 st.st_nlink, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
     return (identity(before) == identity(opened) == identity(after) == identity(path.lstat())
-            and len(data) <= 4096 and digest(data) == KNOWN_LXC_POLICY_SHA)
+            and len(data) <= 4096
+            and (digest(data) == KNOWN_LXC_POLICY_SHA or digest(data) in KNOWN_LXC_POLICY_SHAS))
 
 
 def inherited_service_dropin_hint(paths=None):
@@ -639,6 +651,31 @@ def configure_oauth(identity, args, inp, out):
         return 2
     oauth_next(args, "OAUTH_ORIGIN_RETRY_LIMIT")
     return 2
+
+
+def apply_noninteractive_oauth(identity, args):
+    status_cmd = identity + ["oauth-status", "-project", args.project]
+    current = command_json(status_cmd)
+    if current.get("PasswordConfigured") is not True:
+        oauth_next(args, "OAUTH_PASSWORD_SETUP_REQUIRED")
+        return
+    try:
+        normalized = normalize_oauth_origin(args.public_origin)
+    except InstallError:
+        oauth_next(args, "OAUTH_ORIGIN_INVALID")
+        return
+    try:
+        subprocess.run(identity + ["oauth-set-origin", "-project", args.project,
+                                   "-public-origin", normalized],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    current = command_json(status_cmd)
+    if current.get("Enabled") is True and current.get("Origin") == normalized:
+        print("OAUTH_CONFIGURED: remote reachability and actual client authorization not verified")
+        print("MCP URL:", normalized + "/mcp")
+        return
+    oauth_next(args, "OAUTH_ORIGIN_APPLY_UNVERIFIED")
 
 
 def optional_oauth(identity, args):
@@ -1267,6 +1304,975 @@ def original_upgrade(args, host_digest):
     upgrade_postflight(args, receipt, review)
 
 
+FIRST_WAVE_OS = {
+    ("ubuntu", "24.04"): "noble",
+    ("ubuntu", "26.04"): "resolute",
+    ("debian", "12"): "bookworm",
+    ("debian", "13"): "trixie",
+}
+ZABBLY_FINGERPRINT = "4EFC590696CB15B87C73A3AD82CC8797C838DCFD"
+ZABBLY_KEY_URL = "https://pkgs.zabbly.com/key.asc"
+ZABBLY_STABLE_URI = "https://pkgs.zabbly.com/incus/stable"
+HOST_PREP_PACKAGES = (
+    "ca-certificates", "curl", "gnupg", "python3", "dnsmasq-base",
+    "conntrack", "nftables", "iproute2", "zstd",
+)
+MIN_STORAGE_FREE = 2 * 1024 * 1024 * 1024
+APPARMOR_PARSER_CONF = "/etc/apparmor/parser.conf"
+APPARMOR_KERNEL_AF_UNIX = "/sys/kernel/security/apparmor/features/network/af_unix"
+
+
+def os_release_map(text=None):
+    raw = Path("/etc/os-release").read_text(encoding="utf-8") if text is None else text
+    values = {}
+    for line in raw.splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key] = value.strip().strip('"')
+    return values
+
+
+def first_wave_suite(release=None):
+    info = os_release_map() if release is None else release
+    return FIRST_WAVE_OS.get((info.get("ID", ""), info.get("VERSION_ID", "")))
+
+
+def systemd_available():
+    return Path("/run/systemd/system").is_dir()
+
+
+def command_output(argv, timeout=60):
+    result = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=timeout)
+    if result.returncode != 0:
+        raise InstallError("command failed: " + " ".join(argv) + ": " + (result.stderr or result.stdout).strip())
+    return result.stdout
+
+
+def dpkg_package_installed(name):
+    result = subprocess.run(["dpkg-query", "-W", "-f=${Status}", name],
+                            check=False, capture_output=True, text=True, timeout=15)
+    return result.returncode == 0 and result.stdout.strip() == "install ok installed"
+
+
+def package_installed(name):
+    if dpkg_package_installed(name):
+        return True
+    # Ubuntu and Debian can ship the gpg tools without the gnupg metapackage.
+    # Nested Ubuntu 24.04 images and the S25 inner apt set install gpg only.
+    return name == "gnupg" and dpkg_package_installed("gpg")
+
+
+def missing_host_packages(extra=()):
+    missing = [name for name in HOST_PREP_PACKAGES + tuple(extra) if not package_installed(name)]
+    readers_ok = True
+    try:
+        retirement_reader_preflight()
+    except InstallError:
+        readers_ok = False
+    if not readers_ok:
+        for name in ("iproute2", "nftables", "conntrack"):
+            if name not in missing:
+                missing.append(name)
+    if not Path("/usr/bin/zstd").is_file() and "zstd" not in missing:
+        missing.append("zstd")
+    return missing
+
+
+def parse_incus_version(text):
+    match = re.search(r"([0-9]+)\.([0-9]+)", text or "")
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def incus_version_supported(text):
+    parsed = parse_incus_version(text)
+    return parsed is not None and (parsed[0] > 7 or (parsed[0] == 7 and parsed[1] >= 5))
+
+
+def installed_incus_package_version():
+    result = subprocess.run(["dpkg-query", "-W", "-f=${Status} ${Version}", "incus"],
+                            check=False, capture_output=True, text=True, timeout=15)
+    line = result.stdout.strip()
+    if result.returncode == 0 and line.startswith("install ok installed "):
+        return line[len("install ok installed "):]
+    return None
+
+
+def incus_daemon_active():
+    if not systemd_available():
+        return False
+    result = subprocess.run(["systemctl", "is-active", "--quiet", "incus.service"],
+                            check=False, timeout=15)
+    return result.returncode == 0
+
+
+def incus_inventory():
+    instances, projects = [], []
+    if not shutil_which("incus"):
+        return instances, projects
+    try:
+        instances = json.loads(command_output(["incus", "list", "--all-projects", "--format", "json"], timeout=30) or "[]")
+        projects = json.loads(command_output(["incus", "project", "list", "--format", "json"], timeout=30) or "[]")
+    except (InstallError, json.JSONDecodeError):
+        if systemd_available() and not incus_daemon_active():
+            return "stopped", "stopped"
+        return None, None
+    if not isinstance(instances, list) or not isinstance(projects, list):
+        return None, None
+    return instances, projects
+
+
+def shutil_which(name):
+    for folder in ("/usr/sbin", "/usr/bin", "/sbin", "/bin"):
+        path = Path(folder) / name
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return None
+
+
+def unescape_mountinfo(path):
+    return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), path)
+
+
+def storage_mount_allowed(point):
+    if point == "/":
+        return True
+    blocked = ("/boot", "/home", "/usr", "/snap", "/tmp", "/proc", "/sys", "/dev", "/run",
+               "/var/lib/incus", "/var/lib/boxweave", "/mnt/shares")
+    return not any(point == prefix or point.startswith(prefix + "/") for prefix in blocked)
+
+
+def storage_candidates(mountinfo=None, usage=None):
+    raw = Path("/proc/self/mountinfo").read_text(encoding="utf-8") if mountinfo is None else mountinfo
+    found = []
+    skip_fs = {"tmpfs", "devtmpfs", "proc", "sysfs", "cgroup", "cgroup2", "overlay", "squashfs",
+               "devpts", "securityfs", "pstore", "bpf", "tracefs", "debugfs", "fusectl",
+               "configfs", "mqueue", "hugetlbfs", "autofs", "rpc_pipefs", "nsfs", "ramfs"}
+    for line in raw.splitlines():
+        halves = line.split(" - ", 1)
+        if len(halves) != 2:
+            continue
+        left, right = halves[0].split(), halves[1].split()
+        if len(left) < 6 or len(right) < 3:
+            continue
+        point, options, fstype = unescape_mountinfo(left[4]), left[5] + "," + right[2], right[0]
+        if fstype in skip_fs or "ro" in options.split(",") or not storage_mount_allowed(point):
+            continue
+        score, reason = 0, "generic"
+        if fstype == "btrfs":
+            score, reason = 300, "btrfs"
+        elif fstype == "zfs":
+            score, reason = 250, "zfs-quota"
+        elif fstype in ("ext4", "xfs") and ("prjquota" in options.split(",") or "pquota" in options.split(",")):
+            score, reason = 200, fstype + "-project-quota"
+        elif fstype in ("ext4", "xfs"):
+            score, reason = 50, fstype
+        else:
+            continue
+        try:
+            if usage is None:
+                st = os.statvfs(point)
+                free = st.f_bavail * st.f_frsize
+            else:
+                free = usage(point)
+        except OSError:
+            continue
+        if free < MIN_STORAGE_FREE:
+            continue
+        found.append({"mount": point, "fstype": fstype, "score": score, "reason": reason, "free": free})
+    found.sort(key=lambda row: (row["score"], 0 if row["mount"] == "/" else 1, row["free"]), reverse=True)
+    return found
+
+
+def choose_storage(candidates=None):
+    rows = storage_candidates() if candidates is None else candidates
+    if not rows:
+        return {"driver": "dir", "source": "", "mount": "/", "reason": "fallback-dir", "free": 0}
+    best = rows[0]
+    if best["fstype"] == "btrfs":
+        source = "/var/lib/incus/storage-pools/default" if best["mount"] == "/" else best["mount"].rstrip("/") + "/incus"
+        return {"driver": "btrfs", "source": source, "mount": best["mount"], "reason": best["reason"], "free": best["free"]}
+    # Directory storage on the selected mount keeps the files on a quota-capable
+    # filesystem without creating a new ZFS dataset or reformatting a disk.
+    source = "" if best["mount"] == "/" else best["mount"].rstrip("/") + "/incus"
+    driver = "btrfs" if best["fstype"] == "btrfs" else "dir"
+    if driver == "btrfs" and best["mount"] == "/":
+        source = "/var/lib/incus/storage-pools/default"
+    return {"driver": driver, "source": source, "mount": best["mount"], "reason": best["reason"], "free": best["free"]}
+
+
+def apt_candidate_version(package="incus"):
+    output = command_output(["apt-cache", "policy", package], timeout=30)
+    for line in output.splitlines():
+        if line.strip().startswith("Candidate:"):
+            value = line.split(":", 1)[1].strip()
+            return None if value in ("", "(none)") else value
+    return None
+
+
+def host_prep_journal():
+    path = Path(HOST_PREP_JOURNAL)
+    if not path_present(path):
+        return None
+    record, _ = private_json(path, 0)
+    return record
+
+
+def read_optional_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def apparmor_policy_features_pin(conf_text=None):
+    text = read_optional_text(APPARMOR_PARSER_CONF) if conf_text is None else conf_text
+    found = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("policy-features="):
+            found = stripped.split("=", 1)[1].strip()
+    return found
+
+
+def features_file_mediates_af_unix(path):
+    return "af_unix" in read_optional_text(path)
+
+
+def kernel_mediates_af_unix(value=None):
+    observed = read_optional_text(APPARMOR_KERNEL_AF_UNIX).strip().lower() if value is None else str(value).strip().lower()
+    return observed == "yes"
+
+
+def apparmor_unix_compile_mismatch(conf_text=None, features_text=None, kernel_af_unix=None):
+    pin = apparmor_policy_features_pin(conf_text)
+    if not pin or not kernel_mediates_af_unix(kernel_af_unix):
+        return False
+    if features_text is None:
+        return not features_file_mediates_af_unix(pin)
+    return "af_unix" not in features_text
+
+
+def planned_apparmor_unix_features(suite, mismatch=None):
+    if mismatch is None:
+        mismatch = apparmor_unix_compile_mismatch()
+    if mismatch or suite in ("bookworm", "trixie"):
+        return "kernel"
+    return "unchanged"
+
+
+def ensure_apparmor_unix_features():
+    if not apparmor_unix_compile_mismatch():
+        return False
+    path = Path(APPARMOR_PARSER_CONF)
+    pin = apparmor_policy_features_pin()
+    text = path.read_text(encoding="utf-8")
+    lines = []
+    changed = False
+    for line in text.splitlines(keepends=True):
+        if pin and line.strip() == "policy-features=" + pin:
+            newline = "\n" if line.endswith("\n") else ""
+            lines.append("# BoxWeave keeps AppArmor enabled and compiles policy against kernel features so nested Incus unix sockets remain mediated." + newline)
+            lines.append("#" + line.lstrip("#"))
+            changed = True
+        else:
+            lines.append(line)
+    if not changed:
+        return False
+    path.write_text("".join(lines), encoding="utf-8")
+    if systemd_available():
+        subprocess.run(["systemctl", "try-restart", "incus.service", "incus-user.service"],
+                       check=False, timeout=60)
+    return True
+
+
+def incus_user_failure_detail():
+    chunks = []
+    for argv in (
+        ["systemctl", "status", "incus-user.service", "--no-pager", "-l"],
+        ["journalctl", "-u", "incus-user.service", "-n", "40", "--no-pager"],
+    ):
+        result = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=20)
+        text = ((result.stdout or "") + (result.stderr or "")).strip()
+        if text:
+            chunks.append(text)
+    return "\n".join(chunks)[-2000:]
+
+
+def host_prep_needed():
+    journal = None
+    try:
+        journal = host_prep_journal()
+    except (InstallError, OSError, ValueError, json.JSONDecodeError):
+        return True
+    if journal and journal.get("status") == "STARTED":
+        return True
+    if apparmor_unix_compile_mismatch():
+        return True
+    try:
+        pwd.getpwnam("boxweave")
+        identity = True
+    except KeyError:
+        identity = False
+    socket_ok = Path(RESTRICTED_SOCKET).exists()
+    version_ok = False
+    pkg = installed_incus_package_version()
+    if pkg:
+        version_ok = incus_version_supported(pkg)
+    elif shutil_which("incus"):
+        try:
+            version_ok = incus_version_supported(command_output(["incus", "version"], timeout=15))
+        except InstallError:
+            version_ok = False
+    helpers_missing = bool(missing_host_packages())
+    if identity and socket_ok and version_ok:
+        # Compatible reuse keeps the existing controller-plan contract once the
+        # native readers exist. A first-wave host that is otherwise prepared
+        # still needs host preparation when those helpers are missing, because
+        # --plan native review fails before a later apply can install them.
+        return bool(first_wave_suite()) and helpers_missing
+    if identity and socket_ok and not pkg and not shutil_which("incus"):
+        # A confined identity and user socket without an observable daemon
+        # version remain on the existing native-plan checks.
+        return bool(first_wave_suite()) and helpers_missing
+    return True
+
+
+def build_host_prep_plan():
+    release = os_release_map()
+    suite = first_wave_suite(release)
+    plan = {
+        "os_id": release.get("ID", ""),
+        "os_version": release.get("VERSION_ID", ""),
+        "suite": suite or "",
+        "nanny": bool(suite),
+        "systemd": systemd_available(),
+        "missing_packages": missing_host_packages(("btrfs-progs",) if choose_storage()["driver"] == "btrfs" else ()),
+        "incus_action": "reuse",
+        "incus_current": installed_incus_package_version() or "",
+        "incus_candidate": "",
+        "storage": choose_storage(),
+        "create_service_user": True,
+        "shared_host": False,
+        "daemon_stopped": False,
+        "interrupted": False,
+        "apparmor_unix_features": planned_apparmor_unix_features(suite or ""),
+        "zabbly_source": "unchanged",
+        "blockers": [],
+    }
+    journal = None
+    try:
+        journal = host_prep_journal()
+    except (InstallError, OSError, ValueError, json.JSONDecodeError):
+        plan["blockers"].append("host preparation journal is unreadable; preserve the original receipt")
+    if journal and journal.get("status") == "STARTED":
+        plan["interrupted"] = True
+    try:
+        pwd.getpwnam("boxweave")
+        plan["create_service_user"] = False
+    except KeyError:
+        plan["create_service_user"] = True
+    if not plan["systemd"]:
+        plan["blockers"].append("systemd is required")
+    instances, projects = incus_inventory()
+    observed = plan["incus_current"]
+    if not observed and shutil_which("incus"):
+        try:
+            observed = command_output(["incus", "version"], timeout=15)
+        except InstallError:
+            observed = ""
+    current_supported = incus_version_supported(observed)
+    if instances == "stopped":
+        plan["daemon_stopped"] = True
+        instances, projects = [], []
+    if current_supported:
+        plan["incus_action"] = "reuse"
+        if projects and any(isinstance(row, dict) and row.get("name") not in (None, "default") for row in projects):
+            plan["shared_host"] = True
+        try:
+            candidate = apt_candidate_version("incus")
+            if candidate:
+                plan["incus_candidate"] = candidate
+        except InstallError:
+            pass
+    elif not suite:
+        plan["incus_action"] = "manual"
+        if not current_supported or not Path(RESTRICTED_SOCKET).exists():
+            plan["blockers"].append("automatic host preparation supports Ubuntu 24.04/26.04 and Debian 12/13; prepare a compatible Incus daemon first")
+    else:
+        try:
+            candidate = apt_candidate_version("incus")
+            if candidate:
+                plan["incus_candidate"] = candidate
+        except InstallError:
+            pass
+        if instances is None:
+            plan["blockers"].append("Incus inventory unavailable")
+            plan["incus_action"] = "blocked"
+        elif instances:
+            plan["incus_action"] = "blocked_instances"
+            plan["blockers"].append("Incus is missing or too old, and this daemon already has containers; upgrade Incus yourself")
+        elif projects and any(isinstance(row, dict) and row.get("name") not in (None, "default") for row in projects):
+            plan["incus_action"] = "blocked_shared"
+            plan["blockers"].append("Incus is missing or too old, and foreign Projects are present; upgrade Incus yourself")
+        else:
+            plan["incus_action"] = "upgrade" if plan["incus_current"] or shutil_which("incus") else "install"
+    plan["zabbly_source"] = planned_zabbly_source(suite or "", plan["incus_action"])
+    plan["host_prep_sha256"] = host_prep_digest(plan)
+    return plan
+
+
+def host_prep_digest(plan):
+    payload = {k: plan[k] for k in plan if k not in ("host_prep_sha256", "incus_candidate")}
+    storage = dict(payload.get("storage") or {})
+    storage.pop("free", None)
+    payload["storage"] = storage
+    return digest(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
+
+
+def print_host_prep_plan(plan):
+    print("BoxWeave host preparation plan")
+    print("os=" + plan["os_id"] + " " + plan["os_version"])
+    print("nanny=" + ("yes" if plan["nanny"] else "no"))
+    print("missing_packages=" + (",".join(plan["missing_packages"]) or "(none)"))
+    print("incus_action=" + plan["incus_action"])
+    print("incus_current=" + (plan["incus_current"] or "(none)"))
+    candidate = plan["incus_candidate"]
+    if plan["incus_action"] in ("install", "upgrade") and (
+            not candidate or not incus_version_supported(candidate)):
+        candidate = ""
+    print("incus_candidate=" + (candidate or "(selected at apply from signed Zabbly stable)"))
+    print("storage_driver=" + plan["storage"]["driver"])
+    print("storage_source=" + (plan["storage"]["source"] or "(default)"))
+    print("storage_reason=" + plan["storage"]["reason"])
+    print("storage_free=" + str(plan["storage"].get("free", 0)))
+    print("create_service_user=" + str(plan["create_service_user"]).lower())
+    if plan.get("apparmor_unix_features") == "kernel":
+        print("apparmor_unix_features=kernel; AppArmor stays enabled and Debian parser policy-features are compiled against the running kernel when the distro pin omits unix mediation")
+    if plan.get("daemon_stopped"):
+        print("daemon_stopped=yes; apply starts Incus and rechecks inventory before any upgrade")
+    if plan.get("interrupted"):
+        print("interrupted=yes; review this remaining plan and resume the original host preparation")
+    if plan.get("shared_host"):
+        print("shared_host=yes; existing Projects stay in place and Incus is reused")
+    if plan.get("zabbly_source") in ("install", "ensure", "present"):
+        print("zabbly_source=" + plan["zabbly_source"])
+        if plan["zabbly_source"] == "ensure":
+            print("Compatible Incus is reused; apply adds the signed Zabbly stable source without upgrading Incus.")
+    print("host_prep_sha256=" + plan["host_prep_sha256"])
+    for blocker in plan["blockers"]:
+        print("blocker=" + blocker)
+
+
+def zabbly_key_fingerprint(path):
+    if not Path(path).is_file():
+        return ""
+    try:
+        output = command_output(["gpg", "--show-keys", "--with-colons", str(path)], timeout=15)
+    except InstallError:
+        return ""
+    for line in output.splitlines():
+        fields = line.split(":")
+        if fields and fields[0] == "fpr" and len(fields) > 9:
+            return fields[9]
+    return ""
+
+
+def zabbly_source_ready(suite):
+    if not suite:
+        return False
+    key_path = Path("/etc/apt/keyrings/zabbly.asc")
+    source_path = Path("/etc/apt/sources.list.d/zabbly-incus-stable.sources")
+    pin_path = Path("/etc/apt/preferences.d/zabbly-incus")
+    if zabbly_key_fingerprint(key_path) != ZABBLY_FINGERPRINT:
+        return False
+    try:
+        source = source_path.read_text(encoding="utf-8")
+        pin = pin_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    return bool(
+        arch
+        and "Enabled: yes" in source
+        and ("URIs: " + ZABBLY_STABLE_URI) in source
+        and ("Suites: " + suite) in source
+        and "Signed-By: /etc/apt/keyrings/zabbly.asc" in source
+        and ("Architectures: " + arch) in source
+        and "Pin: origin pkgs.zabbly.com" in pin
+        and "Pin-Priority: 1001" in pin
+    )
+
+
+def planned_zabbly_source(suite, incus_action):
+    if not suite:
+        return "unchanged"
+    if incus_action in ("install", "upgrade"):
+        return "install"
+    if incus_action == "reuse":
+        return "present" if zabbly_source_ready(suite) else "ensure"
+    return "unchanged"
+
+
+def ensure_zabbly_source(suite):
+    key_path = Path("/etc/apt/keyrings/zabbly.asc")
+    source_path = Path("/etc/apt/sources.list.d/zabbly-incus-stable.sources")
+    Path("/etc/apt/keyrings").mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="boxweave-zabbly-") as folder:
+        key_file = Path(folder) / "key.asc"
+        command_output(["curl", "-fsSL", "--retry", "2", "--max-time", "35", ZABBLY_KEY_URL, "-o", str(key_file)], timeout=45)
+        fingerprints = command_output(["gpg", "--show-keys", "--with-colons", str(key_file)], timeout=15)
+        found = ""
+        for line in fingerprints.splitlines():
+            fields = line.split(":")
+            if fields and fields[0] == "fpr" and len(fields) > 9:
+                found = fields[9]
+                break
+        if found != ZABBLY_FINGERPRINT:
+            raise InstallError("unexpected Incus signing key")
+        key_path.write_bytes(key_file.read_bytes())
+        os.chmod(key_path, 0o644)
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
+    source_path.write_text(
+        "Enabled: yes\nTypes: deb\nURIs: " + ZABBLY_STABLE_URI + "\nSuites: " + suite +
+        "\nComponents: main\nArchitectures: " + arch + "\nSigned-By: /etc/apt/keyrings/zabbly.asc\n",
+        encoding="utf-8")
+    os.chmod(source_path, 0o644)
+    pin_path = Path("/etc/apt/preferences.d/zabbly-incus")
+    pin_path.write_text(
+        "Package: incus incus-base incus-client incus-ui-canonical\n"
+        "Pin: origin pkgs.zabbly.com\n"
+        "Pin-Priority: 1001\n",
+        encoding="utf-8")
+    os.chmod(pin_path, 0o644)
+
+
+def apt_install(packages):
+    if not packages:
+        return
+    env = os.environ.copy()
+    env["DEBIAN_FRONTEND"] = "noninteractive"
+    subprocess.run(["apt-get", "-o", "APT::Update::Error-Mode=any", "update"], check=True, timeout=180, env=env)
+    subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", *packages],
+                   check=True, timeout=600, env=env)
+
+
+def write_host_prep_journal(record):
+    root = Path(LAYOUT_V2_ROOT)
+    if not root.exists():
+        root.mkdir(mode=0o755)
+    maintenance = Path(LAYOUT_V2_MAINTENANCE_DIR)
+    if not maintenance.exists():
+        maintenance.mkdir(mode=0o711)
+    os.chmod(maintenance, 0o711)
+    path = Path(HOST_PREP_JOURNAL)
+    tmp = path.with_name(path.name + ".tmp")
+    data = json.dumps(record, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
+    dirfd = os.open(str(path.parent), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(dirfd)
+    finally:
+        os.close(dirfd)
+
+
+def enable_incus_units():
+    units = []
+    for unit in ("incus.socket", "incus.service", "incus-user.socket", "incus-user.service"):
+        listed = subprocess.run(["systemctl", "list-unit-files", unit, "--no-legend"],
+                                check=False, capture_output=True, text=True, timeout=30)
+        if listed.returncode == 0 and unit in listed.stdout:
+            units.append(unit)
+    if "incus.service" not in units and "incus.socket" not in units:
+        units.append("incus.service")
+    subprocess.run(["systemctl", "enable", "--now", *units], check=True, timeout=60)
+
+
+def ipv4_usable(prefix):
+    network = ipaddress.ip_network(prefix, strict=False)
+    if network.version != 4 or not 16 <= network.prefixlen <= 30:
+        return 0
+    return network.num_addresses - 3
+
+
+def ipv4_select(old, blocked):
+    current = ipaddress.ip_interface(old)
+    network = current.network
+    if ipv4_usable(old) == 0 or not current.ip.is_private or current.ip == network.network_address:
+        raise InstallError("invalid fresh IPv4 bridge gateway")
+    blocked_nets = [ipaddress.ip_network(item, strict=False) for item in blocked]
+
+    def disjoint(candidate):
+        return all(not candidate.overlaps(item) for item in blocked_nets)
+
+    if not disjoint(network):
+        raise InstallError("fresh bridge already overlaps foreign native network or host route")
+    if network.prefixlen <= 21:
+        return str(current)
+    wider = ipaddress.ip_interface(str(current.ip) + "/21")
+    if disjoint(wider.network):
+        return str(wider)
+    for second in range(256):
+        for third in range(0, 256, 8):
+            candidate = ipaddress.ip_interface("10.%d.%d.1/21" % (second, third))
+            if disjoint(candidate.network):
+                return str(candidate)
+    return str(current)
+
+
+def enlarge_fresh_user_bridge():
+    uid = pwd.getpwnam("boxweave").pw_uid
+    project, bridge = "user-" + str(uid), "incusbr-" + str(uid)
+    instances, projects = incus_inventory()
+    if instances in (None, "stopped") or instances:
+        print("ipv4_enlargement=skipped; native inventory is not an exclusive empty daemon")
+        return
+    names = [row.get("name") for row in projects or [] if isinstance(row, dict)]
+    if set(names) - {"default", project}:
+        print("ipv4_enlargement=skipped; foreign Projects remain on this daemon")
+        return
+    try:
+        network = json.loads(command_output(["incus", "query", "/1.0/networks/" + bridge], timeout=30))
+    except (InstallError, json.JSONDecodeError):
+        print("ipv4_enlargement=skipped; per-user bridge is not independently observable")
+        return
+    config = network.get("config") if isinstance(network, dict) else None
+    if not isinstance(config, dict) or not config.get("ipv4.address"):
+        print("ipv4_enlargement=skipped; per-user bridge IPv4 is unverified")
+        return
+    blocked = []
+    try:
+        routes = json.loads(command_output(["ip", "-j", "-4", "route", "show", "table", "all"], timeout=15) or "[]")
+    except (InstallError, json.JSONDecodeError):
+        print("ipv4_enlargement=skipped; host route inventory unavailable")
+        return
+    current = ipaddress.ip_interface(config["ipv4.address"]).network
+    for row in routes if isinstance(routes, list) else []:
+        dst = row.get("dst") if isinstance(row, dict) else None
+        if not dst or dst == "default":
+            continue
+        try:
+            prefix = ipaddress.ip_network(dst, strict=False)
+        except ValueError:
+            print("ipv4_enlargement=skipped; host route inventory unverified")
+            return
+        if prefix.version == 4 and prefix.prefixlen and not (
+                row.get("dev") == bridge and prefix.subnet_of(current)):
+            blocked.append(str(prefix))
+    try:
+        chosen = ipv4_select(config["ipv4.address"], blocked)
+    except InstallError as exc:
+        print("ipv4_enlargement=skipped; " + str(exc))
+        return
+    if chosen == config["ipv4.address"] or ipaddress.ip_interface(chosen).network == current:
+        print("ipv4_bridge_prefix=" + config["ipv4.address"])
+        return
+    command_output(["incus", "network", "set", bridge, "ipv4.address", chosen], timeout=30)
+    after = json.loads(command_output(["incus", "query", "/1.0/networks/" + bridge], timeout=30))
+    observed = ((after.get("config") or {}).get("ipv4.address") if isinstance(after, dict) else None)
+    if observed != chosen:
+        raise InstallError("fresh IPv4 update not independently verified; inspect before further effects")
+    print("ipv4_bridge_prefix=" + chosen)
+
+
+def prepare_storage_source(storage):
+    source = storage.get("source") or ""
+    if not source:
+        return
+    path = Path(source)
+    if storage["driver"] == "dir":
+        path.mkdir(parents=True, exist_ok=True)
+        return
+    # Incus creates a managed Btrfs pool directory itself and refuses an
+    # existing path under /var/lib/incus/storage-pools. An empty leftover
+    # directory from a deleted dir pool is unused and can be removed.
+    if not path.exists():
+        return
+    if path.is_symlink() or not path.is_dir():
+        raise InstallError("planned storage source is not an unused directory path")
+    try:
+        next(path.iterdir())
+    except StopIteration:
+        path.rmdir()
+        return
+    raise InstallError("planned storage source already exists and is not empty")
+
+
+def initialize_incus(storage):
+    if storage["driver"] == "btrfs" and not package_installed("btrfs-progs"):
+        apt_install(["btrfs-progs"])
+    prepare_storage_source(storage)
+    preseed = {
+        "config": {},
+        "networks": [{"name": "incusbr0", "type": "bridge",
+                      "config": {"ipv4.address": "auto", "ipv6.address": "auto"}}],
+        "storage_pools": [{"name": "default", "driver": storage["driver"],
+                           "config": ({"source": storage["source"]} if storage["source"] else {})}],
+        "profiles": [{"name": "default", "devices": {
+            "root": {"path": "/", "pool": "default", "type": "disk"},
+            "eth0": {"name": "eth0", "network": "incusbr0", "type": "nic"},
+        }}],
+    }
+    subprocess.run(["incus", "admin", "init", "--preseed"], input=json.dumps(preseed),
+                   check=True, text=True, timeout=180)
+    verify_default_storage(storage)
+
+
+def list_storage_pools():
+    try:
+        pools = json.loads(command_output(["incus", "storage", "list", "--format", "json"], timeout=30) or "[]")
+    except (InstallError, json.JSONDecodeError):
+        return None
+    return pools if isinstance(pools, list) else None
+
+
+def default_storage_record():
+    try:
+        pool = json.loads(command_output(["incus", "query", "/1.0/storage-pools/default"], timeout=30))
+    except (InstallError, json.JSONDecodeError):
+        return None
+    return pool if isinstance(pool, dict) else None
+
+
+def verify_default_storage(storage):
+    pool = default_storage_record()
+    if not pool or pool.get("driver") != storage["driver"]:
+        raise InstallError("planned storage driver was not independently verified")
+    source = (pool.get("config") or {}).get("source") or ""
+    if storage.get("source") and source != storage["source"]:
+        raise InstallError("planned storage source was not independently verified")
+
+
+def replace_empty_default_storage(storage):
+    instances, _ = incus_inventory()
+    if instances not in ([],):
+        raise InstallError("refusing storage replacement; daemon inventory is not an exclusive empty host")
+    try:
+        volumes = json.loads(command_output(
+            ["incus", "storage", "volume", "list", "default", "--format", "json"], timeout=30) or "[]")
+    except (InstallError, json.JSONDecodeError) as exc:
+        raise InstallError("default storage volumes are unverified") from exc
+    if volumes:
+        raise InstallError("default storage pool is not empty; refuse replacement")
+    subprocess.run(["incus", "profile", "device", "remove", "default", "root"],
+                   check=False, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    command_output(["incus", "storage", "delete", "default"], timeout=60)
+    if storage["driver"] == "btrfs" and not package_installed("btrfs-progs"):
+        apt_install(["btrfs-progs"])
+    prepare_storage_source(storage)
+    create = ["incus", "storage", "create", "default", storage["driver"]]
+    if storage["source"]:
+        create.append("source=" + storage["source"])
+    command_output(create, timeout=180)
+    command_output(["incus", "profile", "device", "add", "default", "root", "disk",
+                    "path=/", "pool=default"], timeout=30)
+    verify_default_storage(storage)
+
+
+def ensure_planned_storage(storage):
+    pools = list_storage_pools()
+    if pools is None:
+        raise InstallError("Incus storage inventory unavailable")
+    if not pools:
+        initialize_incus(storage)
+        return True
+    names = [row.get("name") for row in pools if isinstance(row, dict)]
+    if names != ["default"]:
+        return False
+    pool = default_storage_record() or {}
+    current_driver = pool.get("driver")
+    current_source = (pool.get("config") or {}).get("source") or ""
+    if current_driver == storage["driver"] and (
+            not storage.get("source") or current_source == storage["source"]):
+        return False
+    instances, _ = incus_inventory()
+    if instances:
+        return False
+    replace_empty_default_storage(storage)
+    return True
+
+
+def prepare_service_user():
+    root = Path(LAYOUT_V2_ROOT)
+    if not root.exists():
+        root.mkdir(mode=0o755)
+    for path, mode in ((LAYOUT_V2_MAINTENANCE_DIR, 0o711), (LAYOUT_V2_UPGRADE_DIR, 0o711)):
+        p = Path(path)
+        if not p.exists():
+            p.mkdir(mode=mode)
+        os.chmod(p, mode)
+    try:
+        user = pwd.getpwnam("boxweave")
+        if user.pw_dir != LAYOUT_V2_HOME_DIR:
+            raise InstallError("LAYOUT_LEGACY_HOME_REQUIRES_MIGRATION")
+    except KeyError:
+        subprocess.run(["useradd", "--create-home", "--home-dir", LAYOUT_V2_HOME_DIR,
+                        "--gid", "incus", "--shell", "/usr/sbin/nologin", "boxweave"],
+                       check=True, timeout=30)
+        os.chmod(LAYOUT_V2_HOME_DIR, 0o700)
+    try:
+        subprocess.run(["runuser", "-u", "boxweave", "--", "incus", "project", "list"],
+                       check=True, timeout=30, stdout=subprocess.DEVNULL)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        detail = incus_user_failure_detail()
+        raise InstallError("restricted Incus user Project initialization failed"
+                           + (": " + detail if detail else "")) from exc
+
+
+def apply_host_prep(plan):
+    if plan["blockers"]:
+        raise InstallError("HOST_PREP_BLOCKED: " + "; ".join(plan["blockers"]))
+    journal = {
+        "schema": 1,
+        "status": "STARTED",
+        "phase": "packages",
+        "review_sha256": plan["host_prep_sha256"],
+        "incus_action": plan["incus_action"],
+    }
+    write_host_prep_journal(journal)
+    packages = list(plan["missing_packages"])
+    apt_install(packages)
+    journal["phase"] = "incus"
+    write_host_prep_journal(journal)
+    initialized = False
+    if plan.get("daemon_stopped") and shutil_which("incus"):
+        enable_incus_units()
+        command_output(["incus", "admin", "waitready", "--timeout=60"], timeout=70)
+        instances, projects = incus_inventory()
+        if instances is None:
+            raise InstallError("Incus inventory unavailable after starting the stopped daemon")
+        if plan["incus_action"] == "upgrade" and instances:
+            raise InstallError("Incus is missing or too old, and this daemon already has containers; upgrade Incus yourself")
+        if plan["incus_action"] == "upgrade" and projects and any(
+                isinstance(row, dict) and row.get("name") not in (None, "default") for row in projects):
+            raise InstallError("Incus is missing or too old, and foreign Projects are present; upgrade Incus yourself")
+    if plan["incus_action"] in ("install", "upgrade"):
+        ensure_zabbly_source(plan["suite"])
+        env = os.environ.copy()
+        env["DEBIAN_FRONTEND"] = "noninteractive"
+        subprocess.run(["apt-get", "-o", "APT::Update::Error-Mode=any", "update"], check=True, timeout=180, env=env)
+        candidate = apt_candidate_version("incus")
+        if not candidate or not incus_version_supported(candidate):
+            raise InstallError("signed Incus candidate is missing or older than 7.5")
+        names = ["incus=" + candidate, "incus-client=" + candidate]
+        show = subprocess.run(["apt-cache", "show", "incus=" + candidate],
+                              check=False, capture_output=True, text=True, timeout=30)
+        if "incus-base" in show.stdout:
+            names.append("incus-base=" + candidate)
+        subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", *names],
+                       check=True, timeout=600, env=env)
+        if plan.get("apparmor_unix_features") == "kernel":
+            ensure_apparmor_unix_features()
+        enable_incus_units()
+        command_output(["incus", "admin", "waitready", "--timeout=60"], timeout=70)
+        version = command_output(["incus", "version"], timeout=15)
+        if not incus_version_supported(version):
+            raise InstallError("installed Incus is older than 7.5")
+    elif plan["incus_action"] == "reuse" and shutil_which("incus"):
+        if plan.get("zabbly_source") == "ensure":
+            ensure_zabbly_source(plan["suite"])
+        if plan.get("apparmor_unix_features") == "kernel":
+            ensure_apparmor_unix_features()
+        enable_incus_units()
+        command_output(["incus", "admin", "waitready", "--timeout=60"], timeout=70)
+    journal["phase"] = "init"
+    write_host_prep_journal(journal)
+    fresh_daemon = plan["incus_action"] in ("install", "upgrade")
+    interrupted = bool(plan.get("interrupted"))
+    pools = list_storage_pools()
+    if fresh_daemon or interrupted or not pools:
+        initialized = ensure_planned_storage(plan["storage"]) or initialized
+        if fresh_daemon or interrupted:
+            verify_default_storage(plan["storage"])
+    if plan.get("apparmor_unix_features") == "kernel":
+        journal["phase"] = "apparmor"
+        write_host_prep_journal(journal)
+        ensure_apparmor_unix_features()
+    enable_incus_units()
+    if not Path(RESTRICTED_SOCKET).exists():
+        raise InstallError("restricted Incus user socket unavailable after host preparation")
+    journal["phase"] = "user"
+    write_host_prep_journal(journal)
+    created_user = bool(plan.get("create_service_user"))
+    prepare_service_user()
+    if initialized or fresh_daemon or interrupted or created_user:
+        enlarge_fresh_user_bridge()
+    if Path("/var/run/reboot-required").exists():
+        journal["phase"] = "reboot_required"
+        write_host_prep_journal(journal)
+        raise InstallError("HOST_REBOOT_REQUIRED: reboot this host, then run the installer again")
+    retirement_reader_preflight()
+    journal["status"] = "COMPLETE"
+    journal["phase"] = "complete"
+    write_host_prep_journal(journal)
+
+
+def existing_controller_present():
+    return any(os.path.lexists(path) for path in (
+        "/usr/local/bin/boxweave", "/etc/systemd/system/boxweave.service",
+        LAYOUT_V2_STATE_DIR, LAYOUT_V1_STATE_DIR + "/install-manifest.json"))
+
+
+def maybe_prepare_host(args, guided):
+    if args.upgrade_status or args.upgrade_resume or args.upgrade or args.downgrade:
+        return False
+    if existing_controller_present():
+        return False
+    if not host_prep_needed():
+        return False
+    plan = build_host_prep_plan()
+    print_host_prep_plan(plan)
+    if plan["blockers"]:
+        raise InstallError("HOST_PREP_BLOCKED: " + "; ".join(plan["blockers"]))
+    if not args.apply and not guided:
+        print("PLAN_ONLY: host preparation is required before controller installation; use --interactive or --apply --confirm-host-prep-sha256")
+        return True
+    if guided:
+        with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+            out.write("Type PREPARE HOST to approve this exact host preparation: ")
+            out.flush()
+            if inp.readline().strip() != "PREPARE HOST":
+                raise InstallError("OPERATOR_APPROVAL_REQUIRED: host preparation not approved; no installation changes")
+    elif args.confirm_host_prep_sha256 != plan["host_prep_sha256"]:
+        raise InstallError("--apply requires exact --confirm-host-prep-sha256 from the current host preparation plan")
+    apply_host_prep(plan)
+    print("HOST_PREP_COMPLETE: continuing to the controller installation review")
+    if guided:
+        return False
+    args.apply = False
+    args.plan = True
+    args.host_prep_continued = True
+    return False
+
+
+def maybe_default_lan_uplink(args, guided):
+    if args.lan_uplink:
+        return
+    try:
+        reviewed_default_uplink()
+    except InstallError:
+        if guided:
+            with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+                out.write("Reviewed LAN exit interface (internet-enabled Boxes can reach its LAN): ")
+                out.flush()
+                args.lan_uplink = inp.readline().strip()
+            return
+        raise
+    args.lan_uplink = "@default"
+    print("lan_uplink=@default")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="install.sh", description="BoxWeave v1 verified install and forward-upgrade coordinator")
     parser.add_argument("--version", help="exact immutable v1.X.Y or v1.X.Y-rc.N Release")
@@ -1274,7 +2280,7 @@ def main():
     parser.add_argument("--sha256", help="required 64-hex SHA256 for local candidate")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--interactive", action="store_true", help="review and approve installation or upgrade in one terminal")
-    mode.add_argument("--plan", action="store_true", help="read-only plan (default)")
+    mode.add_argument("--plan", action="store_true", help="read-only plan")
     mode.add_argument("--apply", action="store_true", help="apply on exact approved host")
     mode.add_argument("--upgrade-status", action="store_true", help="inspect the original local upgrade transaction")
     mode.add_argument("--upgrade-resume", action="store_true", help="resume exact reviewed original using its protected staged candidate")
@@ -1288,14 +2294,16 @@ def main():
     parser.add_argument("--upgrade-review-sha256", help="exact reviewed upgrade digest for --apply or --upgrade-resume")
     parser.add_argument("--lan-uplink", help="reviewed LAN exit name or @default for a unique main-table exit")
     parser.add_argument("--lan-protected", help="additional protected IPv4/IPv6 prefixes, comma-separated")
-    parser.add_argument("--project", help="pre-provisioned restricted native Incus Project")
+    parser.add_argument("--project", help="restricted native Incus Project (user-UID after host preparation)")
     parser.add_argument("--pool", help=argparse.SUPPRESS)
     parser.add_argument("--network", help=argparse.SUPPRESS)
     parser.add_argument("--acl", help=argparse.SUPPRESS)
-    parser.add_argument("--public-origin", help="optional already-operated HTTPS origin (guided install)")
+    parser.add_argument("--public-origin", help="optional already-operated HTTPS origin for OAuth after fresh install")
     parser.add_argument("--service-user", default="boxweave")
     parser.add_argument("--incus-socket", default="/var/lib/incus/unix.socket.user")
     parser.add_argument("--confirm-host-sha256", help="exact SHA256 of /etc/machine-id printed by --plan")
+    parser.add_argument("--confirm-host-prep-sha256", help="exact host preparation digest printed by --plan")
+    parser.add_argument("--install-python", action="store_true", help="allow the launcher to install missing Python 3")
     args = parser.parse_args()
     if args.guided_fresh_plan:
         raise InstallError("scoped fresh only: legacy installation and upgrade unsupported")
@@ -1304,8 +2312,9 @@ def main():
     # Pure input checks must remain deterministic even on a nonroot or
     # unprepared host. No remote release lookup or execution happens here.
     if args.apply and not (SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or "")
-                           or SHA_RE.fullmatch(args.upgrade_review_sha256 or "")):
-        raise InstallError("--apply requires exact --scoped-fresh-review-sha256 or --upgrade-review-sha256")
+                           or SHA_RE.fullmatch(args.upgrade_review_sha256 or "")
+                           or SHA_RE.fullmatch(args.confirm_host_prep_sha256 or "")):
+        raise InstallError("--apply requires exact --scoped-fresh-review-sha256, --upgrade-review-sha256 or --confirm-host-prep-sha256")
     if args.scoped_fresh_review_sha256 and args.upgrade_review_sha256:
         raise InstallError("fresh and upgrade review digests are mutually exclusive")
     if (args.upgrade_status or args.upgrade_resume) and any((args.version, args.local_binary, args.sha256,
@@ -1337,6 +2346,10 @@ def main():
     elif args.sha256:
         raise InstallError("--sha256 is only for --local-binary")
 
+    if not any((args.plan, args.apply, args.interactive, args.upgrade_status, args.upgrade_resume,
+                args.version, args.local_binary)):
+        parser.print_help()
+        return
     if os.geteuid() != 0:
         raise InstallError("local root required for native review")
     if os.path.lexists(LAYOUT_V2_OFFLINE_RETIREMENT):
@@ -1348,9 +2361,10 @@ def main():
         raise InstallError("only Linux amd64/arm64 supported")
     if args.service_user != "boxweave" or args.incus_socket != RESTRICTED_SOCKET:
         raise InstallError("exact dedicated restricted identity and socket required")
-    guided = args.interactive or (not any((args.plan, args.apply, args.upgrade_status, args.upgrade_resume))
-                                 and sys.stdout.isatty())
-    if (args.apply or args.upgrade_resume) and not args.project:
+    guided = args.interactive
+    if args.confirm_host_prep_sha256 and not args.apply:
+        raise InstallError("host preparation digest requires explicit --apply")
+    if (args.apply or args.upgrade_resume) and not args.project and not args.confirm_host_prep_sha256:
         raise InstallError("explicit apply/resume requires --project")
     if args.confirm_host_sha256 and not (args.apply or args.upgrade_resume):
         raise InstallError("plan or interactive mode does not accept supplied approval")
@@ -1358,6 +2372,10 @@ def main():
         raise InstallError("upgrade review digest requires explicit --apply or --upgrade-resume")
     if args.scoped_fresh_review_sha256 and not args.apply:
         raise InstallError("scoped review digest requires explicit --apply")
+    if maybe_prepare_host(args, guided):
+        return
+    if (args.apply or args.upgrade_resume) and not args.project:
+        raise InstallError("explicit apply/resume requires --project")
     try:
         uid = pwd.getpwnam(args.service_user).pw_uid
     except KeyError as exc:
@@ -1388,11 +2406,8 @@ def main():
             raise InstallError("upgrade resume requires exact host and original review digests")
         return original_upgrade(args, host_digest)
     operation = installation_mode(args, legacy=legacy)
-    if operation == "fresh" and guided and not args.lan_uplink:
-        with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
-            out.write("Reviewed LAN exit interface (internet-enabled Boxes can reach its LAN): ")
-            out.flush()
-            args.lan_uplink = inp.readline().strip()
+    if operation == "fresh" and not args.lan_uplink:
+        maybe_default_lan_uplink(args, guided)
     if operation == "upgrade":
         if args.downgrade and (args.lan_uplink or args.lan_protected):
             raise InstallError("LAN_EXIT_CHANGE_UNSUPPORTED")
@@ -1406,8 +2421,8 @@ def main():
         if args.apply and (not SHA_RE.fullmatch(args.scoped_fresh_review_sha256 or "")
                            or args.confirm_host_sha256 != host_digest):
             raise InstallError("scoped --apply requires exact --scoped-fresh-review-sha256 and host digest")
-        if args.public_origin and not guided:
-            raise InstallError("OAuth options require interactive fresh install")
+        if args.public_origin and not guided and not args.apply and not getattr(args, "host_prep_continued", False):
+            raise InstallError("OAuth origin on a noninteractive plan requires --apply")
 
     if not args.local_binary:
         tag = args.version
@@ -1491,6 +2506,9 @@ def main():
         elif scoped_sha != args.scoped_fresh_review_sha256:
             raise InstallError("scoped fresh review digest changed")
         approved_flags = recheck_lan_plan(candidate, args, host_digest, scoped)
+        missing = missing_host_packages()
+        if missing:
+            apt_install(missing)
         command = [
             str(candidate), "install-stage",
             "-project", args.project,
@@ -1529,6 +2547,8 @@ def main():
             print("GUIDED_INSTALL_COMPLETE: native config ready; packet/quota/PRS acceptance remains separate", flush=True)
             args.oauth_password_configured = doctor.get("diagnostic", {}).get("ledger", {}).get("oauth", {}).get("password_configured")
             optional_oauth(identity, args)
+        elif args.public_origin:
+            apply_noninteractive_oauth(identity, args)
     print("INSTALL_HELPER_APPLY_COMPLETE: inspect original installer manifest and native postflight; host readiness is not established by this message")
 
 

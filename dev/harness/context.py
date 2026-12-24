@@ -248,6 +248,8 @@ ROUTES = (
      ("tool.nested-host", "skill.box-development")),
     (("install reseal", "lab install", "copied binary", "安装重封", "复制二进制"),
      ("tool.lab-install", "skill.box-development")),
+    (("nanny accept", "nanny acceptance", "host prep lab", "保姆验收", "主机准备验收"),
+     ("tool.nanny-accept", "skill.box-development")),
     (("INSTALL_MISSING_SERVICE_IDENTITY", "lab service identity",
       "service identity prep", "exact-new-layout-v2", "dedicated boxweave account",
       "服务身份准备", "布局v2服务身份"),

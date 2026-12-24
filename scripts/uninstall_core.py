@@ -724,12 +724,20 @@ def effective_unit():
     return pairs["FragmentPath"]
 
 
-# Narrow retirement contract for the exact Ubuntu systemd-255 distrobuilder
-# LXC generated policy. It is NOT a runtime-hardening waiver, an install
-# activation check or a generic drop-in allowlist. Live drain additionally
-# requires the exact approved scope and independent Go worker proof. Never change the inherited file. New variants fail closed.
+# Narrow retirement contract for the exact first-wave nested Incus LXC
+# generated policies. Ubuntu 24.04 keeps the historical systemd-255 bytes.
+# Debian 12 and Debian 13/Ubuntu 26.04 use other exact generator files.
+# It is NOT a runtime-hardening waiver, an install activation check or a
+# generic drop-in allowlist. Live drain additionally requires the exact
+# approved scope and independent Go worker proof. Never change the
+# inherited file. New variants fail closed.
 LXC_SERVICE_DROPIN = Path("/run/systemd/system/service.d/zzz-lxc-service.conf")
 LXC_SERVICE_DROPIN_SHA = "fcbd512cb8212c6f5720f28398f01e85ff96246aebb73e09cf449d2f3aa2c5b0"
+LXC_SERVICE_DROPIN_SHAS = frozenset((
+    LXC_SERVICE_DROPIN_SHA,
+    "36cf5862481b33a31673c0bfa11d1fe7cf33038ae6794d1e3c236bd97f71a001",
+    "384d7ac5a5316a90e8991bdae8ad54142aa0417ca45695dbae6b635f9d515677",
+))
 
 def lxc_retirement_policy():
     virt, code = command(["systemd-detect-virt", "--container"], acceptable=(0, 1))
@@ -757,7 +765,9 @@ def lxc_retirement_policy():
         def stable(st):
             return (st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_gid,st.st_nlink,
                     st.st_size,st.st_mtime_ns,st.st_ctime_ns)
-        if stable(current) != stable(before) or stable(current) != stable(after) or stable(path.lstat()) != stable(after) or sha(data) != LXC_SERVICE_DROPIN_SHA:
+        if (stable(current) != stable(before) or stable(current) != stable(after)
+                or stable(path.lstat()) != stable(after)
+                or sha(data) not in LXC_SERVICE_DROPIN_SHAS):
             raise UninstallError("LXC_EMPTY_RETIREMENT_POLICY_CHANGED_OR_UNKNOWN")
     finally:
         os.close(fd)
@@ -3367,15 +3377,23 @@ def purge_main(args):
     if project != "user-" + str(pwd.getpwnam("boxweave").pw_uid) or not VALID_NAME.fullmatch(project):
         raise UninstallError("exact dedicated purge Project required")
     if any((args.scoped, args.scope, args.retirement_archive, args.guided_full_plan, args.box_uuid,
-            args.native_prepare_sha256, args.confirm_host_sha256, args.confirm_review_sha256)):
+            args.native_prepare_sha256)):
+        raise UninstallError("purge is a separate completed-retirement action")
+    if not getattr(args, "approve_local", False) and any((args.confirm_host_sha256, args.confirm_review_sha256)):
         raise UninstallError("purge is a separate completed-retirement action")
     receipt = purge_review(project)
     view, evidence = purge_review_view(project, receipt)
-    emit_lifecycle_review(args, project, "purge", view, evidence)
+    review = emit_lifecycle_review(args, project, "purge", view, evidence)
     if args.purge_plan:
         return 0
-    prompt = "PURGE " + project
-    lifecycle_terminal_approval(prompt, "to permanently erase the reviewed retirement data")
+    if getattr(args, "approve_local", False):
+        if (args.confirm_host_sha256 != review["host_machine_id_sha256"] or
+                args.confirm_review_sha256 != receipt["review_sha256"] or
+                args.expect_snapshot_sha256 != review["snapshot_sha256"]):
+            raise UninstallError("OPERATOR_APPROVAL_REQUIRED: exact current local purge review not approved")
+    else:
+        prompt = "PURGE " + project
+        lifecycle_terminal_approval(prompt, "to permanently erase the reviewed retirement data")
     with scoped_lock(SCOPED_LOCK), scoped_lock(MAINTENANCE_LOCK):
         fresh = purge_review(project)
         if fresh != receipt or purge_review_view(project, fresh) != (view, evidence):
@@ -4476,12 +4494,17 @@ def scoped_drain_cancel_main(args):
         result = scoped_drain_cancel_plan(project)
         if args.cancel_drain:
             print(json.dumps(result, indent=2, sort_keys=True), flush=True)
-            prompt = "CANCEL DRAIN " + result["review_sha256"]
-            with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
-                out.write("Type " + prompt + " to approve cancellation of the original undispatched drain: ")
-                out.flush()
-                if inp.readline().strip() != prompt:
-                    raise UninstallError("OPERATOR_APPROVAL_REQUIRED")
+            if getattr(args, "approve_local", False):
+                if (args.confirm_review_sha256 != result["review_sha256"] or
+                        args.confirm_host_sha256 != machine_sha()):
+                    raise UninstallError("OPERATOR_APPROVAL_REQUIRED: exact current drain cancellation review not approved")
+            else:
+                prompt = "CANCEL DRAIN " + result["review_sha256"]
+                with open("/dev/tty", "r") as inp, open("/dev/tty", "w") as out:
+                    out.write("Type " + prompt + " to approve cancellation of the original undispatched drain: ")
+                    out.flush()
+                    if inp.readline().strip() != prompt:
+                        raise UninstallError("OPERATOR_APPROVAL_REQUIRED")
             result = scoped_drain_cancel_apply(project, result)
     print(json.dumps(result, indent=2, sort_keys=True), flush=True)
     return 0
@@ -5138,12 +5161,12 @@ def main(argv=None):
     action.add_argument("--maintenance-plan", action="store_true", help="H1B read-only full retirement preview; no apply authority")
     action.add_argument("--maintenance-recheck", action="store_true", help="read-only preview freshness comparison, not approval")
     action.add_argument("--plan", action="store_true", help="with --scoped: read-only host inventory and review hashes")
-    action.add_argument("--apply", action="store_true", help="retired Legacy apply selector (unsupported)")
+    action.add_argument("--apply", action="store_true", help=argparse.SUPPRESS)
     action.add_argument("--full", action="store_true", help="with --scoped: reviewed full retirement with backup")
     action.add_argument("--purge-plan", action="store_true", help="read-only review of completed retirement data erasure")
     action.add_argument("--purge", action="store_true", help="permanently erase reviewed completed retirement data; resume same original if interrupted")
     action.add_argument("--cancel-drain-plan", action="store_true", help="read-only review of an exact drain before first admission")
-    action.add_argument("--cancel-drain", action="store_true", help="terminal-approved cancellation before first admission; retain original")
+    action.add_argument("--cancel-drain", action="store_true", help="reviewed cancellation before first admission; retain original")
     action.add_argument("--cancel-drain-status", action="store_true", help="inspect exact archived drain cancellation approval")
     action.add_argument("--resume-plan", action="store_true", help="with --scoped: read-only review of original retirement")
     action.add_argument("--resume", action="store_true", help="with --scoped: reviewed continuation of the exact original")
@@ -5153,14 +5176,13 @@ def main(argv=None):
     parser.add_argument("--scoped", action="store_true", help="explicit full-only Scoped Peer v2 retirement with exact owned Box cleanup")
     parser.add_argument("--cancel-review-sha256", help="exact cancellation review digest for --cancel-drain-status")
     parser.add_argument("--retirement-archive", help="exact root-private original retirement archive for resume")
-    parser.add_argument("--guided-full-plan", action="store_true",
-                        help="retired Legacy guided-plan selector (unsupported)")
-    parser.add_argument("--scope", choices=SCOPES, help="current retirement is full-only; old service/controller selectors unsupported")
+    parser.add_argument("--guided-full-plan", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--scope", choices=SCOPES, help=argparse.SUPPRESS)
     parser.add_argument("--project", help="exact restricted service Project (user-UID)")
     parser.add_argument("--box-uuid", action="append", default=[], help="full only: complete exact immutable UUID allowlist")
     parser.add_argument("--native-prepare-sha256", help="full only: exact original native journal review digest")
     parser.add_argument("--approve-local", action="store_true",
-                        help="explicit noninteractive approval for exact Scoped full/resume (including offline)")
+                        help="explicit noninteractive approval for exact Scoped full/resume, purge, or drain cancellation")
     parser.add_argument("--confirm-host-sha256", help="explicit approval: exact machine SHA printed by plan")
     parser.add_argument("--confirm-review-sha256", help="explicit approval: exact original review SHA printed by plan")
     parser.add_argument("--retention", choices=("retain", "erase"), help="explicit maintenance preview retention intent")
@@ -5170,12 +5192,17 @@ def main(argv=None):
     parser.add_argument("--expect-snapshot-sha256", help="exact current local lifecycle review snapshot; never approval")
     args = parser.parse_args(argv)
     if args.approve_local:
-        if (not args.project or not (
-                (args.scoped and (args.full or args.resume)) or
-                (not args.scoped and (args.offline_full or args.offline_resume))) or
-                not all(VALID_SHA.fullmatch(value or "") for value in (
-                    args.confirm_host_sha256, args.confirm_review_sha256, args.expect_snapshot_sha256))):
-            parser.error("--approve-local requires exact full/resume action, explicit Project, host, review and snapshot SHA256")
+        purge_ok = args.purge and args.project and all(VALID_SHA.fullmatch(value or "") for value in (
+            args.confirm_host_sha256, args.confirm_review_sha256, args.expect_snapshot_sha256))
+        drain_ok = args.cancel_drain and args.scoped and args.project and all(VALID_SHA.fullmatch(value or "") for value in (
+            args.confirm_host_sha256, args.confirm_review_sha256))
+        retire_ok = args.project and (
+            (args.scoped and (args.full or args.resume)) or
+            (not args.scoped and (args.offline_full or args.offline_resume))) and all(
+                VALID_SHA.fullmatch(value or "") for value in (
+                    args.confirm_host_sha256, args.confirm_review_sha256, args.expect_snapshot_sha256))
+        if not (purge_ok or drain_ok or retire_ok):
+            parser.error("--approve-local requires exact full/resume, purge, or drain-cancel action and the matching host/review digests")
     elif not args.apply and (args.confirm_review_sha256 or (args.confirm_host_sha256 and not args.maintenance_recheck)):
         parser.error("retirement approval digests require --approve-local")
     if args.expect_snapshot_sha256 is not None:
@@ -5194,9 +5221,10 @@ def main(argv=None):
     if args.cancel_drain_plan or args.cancel_drain or args.cancel_drain_status:
         if (not args.scoped or args.scope not in (None, "full") or args.guided_full_plan or
                 args.retirement_archive or args.box_uuid or args.native_prepare_sha256 or
-                args.confirm_host_sha256 or args.confirm_review_sha256 or args.confirm_preview_sha256 or
+                args.confirm_preview_sha256 or
                 args.observer_binary or args.observer_sha256 or args.retention or
-                bool(args.cancel_review_sha256) != bool(args.cancel_drain_status)):
+                bool(args.cancel_review_sha256) != bool(args.cancel_drain_status) or
+                ((args.confirm_host_sha256 or args.confirm_review_sha256) and not args.approve_local)):
             parser.error("drain cancellation requires --scoped and exact Project; status requires its cancellation digest")
         return scoped_drain_cancel_main(args)
     if args.cancel_review_sha256:

@@ -6,6 +6,14 @@ from unittest.mock import patch
 import uninstall_core as u
 
 class LXCEmptyRetirementTests(unittest.TestCase):
+    def test_first_wave_nested_policy_hashes_are_exact(self):
+        self.assertEqual(u.LXC_SERVICE_DROPIN_SHAS, {
+            u.LXC_SERVICE_DROPIN_SHA,
+            "36cf5862481b33a31673c0bfa11d1fe7cf33038ae6794d1e3c236bd97f71a001",
+            "384d7ac5a5316a90e8991bdae8ad54142aa0417ca45695dbae6b635f9d515677",
+        })
+        self.assertNotIn("0" * 64, u.LXC_SERVICE_DROPIN_SHAS)
+
     def test_unknown_or_additional_override_refused(self):
         for path in ("/tmp/other.conf", str(u.LXC_SERVICE_DROPIN)+" /tmp/extra.conf"):
             with patch.object(u,"scoped_properties",return_value={"FragmentPath":str(u.UNIT),"DropInPaths":path}),patch.object(u,"lxc_retirement_policy") as check:

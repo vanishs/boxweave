@@ -369,7 +369,7 @@ A task typically starts with tool discovery and workspace selection. Keep the or
 
 ## Get started
 
-Use a compatible Linux host with systemd and initialized Incus (Ubuntu LTS is the initial tested baseline). Published amd64/arm64 binaries need no Go compiler; actual native eligibility depends on the host.
+Use a compatible Linux host with systemd (Ubuntu LTS is the initial tested baseline). On Ubuntu 24.04, Ubuntu 26.04, Debian 12 and Debian 13 the reviewed installer can prepare missing Python 3 and a current Incus daemon after you approve that host plan. Published amd64/arm64 binaries need no Go compiler; actual native eligibility depends on the host.
 
 1. **Install** — follow the [quick start](docs/getting-started/QUICK_START.md), including [host preparation](docs/getting-started/MANUAL_INSTALL.md#1-prepare-the-host) if starting from a fresh Linux host. Download the matching release and run its reviewed installer. Releases containing the unified installer use the same `install.sh` for [forward upgrades](docs/getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline).
 2. **Connect** — follow the [MCP connection guide](docs/getting-started/CONNECT_MCP.md). Use local/private Bearer authentication, or remote HTTPS and embedded OAuth. It covers Cloudflare Quick Tunnel, named tunnels, alternatives and client configuration.
@@ -382,7 +382,7 @@ Your client discovers the installed tools; you do not need to memorize their sch
 ### What you need
 
 - A Linux host you administer, such as an eligible home server, development machine, cloud VM or supported independent nested Box.
-- A compatible initialized Incus daemon, systemd, the native project prerequisites and sufficient storage and compute resources.
+- systemd, sufficient storage and compute resources, and either an already compatible Incus daemon or a first-wave host that you allow the installer to prepare.
 - A matching published BoxWeave release or an explicitly reviewed development build.
 - An MCP client that supports the selected HTTP transport and authentication, and a network route from where that client actually runs.
 

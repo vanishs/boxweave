@@ -31,6 +31,7 @@ ROUTES = (
     ("lab-image", "scripts/bob_lab_image.sh", "docs/development/LAB_TOOLS.md"),
     ("lab-build", "scripts/bob_lab_build.sh", "docs/development/LAB_TOOLS.md"),
     ("lab-install", "scripts/bob_lab_install.py", "docs/development/LAB_TOOLS.md"),
+    ("nanny-accept", "scripts/bob_nanny_accept.py", "docs/development/LAB_TOOLS.md"),
     ("inner-token", "scripts/bob_inner_token.sh", "docs/development/LAB_TOOLS.md"),
     ("inner-mcp", "scripts/bob_inner_mcp.py", "docs/development/LAB_TOOLS.md"),
     ("ci-schedule", "scripts/bob_ci_schedule.py", "docs/development/LAB_TOOLS.md"),

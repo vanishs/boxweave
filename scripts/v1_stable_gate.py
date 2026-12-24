@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import stat
 
-from v1_release_manifest import MACHINES, MAX_SCRIPT_ASSET_BYTES, validate_elf
+from v1_release_manifest import MACHINES, MAX_SCRIPT_ASSET_BYTES, package_uninstaller, validate_elf
 from generate_install_wrapper import package_source
 from release_licenses import ASSET as LICENSE_ASSET, MAX_LICENSE, load_source
 
@@ -121,21 +121,7 @@ def verified_candidate_identity(directory, tag, source, root, *, source_version=
         lambda: read_regular(root / "scripts/install_core.py", MAX_SCRIPT_ASSET_BYTES))
     require(data["install.sh"] == expected_installer, "installer source mismatch")
     core = read_regular(root / "scripts/uninstall_core.py", MAX_SCRIPT_ASSET_BYTES)
-    expected_uninstaller = (
-        b'#!/bin/sh\n'
-        b'set -eu\n'
-        b"exec python3 -c 'import hashlib, sys\n"
-        b'source = sys.stdin.buffer.read()\n'
-        b'if not source.endswith(b"\\n"):\n'
-        b'    raise SystemExit("BoxWeave uninstaller: incomplete embedded core")\n'
-        b'source = source[:-1]\n'
-        b'__file__ = "<boxweave-uninstall>"\n'
-        b'_BOXWEAVE_EMBEDDED_CORE_SHA256 = hashlib.sha256(source).hexdigest()\n'
-        b'sys.argv[0] = "-"\n'
-        b'exec(compile(source, __file__, "exec"))\' "$@" <<\'PY_BOXWEAVE_UNINSTALL\'\n'
-        + core + b'\nPY_BOXWEAVE_UNINSTALL\n'
-    )
-    require(data["uninstall.sh"] == expected_uninstaller, "uninstaller source mismatch")
+    require(data["uninstall.sh"] == package_uninstaller(core), "uninstaller source mismatch")
     go_mod = (root / "go.mod").read_text(encoding="utf-8")
     dep_patterns = {"go_toolchain": r"^go ([0-9]+\.[0-9]+\.[0-9]+)$",
                     "mcp_go_sdk": r"^[ \t]*github\.com/modelcontextprotocol/go-sdk (v[0-9.]+)$",

@@ -17,9 +17,11 @@ class InstallHelperTests(unittest.TestCase):
         fields = parse_plan(
             "host_machine_id_sha256=" + "a" * 64 + "\n"
             "scoped_fresh_review_sha256=" + "b" * 64 + "\n"
-            "project=user-1001\nPLAN_ONLY\n")
+            "project=user-1001\n"
+            "host_prep_sha256=" + "c" * 64 + "\nPLAN_ONLY\n")
         self.assertEqual(fields["project"], "user-1001")
         self.assertEqual(fields["scoped_fresh_review_sha256"], "b" * 64)
+        self.assertEqual(fields["host_prep_sha256"], "c" * 64)
 
     def test_refuse_unverified_commit(self):
         with patch("bob_lab_install.build_commit", return_value="unverified"):

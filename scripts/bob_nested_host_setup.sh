@@ -20,7 +20,14 @@ refuse() {
 [ ! -e /etc/apt/sources.list.d/zabbly-incus-stable.sources ] || refuse "existing Incus apt source"
 [ ! -e /etc/apt/keyrings/zabbly.asc ] || refuse "existing Incus signing key"
 . /etc/os-release
-[ "$ID" = ubuntu ] && [ "$VERSION_ID" = 24.04 ] || refuse "Ubuntu 24.04 required"
+SUITE=""
+case "$ID:$VERSION_ID" in
+  ubuntu:24.04) SUITE=noble ;;
+  ubuntu:26.04) SUITE=resolute ;;
+  debian:12) SUITE=bookworm ;;
+  debian:13) SUITE=trixie ;;
+  *) refuse "first-wave Ubuntu 24.04/26.04 or Debian 12/13 required" ;;
+esac
 [ "$(ps -p 1 -o comm=)" = systemd ] || refuse "systemd PID 1 required"
 
 export DEBIAN_FRONTEND=noninteractive
@@ -54,7 +61,7 @@ cat > /etc/apt/sources.list.d/zabbly-incus-stable.sources <<EOF
 Enabled: yes
 Types: deb
 URIs: https://pkgs.zabbly.com/incus/stable
-Suites: noble
+Suites: $SUITE
 Components: main
 Architectures: $ARCH
 Signed-By: /etc/apt/keyrings/zabbly.asc

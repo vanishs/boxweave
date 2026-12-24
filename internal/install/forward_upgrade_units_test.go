@@ -18,9 +18,12 @@ func TestForwardOverlayEffects(t *testing.T) {
 		{"metadata", "[Unit]\nDescription=Local display name\n", "", false},
 		{"same scalar", "[Service]\nNoNewPrivileges=yes\n", "", false},
 		{"lxc no-op subset", "[Service]\nProcSubset=all\nProtectProc=default\nProtectControlGroups=no\nProtectKernelTunables=no\nPrivateNetwork=no\nLoadCredential=\n", "", true},
+		{"debian 12 lxc no-op", "[Service]\nProcSubset=all\nProtectProc=default\nProtectControlGroups=no\nProtectKernelTunables=no\nLoadCredential=\n", "", true},
+		{"lxc import credential reset", "[Service]\nProcSubset=all\nProtectProc=default\nProtectControlGroups=no\nProtectKernelTunables=no\nLoadCredential=\nPrivateNetwork=no\nImportCredential=\n", "", true},
 		{"privilege change", "[Service]\nNoNewPrivileges=no\n", "UNIT_EFFECT_CHANGED:NoNewPrivileges", false},
 		{"execution change", "[Service]\nExecStart=/bin/true\n", "UNIT_DIRECTIVE_REVIEW_REQUIRED", false},
 		{"credential addition", "[Service]\nLoadCredential=x:/file\n", "UNIT_DIRECTIVE_REVIEW_REQUIRED", false},
+		{"import credential addition", "[Service]\nImportCredential=x:/file\n", "UNIT_DIRECTIVE_REVIEW_REQUIRED", false},
 		{"continued line", "[Unit]\nDescription=display \\\nExecStart=/bin/true\n", "UNIT_SYNTAX_REVIEW_REQUIRED", false},
 	}
 	for _, tt := range tests {
@@ -40,6 +43,18 @@ func TestForwardOverlayEffects(t *testing.T) {
 	}
 	if _, err := forwardOverlayEffect([]byte("[Service]\nLoadCredential=x:/file\n"), [][]byte{[]byte("[Service]\nLoadCredential=\n")}, effective); err == nil {
 		t.Fatal("credential removal accepted")
+	}
+	if _, err := forwardOverlayEffect([]byte("[Service]\nImportCredential=x:/file\n"), [][]byte{[]byte("[Service]\nImportCredential=\n")}, effective); err == nil {
+		t.Fatal("import credential removal accepted")
+	}
+}
+
+func TestSystemdPropertyUnknown(t *testing.T) {
+	if !systemdPropertyUnknown("Failed to get property ImportCredential on interface org.freedesktop.systemd1.Service: Unknown interface org.freedesktop.systemd1.Service or property ImportCredential.") {
+		t.Fatal("Debian 12 missing ImportCredential not recognized")
+	}
+	if systemdPropertyUnknown("Failed to get property ImportCredential: Connection timed out") {
+		t.Fatal("transient bus failure treated as missing property")
 	}
 }
 
