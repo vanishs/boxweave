@@ -91,6 +91,31 @@ def check_transcript(pages, guide):
                 require(bool(text.strip()), f"Missing image description on page {n}")
 
 
+def check_reading_view(guide, captions):
+    front = guide.partition("\n## Paper text\n")[0]
+    seen = []
+    for part in re.split(r"(?=^#### (?:Figure|Table) [0-9]+ · )", front, flags=re.M):
+        title = re.match(r"#### (Figure|Table) (\d+) · ", part)
+        if not title:
+            continue
+        kind, num = title.groups()
+        label = f"{kind} {num}"
+        body, end, _ = part.partition(f"<summary>Original {kind.lower()} {num} caption</summary>")
+        require(end, f"Missing original caption for {label}")
+        link = re.search(r"\[PDF p\. (\d+)\]\(duodiscover-original.pdf#page=(\d+)\)", body)
+        require(link and link[1] == link[2], f"Wrong reading-view page for {label}")
+        require(f"(#{kind.lower()}-{num}-notes)" in body, f"Wrong notes for {label}")
+        if kind == "Figure":
+            require("**Image description**" in body, f"Missing description for {label}")
+        else:
+            rows = [line for line in body.splitlines() if line.startswith("| ")]
+            require(len(rows) >= 3, f"Missing data for {label}")
+            require(len({row.count("|") for row in rows}) == 1, f"Uneven columns in {label}")
+        seen.append((kind, int(num), int(link[1])))
+    require(seen == [c[:3] for c in captions], "Wrong reading-view figure or table order")
+    require(front.count("<details>") == front.count("</details>"), "Unclosed reading panel")
+
+
 def verify(pages, guide):
     check_transcript(pages, guide)
     locations = {}
@@ -126,6 +151,7 @@ def verify(pages, guide):
     require(guide.count("**Original image**") == 12, "Missing image marker")
     require(seen == captions and len(seen) == 30, "Caption order or location mismatch")
     require(sum(len(x[1]) for x in pages) == 18853 and len(pages) == 35, "Unexpected edition")
+    check_reading_view(guide, captions)
     return locations
 
 
@@ -141,7 +167,7 @@ def paired_pages(pages, guide):
         notes[match.groups()] = re.sub(r"\[Back to page \d+\]\(#pdf-page-\d+\)", "", body).strip()
     require(len(notes) == 30, "Missing figure or table note")
     print("# Offline reading view\n")
-    print("Source record" + guide.split("Source record", 1)[1].split("> **Source and commentary.", 1)[0])
+    print("Source record" + guide.split("Source record", 1)[1].split("Exact PDF text is below", 1)[0])
     print("Source blocks retain PDF text order. See the guide for font exceptions. "
           "The notes after each page are editorial. Keep this view local.\n")
     for p, (blocks, _, ranges) in enumerate(pages, 1):
