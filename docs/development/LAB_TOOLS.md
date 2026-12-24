@@ -102,7 +102,7 @@ python3 scripts/bob_nanny_accept.py --exact-owned-lab --source /absolute/src --b
 python3 scripts/bob_nanny_accept.py --exact-owned-lab --source /absolute/src --binary /absolute/boxweave --sha256 "$SHA256" --expect-commit "$SOURCE" --action full
 ```
 
-The helper reviews host preparation, continues into controller install, checks Doctor, then retires the controller while retaining Incus. It does not disable AppArmor.
+The helper reviews host preparation, continues into controller install, checks Doctor, then retires the controller while retaining Incus and requiring AppArmor to stay enabled. It does not disable AppArmor.
 
 ## Reviewed install reseal
 

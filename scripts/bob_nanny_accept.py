@@ -243,9 +243,11 @@ def main(argv=None):
             report["uninstall_stdout"] = stdout[-4000:]
             incus_present = Path("/usr/bin/incus").exists() or Path("/usr/sbin/incus").exists()
             controller_gone = not Path("/usr/local/bin/boxweave").exists()
+            apparmor_enabled = Path("/sys/module/apparmor/parameters/enabled").read_text(encoding="utf-8").strip()
             report["incus_retained"] = incus_present
             report["controller_removed"] = controller_gone
-            if code != 0 or not incus_present or not controller_gone:
+            report["apparmor_enabled"] = apparmor_enabled
+            if code != 0 or not incus_present or not controller_gone or not apparmor_enabled.startswith("Y"):
                 report["verdict"] = "UNINSTALL_FAILED"
                 report["stderr"] = stderr[-4000:]
                 print(json.dumps(report, indent=2, sort_keys=True))

@@ -93,6 +93,8 @@ class HostPrepHelperTests(unittest.TestCase):
         mounted = core.host_prep_digest(plan)
         plan["incus_candidate"] = "1:7.9"
         self.assertEqual(mounted, core.host_prep_digest(plan))
+        plan["zabbly_source"] = "ensure"
+        self.assertNotEqual(mounted, core.host_prep_digest(plan))
 
     def test_stopped_incus_inventory_is_distinct_from_unavailable(self):
         with patch.object(core, "shutil_which", return_value="/usr/bin/incus"), \
@@ -126,6 +128,29 @@ class HostPrepHelperTests(unittest.TestCase):
         with patch.object(core.subprocess, "run", side_effect=neither_installed):
             self.assertFalse(core.package_installed("gnupg"))
             self.assertFalse(core.package_installed("gpg"))
+
+    def test_reuse_ensures_missing_zabbly_source_without_upgrade(self):
+        with patch.object(core, "zabbly_source_ready", return_value=False):
+            self.assertEqual(core.planned_zabbly_source("noble", "reuse"), "ensure")
+        with patch.object(core, "zabbly_source_ready", return_value=True):
+            self.assertEqual(core.planned_zabbly_source("noble", "reuse"), "present")
+        self.assertEqual(core.planned_zabbly_source("noble", "install"), "install")
+        self.assertEqual(core.planned_zabbly_source("", "reuse"), "unchanged")
+        plan = {
+            "os_id": "ubuntu", "os_version": "24.04", "nanny": True,
+            "missing_packages": [], "incus_action": "reuse", "incus_current": "1:7.8",
+            "incus_candidate": "",
+            "storage": {"driver": "dir", "source": "/var/lib/incus/storage-pools/default",
+                        "reason": "fallback-dir", "free": 8 << 30},
+            "create_service_user": False, "host_prep_sha256": "a" * 64, "blockers": [],
+            "apparmor_unix_features": "unchanged", "zabbly_source": "ensure",
+        }
+        out = StringIO()
+        with patch.object(core.sys, "stdout", out):
+            core.print_host_prep_plan(plan)
+        text = out.getvalue()
+        self.assertIn("zabbly_source=ensure", text)
+        self.assertIn("without upgrading Incus", text)
 
     def test_prepared_first_wave_host_reuses_compatible_incus(self):
         with patch.object(core, "host_prep_journal", return_value=None), \

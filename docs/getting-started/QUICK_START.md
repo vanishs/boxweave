@@ -6,7 +6,7 @@ This guide starts with the common published installation workflow, then points t
 
 **Existing installation?** The published Schema 10 / Layout v2 baseline is a clean-install boundary: do not use a v1.7.0 or earlier upgrade or downgrade route to cross it. Review the matching published compatibility and maintenance contract before touching any existing data.
 
-Read [host preparation](MANUAL_INSTALL.md#1-prepare-the-host) before approving changes. On a first-wave host the installer prints a preparation plan when Python, Incus, storage or the service account is missing. Skip new-daemon initialization on an existing host. Installer targets are not the same as certified combinations: live first-wave proof remains distinct from source checks.
+Read [host preparation](MANUAL_INSTALL.md#1-prepare-the-host) before approving changes. On a first-wave host the installer prints a preparation plan when Python, Incus, storage or the service account is missing. Skip new-daemon initialization on an existing host. Installer targets are not the same as certified combinations. Nested lab install and uninstall proof exists for the four first-wave systems; physical-host certification remains separate.
 
 ## 1. Download and verify
 

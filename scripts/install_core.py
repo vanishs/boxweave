@@ -1661,6 +1661,7 @@ def build_host_prep_plan():
         "daemon_stopped": False,
         "interrupted": False,
         "apparmor_unix_features": planned_apparmor_unix_features(suite or ""),
+        "zabbly_source": "unchanged",
         "blockers": [],
     }
     journal = None
@@ -1720,6 +1721,7 @@ def build_host_prep_plan():
             plan["blockers"].append("Incus is missing or too old, and foreign Projects are present; upgrade Incus yourself")
         else:
             plan["incus_action"] = "upgrade" if plan["incus_current"] or shutil_which("incus") else "install"
+    plan["zabbly_source"] = planned_zabbly_source(suite or "", plan["incus_action"])
     plan["host_prep_sha256"] = host_prep_digest(plan)
     return plan
 
@@ -1757,9 +1759,63 @@ def print_host_prep_plan(plan):
         print("interrupted=yes; review this remaining plan and resume the original host preparation")
     if plan.get("shared_host"):
         print("shared_host=yes; existing Projects stay in place and Incus is reused")
+    if plan.get("zabbly_source") in ("install", "ensure", "present"):
+        print("zabbly_source=" + plan["zabbly_source"])
+        if plan["zabbly_source"] == "ensure":
+            print("Compatible Incus is reused; apply adds the signed Zabbly stable source without upgrading Incus.")
     print("host_prep_sha256=" + plan["host_prep_sha256"])
     for blocker in plan["blockers"]:
         print("blocker=" + blocker)
+
+
+def zabbly_key_fingerprint(path):
+    if not Path(path).is_file():
+        return ""
+    try:
+        output = command_output(["gpg", "--show-keys", "--with-colons", str(path)], timeout=15)
+    except InstallError:
+        return ""
+    for line in output.splitlines():
+        fields = line.split(":")
+        if fields and fields[0] == "fpr" and len(fields) > 9:
+            return fields[9]
+    return ""
+
+
+def zabbly_source_ready(suite):
+    if not suite:
+        return False
+    key_path = Path("/etc/apt/keyrings/zabbly.asc")
+    source_path = Path("/etc/apt/sources.list.d/zabbly-incus-stable.sources")
+    pin_path = Path("/etc/apt/preferences.d/zabbly-incus")
+    if zabbly_key_fingerprint(key_path) != ZABBLY_FINGERPRINT:
+        return False
+    try:
+        source = source_path.read_text(encoding="utf-8")
+        pin = pin_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    return bool(
+        arch
+        and "Enabled: yes" in source
+        and ("URIs: " + ZABBLY_STABLE_URI) in source
+        and ("Suites: " + suite) in source
+        and "Signed-By: /etc/apt/keyrings/zabbly.asc" in source
+        and ("Architectures: " + arch) in source
+        and "Pin: origin pkgs.zabbly.com" in pin
+        and "Pin-Priority: 1001" in pin
+    )
+
+
+def planned_zabbly_source(suite, incus_action):
+    if not suite:
+        return "unchanged"
+    if incus_action in ("install", "upgrade"):
+        return "install"
+    if incus_action == "reuse":
+        return "present" if zabbly_source_ready(suite) else "ensure"
+    return "unchanged"
 
 
 def ensure_zabbly_source(suite):
@@ -2124,6 +2180,8 @@ def apply_host_prep(plan):
         if not incus_version_supported(version):
             raise InstallError("installed Incus is older than 7.5")
     elif plan["incus_action"] == "reuse" and shutil_which("incus"):
+        if plan.get("zabbly_source") == "ensure":
+            ensure_zabbly_source(plan["suite"])
         if plan.get("apparmor_unix_features") == "kernel":
             ensure_apparmor_unix_features()
         enable_incus_units()
