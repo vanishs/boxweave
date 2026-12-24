@@ -597,7 +597,7 @@ def validate_pairs(pairs):
 
 
 def cmd_fidelity(args):
-    record = load_active_record(args.baseline)
+    record = require_live_round(load_active_record(args.baseline))
     if "frozen_noise_ratio" not in record:
         print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": "noise is not frozen"}, indent=2))
         return 0

@@ -537,6 +537,49 @@ class DuoDiscoverTests(unittest.TestCase):
         changed = self.run_round("measure-ledger", "--baseline", live)
         self.assertNotEqual(changed.returncode, 0)
 
+    def test_dirty_checkout_does_not_replace_the_recorded_commit(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.start_selected(head)
+        target = ROOT / ALLOWED
+        original = target.read_text()
+        self.addCleanup(lambda: target.write_text(original))
+        target.write_text(original + "\n// dirty checkout fixture\n")
+        dirty = subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"], text=True)
+        self.assertIn(ALLOWED, dirty)
+        result = self.run_round("measure-ledger", "--baseline", head, "--explore")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["authoritative"])
+        self.assertEqual(payload["role"], "exploratory")
+        self.assertEqual(payload["boxes"], 1024)
+        self.assertTrue(payload["correct"])
+
+    def test_patch_identity_is_the_inspected_bytes(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        edited = Path(self.tmp.name) / "identity.go"
+        original = (ROOT / ALLOWED).read_text()
+        edited.write_text(original.replace("package state\n", "package state\n// patch identity fixture\n", 1))
+        diff = subprocess.run(
+            ["git", "diff", "--no-index", "--", str(ROOT / ALLOWED), str(edited)],
+            capture_output=True, text=True)
+        lines = []
+        for line in diff.stdout.splitlines(True):
+            if line.startswith("diff --git "):
+                lines.append(f"diff --git a/{ALLOWED} b/{ALLOWED}\n")
+            elif line.startswith("--- "):
+                lines.append(f"--- a/{ALLOWED}\n")
+            elif line.startswith("+++ "):
+                lines.append(f"+++ b/{ALLOWED}\n")
+            else:
+                lines.append(line)
+        patch = self.write_patch("".join(lines), "identity.diff")
+        inspected = duodiscover_round.inspect_patch(head, patch, {ALLOWED})
+        self.assertEqual(inspected["status"], "ACCEPTED", inspected)
+        self.assertEqual(inspected["patch_digest"], __import__("hashlib").sha256(patch.read_bytes()).hexdigest())
+        patch.write_text(patch.read_text() + "\n")
+        changed = duodiscover_round.inspect_patch(head, patch, {ALLOWED})
+        self.assertNotEqual(changed.get("patch_digest"), inspected["patch_digest"])
+
     def test_mismatched_candidate_baseline_is_refused(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.start_selected(head)
