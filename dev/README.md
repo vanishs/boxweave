@@ -32,7 +32,7 @@ Narrow the request in ordinary language, for example `BDH优化，只针对BOB` 
 
 ## Explicit DuoDiscover round
 
-Ask the Agent for `DuoDiscover` to run one bounded autonomous optimization round over the reviewed [task catalog](../.agents/skills/boxweave-duodiscover/references/tasks.json). Questions, quotations and status queries stay read-only. This instruction is independent of BDH优化. Lookup locates the Skill; it does not start a round, merge a PR or change ordinary development.
+Ask the Agent for `DuoDiscover` to run one bounded autonomous optimization round over the reviewed [objective families](../.agents/skills/boxweave-duodiscover/references/families.json). The agent discovers the workload and freezes a round contract before any candidate edit. Questions, quotations and status queries stay read-only. This instruction is independent of BDH优化. Lookup locates the Skill; it does not start a round, merge a PR or change ordinary development.
 
 ## Material feedback protocol (v0.6 candidate)
 

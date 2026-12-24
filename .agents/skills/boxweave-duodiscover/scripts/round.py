@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""DuoDiscover round helper: classify, catalog, measure, fidelity, verdict, slow loop.
+"""DuoDiscover round helper: classify, families, freeze, inspect, fidelity, verdict.
 
 Lookup and classification never start a round. Authoritative commands bind to a
-local round record, freeze task selection, and refuse incomplete evidence.
+local round record, freeze the discovered contract, and refuse incomplete evidence.
+The SQLite ledger path is an optional helper, not the default round.
 """
 from __future__ import annotations
 
@@ -25,7 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 SKILL = Path(__file__).resolve().parents[1]
-CATALOG = SKILL / "references" / "tasks.json"
+FAMILIES = SKILL / "references" / "families.json"
+CATALOG = FAMILIES
 MEASURE_GO = SKILL / "scripts" / "ledger_measure.go"
 ROUND_PY = Path(__file__).resolve()
 STATE_DIR = Path(os.environ.get("DUODISCOVER_STATE_DIR", ROOT / ".tmp" / "duodiscover"))
@@ -55,30 +57,86 @@ REQUIRED_REPORT = (
 )
 
 
-def load_catalog():
-    data = json.loads(CATALOG.read_text(encoding="utf-8"))
-    if data.get("schema_version") != 1 or not data.get("tasks"):
-        raise SystemExit("invalid catalog")
+def load_families():
+    data = json.loads(FAMILIES.read_text(encoding="utf-8"))
+    if data.get("schema_version") != 1 or not data.get("families"):
+        raise SystemExit("invalid families")
     return data
 
 
+def load_catalog():
+    return load_families()
+
+
 def catalog_digest(catalog=None):
-    raw = json.dumps(catalog or load_catalog(), sort_keys=True, separators=(",", ":")).encode()
+    raw = json.dumps(catalog or load_families(), sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
 
 
 def harness_digest():
     digest = hashlib.sha256()
-    for path in (ROUND_PY, MEASURE_GO, CATALOG):
+    for path in (ROUND_PY, MEASURE_GO, FAMILIES):
         digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
+def family_by_id(family_id, families=None):
+    for family in (families or load_families())["families"]:
+        if family["id"] == family_id:
+            return family
+    raise SystemExit("unknown family")
+
+
+def helper_by_id(task_id, families=None):
+    for helper in (families or load_families()).get("helpers", []):
+        if helper["id"] == task_id:
+            return helper
+    raise SystemExit("unknown helper")
+
+
 def task_by_id(task_id, catalog=None):
-    for task in (catalog or load_catalog())["tasks"]:
-        if task["id"] == task_id:
-            return task
-    raise SystemExit("unknown task")
+    helper = helper_by_id(task_id, catalog)
+    family = family_by_id(helper["family"], catalog)
+    task = dict(family)
+    task.update(helper)
+    task["kind"] = "product_source" if helper.get("evaluator") == "sqlite-ledger" else family["kind"]
+    return task
+
+
+CONTRACT_REQUIRED = (
+    "family", "title", "workload", "primary_metric", "correctness",
+    "allowed_paths", "evaluator", "budget",
+)
+
+
+def validate_contract(contract, families=None):
+    families = families or load_families()
+    missing = [key for key in CONTRACT_REQUIRED if key not in contract]
+    if missing:
+        raise SystemExit(f"contract missing fields: {missing}")
+    family = family_by_id(contract["family"], families)
+    if not isinstance(contract["correctness"], list) or not contract["correctness"]:
+        raise SystemExit("contract needs correctness oracles")
+    if not isinstance(contract["allowed_paths"], list):
+        raise SystemExit("allowed_paths must be a list")
+    budget = contract["budget"]
+    for key in ("noise_repeats", "true_evals", "reserve_final_retests", "wall_clock_seconds"):
+        if int(budget.get(key, 0)) <= 0:
+            raise SystemExit(f"invalid budget {key}")
+    if int(budget["noise_repeats"]) < 2:
+        raise SystemExit("noise_repeats must be at least 2")
+    if contract["evaluator"] == "sqlite-ledger":
+        helper = helper_by_id(SQLITE_TASK, families)
+        if contract["family"] != helper["family"]:
+            raise SystemExit("sqlite-ledger helper is source-latency only")
+        if set(contract["allowed_paths"]) - set(helper["allowed_paths"]):
+            raise SystemExit("sqlite-ledger contract exceeds helper allowed paths")
+        if int(budget.get("boxes", 0)) != int(helper["budget"]["boxes"]):
+            raise SystemExit("sqlite-ledger contract must keep the helper box count")
+    readonly = set(family.get("readonly", []))
+    if any(path in readonly for path in contract["allowed_paths"]):
+        raise SystemExit("contract allows a readonly surface")
+    return family
 
 
 def classify(query):
@@ -146,7 +204,7 @@ def latest_record(baseline, digest):
             record = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             continue
-        if record.get("baseline") == baseline and record.get("catalog_digest") == digest:
+        if record.get("baseline") == baseline and record.get("families_digest", record.get("catalog_digest")) == digest:
             matches.append(record)
     matches.sort(key=lambda item: item.get("started_at", 0))
     return matches[-1] if matches else None
@@ -176,6 +234,13 @@ def require_live_round(record):
     if record.get("harness_digest") != harness_digest():
         raise SystemExit("harness digest changed")
     return record
+
+
+def frozen_contract(record):
+    contract = record.get("contract")
+    if not contract:
+        raise SystemExit("freeze a round contract before measuring")
+    return contract
 
 
 def remaining_seconds(record, task):
@@ -222,8 +287,12 @@ def cmd_classify(args):
 
 
 def cmd_catalog(_args):
-    print(json.dumps(load_catalog(), indent=2))
+    print(json.dumps(load_families(), indent=2))
     return 0
+
+
+def cmd_families(_args):
+    return cmd_catalog(_args)
 
 
 def cmd_start(args):
@@ -232,8 +301,8 @@ def cmd_start(args):
         print(json.dumps({"status": "NOT_STARTED", "reason": "query does not start a round", **decision}, indent=2))
         return 0
     with state_lock():
-        catalog = load_catalog()
-        digest = catalog_digest(catalog)
+        families = load_families()
+        digest = catalog_digest(families)
         baseline = args.baseline or git("rev-parse", "HEAD")
         previous = latest_record(baseline, digest)
         if previous and previous.get("status") not in TERMINAL:
@@ -245,14 +314,17 @@ def cmd_start(args):
         key = round_key(baseline, digest, nonce)
         record = {
             "status": "STARTED",
-            "phase": "SELECT",
+            "phase": "DISCOVER",
             "round_key": key,
             "baseline": baseline,
+            "families_digest": digest,
             "catalog_digest": digest,
             "harness_digest": harness_digest(),
             "started_at": int(time.time()),
-            "tasks": [task["id"] for task in catalog["tasks"]],
+            "families": [family["id"] for family in families["families"]],
+            "helpers": [helper["id"] for helper in families.get("helpers", [])],
             "selected_task": None,
+            "contract": None,
             "true_evals_used": 0,
             "evaluations": [],
             "attempts": [],
@@ -263,38 +335,74 @@ def cmd_start(args):
         return 0
 
 
+def apply_contract(record, contract, reason, rejected=""):
+    if record.get("contract"):
+        raise SystemExit("round contract is frozen")
+    if record.get("true_evals_used"):
+        raise SystemExit("cannot freeze after measurement")
+    family = validate_contract(contract)
+    record["contract"] = contract
+    record["selected_task"] = contract.get("helper") or contract["family"]
+    record["selection_reason"] = reason
+    record["rejected"] = rejected
+    record["workload"] = contract["workload"]
+    record["family"] = family["id"]
+    if family["kind"] in {"product_installed", "atat"} and contract["evaluator"] == "sqlite-ledger":
+        raise SystemExit("installed and AT-AT families have no SQLite evaluator")
+    if contract["evaluator"] in {"none", "unavailable"}:
+        record["status"] = "UNAVAILABLE"
+        record["unavailable_reason"] = (
+            contract.get("unavailable_reason")
+            or family.get("inapplicable_when")
+            or "no evaluator for this contract"
+        )
+        save_record(record)
+        return record
+    record["status"] = "SELECTED"
+    record["phase"] = "NOISE"
+    save_record(record)
+    return record
+
+
 def cmd_select(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
-        if record.get("selected_task"):
-            raise SystemExit("task selection is frozen")
-        if record.get("true_evals_used"):
-            raise SystemExit("cannot select after measurement")
-        task = task_by_id(args.task)
-        record["selected_task"] = args.task
-        record["selection_reason"] = args.reason
-        record["rejected"] = args.rejected
-        record["workload"] = task["workload"]
-        if task["kind"] != "product_source":
-            record["status"] = "UNAVAILABLE"
-            record["unavailable_reason"] = task.get("inapplicable_when") or "no evaluator for this task kind"
-            save_record(record)
-            print(json.dumps(record, indent=2))
-            return 0
-        record["status"] = "SELECTED"
-        record["phase"] = "NOISE"
-        save_record(record)
+        helper = helper_by_id(args.task)
+        family = family_by_id(helper["family"])
+        contract = {
+            "family": helper["family"],
+            "helper": helper["id"],
+            "title": helper["title"],
+            "workload": helper["workload"],
+            "primary_metric": helper["primary_metric"],
+            "correctness": helper["correctness"],
+            "allowed_paths": helper["allowed_paths"],
+            "evaluator": helper["evaluator"],
+            "budget": helper["budget"],
+            "resource_bounds": family.get("resource_bounds", {}),
+        }
+        record = apply_contract(record, contract, args.reason, args.rejected)
+        print(json.dumps(record, indent=2))
+        return 0
+
+
+def cmd_freeze(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        contract = json.loads(Path(args.contract).read_text(encoding="utf-8"))
+        record = apply_contract(record, contract, args.reason, args.rejected)
         print(json.dumps(record, indent=2))
         return 0
 
 
 def require_sqlite_task(record):
-    task_id = record.get("selected_task")
-    if not task_id:
-        raise SystemExit("select a catalog task before measuring")
-    task = task_by_id(task_id)
-    if task["kind"] != "product_source" or task_id != SQLITE_TASK:
-        raise SystemExit("selected task has no SQLite evaluator")
+    contract = frozen_contract(record)
+    if contract.get("evaluator") != "sqlite-ledger":
+        raise SystemExit("frozen contract has no SQLite evaluator")
+    task = task_by_id(SQLITE_TASK)
+    task["workload"] = contract["workload"]
+    task["budget"] = contract["budget"]
+    task["allowed_paths"] = contract["allowed_paths"]
     return task
 
 
@@ -326,7 +434,7 @@ def bind_report(report, record, task, role, candidate_id, tests_ok, tamper_ok):
     report.update({
         "role": role,
         "round_key": record["round_key"],
-        "task": task["id"],
+        "task": record.get("selected_task") or task["id"],
         "baseline": record["baseline"],
         "harness_digest": record["harness_digest"],
         "workload": task["workload"],
@@ -555,9 +663,10 @@ def report_complete(report, record, task):
         return False, "invalid resource data"
     if report["warmup_semantic_digest"] != report["semantic_digest"]:
         return False, "warmup digest mismatch"
-    if report.get("fixture") != "proven-create" or report.get("boxes") != int(task["budget"]["boxes"]):
+    boxes = int((record.get("contract") or {}).get("budget", task["budget"]).get("boxes", task["budget"]["boxes"]))
+    if report.get("fixture") != "proven-create" or report.get("boxes") != boxes:
         return False, "wrong fixture or size"
-    if report.get("round_key") != record["round_key"] or report.get("task") != task["id"]:
+    if report.get("round_key") != record["round_key"] or report.get("task") != (record.get("selected_task") or task["id"]):
         return False, "report is not bound to the active round"
     if report.get("baseline") != record["baseline"] or report.get("harness_digest") != record["harness_digest"]:
         return False, "baseline or harness mismatch"
@@ -764,6 +873,15 @@ def inspect_patch(baseline, patch, allowed):
     return inspect_patch_bytes(baseline, patch.read_bytes(), allowed)
 
 
+def cmd_inspect_patch(args):
+    record = load_active_record(args.baseline)
+    contract = frozen_contract(record)
+    baseline = resolve_commit(record["baseline"])
+    result = inspect_patch(baseline, args.patch, set(contract["allowed_paths"]))
+    print(json.dumps(result, indent=2))
+    return 0 if result["status"] == "ACCEPTED" else 2
+
+
 def cmd_slow_loop(args):
     patch_path = Path(args.patch).expanduser().resolve()
     patch_bytes = patch_path.read_bytes() if patch_path.is_file() else b""
@@ -907,6 +1025,8 @@ def main():
     p.set_defaults(func=cmd_classify)
     p = sub.add_parser("catalog")
     p.set_defaults(func=cmd_catalog)
+    p = sub.add_parser("families")
+    p.set_defaults(func=cmd_families)
     p = sub.add_parser("start")
     p.add_argument("--query", default="DuoDiscover")
     p.add_argument("--baseline")
@@ -918,6 +1038,16 @@ def main():
     p.add_argument("--reason", required=True)
     p.add_argument("--rejected", default="")
     p.set_defaults(func=cmd_select)
+    p = sub.add_parser("freeze")
+    p.add_argument("--baseline")
+    p.add_argument("--contract", required=True)
+    p.add_argument("--reason", required=True)
+    p.add_argument("--rejected", default="")
+    p.set_defaults(func=cmd_freeze)
+    p = sub.add_parser("inspect-patch")
+    p.add_argument("--baseline")
+    p.add_argument("--patch", required=True)
+    p.set_defaults(func=cmd_inspect_patch)
     p = sub.add_parser("measure-ledger")
     p.add_argument("--baseline")
     p.add_argument("--final-retest", action="store_true")

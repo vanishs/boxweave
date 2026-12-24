@@ -171,8 +171,26 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_unsupported_task_is_unavailable_and_sqlite_refuses_it(self):
         baseline = "unsupported-" + next(tempfile._get_candidate_names())
         self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        contract = {
+            "family": "installed-native",
+            "title": "Installed native_network activity view",
+            "workload": "installed native_network view",
+            "primary_metric": "median wall time of the installed view",
+            "correctness": ["Source SQLite timing is not installed evidence."],
+            "allowed_paths": ["internal/control/network_native_activity.go"],
+            "evaluator": "none",
+            "unavailable_reason": "no matching installed candidate",
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 3600,
+            },
+        }
+        path = Path(self.tmp.name) / "installed.json"
+        path.write_text(json.dumps(contract))
         selected = json.loads(self.run_round(
-            "select", "--baseline", baseline, "--task", "native-network-activity",
+            "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "no lab").stdout)
         self.assertEqual(selected["status"], "UNAVAILABLE")
         measured = self.run_round("measure-ledger", "--baseline", baseline)
@@ -526,14 +544,77 @@ class DuoDiscoverTests(unittest.TestCase):
             "--patch", str(patch))
         self.assertNotEqual(result.returncode, 0)
 
-    def test_catalog_has_repeatable_real_task(self):
-        catalog = json.loads((ROOT / ".agents/skills/boxweave-duodiscover/references/tasks.json").read_text())
-        ids = [task["id"] for task in catalog["tasks"]]
-        self.assertIn("native-ledger-proven-create", ids)
-        task = next(item for item in catalog["tasks"] if item["id"] == "native-ledger-proven-create")
-        self.assertGreaterEqual(task["budget"]["noise_repeats"], 2)
-        self.assertTrue(task["allowed_paths"])
-        self.assertTrue(task["correctness"])
+    def test_families_are_boundaries_and_sqlite_is_only_a_helper(self):
+        families = json.loads((ROOT / ".agents/skills/boxweave-duodiscover/references/families.json").read_text())
+        ids = [family["id"] for family in families["families"]]
+        self.assertGreaterEqual(len(ids), 5)
+        self.assertIn("source-latency", ids)
+        self.assertIn("mcp-usability", ids)
+        helper = next(item for item in families["helpers"] if item["id"] == "native-ledger-proven-create")
+        self.assertEqual(helper["evaluator"], "sqlite-ledger")
+        self.assertGreaterEqual(helper["budget"]["noise_repeats"], 2)
+        self.assertTrue(helper["allowed_paths"])
+        self.assertTrue(helper["correctness"])
+        listed = json.loads(self.run_round("families").stdout)
+        self.assertEqual([item["id"] for item in listed["families"]], ids)
+
+    def test_discovered_contract_freezes_before_measurement(self):
+        baseline = "freeze-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        contract = {
+            "family": "engineering-efficiency",
+            "title": "Offline MCP scenario validation cost",
+            "workload": "validate every tests/mcp/scenarios JSON file",
+            "primary_metric": "median wall time of offline scenario validation",
+            "correctness": ["Every scenario still validates.", "No live MCP mutation."],
+            "allowed_paths": ["scripts/mcp_lab.py"],
+            "evaluator": "direct",
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "direct.json"
+        path.write_text(json.dumps(contract))
+        frozen = json.loads(self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", "cheap deterministic engineering check").stdout)
+        self.assertEqual(frozen["status"], "SELECTED")
+        self.assertEqual(frozen["contract"]["evaluator"], "direct")
+        overwrite = self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", "second")
+        self.assertNotEqual(overwrite.returncode, 0)
+        measured = self.run_round("measure-ledger", "--baseline", baseline)
+        self.assertNotEqual(measured.returncode, 0)
+
+    def test_sqlite_contract_cannot_target_installed_family(self):
+        baseline = "sqlite-family-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        contract = {
+            "family": "installed-native",
+            "title": "bad",
+            "workload": "bad",
+            "primary_metric": "bad",
+            "correctness": ["keep refusal"],
+            "allowed_paths": ["internal/state/network_native_inventory.go"],
+            "evaluator": "sqlite-ledger",
+            "budget": {
+                "boxes": 1024,
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "bad.json"
+        path.write_text(json.dumps(contract))
+        result = self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", "should refuse")
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

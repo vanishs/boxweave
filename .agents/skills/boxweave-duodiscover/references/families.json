@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "note": "Owner-reviewed objective families. A round discovers a workload, target and evaluator, then freezes that contract before any candidate edit. These families are boundaries, not a closed task list.",
+  "families": [
+    {
+      "id": "source-latency",
+      "kind": "product_source",
+      "title": "Source-tier latency or resource cost",
+      "evidence_tier": "source",
+      "acceptance": "Direct measurement when the true evaluation is cheap. A yardstick is optional and stays unverified until the paper fidelity bar is met.",
+      "invariants": [
+        "Correctness oracles, tests, timers, fixtures and acceptance criteria come from the baseline.",
+        "A candidate must not change the frozen evaluator.",
+        "Source timing is not installed or native evidence.",
+        "Report uncertainty from repeated baseline samples; do not treat the best observed score as the result."
+      ],
+      "readonly": [
+        "tests, timers, fixtures, schema fingerprint, MCP contracts and acceptance documents"
+      ],
+      "default_budget": {
+        "noise_repeats": 2,
+        "true_evals": 8,
+        "reserve_final_retests": 2,
+        "wall_clock_seconds": 1800
+      },
+      "resource_bounds": {
+        "max_alloc_ratio": 1.1
+      }
+    },
+    {
+      "id": "installed-native",
+      "kind": "product_installed",
+      "title": "Installed or native product behavior",
+      "evidence_tier": "installed",
+      "acceptance": "Requires an installed candidate matching the frozen baseline or allowed diff, plus an authorized native lab that will not disturb unrelated Boxes.",
+      "invariants": [
+        "Source SQLite or unit timing is not installed evidence.",
+        "Incomplete native inventory stays unverified rather than empty.",
+        "Do not weaken Host, Project or ancestor protection to make a measurement possible."
+      ],
+      "readonly": [
+        "tests, timers, fixtures, MCP contracts and acceptance documents"
+      ],
+      "default_budget": {
+        "noise_repeats": 2,
+        "true_evals": 4,
+        "reserve_final_retests": 2,
+        "wall_clock_seconds": 3600
+      },
+      "inapplicable_when": "no matching installed candidate or disposable native lab is available"
+    },
+    {
+      "id": "mcp-usability",
+      "kind": "atat",
+      "title": "MCP tool-call friction",
+      "evidence_tier": "evaluated-traces",
+      "acceptance": "AT-AT only with authorized evaluated traces. Hold-out task success and refusal semantics come before call count, time or tokens.",
+      "invariants": [
+        "Discovery and hold-out tasks stay split.",
+        "Caller model, prompt and budget stay fixed.",
+        "Lab-generated journals are labeled lab-generated, not production.",
+        "No new tool permissions or API expansion by default."
+      ],
+      "readonly": [
+        "raw traces, credentials, private inputs, MCP schemas unless a product change is separately authorized"
+      ],
+      "default_budget": {
+        "noise_repeats": 2,
+        "true_evals": 4,
+        "reserve_final_retests": 2,
+        "wall_clock_seconds": 1800
+      },
+      "inapplicable_when": "no authorized evaluated traces or controlled lab executions exist"
+    },
+    {
+      "id": "engineering-efficiency",
+      "kind": "engineering",
+      "title": "CI, test or developer-tool cost",
+      "evidence_tier": "engineering",
+      "acceptance": "Separate engineering cost from product latency. Delegate CI work to the CI optimization skill. Equivalent acceptance must remain.",
+      "invariants": [
+        "CI wall-clock is not product speedup.",
+        "Do not weaken acceptance, trust boundaries or native isolation for speed.",
+        "Do not add a scheduled workflow or automatic CI dispatch."
+      ],
+      "readonly": [
+        "required quality gates, native isolation and release evidence"
+      ],
+      "default_budget": {
+        "noise_repeats": 2,
+        "true_evals": 4,
+        "reserve_final_retests": 2,
+        "wall_clock_seconds": 1800
+      }
+    },
+    {
+      "id": "correctness-reliability",
+      "kind": "correctness",
+      "title": "Correctness, recovery or reliability",
+      "evidence_tier": "source-or-installed",
+      "acceptance": "Pass/fail oracles, not a scalar speed score. A faster wrong result is a failure.",
+      "invariants": [
+        "Do not loosen the oracle to improve a score.",
+        "UNKNOWN or missing records never justify a new-key retry.",
+        "Preserve refusal, ownership and original-effect semantics."
+      ],
+      "readonly": [
+        "product contracts, tests and acceptance documents"
+      ],
+      "default_budget": {
+        "noise_repeats": 2,
+        "true_evals": 4,
+        "reserve_final_retests": 2,
+        "wall_clock_seconds": 1800
+      }
+    }
+  ],
+  "helpers": [
+    {
+      "id": "native-ledger-proven-create",
+      "family": "source-latency",
+      "evaluator": "sqlite-ledger",
+      "title": "Optional source helper: proven Create native network ledger read",
+      "workload": "Build N owned Boxes through AdmitScoped, StageCreateBinding, NativeAck and FinalizeVerifiedScopedCreate, then call ReadNativeNetworkLedger for the project.",
+      "primary_metric": "median wall time of ReadNativeNetworkLedger on the proven Create fixture",
+      "correctness": [
+        "Returned box count, identities, bindings, fences, orphan counts and unsettled count match the baseline ledger.",
+        "Every healthy Create keeps OriginalProof and NameLineageOK.",
+        "Existing internal/state correctness tests still pass.",
+        "The N4 fixture without Create proof cannot certify this task."
+      ],
+      "allowed_paths": [
+        "internal/state/network_native_inventory.go",
+        "internal/state/network_create_lineage.go",
+        "internal/state/network_create_binding.go",
+        "internal/state/create_name_lineage.go"
+      ],
+      "budget": {
+        "boxes": 1024,
+        "noise_repeats": 2,
+        "true_evals": 8,
+        "reserve_final_retests": 2,
+        "wall_clock_seconds": 1800
+      },
+      "note": "One optional source-tier helper. It is not the default DuoDiscover round and is not installed evidence."
+    }
+  ]
+}
