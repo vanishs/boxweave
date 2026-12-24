@@ -47,7 +47,52 @@ def read_pages():
     return pages
 
 
+def reader_display(raw, page):
+    """Only the documented, page-specific PDF encoding exceptions."""
+    if page == 3:
+        raw = raw.replace(" \n", "\\x20\n")
+    if page == 17:
+        raw = raw.replace("\x08", "{").replace("\t", "}")
+    if page in (29, 30):
+        raw = raw.replace("푁", "N")
+    if page == 31:
+        raw = raw.replace("휏", "τ")
+    return raw
+
+
+def check_transcript(pages, guide):
+    """Read the checked-in Markdown, never a freshly generated substitute."""
+    paper = guide.partition("\n## Paper text\n")[2].partition("\n## Reading map\n")[0]
+    sections = re.split(r"^### PDF page (\d+)\n", paper, flags=re.M)
+    require(len(sections) == 2 * len(pages) + 1, "Missing or duplicate transcript page")
+    for n, (blocks, _, _) in enumerate(pages, 1):
+        label, section = sections[2*n-1:2*n+1]
+        require(label == str(n), f"Wrong transcript order at page {n}")
+        require(f"(duodiscover-original.pdf#page={n})" in section, f"Wrong PDF link on {n}")
+        passages = re.findall(r"^```text\n(.*?)^```$", section, re.M | re.S)
+        require(len(passages) == 1, f"Expected one source passage on page {n}")
+        actual = passages[0]
+        expected = reader_display("".join(blocks), n)
+        if actual != expected:
+            at = next((i for i, (a, b) in enumerate(zip(actual, expected)) if a != b),
+                      min(len(actual), len(expected)))
+            line = expected[:at].count("\n") + 1
+            raise SystemExit(f"Transcript mismatch on page {n}, line {line}, character {at+1}")
+        captions = re.findall(r"^(Figure|Table) (\d+) \|", expected, re.M)
+        links = re.findall(r"\(#(figure|table)-(\d+)-notes\)", section)
+        require(links == [(kind.lower(), num) for kind, num in captions],
+                f"Misplaced notes on page {n}")
+        for kind, num in captions:
+            anchor = f'<a id="{kind.lower()}-{num}-notes"></a>'
+            require(guide.count(anchor) == 1, f"Missing or duplicate notes for {kind} {num}")
+            if kind == "Figure":
+                marker = f"**Image description · Figure {num} · PDF p. {n}**\n\n"
+                text = section.partition(marker)[2].partition("[Detailed reading")[0]
+                require(bool(text.strip()), f"Missing image description on page {n}")
+
+
 def verify(pages, guide):
+    check_transcript(pages, guide)
     locations = {}
     for m in LOC.finditer(guide):
         p, a, b, i, j = map(int, m.groups())
@@ -92,11 +137,11 @@ def paired_pages(pages, guide):
         match = re.match(r"\*\*(Figure|Table) (\d+) ", part)
         if not match:
             continue
-        body = re.split(r"\n(?:#{2,3} |Use the five case|F\.4 on pp|The related-work)", part)[0]
-        notes[match.groups()] = body.strip()
+        body = re.split(r"\n(?:<a id=|#{2,3} |Use the five case|F\.4 on pp|The related-work)", part)[0]
+        notes[match.groups()] = re.sub(r"\[Back to page \d+\]\(#pdf-page-\d+\)", "", body).strip()
     require(len(notes) == 30, "Missing figure or table note")
     print("# Offline reading view\n")
-    print("Source record" + guide.split("Source record", 1)[1].split("This is an independent", 1)[0])
+    print("Source record" + guide.split("Source record", 1)[1].split("> **Source and commentary.", 1)[0])
     print("Source blocks retain PDF text order. See the guide for font exceptions. "
           "The notes after each page are editorial. Keep this view local.\n")
     for p, (blocks, _, ranges) in enumerate(pages, 1):
@@ -134,7 +179,7 @@ def main():
         return
     if not args.location:
         require(args.word is None, "Specify a location with --word")
-        print(f"Verified {len(pages)} pages, {sum(len(x[0]) for x in pages)} blocks, "
+        print(f"Verified {len(pages)} Markdown pages against the PDF, {sum(len(x[0]) for x in pages)} blocks, "
               f"{sum(len(x[1]) for x in pages)} words, {len(locations)} spans and 30 captions.")
         return
     require(args.location in locations, "Copy an exact location from the guide")
