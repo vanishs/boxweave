@@ -90,6 +90,11 @@ class DuoDiscoverTests(unittest.TestCase):
         path.write_text(text)
         return path
 
+    def dry_run_contract(self, baseline, path):
+        result = self.run_round("dry-run", "--baseline", baseline, "--contract", str(path))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
     def record_opportunity(self, baseline, chosen="controlled fixture"):
         payload = {
             "chosen": chosen,
@@ -683,6 +688,7 @@ class DuoDiscoverTests(unittest.TestCase):
         contract["oracle_paths"] = ["scripts/test_bwdev_discovery.py"]
         contract["check"] = {"kind": "python", "source": str(check)}
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(baseline, path)
         frozen = json.loads(self.run_round(
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "cheap deterministic engineering check").stdout)
@@ -866,6 +872,7 @@ class DuoDiscoverTests(unittest.TestCase):
         path = Path(self.tmp.name) / "unseen.json"
         path.write_text(json.dumps(contract))
         self.record_opportunity(head, "unseen source check")
+        self.dry_run_contract(head, path)
         frozen = json.loads(self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
             "--reason", "runtime-chosen unseen check").stdout)
@@ -949,6 +956,7 @@ class DuoDiscoverTests(unittest.TestCase):
         path = Path(self.tmp.name) / "repair.json"
         path.write_text(json.dumps(contract))
         self.record_opportunity(head, "controlled repair")
+        self.dry_run_contract(head, path)
         frozen = json.loads(self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
             "--reason", "runtime-chosen unseen repair").stdout)
@@ -1027,6 +1035,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotEqual(frozen.returncode, 0)
         contract["allowed_paths"] = ["internal/state/network_native_inventory.go"]
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         accepted = json.loads(self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
             "--reason", "oracle stays frozen").stdout)
@@ -1083,6 +1092,7 @@ class DuoDiscoverTests(unittest.TestCase):
         path = Path(self.tmp.name) / "perf.json"
         path.write_text(json.dumps(contract))
         self.record_opportunity(head, "controlled performance fixture")
+        self.dry_run_contract(head, path)
         frozen = json.loads(self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
             "--reason", "controlled performance fixture").stdout)
@@ -1239,6 +1249,7 @@ class DuoDiscoverTests(unittest.TestCase):
         path = Path(self.tmp.name) / "noop.json"
         path.write_text(json.dumps(contract))
         self.record_opportunity(head, "noop control")
+        self.dry_run_contract(head, path)
         self.run_round("freeze", "--baseline", head, "--contract", str(path),
                        "--reason", "noop control")
         baseline = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
@@ -1319,6 +1330,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "issues.json"
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         frozen = json.loads(self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
             "--reason", "measure the named issues walk").stdout)
@@ -1365,6 +1377,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "fail-perf.json"
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         frozen = self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
             "--reason", "record correctness failure")
@@ -1420,7 +1433,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("boxweave-diagnostics", skill)
         self.assertIn("separate Draft PR", skill)
         self.assertIn("first issues page", skill)
-        self.assertIn("Dry-run the discovered check on the baseline before freeze", skill)
+        self.assertIn("round.py dry-run --contract contract.json", skill)
+        self.assertIn("failure_excerpt", skill)
         self.assertIn("unrepaired snapshot", skill)
 
     def test_debug_round_records_process_and_writes_a_local_report(self):
@@ -1552,6 +1566,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / (title.replace(" ", "_") + ".json")
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(baseline, path)
         frozen = self.run_round(
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", title)
@@ -1588,6 +1603,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "late-notes.json"
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         frozen = self.run_round(
             "freeze", "--baseline", head, "--contract", str(path), "--reason", "late notes")
         self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
@@ -1629,6 +1645,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "pass-baseline.json"
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         self.run_round("freeze", "--baseline", head, "--contract", str(path),
                        "--reason", "passing baseline")
         self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
@@ -1666,6 +1683,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertFalse(measured["correct"])
         self.assertEqual(measured["failure_kind"], "oracle")
         self.assertIn("first page hid the UNKNOWN", measured.get("stdout_tail", ""))
+        self.assertIn("first page hid the UNKNOWN", measured.get("failure_excerpt", ""))
         self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
                        "--reason", "oracle failed", "--retry", "inspect the tail")
         report = json.loads(self.run_round("debug-report").stdout)
@@ -1698,6 +1716,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "yard.json"
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         self.run_round("freeze", "--baseline", head, "--contract", str(path),
                        "--reason", "freeze before yardstick")
         script = Path(self.tmp.name) / "yardstick.py"
@@ -1820,6 +1839,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "build.json"
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         self.run_round("freeze", "--baseline", head, "--contract", str(path),
                        "--reason", "classify compile errors")
         original = (ROOT / "internal/state/activity_query.go").read_text()
@@ -1950,6 +1970,7 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "unfiltered.json"
         path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
         frozen = self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
             "--reason", "validate the timed unfiltered path")
@@ -1975,6 +1996,64 @@ class DuoDiscoverTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertFalse(payload["correct"])
         self.assertEqual(payload["failure_kind"], "oracle")
+
+    def test_freeze_refuses_frozen_check_without_baseline_dry_run(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "missing dry-run")
+        check = Path(self.tmp.name) / "missing_dry_run.py"
+        check.write_text("print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
+        contract = {
+            "family": "correctness-reliability",
+            "title": "missing dry-run",
+            "workload": "freeze must wait for a baseline dry-run",
+            "primary_metric": "pass/fail",
+            "correctness": ["Dry-run first."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "missing-dry-run.json"
+        path.write_text(json.dumps(contract))
+        refused = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "freeze without dry-run")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("dry-run the discovered check", refused.stderr)
+
+    def test_failed_go_dump_keeps_the_assertion_excerpt(self):
+        dump = (
+            "    activity_query_test.go:83: first issues page hid the attention UNKNOWN\n"
+            + ("{Disposition:ACTIVE_DEPENDENCY_NOT_ERROR} " * 80)
+            + "\nFAIL\n"
+        )
+        excerpt = duodiscover_round.failure_excerpt(dump)
+        self.assertIn("first issues page hid the attention UNKNOWN", excerpt)
+        self.assertNotIn("Disposition:ACTIVE_DEPENDENCY_NOT_ERROR", excerpt)
+
+    def test_debug_report_flags_unknown_debug_note_and_separates_product_outcome(self):
+        baseline = "debug-refuse-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        refused = self.run_round(
+            "debug-note", "--step", "not_a_real_step",
+            "--input", '{"ok":true}', "--output", '{"ok":true}')
+        self.assertNotEqual(refused.returncode, 0)
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "refused note", "--retry", "use a known step")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertEqual(report["product_outcome"], "NO_CHANGE")
+        self.assertFalse(report["process_ok"], report)
+        self.assertIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
 
 
 if __name__ == "__main__":

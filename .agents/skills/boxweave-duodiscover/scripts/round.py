@@ -54,6 +54,13 @@ DEBUG_AGENT_STEPS = (
     "source_ci_inspection",
     "related_skills",
 )
+DEBUG_OPTIONAL_STEPS = (
+    "baseline_dry_run",
+)
+FAIL_LINE = re.compile(
+    r"(--- FAIL:|^\s*\S+_test\.go:\d+:|panic:|fatal error:|FAIL\t)",
+    re.M,
+)
 SECRET_KEY = re.compile(r"(token|secret|password|credential|authorization|api[_-]?key)", re.I)
 MAX_DEBUG_CHARS = 4000
 READ_ONLY = {
@@ -559,6 +566,7 @@ def cmd_freeze(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
         contract = json.loads(Path(args.contract).read_text(encoding="utf-8"))
+        require_baseline_dry_run(record, contract)
         record = apply_contract(record, contract, args.reason, args.rejected)
         print(json.dumps(record, indent=2))
         return 0
@@ -1408,20 +1416,77 @@ def run_workload_oracle(record, worktree, timeout):
     return payload
 
 
-def run_frozen_check(record, worktree, timeout):
-    contract = frozen_contract(record)
-    check = contract["check"]
-    frozen = Path(check.get("frozen_path") or "")
+def failure_excerpt(text):
+    lines = [line.rstrip() for line in (text or "").splitlines() if FAIL_LINE.search(line)]
+    if lines:
+        return "\n".join(lines[:12])[:1500]
+    stripped = (text or "").strip()
+    return stripped[:1500]
+
+
+def attach_check_output(payload, stdout, stderr):
+    text = (stdout or "") + (("\n" + stderr) if stderr else "")
+    if stdout:
+        payload["stdout_head"] = stdout[:1500]
+        if not payload.get("stdout_tail"):
+            payload["stdout_tail"] = stdout[-1500:]
+    if stderr:
+        payload["stderr_tail"] = stderr[-1500:]
+    if payload.get("correct") is not True:
+        excerpt = payload.get("failure_excerpt") or payload.get("stdout_tail") or ""
+        extracted = failure_excerpt(text)
+        if extracted and (not excerpt or excerpt == payload.get("stdout_tail")):
+            payload["failure_excerpt"] = extracted
+        elif payload.get("stdout_tail") and not payload.get("failure_excerpt"):
+            payload["failure_excerpt"] = failure_excerpt(payload.get("stdout_tail"))
+    return payload
+
+
+def contract_check_digest(contract):
+    check = contract.get("check") or {}
+    if check.get("kind") == "python":
+        source = Path(check.get("source") or "").expanduser().resolve()
+        if not source.is_file():
+            raise SystemExit("frozen check source is not a file")
+        return hashlib.sha256(source.read_bytes()).hexdigest()
+    repeats = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
+    return hashlib.sha256(
+        json.dumps({
+            "package": check.get("package"),
+            "run": check.get("run", ""),
+            "metric_key": check.get("metric_key"),
+            "metric_selector": check.get("metric_selector"),
+            "metric_unit": check.get("metric_unit"),
+            "oracle_fail": check.get("oracle_fail"),
+            "env": check.get("env") or {},
+            "repeats": repeats,
+        }, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def require_baseline_dry_run(record, contract):
+    if contract.get("evaluator") != "frozen-check":
+        return
+    dry = record.get("baseline_dry_run") or {}
+    if dry.get("digest") != contract_check_digest(contract):
+        raise SystemExit("dry-run the discovered check on the baseline before freeze")
+
+
+def run_check_payload(check, decision, worktree, timeout, frozen=False):
     if check["kind"] == "python":
-        if not frozen.is_file() or hashlib.sha256(frozen.read_bytes()).hexdigest() != check["digest"]:
-            raise SystemExit("frozen check digest changed")
+        path = Path(check.get("frozen_path") if frozen else check.get("source") or "")
+        if frozen:
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != check["digest"]:
+                raise SystemExit("frozen check digest changed")
+        elif not path.is_file():
+            raise SystemExit("frozen check source is not a file")
         if timeout <= 0:
             raise SystemExit("wall clock budget exhausted")
         env = frozen_env(check)
         env["DUODISCOVER_WORKTREE"] = str(worktree)
         try:
             proc = subprocess.run(
-                [sys.executable, str(frozen)], cwd=worktree,
+                [sys.executable, str(path)], cwd=worktree,
                 env=env, text=True, capture_output=True, timeout=timeout,
             )
         except subprocess.TimeoutExpired as exc:
@@ -1435,16 +1500,12 @@ def run_frozen_check(record, worktree, timeout):
             payload["correct"] = False
         if payload.get("correct") is not True and not payload.get("failure_kind"):
             payload["failure_kind"] = "harness"
-        if not payload.get("stdout_tail") and proc.stdout:
-            payload["stdout_tail"] = proc.stdout[-1500:]
-        if proc.stderr:
-            payload["stderr_tail"] = proc.stderr[-1500:]
-        return payload
+        return attach_check_output(payload, proc.stdout, proc.stderr)
     cmd = ["go", "test", "-count=1", "-v", check["package"], "-timeout", "180s"]
     if check.get("run"):
         cmd.extend(["-run", check["run"]])
     repeats = int(check.get("repeats") or 1)
-    performance = contract.get("decision") == "performance"
+    performance = decision == "performance"
     samples = []
     last = None
     env = frozen_env(check)
@@ -1461,49 +1522,89 @@ def run_frozen_check(record, worktree, timeout):
                 check.get("metric_selector"),
             )
         if unmatched or skipped or proc.returncode not in (0, 1):
-            return {
+            return attach_check_output({
                 "correct": False,
                 "failure_kind": "harness",
                 "exit": proc.returncode,
                 "samples_ns": [],
-                "stdout_tail": proc.stdout[-1500:],
-                "stderr_tail": proc.stderr[-1500:],
                 "reason": (
                     "skipped test" if skipped else
                     "unmatched test" if unmatched else
                     "go test harness failure"
                 ),
-            }
+            }, proc.stdout, proc.stderr)
         if proc.returncode != 0:
             kind = classify_go_failure(text, proc.returncode, check)
-            return {
+            return attach_check_output({
                 "correct": False,
                 "failure_kind": kind,
                 "exit": proc.returncode,
                 "samples_ns": samples,
-                "stdout_tail": proc.stdout[-1500:],
-                "stderr_tail": proc.stderr[-1500:],
-            }
+            }, proc.stdout, proc.stderr)
         if performance and metric is None:
-            return {
+            return attach_check_output({
                 "correct": False,
                 "failure_kind": "harness",
                 "exit": proc.returncode,
                 "samples_ns": [],
-                "stdout_tail": proc.stdout[-1500:],
-                "stderr_tail": proc.stderr[-1500:],
                 "reason": "missing or ambiguous operation metric",
-            }
+            }, proc.stdout, proc.stderr)
         if metric is not None:
             samples.append(metric)
-    return {
+    return attach_check_output({
         "correct": True,
         "failure_kind": None,
         "exit": last.returncode if last else 1,
         "samples_ns": samples,
-        "stdout_tail": (last.stdout if last else "")[-1500:],
-        "stderr_tail": (last.stderr if last else "")[-1500:],
-    }
+    }, last.stdout if last else "", last.stderr if last else "")
+
+
+def run_frozen_check(record, worktree, timeout):
+    contract = frozen_contract(record)
+    return run_check_payload(
+        contract["check"], contract.get("decision"), worktree, timeout, frozen=True,
+    )
+
+
+def cmd_dry_run(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        if record.get("contract"):
+            raise SystemExit("cannot dry-run after the true evaluation is frozen")
+        require_opportunity(record)
+        contract = json.loads(Path(args.contract).read_text(encoding="utf-8"))
+        validate_contract(contract)
+        if contract.get("evaluator") != "frozen-check":
+            raise SystemExit("dry-run requires a frozen-check contract")
+        baseline = resolve_commit(record["baseline"])
+        worktree = Path(tempfile.mkdtemp(prefix="dd-dry-"))
+        try:
+            subprocess.check_call(
+                ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), baseline],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            )
+            clean_worktree(worktree)
+            timeout = int(contract["budget"]["wall_clock_seconds"])
+            payload = run_check_payload(
+                contract["check"], contract.get("decision"), worktree, timeout, frozen=False,
+            )
+        finally:
+            subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            shutil.rmtree(worktree, ignore_errors=True)
+        digest = contract_check_digest(contract)
+        record["baseline_dry_run"] = {
+            "digest": digest,
+            "correct": payload.get("correct") is True,
+            "failure_kind": payload.get("failure_kind"),
+            "failure_excerpt": payload.get("failure_excerpt") or payload.get("reason") or payload.get("error"),
+            "exit": payload.get("exit"),
+        }
+        save_record(record)
+        result = dict(record["baseline_dry_run"])
+        result["status"] = "DRY_RUN"
+        print(json.dumps(result, indent=2))
+        return 0
 
 
 def cmd_evaluate(args):
@@ -1607,7 +1708,7 @@ def cmd_evaluate(args):
                 "tests_ok": payload.get("correct") is True,
                 "authoritative": True,
             }
-            for key in ("stdout_tail", "stderr_tail", "reason", "error"):
+            for key in ("stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"):
                 if payload.get(key):
                     report[key] = payload[key]
             report["report_digest"] = report_digest(report)
@@ -2132,24 +2233,57 @@ def evaluate_debug_round(record):
                 "a correctness check must fail on the baseline with the intended oracle")
         failed = [item for item in evaluations if item.get("correct") is not True]
         explained = True
+        readable = True
         for event in events:
-            if event.get("kind") != "runner" or event.get("step") != "evaluate":
+            if event.get("kind") != "runner" or event.get("step") not in {"evaluate", "dry-run"}:
                 continue
             output = event.get("output") or {}
             if output.get("correct") is True:
                 continue
-            if not output.get("failure_kind") or not (
-                    output.get("stdout_tail") or output.get("stderr_tail")
-                    or output.get("reason") or output.get("error")):
+            if event.get("step") == "dry-run" and output.get("status") != "DRY_RUN":
+                continue
+            reason_text = " ".join(str(output.get(key) or "") for key in (
+                "failure_excerpt", "stdout_head", "stdout_tail", "stderr_tail", "reason", "error"))
+            if not output.get("failure_kind") or not reason_text.strip():
                 explained = False
+            if event.get("step") == "evaluate" and not (
+                    output.get("failure_excerpt") or FAIL_LINE.search(reason_text)
+                    or output.get("reason") or output.get("error")):
+                readable = False
         if failed:
             add("failed_evaluation_reason_recorded", explained,
                 "a failed evaluation must keep failure_kind and the check output tail")
+            add("failed_evaluation_assertion_readable", readable,
+                "a failed evaluation must keep the assertion or FAIL line, not only a truncated dump")
+        if contract.get("evaluator") == "frozen-check":
+            dry_at = next((event.get("at_ns") for event in events
+                           if event.get("kind") == "runner" and event.get("step") == "dry-run"
+                           and event.get("exit") == 0), None)
+            add("baseline_dry_run_before_freeze",
+                dry_at is not None and (freeze_at is None or dry_at < freeze_at),
+                "freeze a frozen-check only after a recorded baseline dry-run")
+            dry = record.get("baseline_dry_run") or {}
+            if contract.get("decision") == "correctness":
+                add("correctness_dry_run_failed",
+                    dry.get("correct") is False and dry.get("failure_kind") == "oracle",
+                    "a correctness dry-run must fail on the baseline with the intended oracle")
+    unexpected = []
+    for event in events:
+        if event.get("kind") != "runner":
+            continue
+        if event.get("exit") in (0, None):
+            continue
+        if event.get("step") in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
+            continue
+        unexpected.append(event.get("step") or "runner")
+    add("runner_commands_succeeded", not unexpected,
+        "debug rounds must not hide a refused runner command such as an unknown debug-note")
     gaps = [row for row in checks if not row["ok"]]
     return {
         "round_key": record.get("round_key"),
         "baseline": record.get("baseline"),
         "outcome": record.get("status"),
+        "product_outcome": record.get("status"),
         "debug": True,
         "event_count": len(events),
         "runner_steps": runner_steps,
@@ -2157,8 +2291,9 @@ def evaluate_debug_round(record):
         "evaluations": evaluations,
         "checks": checks,
         "gaps": gaps,
+        "process_ok": not gaps,
         "worked_as_expected": not gaps,
-        "note": "This report evaluates the DuoDiscover process and whether measurement evidence can be explained. It is not a product gain and not AT-AT evidence.",
+        "note": "This report evaluates the DuoDiscover process and whether measurement evidence can be explained. process_ok is not a product gain. product_outcome is the round result. Neither is AT-AT evidence.",
     }
 
 
@@ -2173,7 +2308,9 @@ def write_debug_report(record):
         f"- round_key: `{report['round_key']}`",
         f"- baseline: `{report['baseline']}`",
         f"- outcome: `{report['outcome']}`",
+        f"- product_outcome: `{report['product_outcome']}`",
         f"- events: {report['event_count']}",
+        f"- process_ok: {str(report['process_ok']).lower()}",
         f"- worked_as_expected: {str(report['worked_as_expected']).lower()}",
         "",
         "## Checks",
@@ -2202,7 +2339,8 @@ def cmd_debug_note(args):
     record = recording_debug_record("debug-note")
     if record is None:
         raise SystemExit("no live DuoDiscover debug round")
-    if args.step not in DEBUG_AGENT_STEPS and not args.step.startswith("agent_"):
+    if (args.step not in DEBUG_AGENT_STEPS and args.step not in DEBUG_OPTIONAL_STEPS
+            and not args.step.startswith("agent_")):
         raise SystemExit("unknown debug step")
     append_debug_event(record, {
         "at_ns": time.time_ns(),
@@ -2295,6 +2433,10 @@ def main():
     p.add_argument("--baseline")
     p.add_argument("--opportunity", required=True)
     p.set_defaults(func=cmd_discover)
+    p = sub.add_parser("dry-run")
+    p.add_argument("--baseline")
+    p.add_argument("--contract", required=True)
+    p.set_defaults(func=cmd_dry_run)
     p = sub.add_parser("freeze")
     p.add_argument("--baseline")
     p.add_argument("--contract", required=True)
