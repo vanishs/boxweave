@@ -40,14 +40,10 @@ START_HEADS = (
     "duodiscover优化",
     "duodiscover 优化",
     "duodiscover optimization",
-    "duodiscover debug",
-    "duodiscover调试",
-    "duodiscover 调试",
+    "duodiscover duodiscover",
 )
 DEBUG_HEADS = {
-    "duodiscover debug",
-    "duodiscover调试",
-    "duodiscover 调试",
+    "duodiscover duodiscover",
 }
 DEBUG_AGENT_STEPS = (
     "source_ci_inspection",
@@ -233,6 +229,9 @@ def classify(query):
         "explain duodiscover",
         "what is duodiscover",
         "duodiscover status",
+        "explain duodiscover duodiscover",
+        "what is duodiscover duodiscover",
+        "duodiscover duodiscover status",
         "explain duodiscover debug",
         "what is duodiscover debug",
         "duodiscover debug status",
@@ -243,6 +242,7 @@ def classify(query):
         "query": query,
         "start_round": start,
         "debug": debug,
+        "self_optimize": debug,
         "read_only": (not start),
         "hint": hint,
         "note": "Classification is not authorization. Only a bare owner DuoDiscover request starts one round.",
@@ -2332,7 +2332,7 @@ def recording_debug_record(cmd):
         return None
     if not record.get("finished_at"):
         return record
-    if cmd in {"finish", "status", "debug-report"}:
+    if cmd in {"finish", "status", "debug-report", "self-review"}:
         return record
     return None
 
@@ -2459,20 +2459,22 @@ def evaluate_debug_round(record):
                 add("performance_evaluations_repeat_samples",
                     bool(sampled) and all(len(item.get("samples_ns") or []) >= repeats for item in sampled),
                     "a performance evaluation must keep at least noise_repeats samples")
-    invalid_verdicts = []
-    last_verdict_ok = True
+    unrecovered_invalid = False
+    last_invalid_reason = ""
     for event in events:
         if event.get("kind") != "runner" or event.get("step") != "verdict":
             continue
-        status = (event.get("output") or {}).get("status")
+        output = event.get("output") or {}
+        status = output.get("status")
         if status == "INVALID_EVIDENCE":
-            invalid_verdicts.append(status)
-            last_verdict_ok = False
+            unrecovered_invalid = True
+            last_invalid_reason = str(output.get("reason") or "")
         elif status:
-            last_verdict_ok = True
-    if invalid_verdicts:
+            unrecovered_invalid = False
+    if unrecovered_invalid:
         add("verdict_evidence_complete", False,
-            "a verdict must use the full evaluate JSON; INVALID_EVIDENCE is a process gap")
+            "a verdict must use the full evaluate JSON; unrecovered INVALID_EVIDENCE is a process gap"
+            + (f": {last_invalid_reason}" if last_invalid_reason else ""))
     unexpected = []
     for event in events:
         if event.get("kind") != "runner":
@@ -2509,7 +2511,7 @@ def write_debug_report(record):
     path.mkdir(parents=True, exist_ok=True)
     (path / "debug-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     lines = [
-        "# DuoDiscover debug report",
+        "# DuoDiscover DuoDiscover report",
         "",
         f"- round_key: `{report['round_key']}`",
         f"- baseline: `{report['baseline']}`",
@@ -2544,7 +2546,7 @@ def write_debug_report(record):
 def cmd_debug_note(args):
     record = recording_debug_record("debug-note")
     if record is None:
-        raise SystemExit("no live DuoDiscover debug round")
+        raise SystemExit("no live DuoDiscover DuoDiscover round")
     if (args.step not in DEBUG_AGENT_STEPS and args.step not in DEBUG_OPTIONAL_STEPS
             and not args.step.startswith("agent_")):
         raise SystemExit("unknown debug step")
@@ -2563,12 +2565,205 @@ def cmd_debug_note(args):
 def cmd_debug_report(_args):
     record = latest_debug_record(live_only=False)
     if record is None:
-        raise SystemExit("no DuoDiscover debug round")
+        raise SystemExit("no DuoDiscover DuoDiscover round")
     path = debug_dir(record) / "debug-report.json"
     if path.is_file():
         print(path.read_text(encoding="utf-8"), end="")
         return 0
     print(json.dumps(evaluate_debug_round(record), indent=2))
+    return 0
+
+
+def recovered_invalid_verdicts(events):
+    recovered = []
+    pending = None
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") != "verdict":
+            continue
+        output = event.get("output") or {}
+        status = output.get("status")
+        if status == "INVALID_EVIDENCE":
+            pending = {
+                "reason": output.get("reason"),
+                "status": status,
+            }
+        elif status and pending is not None:
+            recovered.append({
+                "invalid_reason": pending.get("reason"),
+                "later_status": status,
+            })
+            pending = None
+    return recovered
+
+
+def proposal_for_gap(gap):
+    name = gap.get("name") or ""
+    detail = gap.get("detail") or ""
+    mapping = {
+        "verdict_evidence_complete": {
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "proposal": "Keep unrecovered truncated or incomplete verdict JSON as a process gap. Do not treat a later complete verdict as still blocked by an earlier refused screening verdict.",
+        },
+        "runner_commands_succeeded": {
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+            ],
+            "proposal": "Record refused runner commands and repair the skill or runner step that caused the refusal.",
+        },
+        "agent_source_ci_inspection": {
+            "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
+            "proposal": "Require the missing discovery note before freeze, or narrow the required note if the round could not collect it.",
+        },
+        "agent_related_skills": {
+            "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
+            "proposal": "Require the missing related-skills note before freeze.",
+        },
+        "agent_family_or_cost_comparison": {
+            "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
+            "proposal": "Require the missing family or cost comparison before freeze.",
+        },
+        "inventory_recorded": {
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+            ],
+            "proposal": "Keep inventory on the recorded round, including a matching pre-start inventory.",
+        },
+        "baseline_dry_run_before_freeze": {
+            "paths": [".agents/skills/boxweave-duodiscover/scripts/round.py"],
+            "proposal": "Refuse freeze until the matching baseline dry-run is recorded.",
+        },
+    }
+    chosen = mapping.get(name, {
+        "paths": [
+            ".agents/skills/boxweave-duodiscover/SKILL.md",
+            ".agents/skills/boxweave-duodiscover/scripts/round.py",
+            "scripts/test_bwdev_duodiscover.py",
+        ],
+        "proposal": "Repair the DuoDiscover skill, runner or tests so this recorded gap cannot recur.",
+    })
+    return {
+        "id": name or "process_gap",
+        "kind": "process_gap",
+        "evidence": detail,
+        "proposal": chosen["proposal"],
+        "paths": chosen["paths"],
+        "apply": True,
+    }
+
+
+def evaluate_self_review(record):
+    report = evaluate_debug_round(record)
+    events = load_debug_events(record)
+    findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []]
+    recovered = recovered_invalid_verdicts(events)
+    for item in recovered:
+        reason = item.get("invalid_reason") or "INVALID_EVIDENCE"
+        findings.append({
+            "id": "recovered_invalid_verdict",
+            "kind": "recovered_refusal",
+            "evidence": f"A screening verdict returned INVALID_EVIDENCE ({reason}) and a later verdict returned {item.get('later_status')}.",
+            "proposal": "Treat a recovered refusal as process evidence. Keep the report focused on the last unrecovered verdict, and keep the skill clear that screening may refuse until noise or evidence is complete.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": bool(report.get("gaps")),
+        })
+    handoff = {}
+    handoff_path = STATE_DIR / "last-handoff.json"
+    if handoff_path.is_file():
+        try:
+            handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            handoff = {}
+    if record.get("status") == "COMPLETED":
+        evidence = handoff.get("product_evidence") or {}
+        missing = [key for key in (
+            "baseline", "check_digest", "workload_oracle_digest",
+            "baseline_evaluate", "candidate_evaluate", "final_verdict",
+            "evidence_tier", "product_pr") if not evidence.get(key)]
+        if missing:
+            findings.append({
+                "id": "completed_product_evidence",
+                "kind": "product_handoff",
+                "evidence": "COMPLETED handoff is missing: " + ", ".join(missing),
+                "proposal": "Keep the COMPLETED handoff retrievable with baseline SHA, frozen check and oracle digest, full final evaluate JSON, final verdict, evidence tier and the independent Draft PR.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ],
+                "apply": True,
+            })
+    apply_findings = [row for row in findings if row.get("apply")]
+    return {
+        "round_key": record.get("round_key"),
+        "baseline": record.get("baseline"),
+        "product_outcome": record.get("status"),
+        "process_ok": report.get("process_ok"),
+        "findings": findings,
+        "apply_count": len(apply_findings),
+        "optimize_duodiscover": bool(apply_findings),
+        "allowed_paths": [
+            ".agents/skills/boxweave-duodiscover/SKILL.md",
+            ".agents/skills/boxweave-duodiscover/scripts/round.py",
+            ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+            "scripts/test_bwdev_duodiscover.py",
+        ],
+        "note": "Self-review analyzes the finished DuoDiscover DuoDiscover round and proposes DuoDiscover repairs. It is not a product gain, not a second product round, and not authorization to change product code.",
+    }
+
+
+def write_self_review(record):
+    review = evaluate_self_review(record)
+    path = debug_dir(record)
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "self-review.json").write_text(json.dumps(review, indent=2) + "\n", encoding="utf-8")
+    lines = [
+        "# DuoDiscover self-review",
+        "",
+        f"- round_key: `{review['round_key']}`",
+        f"- baseline: `{review['baseline']}`",
+        f"- product_outcome: `{review['product_outcome']}`",
+        f"- process_ok: {str(review['process_ok']).lower()}",
+        f"- optimize_duodiscover: {str(review['optimize_duodiscover']).lower()}",
+        "",
+        "## Findings",
+        "",
+    ]
+    if review["findings"]:
+        for row in review["findings"]:
+            mark = "APPLY" if row.get("apply") else "NOTE"
+            lines.append(f"- {mark}: {row['id']} — {row['proposal']}")
+            lines.append(f"  Evidence: {row['evidence']}")
+    else:
+        lines.append("- No DuoDiscover repair is justified by this round.")
+    lines.extend(["", review["note"], ""])
+    (path / "self-review.md").write_text("\n".join(lines), encoding="utf-8")
+    (STATE_DIR / "last-self-review.json").write_text(json.dumps(review, indent=2) + "\n", encoding="utf-8")
+    record["self_review"] = {
+        "path": str(path / "self-review.json"),
+        "optimize_duodiscover": review["optimize_duodiscover"],
+        "apply_count": review["apply_count"],
+    }
+    return review
+
+
+def cmd_self_review(_args):
+    record = latest_debug_record(live_only=False)
+    if record is None:
+        raise SystemExit("no DuoDiscover DuoDiscover round")
+    if record.get("status") not in TERMINAL:
+        raise SystemExit("finish the recorded round before self-review")
+    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
+    review = write_self_review(fresh)
+    save_record(fresh)
+    print(json.dumps(review, indent=2))
     return 0
 
 
@@ -2727,6 +2922,8 @@ def main():
     p.set_defaults(func=cmd_debug_note)
     p = sub.add_parser("debug-report")
     p.set_defaults(func=cmd_debug_report)
+    p = sub.add_parser("self-review")
+    p.set_defaults(func=cmd_self_review)
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
     args = parser.parse_args()

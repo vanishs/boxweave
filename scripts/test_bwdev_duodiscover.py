@@ -1468,20 +1468,27 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("round.py dry-run --contract contract.json", skill)
         self.assertIn("failure_excerpt", skill)
         self.assertIn("repaired_behavior", skill)
+        self.assertIn("DuoDiscover DuoDiscover", skill)
+        self.assertIn("round.py self-review", skill)
+        self.assertNotIn("DuoDiscover debug", skill)
         self.assertNotIn("a first issues page that hides the attention blocker", skill)
 
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
         self.assertTrue(ordinary["start_round"])
         self.assertFalse(ordinary["debug"])
-        debug = json.loads(self.run_round("classify", "--query", "DuoDiscover debug").stdout)
+        debug = json.loads(self.run_round("classify", "--query", "DuoDiscover DuoDiscover").stdout)
         self.assertTrue(debug["start_round"])
         self.assertTrue(debug["debug"])
-        discussed = json.loads(self.run_round("classify", "--query", "Please explain DuoDiscover debug").stdout)
+        self.assertTrue(debug["self_optimize"])
+        discussed = json.loads(self.run_round("classify", "--query", "Please explain DuoDiscover DuoDiscover").stdout)
         self.assertFalse(discussed["start_round"])
+        old = json.loads(self.run_round("classify", "--query", "DuoDiscover debug").stdout)
+        self.assertFalse(old["start_round"])
+        self.assertFalse(old["debug"])
         baseline = "debug-" + next(tempfile._get_candidate_names())
         started = json.loads(self.run_round(
-            "start", "--query", "DuoDiscover debug", "--baseline", baseline).stdout)
+            "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
         self.assertTrue(started["debug"])
         self.run_round("inventory")
         for step in (
@@ -1541,6 +1548,10 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("<redacted>", events)
         self.assertNotIn("secret-value", events)
         self.assertTrue((self.state / started["round_key"] / "debug" / "debug-report.md").is_file())
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertFalse(review["optimize_duodiscover"], review)
+        self.assertEqual(review["apply_count"], 0)
+        self.assertTrue((self.state / started["round_key"] / "debug" / "self-review.md").is_file())
 
     def test_ordinary_round_does_not_write_a_debug_report(self):
         baseline = "plain-" + next(tempfile._get_candidate_names())
@@ -1555,7 +1566,7 @@ class DuoDiscoverTests(unittest.TestCase):
 
     def test_debug_report_flags_missing_agent_steps(self):
         baseline = "debug-gap-" + next(tempfile._get_candidate_names())
-        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
         self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
                        "--reason", "skipped discovery", "--retry", "record the missing steps")
         report = json.loads(self.run_round("debug-report").stdout)
@@ -1563,13 +1574,18 @@ class DuoDiscoverTests(unittest.TestCase):
         names = [row["name"] for row in report["gaps"]]
         self.assertIn("inventory_recorded", names)
         self.assertIn("agent_related_skills", names)
+        early = self.run_round("self-review")
+        self.assertEqual(early.returncode, 0, early.stdout + early.stderr)
+        review = json.loads(early.stdout)
+        self.assertTrue(review["optimize_duodiscover"], review)
+        self.assertGreater(review["apply_count"], 0)
 
     def test_debug_report_records_inventory_run_before_start(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         inventory = json.loads(self.run_round("inventory").stdout)
         self.assertEqual(inventory["baseline"], head)
         started = json.loads(self.run_round(
-            "start", "--query", "DuoDiscover debug", "--baseline", head).stdout)
+            "start", "--query", "DuoDiscover DuoDiscover", "--baseline", head).stdout)
         self.assertTrue(started["debug"])
         self.record_debug_notes()
         opportunity = {
@@ -1619,7 +1635,7 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_debug_start_ignores_inventory_for_another_baseline(self):
         self.run_round("inventory")
         baseline = "debug-other-" + next(tempfile._get_candidate_names())
-        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
         self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
                        "--reason", "mismatched inventory", "--retry", "inventory this baseline")
         report = json.loads(self.run_round("debug-report").stdout)
@@ -1638,7 +1654,7 @@ class DuoDiscoverTests(unittest.TestCase):
             self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
 
     def freeze_debug_correctness(self, baseline, check_body, title):
-        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
         self.run_round("inventory")
         self.record_debug_notes()
         self.record_opportunity(baseline, title)
@@ -1672,7 +1688,7 @@ class DuoDiscoverTests(unittest.TestCase):
 
     def test_debug_report_flags_notes_recorded_after_freeze(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", head)
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", head)
         self.run_round("inventory")
         self.record_opportunity(head, "late notes")
         check = Path(self.tmp.name) / "late_notes.py"
@@ -2145,7 +2161,7 @@ class DuoDiscoverTests(unittest.TestCase):
 
     def test_debug_report_flags_unknown_debug_note_and_separates_product_outcome(self):
         baseline = "debug-refuse-" + next(tempfile._get_candidate_names())
-        self.run_round("start", "--query", "DuoDiscover debug", "--baseline", baseline)
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
         self.run_round("inventory")
         self.record_debug_notes()
         refused = self.run_round(
@@ -2248,6 +2264,62 @@ class DuoDiscoverTests(unittest.TestCase):
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertFalse(report["process_ok"], report)
         self.assertIn("verdict_evidence_complete", [row["name"] for row in report["gaps"]])
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertTrue(review["optimize_duodiscover"], review)
+        self.assertIn("verdict_evidence_complete", [row["id"] for row in review["findings"]])
+
+    def test_debug_report_recovers_an_earlier_invalid_verdict(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "SELECTED"
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text("")
+        baseline = self.frozen_report(record, "baseline", "baseline", [1000, 1100])
+        candidate = self.frozen_report(record, "candidate", "cand", [900, 910])
+        self.record_reports(record, baseline, candidate)
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        truncated = {
+            "role": "baseline",
+            "candidate_id": "baseline",
+            "median_ns": baseline["median_ns"],
+            "samples_ns": baseline["samples_ns"],
+            "correct": True,
+            "report_digest": baseline["report_digest"],
+        }
+        base_path = Path(self.tmp.name) / "recover-truncated-base.json"
+        cand_path = Path(self.tmp.name) / "recover-truncated-cand.json"
+        base_path.write_text(json.dumps(truncated))
+        cand_path.write_text(json.dumps(candidate))
+        refused = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertEqual(refused["status"], "INVALID_EVIDENCE")
+        full_base, full_cand = self.write_pair(baseline, candidate, "recover-full")
+        recovered = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(full_base),
+            "--candidate-json", str(full_cand)).stdout)
+        self.assertNotEqual(recovered["status"], "INVALID_EVIDENCE")
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered verdict", "--retry", "none")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertNotIn("verdict_evidence_complete", [row["name"] for row in report["gaps"]])
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("recovered_invalid_verdict", [row["id"] for row in review["findings"]])
+
+    def test_self_review_refuses_an_unfinished_recorded_round(self):
+        baseline = "self-review-live-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        refused = self.run_round("self-review")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("finish the recorded round", refused.stderr)
 
     def test_rejected_evaluate_does_not_consume_true_eval_budget(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
