@@ -18,11 +18,98 @@ This is an independent engineering guide with a visual index and selected data. 
 | 21–28 | [Workloads and cases](#workloads-and-cases) | What did the aggregate hide? |
 | 29–35 | [Scaling and reliability](#scaling-and-reliability) | Is another worker or another measurement worth its cost? |
 
+## Word-level concordance
+
+The explanations are editorial. Use the source locations to read the actual text. Each location is one-based and resets at each page. For example, `P01.B02-02.W002-009` identifies the eight title words on page 1. B means PDF text block and W means extracted word position. The full-page rows include headers, footers, references, labels and captions. Figure spans include their captions. For plots, PDF extraction order can differ from the visual left-to-right order.
+
+From this directory, with Python and PyMuPDF 1.26.6 available, run the optional [local reader](source_reader.py). It reads only the adjacent PDF and this guide. No network, installation or execution is part of a normal optimization round.
+
+```sh
+python3 source_reader.py
+python3 source_reader.py --paired
+python3 source_reader.py P01.B02-02.W002-009
+python3 source_reader.py P01.B02-02.W002-009 --word 2
+```
+
+The first command audits the map. The second emits a full local Markdown reading view with the source text of all 35 pages, labeled blocks and separate image and table notes at each page end. Keep it local with the licensed PDF. The third prints just the selected passage. The fourth locates one word and prints its PDF bounding box in points from the top left. Copy any location below to select a different passage. If a viewer ignores page fragments, open the local PDF at the stated page.
+
+**Reading exceptions.** A word position is a PDF extraction unit, so line-end hyphenation, ligatures and detached math symbols can affect counts. At P17 B15 the opening and closing braces appear as \x08 and \t in the extracted text. The reader prints them as visible escapes. The word API skips the first code and treats the second as whitespace. Use the typeset equation below for the corresponding symbols. On pp. 29–30 the plotted worker count is N and on p. 31 the correlation is τ, regardless of font encoding. The small loop inside Figure 1 contains raster lettering. Its arrows and meanings are described separately. Pixel-only marks have no word IDs.
+
+### Complete page map
+
+| PDF | Source span | Contents in page order |
+| ---: | --- | --- |
+| [1](duodiscover-original.pdf#page=1) | `P01.B01-37.W001-498` | Title, authors, abstract and Figure 1 |
+| [2](duodiscover-original.pdf#page=2) | `P02.B01-07.W001-609` | §1 · Motivation and overview |
+| [3](duodiscover-original.pdf#page=3) | `P03.B01-36.W001-540` | Figure 2 and §§2.1–2.2 · Objective and target |
+| [4](duodiscover-original.pdf#page=4) | `P04.B01-11.W001-716` | §§2.2–2.4 · Cost, coordination and fidelity |
+| [5](duodiscover-original.pdf#page=5) | `P05.B01-12.W001-606` | §2.4 closes, §3 setup and §3.1 FormulaCode |
+| [6](duodiscover-original.pdf#page=6) | `P06.B01-13.W001-611` | Table 1 and suite results |
+| [7](duodiscover-original.pdf#page=7) | `P07.B01-41.W001-525` | Figure 3 and start of §3.2 |
+| [8](duodiscover-original.pdf#page=8) | `P08.B01-12.W001-588` | Systems, Table 2, architecture and §4 |
+| [9](duodiscover-original.pdf#page=9) | `P09.B01-39.W001-555` | Table 3, Figure 4 and analysis |
+| [10](duodiscover-original.pdf#page=10) | `P10.B01-18.W001-517` | Tables 4–6 and §5 |
+| [11](duodiscover-original.pdf#page=11) | `P11.B01-11.W001-523` | End of §5, §6, limitations and acknowledgments |
+| [12](duodiscover-original.pdf#page=12) | `P12.B01-04.W001-541` | References · first page |
+| [13](duodiscover-original.pdf#page=13) | `P13.B01-03.W001-499` | References · continuation |
+| [14](duodiscover-original.pdf#page=14) | `P14.B01-03.W001-559` | References · continuation |
+| [15](duodiscover-original.pdf#page=15) | `P15.B01-03.W001-482` | References · continuation |
+| [16](duodiscover-original.pdf#page=16) | `P16.B01-03.W001-362` | References · final page |
+| [17](duodiscover-original.pdf#page=17) | `P17.B01-19.W001-557` | A, Table 7, A.1 and equation (1) |
+| [18](duodiscover-original.pdf#page=18) | `P18.B01-12.W001-644` | Table 8, end of A.1, B and B.1 |
+| [19](duodiscover-original.pdf#page=19) | `P19.B01-17.W001-556` | Table 9, budgets and B.2 |
+| [20](duodiscover-original.pdf#page=20) | `P20.B01-12.W001-355` | Table 10 and C.1–C.2 |
+| [21](duodiscover-original.pdf#page=21) | `P21.B01-37.W001-355` | Figure 5, Table 11 and C.3–C.5 |
+| [22](duodiscover-original.pdf#page=22) | `P22.B01-28.W001-378` | Figure 6, end of C.5 and C.6 |
+| [23](duodiscover-original.pdf#page=23) | `P23.B01-50.W001-314` | Figure 7, end of C.6, D and D.1 |
+| [24](duodiscover-original.pdf#page=24) | `P24.B01-29.W001-597` | Figure 8 and D.1 search |
+| [25](duodiscover-original.pdf#page=25) | `P25.B01-10.W001-675` | Table 12, D.1 solution and D.2 |
+| [26](duodiscover-original.pdf#page=26) | `P26.B01-08.W001-678` | Table 13, D.2 and D.3 |
+| [27](duodiscover-original.pdf#page=27) | `P27.B01-22.W001-543` | Figure 9 and D.3 results |
+| [28](duodiscover-original.pdf#page=28) | `P28.B01-06.W001-697` | D.4 and D.5 |
+| [29](duodiscover-original.pdf#page=29) | `P29.B01-22.W001-531` | Table 14, Figure 10, end of D.5, E and E.1 |
+| [30](duodiscover-original.pdf#page=30) | `P30.B01-18.W001-574` | E.1–E.3, Figure 11, F and F.1 |
+| [31](duodiscover-original.pdf#page=31) | `P31.B01-28.W001-542` | Figure 12, F.1 and F.2 |
+| [32](duodiscover-original.pdf#page=32) | `P32.B01-16.W001-604` | Tables 15–16 and F.2 |
+| [33](duodiscover-original.pdf#page=33) | `P33.B01-15.W001-566` | Table 17, F.2–F.4 |
+| [34](duodiscover-original.pdf#page=34) | `P34.B01-09.W001-548` | F.4 · Four examples |
+| [35](duodiscover-original.pdf#page=35) | `P35.B01-10.W001-408` | Table 18 and F.5 |
+
+- **Abstract** · `P01.B05-05.W073-361`
+- **Motivation** · `P02.B02-06.W009-608`
+- **State and true objective** · `P03.B31-32.W208-361`
+- **Worker and target** · `P03.B33-35.W362-539`
+- **Cost and target share** · `P04.B02-04.W009-314`
+- **Two loops and coordination** · `P04.B05-07.W315-568`
+- **Fidelity, first part** · `P04.B08-10.W569-715`
+- **Fidelity, continuation** · `P05.B02-02.W009-101`
+- **Experimental setup** · `P05.B03-07.W102-447`
+- **Search efficiency and ablation discussion** · `P09.B35-38.W160-554`
+- **Limitations** · `P11.B08-08.W440-496`
+- **Pair selection and noise** · `P17.B12-18.W266-556`
+- **Permutation test and invalidation** · `P18.B05-06.W267-514`
+- **vLLM search** · `P24.B28-28.W203-596`
+- **FreeToken results** · `P26.B05-05.W053-647`
+- **SQLite continuation** · `P27.B21-21.W137-542`
+- **zstd** · `P28.B02-03.W009-397`
+- **Prefetching setup** · `P28.B04-05.W398-696`
+- **Prefetching continuation** · `P29.B17-17.W133-439`
+- **Fleet sizes and crossing times** · `P30.B11-13.W164-446`
+- **Selection effects** · `P31.B23-24.W131-336`
+- **Search behavior** · `P32.B12-15.W276-603`
+- **API cost discussion** · `P33.B08-10.W167-401`
+- **Worked kernel and FFT cases** · `P34.B02-08.W009-547`
+- **Robustness** · `P35.B05-09.W165-407`
+
 ## Search design
 
 ### Page 1 · Abstract and overview
 
-**Figure 1 (p. 1)** — Three panels, left to right.
+**Figure 1 (p. 1)** — **Original image** · Caption B35 · [PDF p. 1](duodiscover-original.pdf#page=1) · `P01.B06-35.W362-487`
+
+**Bottom, below the abstract.** Panel (a) is partly rasterized. Inside the orange seconds loop, edits go right and scores left. A green arrow descends to the full run. The full score travels right to the fidelity test. The upward arrow returns a validation decision. The lower loop is measured in hours. In (b) the common origin is 1×. In (c) every row ends at 235.
+
+Three panels, left to right.
 
 - A worker trades edits for cheap scores inside the upper loop. Below it, a full run feeds a test that can switch the cheap measure on or off. Read the return arrow as permission to keep using that measure.
 - The two staircases plot improvement against hours on vLLM. Blue ends at 1.92× and red at 1.07×. Flat spans show no new best result. They reveal nothing about how many edits failed.
@@ -39,7 +126,11 @@ In a slow test environment, candidate production can outrun the ability to score
 | T, w | Editable region and estimated contribution | Would eliminating all its cost move the user metric appreciably? |
 | g, r | Local ranking signal and full cost divided by local cost | Does it order nearby edits correctly and save enough time? |
 
-**Figure 2 (p. 3)** — The left edge separates source from the full evaluator. At center, A and C contribute to D, B is crossed out and E receives guidance. The magnified worker at right pairs a region with a measuring script. Edits circulate through the upper path in seconds. The lower path takes hours in the illustration and sends evidence back to the ranking check. Only confirmed changes reach the code at far right.
+**Figure 2 (p. 3)** — **Original image** · Caption B28 · [PDF p. 3](duodiscover-original.pdf#page=3) · `P03.B02-28.W009-143`
+
+**Top, immediately before §2.** The vertical input pair is source above and evaluation below. The red cross denotes B stopping. A and C point into the coordinator. D receives their combination and E a brief. Follow the enlargement from C to the right. The green exit arrow represents confirmed changes only.
+
+The left edge separates source from the full evaluator. At center, A and C contribute to D, B is crossed out and E receives guidance. The magnified worker at right pairs a region with a measuring script. Edits circulate through the upper path in seconds. The lower path takes hours in the illustration and sends evidence back to the ranking check. Only confirmed changes reach the code at far right.
 
 A practical reading of §§2.1–2.4 follows. Hold the outcome fixed while investigating implementation regions. Different regions can warrant different measuring scripts. A worker can discard a local idea cheaply. A coordinator can stop redundant exploration, share a confirmed starting state or combine two promising changes. Recheck the combination because both changes may remove the same work. A single worker can use this discipline sequentially.
 
@@ -47,9 +138,15 @@ A practical reading of §§2.1–2.4 follows. Hold the outcome fixed while inves
 
 ### Pages 5–8 · §§3–3.2
 
-**Table 1 (p. 6)** — Six score columns use different units. FormulaCode and SWE-fficiency report 2.156× and 15.02×. SOL-Exec reports 79.74% of a hardware ceiling. FA4 reports an 11.97% improvement. JAXBench and TPU-Inference report 4.62× and 2.68× against different reference implementations. Never average this row. Check the longer budgets for long FormulaCode tasks and TPU-Inference before comparing cost.
+**Table 1 (p. 6)** — **Original table** · Caption B02 · [PDF p. 6](duodiscover-original.pdf#page=6) · `P06.B02-06.W009-129`
 
-**Figure 3 (p. 7)** — Four time plots share a speedup axis concept. Thick blue and red steps compare the methods. Thin dashed traces separate individual objectives where present.
+Six score columns use different units. FormulaCode and SWE-fficiency report 2.156× and 15.02×. SOL-Exec reports 79.74% of a hardware ceiling. FA4 reports an 11.97% improvement. JAXBench and TPU-Inference report 4.62× and 2.68× against different reference implementations. Never average this row. Check the longer budgets for long FormulaCode tasks and TPU-Inference before comparing cost.
+
+**Figure 3 (p. 7)** — **Original image** · Caption B34 · [PDF p. 7](duodiscover-original.pdf#page=7) · `P07.B02-34.W009-120`
+
+**Top, before the remaining §3.1 results.** The legend is above the panels. The first two clocks step by four hours and the last two by two hours. The solid traces are aggregate histories. Dashed lines decompose the first two workloads. SQLite measures time and zstd counts instructions.
+
+Four time plots share a speedup axis concept. Thick blue and red steps compare the methods. Thin dashed traces separate individual objectives where present.
 
 | Panel | Hours shown | Blue / red endpoints | What to inspect |
 | --- | ---: | --- | --- |
@@ -58,19 +155,33 @@ A practical reading of §§2.1–2.4 follows. Hold the outcome fixed while inves
 | SQLite | 10 | 1.38× / 1.12× | Several successive gains contribute. |
 | zstd | 10 | 1.16× / 1.05× | The gain measures an instruction ratio. |
 
-**Table 2 (p. 8)** — DPC4 separates full bandwidth, limited bandwidth and multicore mixes. Overall gains of 6.31%, 3.82% and 3.52% correspond to DuoDiscover, ArchAgent v2 and BertiGO. The ratio 6.31 / 3.82 compares improvements. It is not a 1.65× processor speedup.
+**Table 2 (p. 8)** — **Original table** · Caption B04 · [PDF p. 8](duodiscover-original.pdf#page=8) · `P08.B04-07.W257-319`
+
+DPC4 separates full bandwidth, limited bandwidth and multicore mixes. Overall gains of 6.31%, 3.82% and 3.52% correspond to DuoDiscover, ArchAgent v2 and BertiGO. The ratio 6.31 / 3.82 compares improvements. It is not a 1.65× processor speedup.
 
 ### Pages 8–11 · §§4–6
 
-**Table 3 (p. 9)** — For repository tasks the reported full/local times are 15 min / 40 s. For kernels they are 14 min / 16 s. The corresponding rank statistics are 0.66 and 0.76. A fast timer can still favor the wrong patch.
+**Table 3 (p. 9)** — **Original table** · Caption B02 · [PDF p. 9](duodiscover-original.pdf#page=9) · `P09.B02-04.W009-076`
 
-**Figure 4 (p. 9)** — Three blue/red stair plots show the best mean hardware utilization on 50 kernels. The horizontal guide sits at the red endpoint of 69.12%. The intersections describe the same milestone in three currencies, 2.8 hours, about 0.93 million generated tokens and 13 full evaluations. The blue endpoint is 80.80%. The last two horizontal scales are logarithmic. Do not substitute this subset for the 235-kernel leaderboard.
+For repository tasks the reported full/local times are 15 min / 40 s. For kernels they are 14 min / 16 s. The corresponding rank statistics are 0.66 and 0.76. A fast timer can still favor the wrong patch.
 
-**Table 4 (p. 10)** — In the incremental comparison, untested local measures bring the repository score down from 12.71× to 10.33×. Adding a fidelity check brings it to 13.25×. Joint selection and coordination take it to 13.76× and 14.93×. This is a reason to test the ranking before spending a whole budget following it.
+**Figure 4 (p. 9)** — **Original image** · Caption B34 · [PDF p. 9](duodiscover-original.pdf#page=9) · `P09.B05-34.W077-159`
 
-**Table 5 (p. 10)** — Removing combination gives 76.38% on the kernel subset. Removing transfer gives 13.92× on the repository subset. These are separate removals from the full system. Their effects cannot be summed.
+**Upper middle, below Table 3.** The left axis is percent SOL. Black squares and vertical dashed lines mark the first crossing of the horizontal comparison level. The printed token marker rounds to 0.9M. The caption gives 0.93M. These refer to the same crossing.
 
-**Table 6 (p. 10)** — The comparison repeats across two agent backbones. When evaluating a BoxWeave workflow change, keep model, context, time and access constant first. Change the model in a separate comparison.
+Three blue/red stair plots show the best mean hardware utilization on 50 kernels. The horizontal guide sits at the red endpoint of 69.12%. The intersections describe the same milestone in three currencies, 2.8 hours, about 0.93 million generated tokens and 13 full evaluations. The blue endpoint is 80.80%. The last two horizontal scales are logarithmic. Do not substitute this subset for the 235-kernel leaderboard.
+
+**Table 4 (p. 10)** — **Original table** · Caption B02 · [PDF p. 10](duodiscover-original.pdf#page=10) · `P10.B02-04.W009-059`
+
+In the incremental comparison, untested local measures bring the repository score down from 12.71× to 10.33×. Adding a fidelity check brings it to 13.25×. Joint selection and coordination take it to 13.76× and 14.93×. This is a reason to test the ranking before spending a whole budget following it.
+
+**Table 5 (p. 10)** — **Original table** · Caption B05 · [PDF p. 10](duodiscover-original.pdf#page=10) · `P10.B05-07.W060-101`
+
+Removing combination gives 76.38% on the kernel subset. Removing transfer gives 13.92× on the repository subset. These are separate removals from the full system. Their effects cannot be summed.
+
+**Table 6 (p. 10)** — **Original table** · Caption B08 · [PDF p. 10](duodiscover-original.pdf#page=10) · `P10.B08-11.W102-134`
+
+The comparison repeats across two agent backbones. When evaluating a BoxWeave workflow change, keep model, context, time and access constant first. Change the model in a separate comparison.
 
 The related-work discussion on pp. 10–11 places the method alongside code search and alternative evaluation strategies. The closing limitations on p. 11 are a useful stop rule. Calibration can consume the entire benefit on short runs. Direct measurement remains available. Acknowledgments follow on p. 11. References occupy pp. 12–16.
 
@@ -78,9 +189,19 @@ The related-work discussion on pp. 10–11 places the method alongside code sear
 
 ### Pages 17–18 · Appendix A
 
-**Table 7 (p. 17)** — The notation connects state, target, full and local scores, cost and rank agreement. Keep score direction explicit. Lower latency and higher throughput point in opposite directions.
+**Equation (1), p. 17** · `P17.B15-17.W358-433` · The printed braces enclose the resolved pair set. The numerator is concordant minus discordant pairs and the denominator is their sum. The printed inequality is strict. The 1% minimum appears in the following noise paragraph. Read the display as
 
-**Table 8 (p. 18)** — This table appears before the end of A.1. Read it with Appendix B. A true vLLM evaluation takes roughly 85 minutes in this setup, compared with about 10 minutes for SQLite. These times describe the authors' tasks, not the cost of running a BoxWeave test.
+$
+P_{\hat{\sigma}}(S)=\{(i,j) : |f(x_i)-f(x_j)|>2\hat{\sigma}\,\bar f_{ij}\},\qquad \tau(g_T,f)=\frac{n_c-n_d}{n_c+n_d}.
+$
+
+**Table 7 (p. 17)** — **Original table** · Caption B05 · [PDF p. 17](duodiscover-original.pdf#page=17) · `P17.B05-11.W112-265`
+
+The notation connects state, target, full and local scores, cost and rank agreement. Keep score direction explicit. Lower latency and higher throughput point in opposite directions.
+
+**Table 8 (p. 18)** — **Original table** · Caption B02 · [PDF p. 18](duodiscover-original.pdf#page=18) · `P18.B02-04.W009-266`
+
+This table appears before the end of A.1. Read it with Appendix B. A true vLLM evaluation takes roughly 85 minutes in this setup, compared with about 10 minutes for SQLite. These times describe the authors' tasks, not the cost of running a BoxWeave test.
 
 #### A.1 · How to audit a ranking
 
@@ -94,31 +215,61 @@ The related-work discussion on pp. 10–11 places the method alongside code sear
 
 ### Pages 18–20 · Appendices B and C.1–C.2
 
-**Table 9 (p. 19)** — Check which comparator actually ran on each workload and which configuration it used. An absent entry supplies no evidence of a loss.
+**Table 9 (p. 19)** — **Original table** · Caption B02 · [PDF p. 19](duodiscover-original.pdf#page=19) · `P19.B02-12.W009-253`
 
-**Table 10 (p. 20)** — FormulaCode's 25 rows separate task-level outcomes. A geometric mean across workloads can conceal a loss in a frequently used case. For BoxWeave, identify required scenarios before comparing aggregates. The following SWE-fficiency discussion also makes a useful distinction between checking repository correctness and timing the selected workload.
+Check which comparator actually ran on each workload and which configuration it used. An absent entry supplies no evidence of a loss.
+
+**Table 10 (p. 20)** — **Original table** · Caption B02 · [PDF p. 20](duodiscover-original.pdf#page=20) · `P20.B02-05.W009-194`
+
+FormulaCode's 25 rows separate task-level outcomes. A geometric mean across workloads can conceal a loss in a frequently used case. For BoxWeave, identify required scenarios before comparing aggregates. The following SWE-fficiency discussion also makes a useful distinction between checking repository correctness and timing the selected workload.
 
 ## Workloads and cases
 
 ### Pages 21–23 · Appendix C.3–C.6
 
-**Figure 5 (p. 21)** — The expanded leaderboard adds mean SOL to the right of the stacked placements from Figure 1. In row order the means are 79.74%, 78.95%, 76.59%, 74.01% and 76.01%. The last two rows show why placement counts and mean utilization can disagree.
+**Figure 5 (p. 21)** — **Original image** · Caption B27 · [PDF p. 21](duodiscover-original.pdf#page=21) · `P21.B02-27.W009-065`
 
-**Table 11 (p. 21)** — The aggregate for Flash Attention 4 covers 24 configurations. Use the next plot to check whether the aggregate represents the particular shape you care about.
+**Top, above Table 11.** Read positions within each bar from left to right and the mean at the right margin. Rows are DuoDiscover, SF Tensor, Geometric, Hyra and ac4k. SF Tensor has 41 firsts, 65 seconds, 63 thirds and 66 lower finishes. Gray includes every rank from fourth down.
 
-**Figure 6 (p. 22)** — A two-by-three grid. Read columns as MHA, GQA4 and GQA8. The top row disables causal masking and the bottom enables it. Each group moves through 4K, 8K, 16K and 32K sequence lengths. The black zero line is FA4. Red, orange, green, cyan and dark blue denote cuDNN, AVO, KDA, Claude Code and DuoDiscover. Some red bars dip below zero. The tallest dark blue bar is at 4K in causal GQA4. Green exceeds dark blue at 8K in noncausal MHA. One overall winner need not win every shape.
+The expanded leaderboard adds mean SOL to the right of the stacked placements from Figure 1. In row order the means are 79.74%, 78.95%, 76.59%, 74.01% and 76.01%. The last two rows show why placement counts and mean utilization can disagree.
 
-**Figure 7 (p. 23)** — Seven grouped bar charts, read across and then down. The upper row covers MLA, its sliding-window variant and sparse MLA. The middle row covers masked dense MLA and two stream-index top-k kernels. Kimi Delta Attention sits at lower left. Red, orange, green and blue represent OpenEvolve, PerfAgent, Claude Code and DuoDiscover. The horizontal reference is 1× Pallas. Read each vertical scale separately. In the center panel, configuration 4 towers over its neighbors. At middle right, the orange bar leads on configuration 8.
+**Table 11 (p. 21)** — **Original table** · Caption B28 · [PDF p. 21](duodiscover-original.pdf#page=21) · `P21.B28-30.W066-121`
+
+The aggregate for Flash Attention 4 covers 24 configurations. Use the next plot to check whether the aggregate represents the particular shape you care about.
+
+**Figure 6 (p. 22)** — **Original image** · Caption B24 · [PDF p. 22](duodiscover-original.pdf#page=22) · `P22.B02-24.W009-077`
+
+**Top half, before the continuation of C.5.** The horizontal zero line means equal speed. Bars in a sequence group follow the legend colors described below. Negative red bars in the upper-right plot show regressions. The dark blue bar for causal GQA4 at 4K exceeds the 20% tick. No precise value is printed for it.
+
+A two-by-three grid. Read columns as MHA, GQA4 and GQA8. The top row disables causal masking and the bottom enables it. Each group moves through 4K, 8K, 16K and 32K sequence lengths. The black zero line is FA4. Red, orange, green, cyan and dark blue denote cuDNN, AVO, KDA, Claude Code and DuoDiscover. Some red bars dip below zero. The tallest dark blue bar is at 4K in causal GQA4. Green exceeds dark blue at 8K in noncausal MHA. One overall winner need not win every shape.
+
+**Figure 7 (p. 23)** — **Original image** · Caption B44 · [PDF p. 23](duodiscover-original.pdf#page=23) · `P23.B02-44.W009-144`
+
+**Upper half, before the end of C.6.** Panel configuration counts in reading order are 6, 6, 6, 3, 6, 9 and 4. The first five panels are DeepSeek-v4, the sixth GLM-5.2 and the last Kimi. The middle-center blue spike reaches above the 60× tick. The black baseline means parity, including in panels where it almost coincides with the axis.
+
+Seven grouped bar charts, read across and then down. The upper row covers MLA, its sliding-window variant and sparse MLA. The middle row covers masked dense MLA and two stream-index top-k kernels. Kimi Delta Attention sits at lower left. Red, orange, green and blue represent OpenEvolve, PerfAgent, Claude Code and DuoDiscover. The horizontal reference is 1× Pallas. Read each vertical scale separately. In the center panel, configuration 4 towers over its neighbors. At middle right, the orange bar leads on configuration 8.
 
 ### Pages 23–28 · Appendix D
 
-**Figure 8 (p. 24)** — The enlarged vLLM and FreeToken histories annotate discovery with triangles, qualification with diamonds, confirmed gains with circles, rejected edits with crosses and combinations with stars. At left, first-token, p99, power and throughput factors finish at 3.61×, 2.94×, 1.27× and 1.01×. At right, the batch factors finish at 1.76× and 1.17×. Rejections visible on plateaus are evidence of attempted work. Record them even when the best line is flat.
+**Figure 8 (p. 24)** — **Original image** · Caption B27 · [PDF p. 24](duodiscover-original.pdf#page=24) · `P24.B02-27.W009-202`
 
-**Table 12 (p. 25)** — Separate follow-up measurements isolate vLLM behavior under different loads. For example, power at matched throughput and latency under contention answer different questions. Do not multiply these rows to reconstruct the plot.
+**Top, before the continuation of D.1.** With 20 hours per method, the panel notes count 7 versus 12 full evaluations for vLLM and 6 versus 14 for FreeToken, DuoDiscover first. The corresponding evaluation hours are 9.9 versus 16.8 and 6.9 versus 16.3. Event symbols refer to the thick curves. Only gains are marked for the red comparator.
 
-**Table 13 (p. 26)** — FreeToken decode rates in tokens per second move from 6.75 to 7.9 at batch 1 and 10.10 to 17.8 at batch 8. Comparing a baseline at one batch with a candidate at the other would conflate batching and implementation.
+The enlarged vLLM and FreeToken histories annotate discovery with triangles, qualification with diamonds, confirmed gains with circles, rejected edits with crosses and combinations with stars. At left, first-token, p99, power and throughput factors finish at 3.61×, 2.94×, 1.27× and 1.01×. At right, the batch factors finish at 1.76× and 1.17×. Rejections visible on plateaus are evidence of attempted work. Record them even when the best line is flat.
 
-**Figure 9 (p. 27)** — The event symbols return on SQLite at left and zstd at right. Against the same ten-hour horizontal extent, the vertical scales differ. SQLite accumulates multiple early steps and later combines edits. The final zstd step bears a star. Compare the ratios in Figure 3 rather than the visual height of the stairs.
+**Table 12 (p. 25)** — **Original table** · Caption B02 · [PDF p. 25](duodiscover-original.pdf#page=25) · `P25.B02-06.W009-142`
+
+Separate follow-up measurements isolate vLLM behavior under different loads. For example, power at matched throughput and latency under contention answer different questions. Do not multiply these rows to reconstruct the plot.
+
+**Table 13 (p. 26)** — **Original table** · Caption B02 · [PDF p. 26](duodiscover-original.pdf#page=26) · `P26.B02-04.W009-052`
+
+FreeToken decode rates in tokens per second move from 6.75 to 7.9 at batch 1 and 10.10 to 17.8 at batch 8. Comparing a baseline at one batch with a candidate at the other would conflate batching and implementation.
+
+**Figure 9 (p. 27)** — **Original image** · Caption B20 · [PDF p. 27](duodiscover-original.pdf#page=27) · `P27.B02-20.W009-136`
+
+**Top, before the continuation of D.3.** Both clocks run from 0 to 10 hours. The panel footers distinguish wall time from instruction count. For SQLite the two methods used 17 and 45 evaluations, taking 2.8 and 7.5 hours. For zstd they used 7 and 21, taking 2.4 and 7.3 hours. The upper legend repeats the five event symbols from Figure 8.
+
+The event symbols return on SQLite at left and zstd at right. Against the same ten-hour horizontal extent, the vertical scales differ. SQLite accumulates multiple early steps and later combines edits. The final zstd step bears a star. Compare the ratios in Figure 3 rather than the visual height of the stairs.
 
 Use the five case studies as prompts for independent review.
 
@@ -134,25 +285,47 @@ Use the five case studies as prompts for independent review.
 
 ### Pages 29–30 · Appendix E
 
-**Table 14 (p. 29)** — The per-target and single-evaluator strategies have different validation denominators. The kernel scores are 80.80% and 71.36%. A reduced workload can reorder the cost shares of two regions. Use the full task to compare changes across regions.
+**Table 14 (p. 29)** — **Original table** · Caption B04 · [PDF p. 29](duodiscover-original.pdf#page=29) · `P29.B02-04.W009-069`
 
-**Figure 10 (p. 29)** — Four curves show 8 and 16 workers for each method over eight hours. The dotted levels are each method's own four-worker result. Open circles mark crossing times. Blue and cyan reach 80.80% in 3.4 and 5.0 hours. Red and orange reach 69.12% in 5.4 and 5.9 hours. These are two different thresholds.
+The per-target and single-evaluator strategies have different validation denominators. The kernel scores are 80.80% and 71.36%. A reduced workload can reorder the cost shares of two regions. Use the full task to compare changes across regions.
 
-**Figure 11 (p. 30)** — The horizontal positions double from 1 to 16 agents. At a fixed eight hours, the blue line rises from 70.26% to 85.96%, the red from 66.47% to 72.20%. The last blue segment flattens. Equal wall time says little about equal total cost.
+**Figure 10 (p. 29)** — **Original image** · Caption B16 · [PDF p. 29](duodiscover-original.pdf#page=29) · `P29.B05-16.W070-132`
+
+**Upper right, beside Table 14, before the end of D.5.** Blue and cyan denote 16 and 8 workers for DuoDiscover. Red and orange denote 16 and 8 for the comparator. The printed crossing factors are 2.2×, 1.5×, 1.3× and 1.2×. The two dotted guides both say N = 4. Read N as worker count.
+
+Four curves show 8 and 16 workers for each method over eight hours. The dotted levels are each method's own four-worker result. Open circles mark crossing times. Blue and cyan reach 80.80% in 3.4 and 5.0 hours. Red and orange reach 69.12% in 5.4 and 5.9 hours. These are two different thresholds.
+
+**Figure 11 (p. 30)** — **Original image** · Caption B10 · [PDF p. 30](duodiscover-original.pdf#page=30) · `P30.B04-10.W133-163`
+
+**Right side of E.2, beside its first paragraph.** The horizontal labels are 1, 2, 4, 8 and 16, equally spaced on the page. The vertical scale starts above zero. The apparent gap should be read in SOL percentage points. The blue point at 8 is 84.41% according to the adjacent paragraph.
+
+The horizontal positions double from 1 to 16 agents. At a fixed eight hours, the blue line rises from 70.26% to 85.96%, the red from 66.47% to 72.20%. The last blue segment flattens. Equal wall time says little about equal total cost.
 
 ### Pages 30–35 · Appendix F
 
-**Figure 12 (p. 31)** — Two scatterplots on a 15-kernel subset. Left, full minutes against proxy seconds with diagonal 1×, 10× and 100× guides. Lower points at the same horizontal position are cheaper. Right, normalized true and local ranks. Tight clustering around the ascending diagonal means better agreement. Blue profiling, orange reduced inputs, green selected tests and red static models show τ values of 0.82, 0.78, 0.69 and 0.54 respectively. The red scatter illustrates the risk of buying speed with lost discrimination.
+**Figure 12 (p. 31)** — **Original image** · Caption B22 · [PDF p. 31](duodiscover-original.pdf#page=31) · `P31.B02-22.W009-130`
 
-**Table 15 (p. 32)** — Distinguish frequency of use, time savings and validation rates by kind. A common proxy in one population may be rare in another.
+**Top, before the continuation of F.1.** Left panel axes use logarithmic spacing. Each point represents a target. On the right, each point represents a candidate measured on the full task. The four colored τ labels are ordered blue, orange, green and red. The rendered Greek symbol identifies the statistic even if the PDF character map returns a different glyph.
 
-**Table 16 (p. 32)** — On the analysis subsets the authors report 358 scored candidates and 59 true runs per repository task on average, versus 285 and 54 per kernel. Count screened ideas and verified gains separately.
+Two scatterplots on a 15-kernel subset. Left, full minutes against proxy seconds with diagonal 1×, 10× and 100× guides. Lower points at the same horizontal position are cheaper. Right, normalized true and local ranks. Tight clustering around the ascending diagonal means better agreement. Blue profiling, orange reduced inputs, green selected tests and red static models show τ values of 0.82, 0.78, 0.69 and 0.54 respectively. The red scatter illustrates the risk of buying speed with lost discrimination.
 
-**Table 17 (p. 33)** — The example API totals of $375 and $309 include generation, cache reads and cache writes. Evaluation hardware is excluded. Use actual contemporary costs for planning.
+**Table 15 (p. 32)** — **Original table** · Caption B02 · [PDF p. 32](duodiscover-original.pdf#page=32) · `P32.B02-05.W009-122`
+
+Distinguish frequency of use, time savings and validation rates by kind. A common proxy in one population may be rare in another.
+
+**Table 16 (p. 32)** — **Original table** · Caption B06 · [PDF p. 32](duodiscover-original.pdf#page=32) · `P32.B06-11.W123-275`
+
+On the analysis subsets the authors report 358 scored candidates and 59 true runs per repository task on average, versus 285 and 54 per kernel. Count screened ideas and verified gains separately.
+
+**Table 17 (p. 33)** — **Original table** · Caption B02 · [PDF p. 33](duodiscover-original.pdf#page=33) · `P33.B02-06.W009-087`
+
+The example API totals of $375 and $309 include generation, cache reads and cache writes. Evaluation hardware is excluded. Use actual contemporary costs for planning.
 
 F.4 on pp. 33–34 moves through a mixture-of-experts forward pass, rotary grouped-query attention, matrix multiplication and a SciPy FFT. For a local analogue, ask which input shapes, sparsity regimes or size boundaries change the branch being executed. Include at least one such boundary when it matters.
 
-**Table 18 (p. 35)** — F.5 examines missing or misleading proxies, measurement noise, significance settings and repeated seeds. The recurrence figures of 78% for kernels and 81% for repository tasks mean the gain appeared in at least two of three runs. They are not a probability that a new patch is correct.
+**Table 18 (p. 35)** — **Original table** · Caption B02 · [PDF p. 35](duodiscover-original.pdf#page=35) · `P35.B02-04.W009-164`
+
+F.5 examines missing or misleading proxies, measurement noise, significance settings and repeated seeds. The recurrence figures of 78% for kernels and 81% for repository tasks mean the gain appeared in at least two of three runs. They are not a probability that a new patch is correct.
 
 ## BoxWeave practice
 
@@ -200,5 +373,7 @@ This is a fictional rejected experiment, not evidence about the current tree.
 In an actual handoff add the baseline SHA, evaluator and patch identities, exact commands, raw observations, budget spent, evidence location and conditions for retry. Follow the current [repository instructions](../../../../AGENTS.md) and [skill](../SKILL.md) for permissions and workflow.
 
 ## Verification record
+
+The fixed PDF has 35 pages. The reader checks 621 text blocks, 18,853 extracted word positions and the caption sequence against the guide. It compares the concatenated block text with the page-text call, then compares the ordered word strings against the non-whitespace characters of every block, accounting for the one skipped control code in equation (1). That tests extraction coverage, not the correctness of PDF font mappings. Image descriptions were checked visually. Word spans refer to source material only. Commentary and local examples are editorial.
 
 The visual index uses PDF v1 pages 1, 3, 7, 9, 21, 22, 23, 24, 27, 29, 30 and 31 for Figures 1–12 respectively. Each was checked against the rendered page. The 12 figure and 18 table entries follow PDF caption order. Values in the index are selected labels or reported results. Unlabeled points were not digitized. The worked arithmetic and hypothetical handoff are local examples. No benchmark was rerun to reproduce the paper.
