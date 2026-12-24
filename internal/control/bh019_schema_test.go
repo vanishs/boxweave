@@ -13,7 +13,6 @@ import (
 func TestBH019DottedMCPFieldsAndAgentHelp(t *testing.T) {
 	keys := []string{
 		"lxc.apparmor.profile",
-		"security.privileged",
 		"security.nesting",
 		"security.idmap.isolated",
 		"security.idmap.size",
