@@ -206,7 +206,7 @@ def latest_record(baseline, digest):
             continue
         if record.get("baseline") == baseline and record.get("families_digest", record.get("catalog_digest")) == digest:
             matches.append(record)
-    matches.sort(key=lambda item: item.get("started_at", 0))
+    matches.sort(key=lambda item: (item.get("started_at_ns", item.get("started_at", 0) * 1_000_000_000), item.get("round_key", "")))
     return matches[-1] if matches else None
 
 
@@ -323,6 +323,7 @@ def cmd_start(args):
             "catalog_digest": digest,
             "harness_digest": harness_digest(),
             "started_at": int(time.time()),
+            "started_at_ns": time.time_ns(),
             "families": [family["id"] for family in families["families"]],
             "helpers": [helper["id"] for helper in families.get("helpers", [])],
             "selected_task": None,

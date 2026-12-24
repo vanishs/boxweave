@@ -672,6 +672,20 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertTrue(inventory["missing"])
         self.assertNotEqual(inventory.get("status"), "SUCCESS")
 
+    def test_second_start_in_the_same_second_is_the_active_round(self):
+        baseline = "same-second-" + next(tempfile._get_candidate_names())
+        first = json.loads(self.run_round("start", "--query", "DuoDiscover",
+                                          "--baseline", baseline).stdout)
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "fixture")
+        second = json.loads(self.run_round("start", "--query", "DuoDiscover",
+                                           "--baseline", baseline).stdout)
+        self.assertEqual(second["status"], "STARTED")
+        self.assertNotEqual(second["round_key"], first["round_key"])
+        status = json.loads(self.run_round("status", "--baseline", baseline).stdout)
+        self.assertEqual(status["round_key"], second["round_key"])
+        self.assertEqual(status["status"], "STARTED")
+
     def test_fresh_cannot_replace_an_unfinished_round(self):
         baseline = "fresh-" + next(tempfile._get_candidate_names())
         first = json.loads(self.run_round("start", "--query", "DuoDiscover",
