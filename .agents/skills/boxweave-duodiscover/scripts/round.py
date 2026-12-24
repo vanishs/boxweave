@@ -960,19 +960,22 @@ def generic_report_complete(report, record):
     if missing:
         return False, f"missing fields: {missing}"
     if decision == "performance":
-        for key in ("samples_ns", "median_ns", "min_ns", "max_ns"):
-            if key not in report:
-                return False, f"missing fields: {[key]}"
-        samples = report["samples_ns"]
-        if not usable_samples(samples):
-            return False, "unusable timings"
-        median, min_ns, max_ns = recompute_stats(report)
-        if (report["median_ns"], report["min_ns"], report["max_ns"]) != (median, min_ns, max_ns):
-            return False, "summary statistics do not match samples"
-        if report.get("correct") is not True or report.get("tests_ok") is not True:
-            return False, "performance evidence requires a passing oracle"
-        if report.get("exit") not in (0, None) and report.get("exit") != 0:
-            return False, "performance evidence requires a successful run"
+        if report.get("correct") is True:
+            for key in ("samples_ns", "median_ns", "min_ns", "max_ns"):
+                if key not in report:
+                    return False, f"missing fields: {[key]}"
+            samples = report["samples_ns"]
+            if not usable_samples(samples):
+                return False, "unusable timings"
+            median, min_ns, max_ns = recompute_stats(report)
+            if (report["median_ns"], report["min_ns"], report["max_ns"]) != (median, min_ns, max_ns):
+                return False, "summary statistics do not match samples"
+            if report.get("tests_ok") is not True:
+                return False, "performance evidence requires a passing oracle"
+            if report.get("exit") not in (0, None) and report.get("exit") != 0:
+                return False, "performance evidence requires a successful run"
+        elif report.get("failure_kind") == "harness":
+            return False, "broken harness is not a correctness result"
     elif report.get("failure_kind") == "harness":
         return False, "broken harness is not the intended failure"
     if report.get("round_key") != record["round_key"]:
@@ -1699,13 +1702,31 @@ def cmd_yardstick(args):
             shutil.rmtree(worktree, ignore_errors=True)
 
 
+def write_handoff(record, outcome, reason, retry):
+    record["handoff"] = {
+        "outcome": outcome,
+        "reason": reason,
+        "retry": retry,
+        "baseline": record.get("baseline"),
+        "opportunity": record.get("opportunity"),
+        "rejected": ((record.get("opportunity") or {}).get("rejected")
+                     or record.get("rejected")),
+        "nominated_diff": record.get("nominated_diff"),
+        "confirmed_final": bool(record.get("confirmed_final")),
+        "search_mode": record.get("search_mode") or "direct",
+    }
+    return record
+
+
 def cmd_finish(args):
     with state_lock():
         record = load_active_record(args.baseline)
         if record.get("status") in TERMINAL:
             if record.get("status") == "UNAVAILABLE" and args.outcome == "UNAVAILABLE" and not record.get("finished_at"):
-                record["terminal_reason"] = args.reason or record.get("unavailable_reason")
+                reason = args.reason or record.get("unavailable_reason")
+                record["terminal_reason"] = reason
                 record["finished_at"] = int(time.time())
+                write_handoff(record, "UNAVAILABLE", reason, args.retry)
                 save_record(record)
                 print(json.dumps(record, indent=2))
                 return 0
@@ -1717,18 +1738,7 @@ def cmd_finish(args):
         record["status"] = args.outcome
         record["terminal_reason"] = args.reason
         record["finished_at"] = int(time.time())
-        record["handoff"] = {
-            "outcome": args.outcome,
-            "reason": args.reason,
-            "retry": args.retry,
-            "baseline": record.get("baseline"),
-            "opportunity": record.get("opportunity"),
-            "rejected": ((record.get("opportunity") or {}).get("rejected")
-                         or record.get("rejected")),
-            "nominated_diff": record.get("nominated_diff"),
-            "confirmed_final": bool(record.get("confirmed_final")),
-            "search_mode": record.get("search_mode") or "direct",
-        }
+        write_handoff(record, args.outcome, args.reason, args.retry)
         save_record(record)
         print(json.dumps(record, indent=2))
         return 0

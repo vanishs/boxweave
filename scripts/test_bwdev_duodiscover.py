@@ -211,8 +211,9 @@ class DuoDiscoverTests(unittest.TestCase):
             "--reason", "no lab").stdout)
         self.assertEqual(selected["status"], "UNAVAILABLE")
         finished = self.run_round("finish", "--baseline", baseline, "--outcome", "UNAVAILABLE",
-                                  "--reason", "no lab")
+                                  "--reason", "no lab", "--retry", "retry when the lab returns")
         self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertEqual(json.loads(finished.stdout)["handoff"]["retry"], "retry when the lab returns")
         measured = self.run_round("measure-ledger", "--baseline", baseline)
         self.assertNotEqual(measured.returncode, 0)
 
@@ -1130,7 +1131,27 @@ class DuoDiscoverTests(unittest.TestCase):
             "verdict", "--baseline", head, "--baseline-json", str(base_path),
             "--candidate-json", str(cand_path)).stdout)
         self.assertFalse(result["success"])
-        self.assertNotEqual(result["status"], "SUCCESS")
+        self.assertEqual(result["status"], "FAIL_CORRECTNESS")
+
+    def test_failed_oracle_without_timings_is_a_correctness_verdict(self):
+        head, record = self.seed_frozen_performance_round()
+        baseline = self.frozen_report(record, "baseline", "baseline", [1000, 1100])
+        candidate = self.frozen_report(
+            record, "candidate", "cand", [490, 510],
+            correct=False, tests_ok=False, exit=1, failure_kind="oracle",
+            samples_ns=[], median_ns=None, min_ns=None, max_ns=None)
+        candidate["report_digest"] = duodiscover_round.report_digest(candidate)
+        self.record_reports(record, baseline, candidate)
+        path = self.state / (record["round_key"] + ".json")
+        saved = json.loads(path.read_text())
+        saved["phase"] = "SCREEN"
+        path.write_text(json.dumps(saved, indent=2) + "\n")
+        base_path, cand_path = self.write_pair(baseline, candidate, "oracle-no-time")
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "FAIL_CORRECTNESS")
 
     def test_final_confirmation_requires_matching_nomination(self):
         head, record = self.seed_bound_round()
