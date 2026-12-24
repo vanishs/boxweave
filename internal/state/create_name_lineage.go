@@ -133,8 +133,20 @@ type lineageQuery interface {
 }
 
 func loadProjectNameLineage(ctx context.Context, q lineageQuery, project string) (map[string]projectCreateLineage, map[string][]projectRenameLineage, error) {
+	return loadProjectNameLineageAt(ctx, q, project, 0, false)
+}
+
+// loadProjectNameLineageAt optionally bounds Create and rename rows to a
+// signed Activity watermark so issues diagnosis can reuse one Project scan.
+func loadProjectNameLineageAt(ctx context.Context, q lineageQuery, project string, watermark int64, bounded bool) (map[string]projectCreateLineage, map[string][]projectRenameLineage, error) {
 	creates := map[string]projectCreateLineage{}
-	rows, err := q.QueryContext(ctx, `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_create'`, project)
+	createSQL := `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_create'`
+	createArgs := []any{project}
+	if bounded {
+		createSQL += ` AND rowid<=?`
+		createArgs = append(createArgs, watermark)
+	}
+	rows, err := q.QueryContext(ctx, createSQL, createArgs...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -160,7 +172,14 @@ func loadProjectNameLineage(ctx context.Context, q lineageQuery, project string)
 		return nil, nil, err
 	}
 	renames := map[string][]projectRenameLineage{}
-	rows, err = q.QueryContext(ctx, `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_rename' AND state='SUCCEEDED' ORDER BY created_at, rowid`, project)
+	renameSQL := `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_rename' AND state='SUCCEEDED'`
+	renameArgs := []any{project}
+	if bounded {
+		renameSQL += ` AND rowid<=?`
+		renameArgs = append(renameArgs, watermark)
+	}
+	renameSQL += ` ORDER BY created_at, rowid`
+	rows, err = q.QueryContext(ctx, renameSQL, renameArgs...)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -3,6 +3,8 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -179,5 +181,40 @@ func TestReadRecoveryTargetFollowsRenameLineage(t *testing.T) {
 	got, err := s.ReadRecoveryTarget(ctx, a.Layer, stop.ID)
 	if err != nil || got.Name != "beta" || got.Resource != "box:alpha" || !got.NameLineageOK || !RecoveryBoxResourceMatches(got) {
 		t.Fatal(got, err)
+	}
+}
+
+func TestDiagnosticSnapshotReadLedgerAfterRename(t *testing.T) {
+	ctx := context.Background()
+	s, a, _, _, target := n3OwnedCreateForRepair(t)
+	box, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, box, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta-diagnostic", a.Layer, a.ActorID, a.TokenID, "rename-beta-diagnostic-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	path := strings.TrimSuffix(s.ExecArchiveDir(), ".exec-archive")
+	if path == "" || filepath.Base(path) != "ledger.db" {
+		t.Fatal(path)
+	}
+	snap, err := OpenDiagnosticSnapshot(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snap.Close()
+	ledger, err := snap.ReadLedger(ctx, a.Layer, "SCOPED_V2", "bwbr0")
+	if err != nil {
+		t.Fatal("query-only diagnostic ledger could not read renamed Box issues", err)
+	}
+	for _, issue := range ledger.Activity.Issues {
+		if issue.Reason == "NETWORK_CREATE_LINEAGE_MISMATCH" {
+			t.Fatal("renamed Box reported as lineage mismatch on diagnostic snapshot", ledger.Activity.Issues)
+		}
 	}
 }
