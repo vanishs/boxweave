@@ -113,6 +113,27 @@
         "reserve_final_retests": 2,
         "wall_clock_seconds": 1800
       }
+    },
+    {
+      "id": "maintainability",
+      "kind": "maintainability",
+      "title": "Maintainability or documentation that reduces later evaluation cost",
+      "evidence_tier": "source",
+      "acceptance": "Review plus existing tests. Not a scalar speed score. A cleaner diff that weakens a contract is a failure.",
+      "invariants": [
+        "Do not expand product contracts or add a second acceptance framework.",
+        "Keep ordinary development untouched.",
+        "Prefer deleting unused machinery over adding a new helper."
+      ],
+      "readonly": [
+        "product contracts, tests and acceptance documents"
+      ],
+      "default_budget": {
+        "noise_repeats": 2,
+        "true_evals": 4,
+        "reserve_final_retests": 2,
+        "wall_clock_seconds": 1800
+      }
     }
   ],
   "helpers": [

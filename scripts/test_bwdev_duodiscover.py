@@ -596,6 +596,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertGreaterEqual(len(ids), 5)
         self.assertIn("source-latency", ids)
         self.assertIn("mcp-usability", ids)
+        self.assertIn("maintainability", ids)
         helper = next(item for item in families["helpers"] if item["id"] == "native-ledger-proven-create")
         self.assertEqual(helper["evaluator"], "sqlite-ledger")
         self.assertGreaterEqual(helper["budget"]["noise_repeats"], 2)
@@ -661,6 +662,28 @@ class DuoDiscoverTests(unittest.TestCase):
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "should refuse")
         self.assertNotEqual(result.returncode, 0)
+
+    def test_atat_inventory_never_succeeds_without_traces(self):
+        inventory = json.loads(self.run_round("atat-inventory").stdout)
+        self.assertEqual(inventory["status"], "UNAVAILABLE")
+        self.assertFalse(inventory["success"])
+        self.assertFalse(inventory["authorized_production_traces"])
+        self.assertGreaterEqual(inventory["scenario_manifests"], 1)
+        self.assertTrue(inventory["missing"])
+        self.assertNotEqual(inventory.get("status"), "SUCCESS")
+
+    def test_fresh_cannot_replace_an_unfinished_round(self):
+        baseline = "fresh-" + next(tempfile._get_candidate_names())
+        first = json.loads(self.run_round("start", "--query", "DuoDiscover",
+                                          "--baseline", baseline).stdout)
+        self.assertEqual(first["status"], "STARTED")
+        refused = self.run_round("start", "--query", "DuoDiscover",
+                                 "--baseline", baseline, "--fresh")
+        self.assertNotEqual(refused.returncode, 0)
+        resumed = json.loads(self.run_round("start", "--query", "DuoDiscover",
+                                            "--baseline", baseline).stdout)
+        self.assertEqual(resumed["status"], "RESUMED")
+        self.assertEqual(resumed["round_key"], first["round_key"])
 
 
 if __name__ == "__main__":

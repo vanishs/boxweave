@@ -306,6 +306,8 @@ def cmd_start(args):
         baseline = args.baseline or git("rev-parse", "HEAD")
         previous = latest_record(baseline, digest)
         if previous and previous.get("status") not in TERMINAL:
+            if args.fresh:
+                raise SystemExit("unfinished round cannot be replaced; resume or finish it first")
             previous["status"] = "RESUMED"
             save_record(previous)
             print(json.dumps({"status": "RESUMED", "round_key": previous["round_key"], "record": previous}, indent=2))
@@ -1006,6 +1008,31 @@ def cmd_status(args):
     return 0
 
 
+def cmd_atat_inventory(_args):
+    scenarios = sorted((ROOT / "tests" / "mcp" / "scenarios").glob("*.json"))
+    evals = ROOT / "dev" / "evals" / "cases.json"
+    journals = sorted((ROOT / "tests" / "mcp").glob("**/*.jsonl"))
+    payload = {
+        "status": "UNAVAILABLE",
+        "success": False,
+        "authoritative": False,
+        "family": "mcp-usability",
+        "authorized_production_traces": False,
+        "lab_generated_journals_in_git": [str(path.relative_to(ROOT)) for path in journals],
+        "scenario_manifests": len(scenarios),
+        "harness_eval_cases": evals.is_file(),
+        "missing": [
+            "authorized evaluated agent trajectories with task success",
+            "caller model, prompt and budget identity",
+            "discovery/hold-out split with repeated held-out trials",
+        ],
+        "reusable_path": ".agents/skills/boxweave-duodiscover/references/atat-eval.md",
+        "note": "MCP scenarios, lab journals and harness evals are not AT-AT traces. This inventory never claims SUCCESS.",
+    }
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
 def cmd_n4_counterexample(_args):
     env = dict(os.environ, CGO_ENABLED="1", BOXWEAVE_N4_PERF_FIXTURE="n4-1024-local-only")
     proc = subprocess.run(
@@ -1091,6 +1118,8 @@ def main():
     p = sub.add_parser("status")
     p.add_argument("--baseline")
     p.set_defaults(func=cmd_status)
+    p = sub.add_parser("atat-inventory")
+    p.set_defaults(func=cmd_atat_inventory)
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
     args = parser.parse_args()
