@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """DuoDiscover round helper: classify, catalog, measure, fidelity, verdict, slow loop.
 
-Lookup and classification never start a round. Commands bind to a local round
-record, freeze task selection, and refuse incomplete or out-of-scope evidence.
+Lookup and classification never start a round. Authoritative commands bind to a
+local round record, freeze task selection, and refuse incomplete evidence.
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import math
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -45,10 +47,11 @@ DISCUSS = re.compile(
 SQLITE_TASK = "native-ledger-proven-create"
 TERMINAL = {"COMPLETED", "NO_CHANGE", "FAILED", "UNAVAILABLE"}
 REQUIRED_REPORT = (
-    "schema", "fixture", "boxes", "repeats", "samples_ns", "median_ns", "min_ns",
+    "schema", "role", "fixture", "boxes", "repeats", "samples_ns", "median_ns", "min_ns",
     "max_ns", "max_alloc_bytes", "correct", "original_proof_all", "name_lineage_all",
     "fence_proof_all", "warmup_semantic_digest", "semantic_digest", "semantic",
-    "orphan_bindings", "orphan_fences", "unsettled",
+    "orphan_bindings", "orphan_fences", "unsettled", "round_key", "task", "baseline",
+    "harness_digest", "workload", "tests_ok", "tamper_ok", "candidate_id",
 )
 
 
@@ -120,6 +123,21 @@ def state_path(key):
     return STATE_DIR / f"{key}.json"
 
 
+@contextmanager
+def state_lock():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = STATE_DIR / "lock"
+    with open(lock_path, "a+", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise SystemExit("concurrent DuoDiscover invocation refused") from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def latest_record(baseline, digest):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     matches = []
@@ -136,7 +154,10 @@ def latest_record(baseline, digest):
 
 def save_record(record):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    state_path(record["round_key"]).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    path = state_path(record["round_key"])
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
 
 
 def load_active_record(baseline=None):
@@ -149,25 +170,49 @@ def load_active_record(baseline=None):
     return record
 
 
-def budget_remaining(record, task, final_retest=False):
-    budget = task["budget"]
+def require_live_round(record):
+    if record.get("status") in TERMINAL:
+        raise SystemExit("round already finished")
+    if record.get("harness_digest") != harness_digest():
+        raise SystemExit("harness digest changed")
+    return record
+
+
+def remaining_seconds(record, task):
     elapsed = int(time.time()) - int(record["started_at"])
-    if elapsed > int(budget["wall_clock_seconds"]):
+    return int(task["budget"]["wall_clock_seconds"]) - elapsed
+
+
+def budget_remaining(record, task, final_retest=False):
+    if remaining_seconds(record, task) <= 0:
         return False, "wall clock budget exhausted"
     used = int(record.get("true_evals_used", 0))
-    limit = int(budget["true_evals"])
-    reserve = int(budget["reserve_final_retests"])
-    allowed = limit if final_retest else max(limit - reserve, 0)
-    if used >= allowed:
-        return False, "true evaluation budget exhausted"
+    limit = int(task["budget"]["true_evals"])
+    reserve = int(task["budget"]["reserve_final_retests"])
+    if final_retest:
+        if record.get("phase") != "FINAL_RETEST":
+            return False, "final retest reserve is not open"
+        if used >= limit:
+            return False, "true evaluation budget exhausted"
+        return True, ""
+    if used >= max(limit - reserve, 0):
+        return False, "screening budget exhausted; reserve final retests"
     return True, ""
 
 
 def consume_eval(record, task, final_retest=False):
+    require_live_round(record)
     ok, reason = budget_remaining(record, task, final_retest=final_retest)
     if not ok:
+        record.setdefault("attempts", []).append({"status": "REFUSED", "reason": reason})
+        save_record(record)
         raise SystemExit(reason)
     record["true_evals_used"] = int(record.get("true_evals_used", 0)) + 1
+    save_record(record)
+
+
+def record_attempt(record, payload):
+    record.setdefault("attempts", []).append(payload)
     save_record(record)
 
 
@@ -186,59 +231,61 @@ def cmd_start(args):
     if not decision["start_round"]:
         print(json.dumps({"status": "NOT_STARTED", "reason": "query does not start a round", **decision}, indent=2))
         return 0
-    catalog = load_catalog()
-    digest = catalog_digest(catalog)
-    baseline = args.baseline or git("rev-parse", "HEAD")
-    previous = latest_record(baseline, digest)
-    if previous and previous.get("status") not in TERMINAL:
-        previous["status"] = "RESUMED"
-        save_record(previous)
-        print(json.dumps({"status": "RESUMED", "round_key": previous["round_key"], "record": previous}, indent=2))
-        return 0
-    if previous and previous.get("status") in TERMINAL and not args.fresh:
-        print(json.dumps({"status": "DEDUPED", "round_key": previous["round_key"], "previous": previous}, indent=2))
-        return 0
-    nonce = str(time.time_ns()) if args.fresh or previous else ""
-    key = round_key(baseline, digest, nonce)
-    record = {
-        "status": "STARTED",
-        "round_key": key,
-        "baseline": baseline,
-        "catalog_digest": digest,
-        "harness_digest": harness_digest(),
-        "started_at": int(time.time()),
-        "tasks": [task["id"] for task in catalog["tasks"]],
-        "selected_task": None,
-        "true_evals_used": 0,
-        "note": "Selection happens after opportunity review; start does not patch product code.",
-    }
-    save_record(record)
-    print(json.dumps(record, indent=2))
-    return 0
-
-
-def cmd_select(args):
-    record = load_active_record(args.baseline)
-    if record.get("status") in TERMINAL:
-        raise SystemExit("round already finished")
-    if record.get("selected_task"):
-        raise SystemExit("task selection is frozen")
-    if record.get("true_evals_used"):
-        raise SystemExit("cannot select after measurement")
-    task = task_by_id(args.task)
-    record["selected_task"] = args.task
-    record["selection_reason"] = args.reason
-    record["rejected"] = args.rejected
-    if task["kind"] != "product_source":
-        record["status"] = "UNAVAILABLE"
-        record["unavailable_reason"] = task.get("inapplicable_when") or "no evaluator for this task kind"
+    with state_lock():
+        catalog = load_catalog()
+        digest = catalog_digest(catalog)
+        baseline = args.baseline or git("rev-parse", "HEAD")
+        previous = latest_record(baseline, digest)
+        if previous and previous.get("status") not in TERMINAL:
+            previous["status"] = "RESUMED"
+            save_record(previous)
+            print(json.dumps({"status": "RESUMED", "round_key": previous["round_key"], "record": previous}, indent=2))
+            return 0
+        nonce = str(time.time_ns())
+        key = round_key(baseline, digest, nonce)
+        record = {
+            "status": "STARTED",
+            "phase": "SELECT",
+            "round_key": key,
+            "baseline": baseline,
+            "catalog_digest": digest,
+            "harness_digest": harness_digest(),
+            "started_at": int(time.time()),
+            "tasks": [task["id"] for task in catalog["tasks"]],
+            "selected_task": None,
+            "true_evals_used": 0,
+            "evaluations": [],
+            "attempts": [],
+            "note": "A new explicit start after a finished round creates a new round identity.",
+        }
         save_record(record)
         print(json.dumps(record, indent=2))
         return 0
-    record["status"] = "SELECTED"
-    save_record(record)
-    print(json.dumps(record, indent=2))
-    return 0
+
+
+def cmd_select(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        if record.get("selected_task"):
+            raise SystemExit("task selection is frozen")
+        if record.get("true_evals_used"):
+            raise SystemExit("cannot select after measurement")
+        task = task_by_id(args.task)
+        record["selected_task"] = args.task
+        record["selection_reason"] = args.reason
+        record["rejected"] = args.rejected
+        record["workload"] = task["workload"]
+        if task["kind"] != "product_source":
+            record["status"] = "UNAVAILABLE"
+            record["unavailable_reason"] = task.get("inapplicable_when") or "no evaluator for this task kind"
+            save_record(record)
+            print(json.dumps(record, indent=2))
+            return 0
+        record["status"] = "SELECTED"
+        record["phase"] = "NOISE"
+        save_record(record)
+        print(json.dumps(record, indent=2))
+        return 0
 
 
 def require_sqlite_task(record):
@@ -251,25 +298,125 @@ def require_sqlite_task(record):
     return task
 
 
+def resolve_commit(sha):
+    try:
+        return git("rev-parse", "--verify", sha + "^{commit}")
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit("recorded baseline is not a commit") from exc
+
+
+def clean_worktree(path):
+    dirty = git("status", "--porcelain", cwd=path)
+    leftover = [line for line in dirty.splitlines() if line and not line.endswith("dd_ledger_measure.go")]
+    if leftover:
+        raise SystemExit("worktree is dirty")
+
+
+def run_timed(cmd, cwd, timeout):
+    if timeout <= 0:
+        raise SystemExit("wall clock budget exhausted")
+    try:
+        return subprocess.run(cmd, cwd=cwd, env=dict(os.environ, CGO_ENABLED="1"),
+                              text=True, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit("evaluation timed out") from exc
+
+
+def bind_report(report, record, task, role, candidate_id, tests_ok, tamper_ok):
+    report.update({
+        "role": role,
+        "round_key": record["round_key"],
+        "task": task["id"],
+        "baseline": record["baseline"],
+        "harness_digest": record["harness_digest"],
+        "workload": task["workload"],
+        "candidate_id": candidate_id,
+        "tests_ok": tests_ok,
+        "tamper_ok": tamper_ok,
+        "authoritative": True,
+    })
+    return report
+
+
+def measure_at_commit(commit, task, timeout):
+    worktree = Path(tempfile.mkdtemp(prefix="dd-eval-"))
+    try:
+        subprocess.check_call(
+            ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), commit],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        clean_worktree(worktree)
+        tests = run_timed(
+            ["go", "test", "-count=1", "./internal/state", "-timeout", "180s"],
+            worktree, timeout,
+        )
+        measure_src = worktree / "dd_ledger_measure.go"
+        shutil.copy(MEASURE_GO, measure_src)
+        proc = run_timed(
+            ["go", "run", "./dd_ledger_measure.go", "--fixture", "proven-create",
+             "--boxes", str(int(task["budget"]["boxes"])), "--repeats",
+             str(int(task["budget"]["noise_repeats"])), "--check-name-tamper"],
+            worktree, timeout,
+        )
+        try:
+            payload = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            payload = {"correct": False, "error": proc.stdout + proc.stderr}
+        payload["exit"] = proc.returncode
+        payload["tests_ok"] = tests.returncode == 0
+        if tests.returncode != 0:
+            payload["correct"] = False
+            payload["error"] = (payload.get("error") or "") + tests.stdout[-500:]
+        return payload
+    finally:
+        subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        shutil.rmtree(worktree, ignore_errors=True)
+
+
+def freeze_noise(record):
+    baselines = [item for item in record.get("evaluations", []) if item.get("role") == "baseline"]
+    if len(baselines) < 2:
+        return
+    medians = [item["median_ns"] for item in baselines]
+    spreads = [(item["max_ns"] - item["min_ns"]) / item["median_ns"] for item in baselines]
+    cross = abs(medians[0] - medians[1]) / max(medians[0], 1)
+    record["frozen_noise_ratio"] = max(spreads + [cross, 0.0])
+    record["phase"] = "SCREEN"
+    save_record(record)
+
+
 def cmd_measure_ledger(args):
-    record = load_active_record(args.baseline)
-    task = require_sqlite_task(record)
-    consume_eval(record, task, final_retest=args.final_retest)
-    boxes = args.boxes if args.boxes is not None else int(task["budget"]["boxes"])
-    env = os.environ.copy()
-    env["CGO_ENABLED"] = "1"
-    cmd = [
-        "go", "run", str(MEASURE_GO),
-        "--fixture", args.fixture,
-        "--boxes", str(boxes),
-        "--repeats", str(args.repeats),
-    ]
-    if args.check_name_tamper:
-        cmd.append("--check-name-tamper")
-    proc = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True)
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
-    return proc.returncode
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        task = require_sqlite_task(record)
+        if args.explore:
+            timeout = max(remaining_seconds(record, task), 1)
+            commit = resolve_commit(record["baseline"])
+            payload = measure_at_commit(commit, task, timeout)
+            payload["authoritative"] = False
+            payload["role"] = "exploratory"
+            print(json.dumps(payload, indent=2))
+            return 0 if payload.get("exit") == 0 else 1
+        consume_eval(record, task, final_retest=args.final_retest)
+        commit = resolve_commit(record["baseline"])
+        payload = measure_at_commit(commit, task, remaining_seconds(record, task))
+        role = "final-baseline" if args.final_retest else "baseline"
+        bind_report(payload, record, task, role, "baseline",
+                    payload.get("tests_ok") is True, payload.get("exit") == 0)
+        record.setdefault("evaluations", []).append({
+            "role": role, "candidate_id": "baseline", "median_ns": payload.get("median_ns"),
+            "min_ns": payload.get("min_ns"), "max_ns": payload.get("max_ns"),
+            "correct": payload.get("correct"), "semantic_digest": payload.get("semantic_digest"),
+        })
+        if payload.get("exit") != 0 or not payload.get("correct"):
+            record_attempt(record, {"status": "FAILED", "role": role})
+            print(json.dumps(payload, indent=2))
+            return 1
+        save_record(record)
+        freeze_noise(record)
+        print(json.dumps(payload, indent=2))
+        return 0
 
 
 def eligible_pairs(pairs, noise):
@@ -302,7 +449,8 @@ def permutation_p(pairs, noise, observed, trials=999, seed=1):
     for _ in range(trials):
         shuffled = truths[:]
         rng.shuffle(shuffled)
-        fake = [{"id": item["id"], "proxy": item["proxy"], "true": value}
+        fake = [{"id": item["id"], "proxy": item["proxy"], "true": value, "correct": True,
+                 "candidate_id": item["candidate_id"]}
                 for item, value in zip(pairs, shuffled)]
         tau, compared = kendall_tau_pairs(eligible_pairs(fake, noise))
         if compared == 0:
@@ -316,50 +464,46 @@ def validate_pairs(pairs):
     if not isinstance(pairs, list) or not pairs:
         raise ValueError("pairs must be a non-empty list")
     ids = []
+    candidate_ids = []
     for item in pairs:
         if not isinstance(item, dict):
             raise ValueError("pair must be an object")
-        if item.get("correct") is False or item.get("control"):
+        if item.get("correct") is not True:
+            raise ValueError("each pair needs explicit correctness")
+        if item.get("control"):
             raise ValueError("incorrect controls are not performance evidence")
-        for key in ("id", "proxy", "true"):
+        for key in ("id", "candidate_id", "proxy", "true"):
             if key not in item:
                 raise ValueError(f"missing {key}")
         if not isinstance(item["proxy"], (int, float)) or not isinstance(item["true"], (int, float)):
             raise ValueError("scores must be numeric")
         if not math.isfinite(item["proxy"]) or not math.isfinite(item["true"]):
             raise ValueError("scores must be finite")
+        if item["proxy"] < 0 or item["true"] < 0:
+            raise ValueError("scores must be nonnegative")
         ids.append(item["id"])
-    if len(set(ids)) != len(ids):
+        candidate_ids.append(item["candidate_id"])
+    if len(set(ids)) != len(ids) or len(set(candidate_ids)) != len(candidate_ids):
         raise ValueError("candidate states must be distinct")
     return pairs
 
 
-def resolve_noise(args, pairs):
-    if args.noise is None and args.noise_ratio is None:
-        raise SystemExit("measured noise is required")
-    if args.noise is not None and args.noise_ratio is not None:
-        raise SystemExit("pass either --noise or --noise-ratio")
-    if args.noise is not None:
-        noise = float(args.noise)
-        unit = "absolute score units"
-    else:
-        truths = sorted(item["true"] for item in pairs)
-        mid = truths[len(truths) // 2]
-        noise = abs(float(args.noise_ratio)) * abs(mid)
-        unit = "absolute score units converted from relative noise"
-    if noise <= 0:
-        raise SystemExit("noise must be positive")
-    return noise, unit
-
-
 def cmd_fidelity(args):
+    record = load_active_record(args.baseline)
+    if "frozen_noise_ratio" not in record:
+        print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": "noise is not frozen"}, indent=2))
+        return 0
     payload = json.loads(Path(args.pairs).read_text(encoding="utf-8"))
     pairs = payload["pairs"] if isinstance(payload, dict) else payload
     try:
         pairs = validate_pairs(pairs)
-        noise, unit = resolve_noise(args, pairs)
-    except (ValueError, SystemExit) as exc:
+    except ValueError as exc:
         print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": str(exc)}, indent=2))
+        return 0
+    truths = [item["true"] for item in pairs]
+    noise = float(record["frozen_noise_ratio"]) * (sorted(truths)[len(truths) // 2])
+    if not math.isfinite(noise) or noise <= 0:
+        print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": "invalid frozen noise"}, indent=2))
         return 0
     kept = eligible_pairs(pairs, noise)
     states = {item["id"] for pair in kept for item in pair}
@@ -367,7 +511,7 @@ def cmd_fidelity(args):
         "pairs": len(pairs),
         "distinguishable_states": len(states),
         "noise": noise,
-        "noise_unit": unit,
+        "noise_unit": "absolute score units converted from frozen relative noise",
         "verified": False,
         "status": "UNVERIFIED",
     }
@@ -388,7 +532,14 @@ def cmd_fidelity(args):
     return 0
 
 
-def report_complete(report):
+def recompute_stats(report):
+    samples = sorted(report["samples_ns"])
+    n = len(samples)
+    median = samples[n // 2] if n % 2 else (samples[n // 2 - 1] + samples[n // 2]) // 2
+    return median, samples[0], samples[-1]
+
+
+def report_complete(report, record, task):
     missing = [key for key in REQUIRED_REPORT if key not in report]
     if missing:
         return False, f"missing fields: {missing}"
@@ -397,70 +548,101 @@ def report_complete(report):
         return False, "incomplete samples"
     if any(not isinstance(value, int) or value <= 0 for value in samples):
         return False, "invalid samples"
-    if report["median_ns"] <= 0 or report["max_alloc_bytes"] <= 0:
-        return False, "missing timing or resource data"
+    median, min_ns, max_ns = recompute_stats(report)
+    if (report["median_ns"], report["min_ns"], report["max_ns"]) != (median, min_ns, max_ns):
+        return False, "summary statistics do not match samples"
+    if not isinstance(report["max_alloc_bytes"], int) or report["max_alloc_bytes"] <= 0:
+        return False, "invalid resource data"
     if report["warmup_semantic_digest"] != report["semantic_digest"]:
         return False, "warmup digest mismatch"
-    if not report.get("correct"):
+    if report.get("fixture") != "proven-create" or report.get("boxes") != int(task["budget"]["boxes"]):
+        return False, "wrong fixture or size"
+    if report.get("round_key") != record["round_key"] or report.get("task") != task["id"]:
+        return False, "report is not bound to the active round"
+    if report.get("baseline") != record["baseline"] or report.get("harness_digest") != record["harness_digest"]:
+        return False, "baseline or harness mismatch"
+    if report.get("workload") != task["workload"]:
+        return False, "wrong workload"
+    if report.get("tests_ok") is not True or report.get("tamper_ok") is not True:
+        return False, "tests or tamper evidence missing or failed"
+    if report.get("correct") is not True:
         return False, "correctness flag is false"
     return True, ""
 
 
-def cmd_verdict(args):
+def cmd_compare(args):
     baseline = json.loads(Path(args.baseline_json).read_text(encoding="utf-8"))
     candidate = json.loads(Path(args.candidate_json).read_text(encoding="utf-8"))
-    result = {"success": False}
-    for label, report in (("baseline", baseline), ("candidate", candidate)):
-        ok, reason = report_complete(report)
-        if not ok:
-            result.update({"status": "INVALID_EVIDENCE", "reason": f"{label}: {reason}"})
-            print(json.dumps(result, indent=2))
-            return 0
-    bind_keys = ("round_key", "task", "baseline", "harness_digest", "workload", "boxes", "fixture")
-    for key in bind_keys:
-        if key in baseline or key in candidate:
-            if baseline.get(key) != candidate.get(key) or baseline.get(key) in (None, ""):
-                result.update({"status": "INVALID_EVIDENCE", "reason": f"mismatched {key}"})
-                print(json.dumps(result, indent=2))
-                return 0
-    if args.require_bindings:
-        for report in (baseline, candidate):
-            if not report.get("tests_ok") or not report.get("tamper_ok"):
-                result.update({"status": "FAIL_CORRECTNESS", "reason": "tests or tamper evidence missing or failed"})
-                print(json.dumps(result, indent=2))
-                return 0
-    if baseline["semantic"] != candidate["semantic"] or baseline["semantic_digest"] != candidate["semantic_digest"]:
-        result.update({"status": "FAIL_CORRECTNESS", "reason": "ledger semantics differ"})
-        print(json.dumps(result, indent=2))
-        return 0
-    comparable = ("correct", "original_proof_all", "name_lineage_all", "fence_proof_all",
-                  "boxes", "orphan_bindings", "orphan_fences", "unsettled")
-    if any(candidate.get(key) != baseline.get(key) for key in comparable):
-        result.update({"status": "FAIL_CORRECTNESS", "reason": "candidate correctness oracle differs from baseline"})
-        print(json.dumps(result, indent=2))
-        return 0
-    task = task_by_id(args.task)
-    ratio = float(task["resource_bounds"]["max_alloc_ratio"])
-    noise = float(args.noise) if args.noise is not None else abs(
-        baseline["max_ns"] - baseline["min_ns"]
-    ) / baseline["median_ns"]
-    result.update({
-        "baseline_median_ns": baseline["median_ns"],
-        "candidate_median_ns": candidate["median_ns"],
-        "noise_ratio": noise,
-        "noise_unit": "relative to baseline median",
-    })
-    if candidate["max_alloc_bytes"] > baseline["max_alloc_bytes"] * ratio:
-        result.update({"status": "FAIL_RESOURCE", "reason": "allocation exceeded the catalog bound"})
-    else:
-        gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
-        result["gain_ratio"] = gain
-        if gain <= noise:
-            result.update({"status": "WITHIN_NOISE", "reason": "gain is inside the measured noise band"})
-        else:
-            result.update({"status": "SUCCESS", "success": True})
+    result = {
+        "authoritative": False,
+        "success": False,
+        "status": "NON_AUTHORITATIVE",
+        "baseline_median_ns": baseline.get("median_ns"),
+        "candidate_median_ns": candidate.get("median_ns"),
+        "note": "Standalone comparison is diagnostic only and cannot produce SUCCESS.",
+    }
     print(json.dumps(result, indent=2))
     return 0
+
+
+def cmd_verdict(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        task = require_sqlite_task(record)
+        if "frozen_noise_ratio" not in record:
+            print(json.dumps({"success": False, "status": "INVALID_EVIDENCE", "reason": "noise is not frozen"}, indent=2))
+            return 0
+        baseline = json.loads(Path(args.baseline_json).read_text(encoding="utf-8"))
+        candidate = json.loads(Path(args.candidate_json).read_text(encoding="utf-8"))
+        result = {"success": False, "authoritative": True}
+        for label, report in (("baseline", baseline), ("candidate", candidate)):
+            ok, reason = report_complete(report, record, task)
+            if not ok:
+                result.update({"status": "INVALID_EVIDENCE", "reason": f"{label}: {reason}"})
+                print(json.dumps(result, indent=2))
+                return 0
+        if baseline.get("role") not in {"baseline", "final-baseline"} or candidate.get("role") not in {"candidate", "final-candidate"}:
+            result.update({"status": "INVALID_EVIDENCE", "reason": "wrong evidence role"})
+            print(json.dumps(result, indent=2))
+            return 0
+        recorded = {(item.get("role"), item.get("candidate_id")) for item in record.get("evaluations", [])}
+        if ("baseline", "baseline") not in recorded and ("final-baseline", "baseline") not in recorded:
+            result.update({"status": "INVALID_EVIDENCE", "reason": "baseline evaluation was not recorded"})
+            print(json.dumps(result, indent=2))
+            return 0
+        if (candidate.get("role"), candidate.get("candidate_id")) not in recorded:
+            result.update({"status": "INVALID_EVIDENCE", "reason": "candidate evaluation was not recorded"})
+            print(json.dumps(result, indent=2))
+            return 0
+        if baseline["semantic"] != candidate["semantic"] or baseline["semantic_digest"] != candidate["semantic_digest"]:
+            result.update({"status": "FAIL_CORRECTNESS", "reason": "ledger semantics differ"})
+            print(json.dumps(result, indent=2))
+            return 0
+        noise = float(record["frozen_noise_ratio"])
+        if not math.isfinite(noise) or noise < 0:
+            result.update({"status": "INVALID_EVIDENCE", "reason": "invalid frozen noise"})
+            print(json.dumps(result, indent=2))
+            return 0
+        ratio = float(task["resource_bounds"]["max_alloc_ratio"])
+        result.update({
+            "baseline_median_ns": baseline["median_ns"],
+            "candidate_median_ns": candidate["median_ns"],
+            "noise_ratio": noise,
+            "noise_unit": "relative to baseline median",
+        })
+        if candidate["max_alloc_bytes"] > baseline["max_alloc_bytes"] * ratio:
+            result.update({"status": "FAIL_RESOURCE", "reason": "allocation exceeded the catalog bound"})
+        else:
+            gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
+            result["gain_ratio"] = gain
+            if gain <= noise:
+                result.update({"status": "WITHIN_NOISE", "reason": "gain is inside the measured noise band"})
+            else:
+                result.update({"status": "SUCCESS", "success": True})
+                record["candidate_success"] = candidate["candidate_id"]
+                save_record(record)
+        print(json.dumps(result, indent=2))
+        return 0
 
 
 def parse_raw_delta(raw):
@@ -497,11 +679,10 @@ def parse_raw_delta(raw):
     return rows
 
 
-def inspect_patch(baseline, patch, allowed):
-    patch = Path(patch).expanduser().resolve()
-    if not patch.is_file():
-        return {"status": "REFUSED", "reason": "patch path is not a file", "patch": str(patch)}
+def inspect_patch_bytes(baseline, patch_bytes, allowed):
     with tempfile.TemporaryDirectory() as tmp:
+        patch = Path(tmp) / "candidate.diff"
+        patch.write_bytes(patch_bytes)
         index = Path(tmp) / "index"
         env = dict(os.environ, GIT_INDEX_FILE=str(index))
         subprocess.check_call(["git", "-C", str(ROOT), "read-tree", baseline], env=env)
@@ -539,93 +720,127 @@ def inspect_patch(baseline, patch, allowed):
         problems.append({"paths": extra, "reason": "OUTSIDE_ALLOWLIST"})
     if problems:
         return {"status": "REFUSED", "reason": "candidate delta is out of scope", "problems": problems, "paths": sorted(paths)}
-    return {"status": "ACCEPTED", "paths": sorted(paths), "patch": str(patch), "rows": rows}
+    return {"status": "ACCEPTED", "paths": sorted(paths), "rows": rows,
+            "patch_digest": hashlib.sha256(patch_bytes).hexdigest()}
 
 
-def run_measure(cwd, boxes, repeats, tamper=False):
-    measure_src = Path(cwd) / "dd_ledger_measure.go"
-    shutil.copy(MEASURE_GO, measure_src)
-    cmd = ["go", "run", "./dd_ledger_measure.go", "--boxes", str(boxes), "--repeats", str(repeats)]
-    if tamper:
-        cmd.append("--check-name-tamper")
-    proc = subprocess.run(cmd, cwd=cwd, env=dict(os.environ, CGO_ENABLED="1"), text=True, capture_output=True)
-    try:
-        payload = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        payload = {"correct": False, "error": proc.stdout + proc.stderr}
-    payload["exit"] = proc.returncode
-    return payload
+def inspect_patch(baseline, patch, allowed):
+    patch = Path(patch).expanduser().resolve()
+    if not patch.is_file():
+        return {"status": "REFUSED", "reason": "patch path is not a file", "patch": str(patch)}
+    return inspect_patch_bytes(baseline, patch.read_bytes(), allowed)
 
 
 def cmd_slow_loop(args):
-    patch = Path(args.patch).expanduser().resolve()
-    record = load_active_record(args.record_baseline)
-    task = require_sqlite_task(record)
-    inspect = inspect_patch(args.baseline, patch, set(task["allowed_paths"]))
-    if inspect["status"] != "ACCEPTED":
-        print(json.dumps(inspect, indent=2))
-        return 2
-    consume_eval(record, task, final_retest=args.final_retest)
-    worktree = Path(args.worktree).expanduser().resolve()
-    if worktree.exists():
-        raise SystemExit("worktree already exists")
-    subprocess.check_call(
-        ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), args.baseline],
-        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-    )
-    go_invoked = False
-    try:
-        apply = subprocess.run(
-            ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(patch)],
-            text=True, capture_output=True,
-        )
-        if apply.returncode:
-            print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
+    patch_path = Path(args.patch).expanduser().resolve()
+    patch_bytes = patch_path.read_bytes() if patch_path.is_file() else b""
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        task = require_sqlite_task(record)
+        if args.candidate_baseline and resolve_commit(args.candidate_baseline) != resolve_commit(record["baseline"]):
+            print(json.dumps({"status": "REFUSED", "reason": "candidate baseline does not match the round"}, indent=2))
             return 2
-        go_invoked = True
-        tests = subprocess.run(
-            ["go", "test", "-count=1", "./internal/state", "-timeout", "180s"],
-            cwd=worktree, env=dict(os.environ, CGO_ENABLED="1"), text=True, capture_output=True,
+        baseline = resolve_commit(record["baseline"])
+        inspect = inspect_patch_bytes(baseline, patch_bytes, set(task["allowed_paths"]))
+        if inspect["status"] != "ACCEPTED":
+            print(json.dumps(inspect, indent=2))
+            return 2
+        consume_eval(record, task, final_retest=args.final_retest)
+        worktree = Path(args.worktree).expanduser().resolve()
+        if worktree.exists():
+            raise SystemExit("worktree already exists")
+        subprocess.check_call(
+            ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), baseline],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
-        boxes = int(task["budget"]["boxes"])
-        measured = run_measure(worktree, boxes, 2, tamper=True)
-        ok = tests.returncode == 0 and measured.get("exit") == 0 and measured.get("correct")
-        measured.update({
-            "round_key": record["round_key"],
-            "task": task["id"],
-            "baseline": args.baseline,
-            "candidate_diff": hashlib.sha256(patch.read_bytes()).hexdigest(),
-            "harness_digest": harness_digest(),
-            "workload": task["workload"],
-            "tests_ok": tests.returncode == 0,
-            "tamper_ok": measured.get("exit") == 0 and "forged name" not in str(measured.get("error", "")),
-        })
-        print(json.dumps({
-            "status": "MEASURED" if ok else "FAIL_CORRECTNESS",
-            "changed": inspect["paths"],
-            "test_exit": tests.returncode,
-            "measurement": measured,
-            "stdout_tail": tests.stdout[-2000:],
-            "stderr_tail": tests.stderr[-2000:],
-        }, indent=2))
-        return 0 if ok else 1
-    finally:
-        if not args.keep_worktree:
-            subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)])
-        if not go_invoked:
-            pass
+        try:
+            clean_worktree(worktree)
+            frozen = Path(tempfile.mkdtemp(prefix="dd-patch-")) / "candidate.diff"
+            frozen.write_bytes(patch_bytes)
+            apply = subprocess.run(
+                ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(frozen)],
+                text=True, capture_output=True,
+            )
+            if apply.returncode:
+                print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
+                return 2
+            applied = inspect_patch_bytes(baseline, patch_bytes, set(task["allowed_paths"]))
+            if applied.get("patch_digest") != inspect.get("patch_digest"):
+                print(json.dumps({"status": "REFUSED", "reason": "applied patch identity changed"}, indent=2))
+                return 2
+            timeout = remaining_seconds(record, task)
+            tests = run_timed(
+                ["go", "test", "-count=1", "./internal/state", "-timeout", "180s"],
+                worktree, timeout,
+            )
+            measure_src = worktree / "dd_ledger_measure.go"
+            shutil.copy(MEASURE_GO, measure_src)
+            measured_proc = run_timed(
+                ["go", "run", "./dd_ledger_measure.go", "--boxes", str(int(task["budget"]["boxes"])),
+                 "--repeats", str(int(task["budget"]["noise_repeats"])), "--check-name-tamper"],
+                worktree, remaining_seconds(record, task),
+            )
+            try:
+                measured = json.loads(measured_proc.stdout)
+            except json.JSONDecodeError:
+                measured = {"correct": False, "error": measured_proc.stdout + measured_proc.stderr}
+            role = "final-candidate" if args.final_retest else "candidate"
+            bind_report(measured, record, task, role, inspect["patch_digest"],
+                        tests.returncode == 0, measured_proc.returncode == 0)
+            ok = tests.returncode == 0 and measured_proc.returncode == 0 and measured.get("correct")
+            record.setdefault("evaluations", []).append({
+                "role": role, "candidate_id": inspect["patch_digest"],
+                "median_ns": measured.get("median_ns"), "correct": bool(ok),
+            })
+            if not ok:
+                record_attempt(record, {"status": "FAILED", "role": role, "candidate_id": inspect["patch_digest"]})
+            else:
+                save_record(record)
+            print(json.dumps({
+                "status": "MEASURED" if ok else "FAIL_CORRECTNESS",
+                "changed": inspect["paths"],
+                "test_exit": tests.returncode,
+                "measurement": measured,
+                "stdout_tail": tests.stdout[-2000:],
+                "stderr_tail": tests.stderr[-2000:],
+            }, indent=2))
+            return 0 if ok else 1
+        except SystemExit as exc:
+            record_attempt(record, {"status": "ABORTED", "reason": str(exc)})
+            raise
+        finally:
+            if not args.keep_worktree:
+                subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def cmd_open_retest(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        require_sqlite_task(record)
+        if record.get("phase") not in {"SCREEN", "NOISE"}:
+            raise SystemExit("final retest can open only after screening")
+        record["phase"] = "FINAL_RETEST"
+        save_record(record)
+        print(json.dumps(record, indent=2))
+        return 0
 
 
 def cmd_finish(args):
-    record = load_active_record(args.baseline)
-    if args.outcome not in TERMINAL:
-        raise SystemExit("unknown terminal outcome")
-    record["status"] = args.outcome
-    record["terminal_reason"] = args.reason
-    record["finished_at"] = int(time.time())
-    save_record(record)
-    print(json.dumps(record, indent=2))
-    return 0
+    with state_lock():
+        record = load_active_record(args.baseline)
+        if record.get("status") in TERMINAL:
+            raise SystemExit("terminal status cannot be overwritten")
+        if args.outcome not in TERMINAL:
+            raise SystemExit("unknown terminal outcome")
+        if args.outcome == "COMPLETED" and not record.get("candidate_success"):
+            raise SystemExit("COMPLETED requires recorded successful candidate evidence")
+        record["status"] = args.outcome
+        record["terminal_reason"] = args.reason
+        record["finished_at"] = int(time.time())
+        save_record(record)
+        print(json.dumps(record, indent=2))
+        return 0
 
 
 def cmd_status(args):
@@ -672,33 +887,33 @@ def main():
     p.set_defaults(func=cmd_select)
     p = sub.add_parser("measure-ledger")
     p.add_argument("--baseline")
-    p.add_argument("--fixture", default="proven-create")
-    p.add_argument("--boxes", type=int)
-    p.add_argument("--repeats", type=int, default=2)
-    p.add_argument("--check-name-tamper", action="store_true")
     p.add_argument("--final-retest", action="store_true")
+    p.add_argument("--explore", action="store_true")
     p.set_defaults(func=cmd_measure_ledger)
     p = sub.add_parser("fidelity")
     p.add_argument("--pairs", required=True)
-    p.add_argument("--noise", type=float)
-    p.add_argument("--noise-ratio", type=float)
+    p.add_argument("--baseline")
     p.set_defaults(func=cmd_fidelity)
     p = sub.add_parser("verdict")
     p.add_argument("--baseline-json", required=True)
     p.add_argument("--candidate-json", required=True)
-    p.add_argument("--noise", type=float)
-    p.add_argument("--task", default=SQLITE_TASK)
-    p.add_argument("--require-bindings", action="store_true")
+    p.add_argument("--baseline")
     p.set_defaults(func=cmd_verdict)
+    p = sub.add_parser("compare")
+    p.add_argument("--baseline-json", required=True)
+    p.add_argument("--candidate-json", required=True)
+    p.set_defaults(func=cmd_compare)
     p = sub.add_parser("slow-loop")
-    p.add_argument("--baseline", required=True)
-    p.add_argument("--record-baseline")
+    p.add_argument("--baseline")
+    p.add_argument("--candidate-baseline")
     p.add_argument("--worktree", required=True)
     p.add_argument("--patch", required=True)
-    p.add_argument("--task", default=SQLITE_TASK)
     p.add_argument("--keep-worktree", action="store_true")
     p.add_argument("--final-retest", action="store_true")
     p.set_defaults(func=cmd_slow_loop)
+    p = sub.add_parser("open-retest")
+    p.add_argument("--baseline")
+    p.set_defaults(func=cmd_open_retest)
     p = sub.add_parser("finish")
     p.add_argument("--baseline")
     p.add_argument("--outcome", required=True)

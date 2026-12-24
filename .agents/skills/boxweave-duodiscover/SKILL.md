@@ -34,13 +34,15 @@ python3 .agents/skills/boxweave-duodiscover/scripts/round.py classify --query 'D
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py catalog
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py start --baseline "$(git rev-parse HEAD)"
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py select --task native-ledger-proven-create --reason 'locally repeatable'
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger --repeats 2 --check-name-tamper
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py fidelity --pairs pairs.json --noise 20
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py fidelity --pairs pairs.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py verdict --baseline-json baseline.json --candidate-json candidate.json
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py slow-loop --baseline SHA --worktree DIR --patch candidate.diff
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py slow-loop --worktree DIR --patch candidate.diff
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py open-retest
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger --final-retest
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py finish --outcome NO_CHANGE --reason 'no net gain'
 ```
 
-`start` records a local round under `.tmp/duodiscover/`. A second start of an unfinished round resumes it. A second start of a finished round deduplicates unless `--fresh` is given. Task selection freezes before measurement. Installed and AT-AT tasks have no SQLite evaluator. Lookup never starts a round. Fidelity `--noise` is an absolute threshold in the same units as the paired scores.
+`start` records a local round under `.tmp/duodiscover/`. A second start of an unfinished round resumes it. A new explicit `DuoDiscover` after a finished round creates a new round identity. Task selection freezes before measurement. Authoritative measurement uses the recorded baseline commit, catalog workload and trusted harness. `compare` is diagnostic only and never SUCCESS. Installed and AT-AT tasks have no SQLite evaluator. Lookup never starts a round. Only one catalog task is currently runnable. Dual-loop advantage and AT-AT remain unvalidated until a genuinely expensive task or compliant traces exist.
 
 No ordinary development step, timer, background job or automatic promotion.

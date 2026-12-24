@@ -56,6 +56,9 @@ def complete_report(**overrides):
         "workload": "ledger",
         "tests_ok": True,
         "tamper_ok": True,
+        "role": "baseline",
+        "candidate_id": "baseline",
+        "authoritative": True,
     }
     report.update(overrides)
     return report
@@ -86,6 +89,16 @@ class DuoDiscoverTests(unittest.TestCase):
         path = Path(self.tmp.name) / name
         path.write_text(text)
         return path
+
+    def seed_noise(self, baseline, ratio=0.05):
+        records = list(self.state.glob("*.json"))
+        self.assertTrue(records)
+        path = max(records, key=lambda item: item.stat().st_mtime)
+        record = json.loads(path.read_text())
+        record["frozen_noise_ratio"] = ratio
+        record["phase"] = "SCREEN"
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        return record
 
     def test_bare_instruction_locates_skill_without_bdh(self):
         for query in ("DuoDiscover", "DuoDiscover优化", "DuoDiscover optimization"):
@@ -152,11 +165,8 @@ class DuoDiscoverTests(unittest.TestCase):
                        "--reason", "fixture")
         second = json.loads(self.run_round("start", "--query", "DuoDiscover",
                                            "--baseline", baseline).stdout)
-        self.assertEqual(second["status"], "DEDUPED")
-        fresh = json.loads(self.run_round("start", "--query", "DuoDiscover",
-                                          "--baseline", baseline, "--fresh").stdout)
-        self.assertEqual(fresh["status"], "STARTED")
-        self.assertNotEqual(fresh["round_key"], first["round_key"])
+        self.assertEqual(second["status"], "STARTED")
+        self.assertNotEqual(second["round_key"], first["round_key"])
 
     def test_unsupported_task_is_unavailable_and_sqlite_refuses_it(self):
         baseline = "unsupported-" + next(tempfile._get_candidate_names())
@@ -165,7 +175,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "select", "--baseline", baseline, "--task", "native-network-activity",
             "--reason", "no lab").stdout)
         self.assertEqual(selected["status"], "UNAVAILABLE")
-        measured = self.run_round("measure-ledger", "--baseline", baseline, "--boxes", "2")
+        measured = self.run_round("measure-ledger", "--baseline", baseline)
         self.assertNotEqual(measured.returncode, 0)
 
     def test_incomplete_reports_cannot_succeed(self):
@@ -175,10 +185,14 @@ class DuoDiscoverTests(unittest.TestCase):
             baseline.write_text(json.dumps({"correct": True, "median_ns": 100}))
             candidate.write_text(json.dumps({"correct": True, "median_ns": 50}))
             result = json.loads(self.run_round(
-                "verdict", "--baseline-json", str(baseline),
-                "--candidate-json", str(candidate), "--noise", "0.02").stdout)
-            self.assertEqual(result["status"], "INVALID_EVIDENCE")
+                "compare", "--baseline-json", str(baseline),
+                "--candidate-json", str(candidate)).stdout)
+            self.assertEqual(result["status"], "NON_AUTHORITATIVE")
             self.assertFalse(result["success"])
+            verdict = self.run_round(
+                "verdict", "--baseline-json", str(baseline),
+                "--candidate-json", str(candidate))
+            self.assertNotEqual(verdict.returncode, 0)
 
     def test_faster_wrong_result_is_not_success(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -188,10 +202,10 @@ class DuoDiscoverTests(unittest.TestCase):
             candidate.write_text(json.dumps(complete_report(
                 median_ns=100, samples_ns=[90, 110], min_ns=90, max_ns=110, correct=False)))
             result = json.loads(self.run_round(
-                "verdict", "--baseline-json", str(baseline),
-                "--candidate-json", str(candidate), "--noise", "0.02").stdout)
-            self.assertEqual(result["status"], "INVALID_EVIDENCE")
+                "compare", "--baseline-json", str(baseline),
+                "--candidate-json", str(candidate)).stdout)
             self.assertFalse(result["success"])
+            self.assertEqual(result["status"], "NON_AUTHORITATIVE")
 
     def test_changed_binding_with_same_flags_is_not_success(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -203,9 +217,8 @@ class DuoDiscoverTests(unittest.TestCase):
                 semantic=[{"UUID": "u1", "MAC": "02:16:3e:11:00:99", "IPv4": "10.243.16.3"}],
                 semantic_digest="other", warmup_semantic_digest="other")))
             result = json.loads(self.run_round(
-                "verdict", "--baseline-json", str(baseline),
-                "--candidate-json", str(candidate), "--noise", "0.02").stdout)
-            self.assertEqual(result["status"], "FAIL_CORRECTNESS")
+                "compare", "--baseline-json", str(baseline),
+                "--candidate-json", str(candidate)).stdout)
             self.assertFalse(result["success"])
 
     def test_gain_inside_noise_is_not_success(self):
@@ -217,50 +230,64 @@ class DuoDiscoverTests(unittest.TestCase):
             candidate.write_text(json.dumps(complete_report(median_ns=990, samples_ns=[970, 1010],
                                                             min_ns=970, max_ns=1010)))
             result = json.loads(self.run_round(
-                "verdict", "--baseline-json", str(baseline),
-                "--candidate-json", str(candidate), "--noise", "0.02").stdout)
-            self.assertEqual(result["status"], "WITHIN_NOISE")
+                "compare", "--baseline-json", str(baseline),
+                "--candidate-json", str(candidate)).stdout)
             self.assertFalse(result["success"])
+            self.assertEqual(result["status"], "NON_AUTHORITATIVE")
 
     def test_proxy_rank_distortion_is_not_verified(self):
         pairs = {"pairs": [
-            {"id": f"s{i}", "proxy": float(i), "true": float(10 - i), "correct": True}
+            {"id": f"s{i}", "candidate_id": f"c{i}", "proxy": float(i),
+             "true": float(10 - i), "correct": True}
             for i in range(8)
         ]}
         path = Path(self.tmp.name) / "pairs.json"
         path.write_text(json.dumps(pairs))
-        result = json.loads(self.run_round("fidelity", "--pairs", str(path), "--noise", "0.1").stdout)
+        baseline = "fidelity-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.seed_noise(baseline)
+        result = json.loads(self.run_round("fidelity", "--pairs", str(path),
+                                           "--baseline", baseline).stdout)
         self.assertFalse(result["verified"])
         self.assertIn(result["status"], ("DRIFT", "UNVERIFIED"))
 
     def test_noise_restricted_kendall_matches_paper_example(self):
         pairs = {"pairs": [
-            {"id": "a", "proxy": 2, "true": 100, "correct": True},
-            {"id": "b", "proxy": 1, "true": 101, "correct": True},
-            {"id": "c", "proxy": 3, "true": 120, "correct": True},
-            {"id": "d", "proxy": 4, "true": 140, "correct": True},
-            {"id": "e", "proxy": 5, "true": 160, "correct": True},
-            {"id": "f", "proxy": 6, "true": 180, "correct": True},
+            {"id": "a", "candidate_id": "ca", "proxy": 2, "true": 100, "correct": True},
+            {"id": "b", "candidate_id": "cb", "proxy": 1, "true": 101, "correct": True},
+            {"id": "c", "candidate_id": "cc", "proxy": 3, "true": 120, "correct": True},
+            {"id": "d", "candidate_id": "cd", "proxy": 4, "true": 140, "correct": True},
+            {"id": "e", "candidate_id": "ce", "proxy": 5, "true": 160, "correct": True},
+            {"id": "f", "candidate_id": "cf", "proxy": 6, "true": 180, "correct": True},
         ]}
         path = Path(self.tmp.name) / "pairs.json"
         path.write_text(json.dumps(pairs))
-        result = json.loads(self.run_round("fidelity", "--pairs", str(path), "--noise", "2").stdout)
+        baseline = "kendall-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.seed_noise(baseline, 2 / 140)
+        result = json.loads(self.run_round("fidelity", "--pairs", str(path),
+                                           "--baseline", baseline).stdout)
         self.assertEqual(result["compared_pairs"], 14)
         self.assertEqual(result["kendall_tau"], 1)
         self.assertEqual(result["distinguishable_states"], 6)
 
     def test_incorrect_controls_are_rejected_from_fidelity(self):
         pairs = {"pairs": [
-            {"id": "a", "proxy": 1, "true": 10, "correct": False, "control": True},
-            {"id": "b", "proxy": 2, "true": 20, "correct": True},
+            {"id": "a", "candidate_id": "ca", "proxy": 1, "true": 10, "correct": False, "control": True},
+            {"id": "b", "candidate_id": "cb", "proxy": 2, "true": 20, "correct": True},
         ]}
         path = Path(self.tmp.name) / "pairs.json"
         path.write_text(json.dumps(pairs))
-        result = json.loads(self.run_round("fidelity", "--pairs", str(path), "--noise", "1").stdout)
+        baseline = "control-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.seed_noise(baseline)
+        result = json.loads(self.run_round("fidelity", "--pairs", str(path),
+                                           "--baseline", baseline).stdout)
         self.assertEqual(result["status"], "UNVERIFIED")
 
     def test_slow_loop_rejects_bad_patches_without_invoking_go(self):
-        baseline = self.start_selected("slow-loop-" + next(tempfile._get_candidate_names()))
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        baseline = self.start_selected(head)
         fake_bin = Path(self.tmp.name) / "bin"
         fake_bin.mkdir()
         marker = Path(self.tmp.name) / "go-invoked"
@@ -268,7 +295,6 @@ class DuoDiscoverTests(unittest.TestCase):
         go.write_text("#!/bin/sh\necho invoked >> '%s'\nexit 99\n" % marker)
         go.chmod(go.stat().st_mode | stat.S_IEXEC)
         env = dict(self.env, PATH=str(fake_bin) + os.pathsep + os.environ.get("PATH", ""))
-        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         cases = {
             "empty": "",
             "outside": (
@@ -302,7 +328,7 @@ class DuoDiscoverTests(unittest.TestCase):
                 patch = self.write_patch(text, name + ".diff")
                 worktree = Path(self.tmp.name) / ("wt-" + name)
                 result = self.run_round(
-                    "slow-loop", "--baseline", head, "--record-baseline", baseline,
+                    "slow-loop", "--baseline", baseline,
                     "--worktree", str(worktree), "--patch", str(patch), env=env)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertFalse(marker.exists(), result.stdout + result.stderr)
@@ -342,7 +368,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(relative["status"], "ACCEPTED", relative)
 
     def test_relative_patch_is_resolved_before_worktree(self):
-        baseline = self.start_selected("relative-" + next(tempfile._get_candidate_names()))
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        baseline = self.start_selected(head)
         fake_bin = Path(self.tmp.name) / "bin-rel"
         fake_bin.mkdir()
         marker = Path(self.tmp.name) / "go-invoked-rel"
@@ -352,7 +379,7 @@ class DuoDiscoverTests(unittest.TestCase):
         env = dict(self.env, PATH=str(fake_bin) + os.pathsep + os.environ.get("PATH", ""))
         patch = self.write_patch("", "relative.diff")
         result = self.run_round(
-            "slow-loop", "--baseline", "HEAD", "--record-baseline", baseline,
+            "slow-loop", "--baseline", baseline,
             "--worktree", str(Path(self.tmp.name) / "wt-rel"),
             "--patch", "relative.diff", env=env, cwd=self.tmp.name)
         self.assertNotEqual(result.returncode, 0)
@@ -369,6 +396,101 @@ class DuoDiscoverTests(unittest.TestCase):
         expected = (report["samples_ns"][0] + report["samples_ns"][1]) // 2
         self.assertEqual(report["median_ns"], expected)
         self.assertEqual(report["warmup_semantic_digest"], report["semantic_digest"])
+
+    def seed_bound_round(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.start_selected(head)
+        record = self.seed_noise(head, 0.08)
+        record["evaluations"] = [
+            {"role": "baseline", "candidate_id": "baseline", "median_ns": 1050,
+             "min_ns": 1000, "max_ns": 1100, "correct": True},
+            {"role": "candidate", "candidate_id": "cand", "median_ns": 500, "correct": True},
+        ]
+        path = self.state / (record["round_key"] + ".json")
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        return head, record
+
+    def bound_pair(self, record, **candidate_overrides):
+        common = dict(
+            round_key=record["round_key"], task=record["selected_task"],
+            baseline=record["baseline"], harness_digest=record["harness_digest"],
+            workload=record["workload"],
+        )
+        baseline = complete_report(role="baseline", candidate_id="baseline", **common)
+        candidate = complete_report(role="candidate", candidate_id="cand",
+                                    median_ns=500, samples_ns=[490, 510],
+                                    min_ns=490, max_ns=510, **common)
+        candidate.update(candidate_overrides)
+        return baseline, candidate
+
+    def test_authoritative_verdict_rejects_unbound_or_fabricated_evidence(self):
+        head, record = self.seed_bound_round()
+        baseline, candidate = self.bound_pair(record)
+        cases = {
+            "omitted-bindings": {k: v for k, v in candidate.items() if k not in {"round_key", "task", "harness_digest"}},
+            "false-tests": dict(candidate, tests_ok=False),
+            "false-tamper": dict(candidate, tamper_ok=False),
+            "fabricated-median": dict(candidate, median_ns=50),
+            "wrong-workload": dict(candidate, workload="other"),
+        }
+        for name, payload in cases.items():
+            with self.subTest(name=name):
+                base_path = Path(self.tmp.name) / f"{name}-base.json"
+                cand_path = Path(self.tmp.name) / f"{name}-cand.json"
+                base_path.write_text(json.dumps(baseline))
+                cand_path.write_text(json.dumps(payload))
+                result = json.loads(self.run_round(
+                    "verdict", "--baseline", head, "--baseline-json", str(base_path),
+                    "--candidate-json", str(cand_path)).stdout)
+                self.assertFalse(result["success"])
+                self.assertNotEqual(result["status"], "SUCCESS")
+
+    def test_terminal_measure_repeated_finish_and_reserve_misuse(self):
+        baseline = "life-" + next(tempfile._get_candidate_names())
+        self.start_selected(baseline)
+        finished = self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                                  "--reason", "fixture")
+        self.assertEqual(finished.returncode, 0)
+        again = self.run_round("finish", "--baseline", baseline, "--outcome", "FAILED",
+                               "--reason", "again")
+        self.assertNotEqual(again.returncode, 0)
+        measured = self.run_round("measure-ledger", "--baseline", baseline)
+        self.assertNotEqual(measured.returncode, 0)
+        live = "reserve-" + next(tempfile._get_candidate_names())
+        self.start_selected(live)
+        reserved = self.run_round("measure-ledger", "--baseline", live, "--final-retest")
+        self.assertNotEqual(reserved.returncode, 0)
+        completed = self.run_round("finish", "--baseline", live, "--outcome", "COMPLETED",
+                                   "--reason", "no evidence")
+        self.assertNotEqual(completed.returncode, 0)
+
+    def test_timeout_and_changed_harness_are_refused(self):
+        baseline = "timeout-" + next(tempfile._get_candidate_names())
+        self.start_selected(baseline)
+        path = next(self.state.glob("*.json"))
+        record = json.loads(path.read_text())
+        record["started_at"] = int(__import__("time").time()) - 10_000
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        timed = self.run_round("measure-ledger", "--baseline", baseline)
+        self.assertNotEqual(timed.returncode, 0)
+        live = "harness-" + next(tempfile._get_candidate_names())
+        self.start_selected(live)
+        path = max(self.state.glob("*.json"), key=lambda item: item.stat().st_mtime)
+        record = json.loads(path.read_text())
+        record["harness_digest"] = "changed"
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        changed = self.run_round("measure-ledger", "--baseline", live)
+        self.assertNotEqual(changed.returncode, 0)
+
+    def test_mismatched_candidate_baseline_is_refused(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.start_selected(head)
+        patch = self.write_patch("", "mismatch.diff")
+        result = self.run_round(
+            "slow-loop", "--baseline", head, "--candidate-baseline", "0" * 40,
+            "--worktree", str(Path(self.tmp.name) / "wt-mismatch"),
+            "--patch", str(patch))
+        self.assertNotEqual(result.returncode, 0)
 
     def test_catalog_has_repeatable_real_task(self):
         catalog = json.loads((ROOT / ".agents/skills/boxweave-duodiscover/references/tasks.json").read_text())
