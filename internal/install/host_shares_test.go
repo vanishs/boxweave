@@ -38,7 +38,7 @@ func TestShareRestoreRequiresOwnedCompletedCreate(t *testing.T) {
 		t.Fatal(e)
 	}
 	binding := state.VerifiedCreateBinding{Bridge: r.Bridge, ACL: acl, MAC: "00:16:3e:12:34:56", IPv4: "10.1.1.2", IPv6: "fd42::2"}
-	box := state.NativeNetworkBox{UUID: uuid, Incarnation: uuid, Name: "share-fixture", OriginalID: original, OriginalState: "SUCCEEDED", OriginalResource: "box:share-fixture", OriginalCount: 1, OriginalProof: true, BindingCount: 1, BindingState: "PINNED", Bridge: r.Bridge, ACL: acl, MAC: binding.MAC, IPv4: binding.IPv4, IPv6: binding.IPv6, FenceCount: 2, FenceIPv4: 1, FenceIPv6: 1}
+	box := state.NativeNetworkBox{UUID: uuid, Incarnation: uuid, Name: "share-fixture", OriginalID: original, OriginalState: "SUCCEEDED", OriginalResource: "box:share-fixture", OriginalCount: 1, OriginalProof: true, NameLineageOK: true, BindingCount: 1, BindingState: "PINNED", Bridge: r.Bridge, ACL: acl, MAC: binding.MAC, IPv4: binding.IPv4, IPv6: binding.IPv6, FenceCount: 2, FenceIPv4: 1, FenceIPv6: 1}
 	receipt := scopedLifecycleRecord{Schema: 2, Kind: "CREATE", Status: "VERIFIED", OriginalID: original, NativeID: "synthetic-native", HostSHA256: r.HostSHA256, GuardSHA256: r.GuardSHA256, Project: r.Project, Name: box.Name, UUID: uuid, Binding: binding, PlanSHA256: strings.Repeat("c", 64), Shares: true}
 	check := func(ledger state.NativeNetworkLedger, rec scopedLifecycleRecord, names []string, err error) error {
 		return verifyShareLineage(r, ledger, names, func(id string) (scopedLifecycleRecord, error) {

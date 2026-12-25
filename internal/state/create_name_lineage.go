@@ -28,13 +28,11 @@ func (b NativeNetworkBox) HistoricalCreateName() string {
 }
 
 // CreateLineageCurrent reports whether the current owned name is the create
-// name or the end of a verified successful rename chain. Tests that build a
-// NativeNetworkBox without rename metadata still pass when names match.
+// name with no later successful rename, or the end of a verified successful
+// rename chain. A matching create-time name is not enough after a later
+// successful rename.
 func (b NativeNetworkBox) CreateLineageCurrent() bool {
-	if b.NameLineageOK {
-		return true
-	}
-	return b.OriginalCount == 1 && b.OriginalResource == "box:"+b.Name
+	return b.NameLineageOK
 }
 
 func createIntentBoxName(raw string) (string, bool) {
@@ -62,9 +60,10 @@ func renameIntentNames(resource, raw, uuid string) (from, to string, ok bool) {
 	return from, in.Name, true
 }
 
-// createNameLineageOK verifies that currentName is the create-time name or
-// the result of successful box_rename operations. Create resource keys stay
-// historical; UUID remains the owned identity.
+// createNameLineageOK verifies that currentName is the create-time name with
+// no later successful rename, or the end of a verified successful rename
+// chain. A leftover create-time name after a later successful rename is not
+// current. Create resource keys stay historical; UUID remains the owned identity.
 func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName string) (bool, string, error) {
 	if project == "" || uuid == "" || incarnation == "" || currentName == "" {
 		return false, "", nil
@@ -81,15 +80,12 @@ func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uui
 	if !ok || resource.String != "box:"+createName {
 		return false, "", nil
 	}
-	if currentName == createName {
-		return true, createName, nil
-	}
 	expected := createName
 	for i := 0; i < maxRenameLineage; i++ {
 		var renameResource, renameIntent string
 		err := q.QueryRowContext(ctx, `SELECT resource_key,safe_intent FROM operations WHERE layer=? AND box_uuid=? AND incarnation=? AND action='box_rename' AND state='SUCCEEDED' ORDER BY created_at, rowid LIMIT 1 OFFSET ?`, project, uuid, incarnation, i).Scan(&renameResource, &renameIntent)
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, createName, nil
+			return i == 0 && currentName == createName, createName, nil
 		}
 		if err != nil {
 			return false, createName, err
@@ -213,14 +209,11 @@ func createNameLineageFromProject(creates map[string]projectCreateLineage, renam
 	if !ok || item.resource != "box:"+createName {
 		return false, ""
 	}
-	if currentName == createName {
-		return true, createName
-	}
 	expected := createName
 	chain := renames[lineageKey(uuid, incarnation)]
 	for i := 0; i < maxRenameLineage; i++ {
 		if i >= len(chain) {
-			return false, createName
+			return i == 0 && currentName == createName, createName
 		}
 		from, to, valid := renameIntentNames(chain[i].resource, chain[i].intent, uuid)
 		if !valid || from != expected {

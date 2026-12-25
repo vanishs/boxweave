@@ -13,7 +13,7 @@ import (
 func TestN3NetworkNativeAuditTypedScopeAndNoAdoption(t *testing.T) {
 	b := state.NativeNetworkBox{UUID: "our-uuid", Incarnation: "our-uuid", Name: "alpha",
 		OriginalID: "create-original", OriginalCount: 1, OriginalProof: true, OriginalState: "SUCCEEDED", OriginalResource: "box:alpha",
-		BindingCount: 1, NIC: "eth0", Bridge: "bwbr", ACL: "acl", MAC: "02:16:3e:00:00:01", IPv4: "10.24.0.2", IPv6: "fd43::2",
+		NameLineageOK: true, BindingCount: 1, NIC: "eth0", Bridge: "bwbr", ACL: "acl", MAC: "02:16:3e:00:00:01", IPv4: "10.24.0.2", IPv6: "fd43::2",
 		BindingState: "PINNED", FenceCount: 2, FenceIPv4: 1, FenceIPv6: 1}
 	ledger := state.NativeNetworkLedger{Project: "user-1001", Boxes: []state.NativeNetworkBox{b}, OrphanBindings: 1, OrphanFences: 1}
 	scan := native.NetworkScanResult{Project: "user-1001", ObservedCount: 2, UnownedCount: 1, Issues: []native.NetworkScanIssue{
@@ -69,7 +69,7 @@ func TestN3NetworkNativeAuditTypedScopeAndNoAdoption(t *testing.T) {
 	if DiagnosticNetworkExpected(ledger)[0].HasPin {
 		t.Fatal("unverified rename accepted as current pin")
 	}
-	b.Name, b.NameLineageOK = "alpha", false
+	b.Name, b.NameLineageOK = "alpha", true
 	b.BindingCount = 0
 	ledger.Boxes[0] = b
 	missing := projectNativeNetworkIssues(ledger, native.NetworkScanResult{Project: "user-1001", Issues: []native.NetworkScanIssue{{BoxID: b.UUID, Reason: "NATIVE_DB_PIN_UNVERIFIED"}}}, b.UUID)

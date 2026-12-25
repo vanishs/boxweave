@@ -88,13 +88,10 @@ func issuesRenameChainReaches(createResource, currentName, uuid string, renames 
 	if !cut || start == "" || currentName == "" || uuid == "" {
 		return false
 	}
-	if currentName == start {
-		return true
-	}
 	expected := start
 	for i := 0; i < maxRenameLineage; i++ {
 		if i >= len(renames) {
-			return false
+			return i == 0 && currentName == start
 		}
 		from, to, valid := renameIntentNames(renames[i].resource, renames[i].intent, uuid)
 		if !valid || from != expected {
@@ -115,9 +112,9 @@ func activityNetworkBindingIssues(q ActivityQuery, lineageOK, createJSON string,
 	query := `SELECT reason,original,box_uuid,resource,state,at_ns FROM (
 	 SELECT CASE
 	   WHEN COALESCE(cr.n,0)>1
-	     OR (o.id IS NOT NULL AND (o.state!='SUCCEEDED' OR (o.resource_key!='box:'||b.name AND NOT EXISTS (
+	     OR (o.id IS NOT NULL AND (o.state!='SUCCEEDED' OR NOT EXISTS (
 	       SELECT 1 FROM json_each(?) ln WHERE json_extract(ln.value,'$[0]')=b.uuid AND json_extract(ln.value,'$[1]')=b.incarnation
-	     ))))
+	     )))
 	     THEN 'NETWORK_CREATE_LINEAGE_MISMATCH'
 	   WHEN n.box_uuid IS NULL AND EXISTS(SELECT 1 FROM network_bindings x WHERE x.project=b.project AND x.box_uuid=b.uuid)
 	     THEN 'NETWORK_BINDING_IDENTITY_MISMATCH'
