@@ -11,7 +11,7 @@ import (
 func TestSharesStatusInventory(t *testing.T) {
 	const project = "user-1001"
 	const uuid = "514d1696-1b4d-430a-9100-1ef00808398a"
-	l := state.NativeNetworkLedger{Project: project, Boxes: []state.NativeNetworkBox{{Name: "fixture", UUID: uuid, Incarnation: uuid, OriginalID: "create", OriginalCount: 1, OriginalState: "SUCCEEDED", OriginalProof: true}}}
+	l := state.NativeNetworkLedger{Project: project, Boxes: []state.NativeNetworkBox{{Name: "fixture", UUID: uuid, Incarnation: uuid, OriginalID: "create", OriginalCount: 1, OriginalState: "SUCCEEDED", OriginalProof: true, NameLineageOK: true}}}
 	i := api.Instance{Name: "fixture", Project: project}
 	i.Config = api.ConfigMap{"volatile.uuid": uuid, "user.boxweave.create_operation": "create"}
 	managed := api.ConfigMap{"restricted": "true", hostshares.DiskPolicyKey: "managed"}
