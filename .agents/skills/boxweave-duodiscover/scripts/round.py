@@ -3311,7 +3311,7 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
-                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -3332,7 +3332,7 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
-                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -3346,7 +3346,7 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
-                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -3366,7 +3366,7 @@ def evaluate_self_review(record):
             "proposal": "Evaluate the frozen performance baseline twice before the first screening verdict so Appendix A.1 noise is frozen.",
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
-                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -3420,7 +3420,7 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
-                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -3454,7 +3454,7 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
-                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -3469,7 +3469,7 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
-                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -3568,10 +3568,10 @@ def evaluate_self_review(record):
         "allowed_paths": [
             ".agents/skills/boxweave-duodiscover/SKILL.md",
             ".agents/skills/boxweave-duodiscover/scripts/round.py",
-            ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+            ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
             "scripts/test_bwdev_duodiscover.py",
         ],
-        "note": "Self-review analyzes the finished DuoDiscover DuoDiscover round and proposes DuoDiscover repairs. process_ok is not evidence that DuoDiscover needs no change. Self-review also inspects the confirmed candidate patch, frozen check and workload oracle. It is not a product gain, not a second product round, and not authorization to change product code.",
+        "note": "Self-review analyzes the finished DuoDiscover DuoDiscover round and proposes DuoDiscover repairs. process_ok is not evidence that DuoDiscover needs no change. Self-review also inspects the confirmed candidate patch, frozen check and workload oracle. Practice-note repairs belong in boxweave-practice.md. The paper transcription in duodiscover.md stays unchanged. It is not a product gain, not a second product round, and not authorization to change product code.",
     }
 
 

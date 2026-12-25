@@ -13,7 +13,7 @@ GUIDE = HERE / "duodiscover.md"
 SHA256 = "7e2f3b23b12b5673ed51eebc105672b0e9ebc661e6c39293b764b0a55c6bc80b"
 
 REQUIRED = (
-    ["authors", "abstract", "references", "acknowledgments", "appendix", "eq-1", "boxweave-practice", "verification-record"]
+    ["authors", "abstract", "references", "acknowledgments", "appendix", "eq-1", "verification-record"]
     + [f"sec-{n}" for n in range(1, 7)]
     + [f"sec-2-{n}" for n in range(1, 5)]
     + [f"sec-3-{n}" for n in range(1, 3)]
@@ -76,6 +76,8 @@ def norm(text):
 
 def check_guide(guide, captions):
     require("## Paper text" not in guide, "Paper text dump is still in the guide")
+    require("## BoxWeave practice" not in guide, "BoxWeave practice notes must stay out of the paper transcription")
+    require('<a id="boxweave-practice"></a>' not in guide, "BoxWeave practice anchor must stay out of the paper transcription")
     require(guide.count("**Image description** · [PDF p.") == 12, "Expected 12 image descriptions")
     require(guide.count("**Caption.**") == 30, "Expected 30 captions")
     ids = re.findall(r'<a id="([^"]+)"></a>', guide)
@@ -89,7 +91,7 @@ def check_guide(guide, captions):
         require(f"(duodiscover-original.pdf#page={n})" in guide, f"Missing PDF page link {n}")
 
     body = guide.split('<a id="references"></a>', 1)[0] + guide.split('<a id="sec-a"></a>', 1)[1]
-    body = body.split('<a id="boxweave-practice"></a>', 1)[0]
+    body = body.split('<a id="verification-record"></a>', 1)[0]
     plain = re.sub(r"\[[^\]]*\]\([^)]+\)", "", body)
     plain = re.sub(r"^#+ .+$", "", plain, flags=re.M)
     for pattern, label in (

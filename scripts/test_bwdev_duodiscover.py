@@ -1583,6 +1583,15 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("candidate that edits a timer, fixture, test or oracle is refused", skill)
         self.assertIn("lead catalog", skill)
         self.assertIn("not the default next topic", skill)
+        self.assertIn("references/boxweave-practice.md", skill)
+        self.assertIn("does not edit the paper transcription", skill)
+        paper = (ROOT / ".agents/skills/boxweave-duodiscover/references/duodiscover.md").read_text()
+        practice = (ROOT / ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md").read_text()
+        self.assertNotIn("## BoxWeave practice", paper)
+        self.assertNotIn('<a id="boxweave-practice"></a>', paper)
+        self.assertIn("boxweave-practice.md", paper)
+        self.assertIn("## Decide before editing", practice)
+        self.assertIn("Do not edit the paper transcription", practice)
         self.assertNotIn("DuoDiscover debug", skill)
         self.assertNotIn("a first issues page that hides the attention blocker", skill)
         self.assertNotIn("After #360", skill)
@@ -3180,6 +3189,10 @@ class DuoDiscoverTests(unittest.TestCase):
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("missing_defect_inspection", ids)
         self.assertTrue(review["optimize_duodiscover"], review)
+        self.assertIn(".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                      review["allowed_paths"])
+        self.assertNotIn(".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                         review["allowed_paths"])
 
     def test_select_refuses_without_discover_complete_opportunity(self):
         baseline = "select-bypass-" + next(tempfile._get_candidate_names())
