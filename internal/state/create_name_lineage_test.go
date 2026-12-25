@@ -263,3 +263,64 @@ func TestIssuesLineageRejectsStaleNameAfterLaterRename(t *testing.T) {
 		t.Fatal("stale current name hidden from issues", got)
 	}
 }
+
+func TestIssuesLineageRejectsCreateNameAfterLaterRename(t *testing.T) {
+	ctx := context.Background()
+	s, a, _, _, target := n3OwnedCreateForRepair(t)
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err := s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta-create-shortcut", a.Layer, a.ActorID, a.TokenID, "rename-beta-create-shortcut-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	ok, _, err := createNameLineageOK(ctx, s.db, a.Layer, target.UUID, target.Incarnation, "alpha")
+	if err != nil || ok {
+		t.Fatal("create-time name accepted after later successful rename", ok, err)
+	}
+	creates, renames, err := loadProjectNameLineage(ctx, s.db, a.Layer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromProject, _ := createNameLineageFromProject(creates, renames, target.UUID, target.Incarnation, "alpha")
+	reaches := issuesRenameChainReaches(creates[lineageKey(target.UUID, target.Incarnation)].resource, "alpha", target.UUID, renames[lineageKey(target.UUID, target.Incarnation)])
+	if fromProject || reaches {
+		t.Fatal("native or issues reader accepted create-time name after later successful rename", fromProject, reaches)
+	}
+	got := n3NetworkIssuesForBox(t, s, a, target.UUID)
+	found := false
+	for _, issue := range got {
+		if issue.Reason == "NETWORK_CREATE_LINEAGE_MISMATCH" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("create-time name hidden from issues after later successful rename", got)
+	}
+	ledger, err := s.ReadNativeNetworkLedger(ctx, a.Layer)
+	if err != nil || len(ledger.Boxes) != 1 || ledger.Boxes[0].CreateLineageCurrent() {
+		t.Fatal("native inventory accepted create-time name after later successful rename", ledger, err)
+	}
+}
+
+func TestRecoveryPinRejectsLeftoverCreateNameAfterLaterRename(t *testing.T) {
+	ctx := context.Background()
+	s, a, _, _, target := n3OwnedCreateForRepair(t)
+	box, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, box, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta-pin-leftover", a.Layer, a.ActorID, a.TokenID, "rename-beta-pin-leftover-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	pin, status, err := readLifecycleRecoveryPin(ctx, s.db, RecoveryTarget{Layer: a.Layer, UUID: target.UUID, Incarnation: target.Incarnation, Resource: "box:beta"})
+	if err != nil || status != "PINNED" || pin.IPv4 == "" {
+		t.Fatal("completed rename recovery pin refused", pin, status, err)
+	}
+	if _, status, err = readLifecycleRecoveryPin(ctx, s.db, RecoveryTarget{Layer: a.Layer, UUID: target.UUID, Incarnation: target.Incarnation, Resource: "box:alpha"}); err != nil || status != "CONFLICT" {
+		t.Fatal("recovery pin accepted leftover create-time name after later successful rename", status, err)
+	}
+}

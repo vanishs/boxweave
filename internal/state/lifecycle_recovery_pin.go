@@ -32,15 +32,16 @@ func readLifecycleRecoveryPin(ctx context.Context, q credentialRowQuery, t Recov
 		if e != nil {
 			return pin, "", e
 		}
-		if originalResource != t.Resource {
-			current := strings.TrimPrefix(t.Resource, "box:")
-			ok, _, e := createNameLineageOK(ctx, q, t.Layer, t.UUID, t.Incarnation, current)
-			if e != nil {
-				return pin, "", e
-			}
-			if current == "" || t.Resource != "box:"+current || !ok {
-				return pin, "CONFLICT", nil
-			}
+		if originalResource == "" {
+			return pin, "CONFLICT", nil
+		}
+		current := strings.TrimPrefix(t.Resource, "box:")
+		ok, _, e := createNameLineageOK(ctx, q, t.Layer, t.UUID, t.Incarnation, current)
+		if e != nil {
+			return pin, "", e
+		}
+		if current == "" || t.Resource != "box:"+current || !ok {
+			return pin, "CONFLICT", nil
 		}
 		modern = staged || requiresVerifiedCreateBinding(intent)
 	}
