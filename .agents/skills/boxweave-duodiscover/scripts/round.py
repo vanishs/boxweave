@@ -2721,10 +2721,19 @@ def run_surrounding_package_tests(worktree, contract, timeout):
     packages = allowed_go_packages(contract)
     if not packages:
         return {"correct": True, "surrounding_ok": True, "packages": []}
+    # The regression suite sets this so repeated correctness evaluates do not
+    # rerun the full package suite. Real rounds leave it unset.
+    if os.environ.get("DUODISCOVER_SKIP_SURROUNDING_TESTS") == "1":
+        return {
+            "correct": True,
+            "surrounding_ok": True,
+            "packages": packages,
+            "skipped": True,
+        }
     proc = subprocess.run(
-        ["go", "test", "-count=1", *packages, "-timeout", "180s"],
+        ["go", "test", "-count=1", *packages, "-timeout", f"{STATE_TEST_TIMEOUT}s"],
         cwd=worktree, env=dict(os.environ, CGO_ENABLED="1"),
-        text=True, capture_output=True, timeout=max(int(timeout or 180), 1),
+        text=True, capture_output=True, timeout=max(int(timeout or STATE_TEST_TIMEOUT), 1),
     )
     ok = proc.returncode == 0
     excerpt = ""
@@ -3172,6 +3181,8 @@ def cmd_evaluate(args):
                 surrounding = run_surrounding_package_tests(worktree, contract, timeout)
                 payload["surrounding_ok"] = surrounding.get("surrounding_ok") is True
                 payload["surrounding_packages"] = surrounding.get("packages") or []
+                if surrounding.get("skipped") is True:
+                    payload["surrounding_skipped"] = True
                 if surrounding.get("correct") is not True:
                     payload["correct"] = False
                     payload["failure_kind"] = surrounding.get("failure_kind") or "oracle"
@@ -3253,6 +3264,8 @@ def cmd_evaluate(args):
                 report["surrounding_ok"] = payload.get("surrounding_ok") is True
             if payload.get("surrounding_packages"):
                 report["surrounding_packages"] = payload.get("surrounding_packages")
+            if payload.get("surrounding_skipped") is True:
+                report["surrounding_skipped"] = True
             for key in ("stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"):
                 if payload.get(key):
                     report[key] = payload[key]
