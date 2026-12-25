@@ -657,24 +657,31 @@ def is_recent_product_file(path):
     return True
 
 
-def recent_product_files(limit=8):
-    try:
-        raw = git("log", f"-{limit}", "--name-only", "--pretty=format:")
-    except subprocess.CalledProcessError:
-        return []
+def recent_product_files(limit=8, search_limit=64):
     files = []
     seen = set()
-    for line in raw.splitlines():
-        path = line.strip()
-        if not path or path in seen:
-            continue
-        if not is_recent_product_file(path):
-            continue
-        if not (ROOT / path).is_file():
-            continue
-        seen.add(path)
-        files.append(path)
-    return files
+    window = max(int(limit), 1)
+    max_window = max(int(search_limit), window)
+    while True:
+        try:
+            raw = git("log", f"-{window}", "--name-only", "--pretty=format:")
+        except subprocess.CalledProcessError:
+            return []
+        files = []
+        seen = set()
+        for line in raw.splitlines():
+            path = line.strip()
+            if not path or path in seen:
+                continue
+            if not is_recent_product_file(path):
+                continue
+            if not (ROOT / path).is_file():
+                continue
+            seen.add(path)
+            files.append(path)
+        if files or window >= max_window:
+            return files
+        window = min(window * 2, max_window)
 
 
 def named_strings(value):
@@ -2377,6 +2384,13 @@ def cmd_evaluate(args):
             record.setdefault("attempts", []).append({"status": "REFUSED", "reason": reason})
             save_record(record)
             raise SystemExit(reason)
+        if (contract.get("decision") == "correctness" and args.side == "baseline"
+                and not args.final_retest
+                and any(item.get("role") == "baseline" for item in record.get("evaluations") or [])):
+            reason = "correctness screening already measured the baseline"
+            record.setdefault("attempts", []).append({"status": "REFUSED", "reason": reason})
+            save_record(record)
+            raise SystemExit(reason)
         baseline = resolve_commit(record["baseline"])
         inspect = None
         candidate_id = "baseline"
@@ -3475,6 +3489,8 @@ def evaluate_debug_round(record):
             if event.get("kind") != "runner" or event.get("step") not in {"evaluate", "dry-run"}:
                 continue
             output = event.get("output") or {}
+            if event.get("exit") not in (0, None) or not isinstance(output, dict):
+                continue
             if output.get("correct") is True:
                 continue
             if event.get("step") == "dry-run" and output.get("status") != "DRY_RUN":

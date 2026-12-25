@@ -1547,6 +1547,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(inventory["survey"]["recent_product_files"],
                          duodiscover_round.recent_product_files())
         self.assertTrue(inventory["survey"]["recent_product_files"])
+        self.assertTrue(duodiscover_round.recent_product_files(limit=1, search_limit=64))
         self.assertTrue(duodiscover_round.is_recent_product_file("scripts/uninstall_core.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("scripts/test_maintenance_preview.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("internal/state/create_name_lineage_test.go"))
@@ -1937,6 +1938,29 @@ class DuoDiscoverTests(unittest.TestCase):
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertTrue(report["worked_as_expected"], report)
         self.assertTrue(report["evaluations"])
+
+    def test_refused_evaluate_is_not_a_failed_evaluation(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.freeze_debug_correctness(
+            head,
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle',"
+            " 'stdout_tail': 'first page hid the UNKNOWN', 'exit': 1}))\n"
+            "sys.exit(1)\n",
+            "refused evaluate fixture",
+        )
+        measured = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        self.assertFalse(measured["correct"])
+        refused = self.run_round("evaluate", "--baseline", head, "--side", "baseline")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("correctness screening already measured the baseline", refused.stderr)
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "oracle failed", "--retry", "inspect the tail")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertTrue(report["worked_as_expected"], report)
+        names = {row["name"]: row["ok"] for row in report["checks"]}
+        self.assertTrue(names["failed_evaluation_reason_recorded"], report)
+        self.assertTrue(names["failed_evaluation_assertion_readable"], report)
 
     def test_yardstick_is_rebuildable_and_fidelity_stays_diagnostic(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
