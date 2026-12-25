@@ -1547,6 +1547,9 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(inventory["survey"]["recent_product_files"],
                          duodiscover_round.recent_product_files())
         self.assertTrue(inventory["survey"]["recent_product_files"])
+        self.assertTrue(duodiscover_round.is_recent_product_file("scripts/uninstall_core.py"))
+        self.assertFalse(duodiscover_round.is_recent_product_file("scripts/test_maintenance_preview.py"))
+        self.assertFalse(duodiscover_round.is_recent_product_file("internal/state/create_name_lineage_test.go"))
         self.assertIn("passing tests or CI are not none found",
                       inventory["required_discovery"])
         self.assertIn("state", inventory["survey"]["packages"])
@@ -2755,6 +2758,7 @@ class DuoDiscoverTests(unittest.TestCase):
         evidence = json.loads(finished.stdout)["handoff"]["product_evidence"]
         self.assertEqual(evidence["baseline"], head)
         self.assertTrue(evidence["check_digest"])
+        self.assertEqual(evidence["workload_oracle_digest"], evidence["check_digest"])
         self.assertEqual(evidence["baseline_evaluate"]["role"], "final-baseline")
         self.assertEqual(evidence["candidate_evaluate"]["role"], "final-candidate")
         self.assertEqual(evidence["product_pr"], "https://github.com/vanishs/boxweave/pull/0")

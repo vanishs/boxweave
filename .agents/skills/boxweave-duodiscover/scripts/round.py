@@ -88,7 +88,7 @@ SEARCH_SURFACES = (
 )
 SEARCH_SURFACE_IDS = {row["id"] for row in SEARCH_SURFACES}
 DEFECT_CHECK_ALIASES = {"source_tests", "recent_ci", "recent_source"}
-PRODUCT_SOURCE_PREFIXES = ("internal/", "cmd/")
+PRODUCT_SOURCE_PREFIXES = ("internal/", "cmd/", "scripts/")
 TESTS_ONLY_EVIDENCE = re.compile(
     r"\b(tests?|ci|suite|passed|green|failing tests?|no reproduced defect)\b",
     re.I,
@@ -525,6 +525,9 @@ def freeze_check(record, contract):
         blob = subprocess.check_output(["git", "-C", str(ROOT), "show", f"{baseline}:{path}"])
         oracle_digests[path] = hashlib.sha256(blob).hexdigest()
     check["oracle_digests"] = oracle_digests
+    if not check.get("workload_oracle_digest") and contract.get("decision") == "correctness":
+        # A correctness frozen check is the oracle; keep that digest retrievable.
+        check["workload_oracle_digest"] = check["digest"]
     contract["check"] = check
     record["check_digest"] = check["digest"]
 
@@ -642,6 +645,18 @@ def recent_commits(limit=8):
     return [line for line in raw.splitlines() if line.strip()]
 
 
+def is_recent_product_file(path):
+    text = str(path or "")
+    if not text.startswith(PRODUCT_SOURCE_PREFIXES):
+        return False
+    if text.endswith("_test.go"):
+        return False
+    name = Path(text).name
+    if text.startswith("scripts/") and (name.startswith("test_") or name.endswith("_test.py")):
+        return False
+    return True
+
+
 def recent_product_files(limit=8):
     try:
         raw = git("log", f"-{limit}", "--name-only", "--pretty=format:")
@@ -653,9 +668,7 @@ def recent_product_files(limit=8):
         path = line.strip()
         if not path or path in seen:
             continue
-        if not path.startswith(PRODUCT_SOURCE_PREFIXES):
-            continue
-        if path.endswith("_test.go"):
+        if not is_recent_product_file(path):
             continue
         if not (ROOT / path).is_file():
             continue
@@ -2737,6 +2750,22 @@ def latest_report(record, role, candidate_id=None):
     return matches[-1] if matches else None
 
 
+def completed_oracle_digest(record):
+    contract = record.get("contract") or {}
+    check = contract.get("check") or {}
+    digest = check.get("workload_oracle_digest")
+    if digest:
+        return digest
+    if contract.get("evaluator") == "frozen-check" and contract.get("decision") == "performance":
+        return ""
+    return (
+        record.get("check_digest")
+        or check.get("digest")
+        or record.get("harness_digest")
+        or ""
+    )
+
+
 def require_completed_evidence(record, args):
     if args.evidence_tier not in {"source", "installed"}:
         raise SystemExit("COMPLETED requires evidence tier source or installed")
@@ -2746,6 +2775,9 @@ def require_completed_evidence(record, args):
     check = contract.get("check") or {}
     if not (record.get("check_digest") or check.get("digest") or record.get("harness_digest")):
         raise SystemExit("COMPLETED requires the frozen check digest")
+    oracle_digest = completed_oracle_digest(record)
+    if not oracle_digest:
+        raise SystemExit("COMPLETED requires the frozen check or workload oracle digest")
     nominated = record.get("nominated_diff")
     if not nominated or record.get("candidate_success") != nominated:
         raise SystemExit("COMPLETED requires the nominated diff")
@@ -2768,7 +2800,7 @@ def require_completed_evidence(record, args):
     return {
         "baseline": record.get("baseline"),
         "check_digest": record.get("check_digest") or check.get("digest"),
-        "workload_oracle_digest": check.get("workload_oracle_digest"),
+        "workload_oracle_digest": oracle_digest,
         "baseline_evaluate": baseline,
         "candidate_evaluate": candidate,
         "final_verdict": verdict,
@@ -2797,7 +2829,7 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "amdahl_bound": record.get("amdahl_bound"),
         "round_key": record.get("round_key"),
         "check_digest": record.get("check_digest") or check.get("digest"),
-        "workload_oracle_digest": check.get("workload_oracle_digest"),
+        "workload_oracle_digest": completed_oracle_digest(record),
         "repaired_behavior": contract.get("repaired_behavior"),
         "last_verdict": record.get("last_verdict"),
     }
