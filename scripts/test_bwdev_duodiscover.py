@@ -3954,6 +3954,21 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotIn("EXISTS", names)
         self.assertNotIn("Handle", duodiscover_round.patch_changed_symbols(
             "+type EndpointIdentity struct { Handle string }\n"))
+        receipt_patch = (
+            "@@ -858,6 +858,8 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown\n"
+            " 		if !errors.Is(e, sql.ErrNoRows) {\n"
+            " 			return Receipt{}, e\n"
+            " 		}\n"
+            "+		box, boxErr := readEnvironmentBox(ctx, tx, a.Layer, a.BoxUUID)\n"
+            "+		if leftover {\n"
+            "+			return Receipt{}, ErrNotFound\n"
+            "+		}\n"
+        )
+        receipt_names = duodiscover_round.patch_changed_symbols(receipt_patch)
+        self.assertIn("admitScoped", receipt_names)
+        self.assertNotIn("Receipt", receipt_names)
+        self.assertIn("leftoverOwnedCreateName", duodiscover_round.patch_changed_symbols(
+            "+func leftoverOwnedCreateName(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName string) (bool, error) {\n"))
         siblings = duodiscover_round.correctness_sibling_reader_files(
             {"allowed_paths": ["internal/state/create_name_lineage.go"],
              "oracle_paths": ["internal/state/create_name_lineage_test.go"]},
@@ -4524,6 +4539,28 @@ class DuoDiscoverTests(unittest.TestCase):
         accepted = self.run_round(
             "discover", "--baseline", second, "--opportunity", str(remasured_path))
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+    def test_correctness_surrounding_package_tests_are_required(self):
+        ok, reason = duodiscover_round.surrounding_evidence_complete(
+            {"decision": "correctness"},
+            {"correct": True},
+        )
+        self.assertFalse(ok)
+        self.assertIn("surrounding package tests", reason)
+        ok, reason = duodiscover_round.surrounding_evidence_complete(
+            {"decision": "correctness"},
+            {"correct": True, "surrounding_ok": True},
+        )
+        self.assertTrue(ok, reason)
+        self.assertEqual(
+            duodiscover_round.allowed_go_packages({
+                "allowed_paths": [
+                    "internal/state/store.go",
+                    "internal/state/environment_images.go",
+                ],
+            }),
+            ["./internal/state"],
+        )
 
 
 if __name__ == "__main__":

@@ -2095,6 +2095,10 @@ def generic_report_complete(report, record):
         return False, "frozen check digest mismatch"
     if report.get("evaluator") != "frozen-check":
         return False, "wrong evaluator"
+    if decision == "correctness" and report.get("correct") is True:
+        ok, reason = surrounding_evidence_complete(record.get("contract") or {}, report)
+        if not ok:
+            return False, reason
     return True, ""
 
 
@@ -2704,7 +2708,47 @@ def require_oracle_execution_evidence(contract, workload):
     return failed
 
 
+def allowed_go_packages(contract):
+    packages = []
+    for path in (contract or {}).get("allowed_paths") or []:
+        text = str(path)
+        if text.endswith(".go"):
+            packages.append("./" + str(Path(text).parent))
+    return sorted(set(packages))
+
+
+def run_surrounding_package_tests(worktree, contract, timeout):
+    packages = allowed_go_packages(contract)
+    if not packages:
+        return {"correct": True, "surrounding_ok": True, "packages": []}
+    proc = subprocess.run(
+        ["go", "test", "-count=1", *packages, "-timeout", "180s"],
+        cwd=worktree, env=dict(os.environ, CGO_ENABLED="1"),
+        text=True, capture_output=True, timeout=max(int(timeout or 180), 1),
+    )
+    ok = proc.returncode == 0
+    excerpt = ""
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("--- FAIL:") or line.startswith("FAIL"):
+            excerpt = line
+            break
+    return {
+        "correct": ok,
+        "surrounding_ok": ok,
+        "packages": packages,
+        "exit": proc.returncode,
+        "stdout_tail": (proc.stdout or "")[-4000:],
+        "stderr_tail": (proc.stderr or "")[-4000:],
+        "failure_kind": None if ok else "oracle",
+        "failure_excerpt": excerpt or ((proc.stdout or proc.stderr or "")[-400:]),
+    }
+
+
 def surrounding_evidence_complete(contract, report):
+    if (contract or {}).get("decision") == "correctness":
+        if report.get("correct") is True and report.get("surrounding_ok") is not True:
+            return False, "correctness evidence requires surrounding package tests of the changed files"
+        return True, ""
     if (contract or {}).get("decision") != "performance":
         return True, ""
     if report.get("correct") is not True:
@@ -3124,6 +3168,19 @@ def cmd_evaluate(args):
             timeout = remaining_seconds(record, {"budget": contract["budget"]})
             started = time.monotonic_ns()
             payload = run_frozen_check(record, worktree, timeout)
+            if contract.get("decision") == "correctness" and payload.get("correct") is True:
+                surrounding = run_surrounding_package_tests(worktree, contract, timeout)
+                payload["surrounding_ok"] = surrounding.get("surrounding_ok") is True
+                payload["surrounding_packages"] = surrounding.get("packages") or []
+                if surrounding.get("correct") is not True:
+                    payload["correct"] = False
+                    payload["failure_kind"] = surrounding.get("failure_kind") or "oracle"
+                    payload["stdout_tail"] = surrounding.get("stdout_tail") or payload.get("stdout_tail")
+                    payload["stderr_tail"] = surrounding.get("stderr_tail") or payload.get("stderr_tail")
+                    payload["failure_excerpt"] = (
+                        surrounding.get("failure_excerpt") or surrounding.get("stdout_tail")
+                        or payload.get("failure_excerpt")
+                    )
             if payload.get("correct") is True and (contract.get("check") or {}).get("workload_oracle_path"):
                 workload = require_oracle_execution_evidence(
                     contract, run_workload_oracle(record, worktree, timeout),
@@ -3192,6 +3249,10 @@ def cmd_evaluate(args):
                 report["history_ok"] = payload.get("history_ok") is True
             if "network_ok" in payload:
                 report["network_ok"] = payload.get("network_ok") is True
+            if "surrounding_ok" in payload:
+                report["surrounding_ok"] = payload.get("surrounding_ok") is True
+            if payload.get("surrounding_packages"):
+                report["surrounding_packages"] = payload.get("surrounding_packages")
             for key in ("stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"):
                 if payload.get(key):
                     report[key] = payload[key]
@@ -3212,6 +3273,8 @@ def cmd_evaluate(args):
                 stored["history_ok"] = report["history_ok"]
             if "network_ok" in report:
                 stored["network_ok"] = report["network_ok"]
+            if "surrounding_ok" in report:
+                stored["surrounding_ok"] = report.get("surrounding_ok") is True
             record.setdefault("evaluations", []).append(stored)
             record.setdefault("evaluation_reports", []).append(report)
             if args.side == "candidate":
@@ -3504,6 +3567,11 @@ def require_completed_evidence(record, args):
     candidate = latest_report(record, "final-candidate", nominated)
     if not baseline or not candidate:
         raise SystemExit("COMPLETED requires complete final baseline and candidate evaluate JSON")
+    if contract.get("decision") == "correctness":
+        for report in (baseline, candidate):
+            ok, reason = surrounding_evidence_complete(contract, report)
+            if report.get("correct") is True and not ok:
+                raise SystemExit("COMPLETED correctness confirmation must keep surrounding package tests: " + reason)
     verdict = record.get("last_verdict") or {}
     if verdict.get("success") is not True or verdict.get("status") != "SUCCESS":
         raise SystemExit("COMPLETED requires the final SUCCESS verdict")
@@ -4792,8 +4860,10 @@ def patch_changed_symbols(patch_text):
     names = set()
     current_func = None
 
-    def keep(name):
-        if repo_defines_func_or_type(name):
+    def keep(name, defined=False):
+        if not name or name in GENERIC_PATCH_SYMBOLS:
+            return
+        if defined or repo_defines_func_or_type(name):
             names.add(name)
 
     for line in (patch_text or "").splitlines():
@@ -4813,11 +4883,9 @@ def patch_changed_symbols(patch_text):
         if not body or body.startswith("//") or body.startswith("#"):
             continue
         if current_func:
-            keep(current_func)
+            keep(current_func, defined=True)
         for name in TYPE_OR_FUNC_DEF.findall(body):
-            keep(name)
-        for name in PATCH_EXPORTED.findall(body):
-            keep(name)
+            keep(name, defined=True)
     return names
 
 
@@ -4901,8 +4969,11 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
         wrappers = {
             "checkCreatePinRepairTx": ("CheckCreatePinRepair",),
             "createPinRepairStatusTx": ("CreatePinRepairStatus", "CheckCreatePinRepair"),
+            "admitScoped": ("AdmitScoped",),
+            "validateEnvironmentAdmissionTx": ("AdmitScoped",),
+            "readScopedCreateOriginalTxAuthority": ("AdmitScoped",),
         }
-        if any(wrapper in haystack for name in functions for wrapper in wrappers.get(name, ())):
+        if any(wrapper in haystack for name in list(functions) + symbols for wrapper in wrappers.get(name, ())):
             continue
         missing.append(rel)
     return missing
@@ -5075,6 +5146,22 @@ def evaluate_self_review(record):
                 "kind": "evaluation_gap",
                 "evidence": "The confirmed create-pin repair candidate can change CreatePinRepairStatus or createPinRepairStatusTx, and the frozen check does not cover CheckCreatePinRepair, leftover owned create-time names, or reviewed recovery postcheck.",
                 "proposal": "A create-pin repair correctness oracle must call CreatePinRepairStatus and CheckCreatePinRepair, refuse leftover owned create-time names after a later successful rename, keep never-renamed create pin repair, call readLifecycleRecoveryPin, and cover reviewed recovery postcheck. CheckCreatePinRepair covers checkCreatePinRepairTx. CreatePinRepairStatus covers createPinRepairStatusTx.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
+        candidate_report = latest_report(record, "final-candidate") or latest_report(record, "candidate")
+        if (record.get("confirmed_final") or record.get("candidate_success")) and (
+                not candidate_report or candidate_report.get("surrounding_ok") is not True):
+            findings.append({
+                "id": "correctness_candidate_missed_surrounding_package_tests",
+                "kind": "evaluation_gap",
+                "evidence": "The confirmed correctness candidate passed the frozen check, and surrounding package tests of the changed files were missing or failed.",
+                "proposal": "A correctness candidate that passes the frozen oracle must still keep existing package tests of the changed files. A leftover admission lookup that treats a non-UUID box ID as invalid admission is a candidate defect, not a confirmed repair.",
                 "paths": [
                     ".agents/skills/boxweave-duodiscover/SKILL.md",
                     ".agents/skills/boxweave-duodiscover/scripts/round.py",
