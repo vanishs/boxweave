@@ -310,7 +310,16 @@ func retryBusySnapshot(ctx context.Context, open func() (*DiagnosticSnapshot, er
 	var last error
 	for {
 		snap, err := open()
-		if err == nil || !errors.Is(err, ErrDiagnosticBusy) {
+		if err == nil {
+			return snap, nil
+		}
+		if !errors.Is(err, ErrDiagnosticBusy) {
+			// Capture maps a cancelled context to CAPTURE_LIMIT. After a
+			// busy observation, keep the busy refusal so a cancelled retry
+			// stays unverified instead of looking like a size or time bound.
+			if last != nil && ctx.Err() != nil && errors.Is(err, ErrDiagnosticBound) {
+				return nil, last
+			}
 			return snap, err
 		}
 		last = err
