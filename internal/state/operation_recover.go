@@ -15,6 +15,7 @@ type RecoveryTarget struct {
 	ID, TrackingID, Action, State, NativeID, UUID, Incarnation, ErrorClass string
 	Layer, Resource, SafeIntent, Name, OwnedState                          string
 	NameLineageOK                                                          bool
+	LeftoverCreateName                                                     bool `json:"-"`
 	UpdatedAt                                                              int64
 	Released, ProtectionReleased, DependentDelete, CreatePinStaged         bool
 	CreatePinRequired                                                      bool
@@ -133,6 +134,11 @@ func readRecoveryTarget(ctx context.Context, q credentialRowQuery, layer, id str
 			}
 			t.NameLineageOK = includes
 		}
+		lineageOK, createName, lineageErr := createNameLineageOK(ctx, q, t.Layer, t.UUID, t.Incarnation, t.Name)
+		if lineageErr != nil {
+			return t, lineageErr
+		}
+		t.LeftoverCreateName = !lineageOK && createName != "" && t.Name == createName
 	}
 	t.ProtectionReleased, e = originalProtectionReleasedQuery(ctx, q, t.ID)
 	if e != nil {
@@ -612,6 +618,9 @@ func requireScopedRecoveryOriginal(t RecoveryTarget, p RecoveryProof) error {
 // Shared read-only preconditions for the existing writer and D3 plan.
 func RecoveryBoxResourceMatches(t RecoveryTarget) bool {
 	if t.Name == "" || t.Resource == "" {
+		return false
+	}
+	if t.LeftoverCreateName {
 		return false
 	}
 	if t.Action != "box_rename" {
