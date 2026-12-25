@@ -104,6 +104,8 @@ SEARCH_METHOD = (
     "Do not skip a correctness or recovery lead only because existing tests passed.",
     "Choose one feasible remaining candidate. Do not default to the previous topic or a named historical PR.",
     "After a confirmed candidate, remeasure sibling readers of the chosen fact and continue remaining disagreements before finish.",
+    "A leftover create-time name after a later rename is one fact. Compare and close out its sibling readers, including create-pin repair.",
+    "Do not mark an unclosed remaining defect covered, skip or none_found unless that remaining defect was remeasured.",
 )
 LEAD_STATUSES = {"candidate", "covered", "skip"}
 DEFECT_OUTCOMES = {"defect_found", "none_found", "unobserved", "blocked"}
@@ -983,6 +985,55 @@ def last_topic_closeout(handoff=None):
     return closeout if isinstance(closeout, dict) else {}
 
 
+LEFTOVER_RENAME_SIBLINGS = (
+    ("createNameLineageOK",),
+    ("readLifecycleRecoveryPin",),
+    ("RecoveryBoxResourceMatches",),
+    ("CreatePinRepairStatus",),
+    ("ReadReviewedRecoveryPostcheck", "reviewed_postcheck", "ReplayReviewedRecovery"),
+    ("issuesRenameChainReaches", "NETWORK_CREATE_LINEAGE_MISMATCH", "n3NetworkIssuesForBox"),
+    ("CreateLineageCurrent", "ReadNativeNetworkLedger", "createNameLineageFromProject"),
+    ("historical",),
+    ("never-renamed", "never renamed"),
+)
+
+
+def leftover_rename_fact(*parts):
+    blob = " ".join(str(part or "") for part in parts).lower()
+    return "leftover" in blob and (
+        "rename" in blob or "create-time" in blob or "create time" in blob
+    )
+
+
+def missing_leftover_rename_readers(readers):
+    haystack = " ".join(str(item) for item in readers or [])
+    lowered = haystack.lower()
+    missing = []
+    for aliases in LEFTOVER_RENAME_SIBLINGS:
+        if any(alias.lower() in lowered or alias in haystack for alias in aliases):
+            continue
+        missing.append(aliases[0])
+    return missing
+
+
+def last_remaining_defect(handoff=None):
+    payload = last_handoff_payload() if handoff is None else handoff
+    if not isinstance(payload, dict):
+        return ""
+    closeout = payload.get("topic_closeout") if isinstance(payload.get("topic_closeout"), dict) else {}
+    if (payload.get("outcome") == "COMPLETED"
+            and closeout.get("status") == "closed"
+            and not closeout.get("remaining")):
+        return ""
+    inspection = ((payload.get("opportunity") or {}).get("defect_inspection") or {})
+    chosen = last_chosen_topic(payload)
+    if inspection.get("outcome") == "defect_found" and chosen:
+        return chosen
+    if closeout.get("status") in {"remaining", "blocked"} and chosen:
+        return chosen
+    return str(payload.get("remaining_defect") or "")
+
+
 def in_fact_closure(record):
     return bool(record.get("closure_history") or record.get("phase") == "CLOSURE"
                 or record.get("closure_needs_discover"))
@@ -1038,6 +1089,12 @@ def require_topic_closeout(record, payload):
     missing = [reader for reader in compared if reader not in seen]
     if missing:
         raise SystemExit("topic closeout must remeasure compared readers: " + ", ".join(missing))
+    if leftover_rename_fact(fact, original, opportunity.get("chosen"), *compared, *seen):
+        missing_siblings = missing_leftover_rename_readers(list(seen))
+        if missing_siblings:
+            raise SystemExit(
+                "leftover rename closeout must remeasure sibling readers: "
+                + ", ".join(missing_siblings))
     remaining = sorted(name for name, item in seen.items() if item.get("agrees") is not True)
     declared = sorted(set(named_strings(payload.get("remaining"))))
     if declared != remaining:
@@ -1204,6 +1261,7 @@ def require_lead_catalog(payload, family, record=None):
     if not other_surface:
         raise SystemExit("reject at least one lead from a different surface")
     previous = last_chosen_topic()
+    remaining_defect = last_remaining_defect()
     remeasured = payload.get("remeasured_remaining_cost") is True
     if previous and not in_fact_closure(record or {}):
         previous_rows = [item for item in leads if item.get("lead") == previous]
@@ -1218,6 +1276,9 @@ def require_lead_catalog(payload, family, record=None):
             if previous_status == "candidate" and not remeasured:
                 raise SystemExit(
                     "mark the last handoff topic covered or skip unless remaining cost was remeasured")
+            if remaining_defect and previous_status in {"covered", "skip"} and not remeasured:
+                raise SystemExit(
+                    "do not mark an unclosed remaining defect covered or skip unless remaining cost was remeasured")
     return {
         "leads": leads,
         "surface": chosen_surface,
@@ -1238,6 +1299,12 @@ def require_recent_source_inspection(inspection, outcome, leads, chosen=""):
     if len(set(readers)) < 2:
         raise SystemExit("defect_inspection needs at least two compared_readers of the same fact")
     require_compared_readers_match_chosen(chosen_lead_why(leads, chosen), readers)
+    if leftover_rename_fact(chosen, inspection.get("evidence"), *readers):
+        missing_siblings = missing_leftover_rename_readers(readers)
+        if missing_siblings:
+            raise SystemExit(
+                "leftover rename compared_readers must include sibling readers: "
+                + ", ".join(missing_siblings))
     missing = [path for path in files if not (ROOT / path).is_file()]
     if missing:
         raise SystemExit("recent_source_files must exist on this baseline")
@@ -1291,6 +1358,10 @@ def require_defect_inspection(payload, family, leads):
                     or {})
     if outcome == "none_found" and source_tests.get("state") == "FAILED":
         raise SystemExit("inventory source tests failed; none_found is not available while those tests fail")
+    if (outcome == "none_found" and last_remaining_defect()
+            and payload.get("remeasured_remaining_cost") is not True):
+        raise SystemExit(
+            "none_found cannot ignore an unclosed remaining defect from the last handoff")
     files, readers = require_recent_source_inspection(
         inspection, outcome, leads, payload.get("chosen"))
     reads = inventory.get("recent_product_file_reads") or ((inventory.get("survey") or {}).get("recent_product_file_reads") or [])
@@ -3498,6 +3569,11 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "original_fact": record.get("original_fact"),
         "topic_closeout": record.get("topic_closeout"),
         "closure_history": record.get("closure_history") or [],
+        "remaining_defect": last_remaining_defect({
+            "outcome": outcome,
+            "opportunity": record.get("opportunity"),
+            "topic_closeout": record.get("topic_closeout"),
+        }),
     }
     if evidence:
         record["handoff"]["product_evidence"] = evidence
@@ -5288,6 +5364,31 @@ def evaluate_self_review(record):
                 ],
                 "apply": True,
             })
+        closeout_readers = [
+            str(item.get("reader") or "")
+            for item in (closeout.get("readers") or [])
+            if isinstance(item, dict)
+        ]
+        if leftover_rename_fact(
+                closeout.get("fact"),
+                (record.get("opportunity") or {}).get("chosen"),
+                *closeout_readers):
+            missing_siblings = missing_leftover_rename_readers(closeout_readers)
+            if missing_siblings:
+                findings.append({
+                    "id": "leftover_rename_closeout_missed_sibling_readers",
+                    "kind": "evaluation_gap",
+                    "evidence": "The leftover rename closeout omitted sibling readers: "
+                    + ", ".join(missing_siblings) + ".",
+                    "proposal": "A leftover create-time name closeout must remeasure createNameLineageOK, recovery pin, recovery ownership, create-pin repair, reviewed recovery postcheck, issues diagnosis, native inventory, historical completed rename, and never-renamed behavior. Closing after one repaired reader leaves the next round to rediscover the same leftover rename fact.",
+                    "paths": [
+                        ".agents/skills/boxweave-duodiscover/SKILL.md",
+                        ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                        ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                        "scripts/test_bwdev_duodiscover.py",
+                    ],
+                    "apply": True,
+                })
         evidence = handoff.get("product_evidence") or {}
         missing = [key for key in (
             "baseline", "check_digest", "workload_oracle_digest",

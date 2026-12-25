@@ -1732,6 +1732,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("runs the source test suite", skill)
         self.assertIn("correctness frozen check", skill)
         self.assertIn("`compared_readers` must be readers of the chosen fact", skill)
+        self.assertIn("leftover create-time name after a later rename is one fact", skill)
+        self.assertIn("unclosed remaining defect", skill)
         self.assertIn("name extra files", skill)
 
     def test_inventory_reads_listed_files_and_runs_the_source_suite(self):
@@ -4398,6 +4400,130 @@ class DuoDiscoverTests(unittest.TestCase):
             "+\tLeftoverCreateName                                                     bool `json:\"-\"`\n"
         )
         self.assertIn("RecoveryTarget", duodiscover_round.patch_changed_symbols(patch))
+
+    def leftover_rename_readers(self):
+        return [
+            "createNameLineageOK leftover current-name path",
+            "readLifecycleRecoveryPin leftover pin path",
+            "RecoveryBoxResourceMatches leftover recovery ownership path",
+            "CreatePinRepairStatus leftover create-pin repair path",
+            "ReadReviewedRecoveryPostcheck leftover reviewed postcheck path",
+            "issuesRenameChainReaches leftover issues path",
+            "CreateLineageCurrent leftover native path",
+            "historical completed rename path",
+            "never-renamed recovery path",
+        ]
+
+    def leftover_rename_opportunity(self, chosen, readers=None):
+        readers = list(readers or self.leftover_rename_readers())
+        payload = self.opportunity_payload(
+            chosen, family="correctness-reliability", surface="recovery-unknown")
+        payload["defect_inspection"]["outcome"] = "defect_found"
+        payload["defect_inspection"]["compared_readers"] = readers
+        payload["defect_inspection"]["evidence"] = (
+            "read leftover rename siblings: " + ", ".join(readers))
+        payload["leads"][0]["why"] = (
+            "chosen leftover rename lead compared " + ", ".join(readers))
+        payload["leads"][2]["why"] = (
+            "compared " + ", ".join(readers) + " after reading leftover rename siblings")
+        return payload
+
+    def test_discover_refuses_thin_leftover_rename_compared_readers(self):
+        baseline = "leftover-discover-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.leftover_rename_opportunity(
+            "RecoveryBoxResourceMatches accepts leftover owned create-time name after a later rename",
+            ["RecoveryBoxResourceMatches leftover recovery ownership path",
+             "createNameLineageOK leftover current-name path",
+             "readLifecycleRecoveryPin leftover pin path"])
+        path = Path(self.tmp.name) / "thin-leftover-opportunity.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("leftover rename compared_readers", refused.stderr)
+        self.assertIn("CreatePinRepairStatus", refused.stderr)
+
+    def test_leftover_rename_closeout_requires_sibling_readers(self):
+        record = {
+            "confirmed_final": True,
+            "opportunity": {
+                "chosen": "RecoveryBoxResourceMatches accepts leftover owned create-time name after a later rename",
+                "family": "correctness-reliability",
+                "defect_inspection": {
+                    "compared_readers": [
+                        "RecoveryBoxResourceMatches leftover recovery ownership path",
+                        "createNameLineageOK leftover current-name path",
+                        "readLifecycleRecoveryPin leftover pin path",
+                    ],
+                },
+            },
+        }
+        payload = {
+            "fact": record["opportunity"]["chosen"],
+            "tree": "confirmed-candidate",
+            "readers": [
+                {
+                    "reader": reader,
+                    "agrees": True,
+                    "evidence": reader + " remeasured on the confirmed candidate",
+                }
+                for reader in record["opportunity"]["defect_inspection"]["compared_readers"]
+            ],
+            "remaining": [],
+            "status": "closed",
+            "stop_reason": "compared readers of leftover ownership now agree",
+        }
+        with self.assertRaises(SystemExit) as raised:
+            duodiscover_round.require_topic_closeout(record, payload)
+        self.assertIn("leftover rename closeout must remeasure sibling readers", str(raised.exception))
+        self.assertIn("CreatePinRepairStatus", str(raised.exception))
+        payload["readers"].extend({
+            "reader": reader,
+            "agrees": True,
+            "evidence": reader + " remeasured on the confirmed candidate",
+        } for reader in self.leftover_rename_readers())
+        closed = duodiscover_round.require_topic_closeout(record, payload)
+        self.assertEqual(closed["status"], "closed")
+
+    def test_unclosed_remaining_defect_cannot_be_covered_or_none_found(self):
+        first = "remain-first-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", first)
+        chosen = "CreatePinRepairStatus accepts leftover owned create-time name after a later rename"
+        payload = self.leftover_rename_opportunity(chosen)
+        path = Path(self.tmp.name) / "remain-opportunity.json"
+        path.write_text(json.dumps(payload))
+        recorded = self.run_round("discover", "--baseline", first, "--opportunity", str(path))
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        finished = self.run_round(
+            "finish", "--baseline", first, "--outcome", "NO_CHANGE",
+            "--reason", "reproduced leftover create-pin repair was not confirmed",
+            "--retry", "remeasure leftover create-pin repair")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        handoff = json.loads((self.state / "last-handoff.json").read_text())
+        self.assertEqual(handoff.get("remaining_defect"), chosen)
+        second = "remain-second-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", second)
+        covered = self.opportunity_payload("new surface lead")
+        covered_path = Path(self.tmp.name) / "covered-remaining.json"
+        covered_path.write_text(json.dumps(covered))
+        refused = self.run_round("discover", "--baseline", second, "--opportunity", str(covered_path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("unclosed remaining defect", refused.stderr)
+        none_found = self.opportunity_payload("another surface lead")
+        none_found["remeasured_remaining_cost"] = False
+        none_path = Path(self.tmp.name) / "none-found-remaining.json"
+        none_path.write_text(json.dumps(none_found))
+        refused_none = self.run_round(
+            "discover", "--baseline", second, "--opportunity", str(none_path))
+        self.assertNotEqual(refused_none.returncode, 0)
+        remasured = self.leftover_rename_opportunity(chosen)
+        remasured["remeasured_remaining_cost"] = True
+        remasured["reason"] = "remaining leftover create-pin repair was remeasured"
+        remasured_path = Path(self.tmp.name) / "remeasured-remaining.json"
+        remasured_path.write_text(json.dumps(remasured))
+        accepted = self.run_round(
+            "discover", "--baseline", second, "--opportunity", str(remasured_path))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
 
 
 if __name__ == "__main__":
