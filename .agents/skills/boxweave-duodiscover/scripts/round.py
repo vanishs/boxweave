@@ -2285,6 +2285,45 @@ def require_orphan_oracle(contract):
         )
 
 
+def contract_check_source_text(contract):
+    check = (contract or {}).get("check") or {}
+    for key in ("frozen_path", "source"):
+        text = read_text_if_file(check.get(key))
+        if text:
+            return text
+    return ""
+
+
+def require_lineage_correctness_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "correctness":
+        return
+    paths = [str(path) for path in contract.get("allowed_paths") or []]
+    lineage = any(path.endswith((
+        "create_name_lineage.go",
+        "lifecycle_recovery_pin.go",
+        "activity_network_issues.go",
+    )) for path in paths)
+    if not lineage:
+        return
+    text = contract_check_source_text(contract)
+    if "readLifecycleRecoveryPin" not in text:
+        raise SystemExit(
+            "create-name lineage correctness oracle must call readLifecycleRecoveryPin"
+        )
+    if any(path.endswith("create_name_lineage.go") for path in paths):
+        if "CreateLineageCurrent" not in text and "ReadNativeNetworkLedger" not in text:
+            raise SystemExit(
+                "create-name lineage correctness oracle must cover CreateLineageCurrent or native inventory"
+            )
+    if any(path.endswith("activity_network_issues.go") for path in paths):
+        if "n3NetworkIssuesForBox" not in text and "NETWORK_CREATE_LINEAGE_MISMATCH" not in text:
+            raise SystemExit(
+                "issues lineage correctness oracle must cover issues network diagnosis"
+            )
+
+
 def require_issues_surrounding_oracle(contract):
     if (contract or {}).get("evaluator") != "frozen-check":
         return
@@ -2458,6 +2497,7 @@ def require_baseline_dry_run(record, contract):
     if contract.get("decision") == "correctness":
         if dry.get("correct") is not False or dry.get("failure_kind") != "oracle":
             raise SystemExit("correctness freeze requires a baseline dry-run that fails with the intended oracle")
+        require_lineage_correctness_oracle(contract)
         return
     if contract.get("decision") != "performance":
         return
@@ -4506,6 +4546,11 @@ def evaluate_self_review(record):
                 and "readLifecycleRecoveryPin" not in (oracle_text or "")
                 and "internal/state/lifecycle_recovery_pin.go" not in missing_siblings):
             missing_siblings = list(missing_siblings) + ["internal/state/lifecycle_recovery_pin.go"]
+        if ("CreateLineageCurrent" in patch_changed_symbols(patch_text)
+                and "CreateLineageCurrent" not in (oracle_text or "")
+                and "ReadNativeNetworkLedger" not in (oracle_text or "")
+                and "internal/control/network_native_activity.go" not in missing_siblings):
+            missing_siblings = list(missing_siblings) + ["internal/control/network_native_activity.go"]
         if missing_siblings:
             findings.append({
                 "id": "correctness_oracle_missed_sibling_readers",
@@ -4513,7 +4558,7 @@ def evaluate_self_review(record):
                 "evidence": "The confirmed correctness candidate can change identity or behavior read by "
                 + ", ".join(missing_siblings)
                 + ", and the frozen check does not cover those sibling readers.",
-                "proposal": "A correctness oracle must cover sibling readers of the same fact that the candidate changed, including native identity verification when that path still compares the old observation, and recovery pin when create-name lineage readers change. Generic field names, SQL keywords and comment words are not sibling symbols. Coverage means the oracle exercises those sibling reader functions.",
+                "proposal": "A correctness oracle must cover sibling readers of the same fact that the candidate changed, including native identity verification when that path still compares the old observation, recovery pin when create-name lineage readers change, and CreateLineageCurrent or native inventory when that consumer changes. Generic field names, SQL keywords and comment words are not sibling symbols. Coverage means the oracle exercises those sibling reader functions.",
                 "paths": [
                     ".agents/skills/boxweave-duodiscover/SKILL.md",
                     ".agents/skills/boxweave-duodiscover/scripts/round.py",

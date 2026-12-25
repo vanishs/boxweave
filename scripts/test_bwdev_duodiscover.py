@@ -3822,6 +3822,66 @@ class DuoDiscoverTests(unittest.TestCase):
         )
         self.assertEqual(covered, [])
 
+    def freeze_lineage_contract(self, baseline, check_body, title):
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.record_opportunity(baseline, title)
+        check = Path(self.tmp.name) / (title.replace(" ", "_") + ".py")
+        check.write_text(check_body)
+        contract = {
+            "family": "correctness-reliability",
+            "title": title,
+            "workload": "create-name lineage readers",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": [
+                "internal/state/create_name_lineage.go",
+                "internal/state/activity_network_issues.go",
+                "internal/state/lifecycle_recovery_pin.go",
+            ],
+            "oracle_paths": ["internal/state/create_name_lineage_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "repaired_behavior": "The check accepts the repaired lineage behavior.",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / (title.replace(" ", "_") + ".json")
+        path.write_text(json.dumps(contract))
+        dry = self.run_round("dry-run", "--baseline", baseline, "--contract", str(path))
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        return self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", title)
+
+    def test_freeze_refuses_lineage_oracle_missing_sibling_readers(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing_pin = self.freeze_lineage_contract(
+            head, "# createNameLineageOK\n" + failing, "thin lineage missing recovery pin")
+        self.assertNotEqual(missing_pin.returncode, 0)
+        self.assertIn("readLifecycleRecoveryPin", missing_pin.stderr)
+        missing_native = self.freeze_lineage_contract(
+            head,
+            "# readLifecycleRecoveryPin createNameLineageOK\n" + failing,
+            "thin lineage missing native inventory")
+        self.assertNotEqual(missing_native.returncode, 0)
+        self.assertIn("CreateLineageCurrent", missing_native.stderr)
+        missing_issues = self.freeze_lineage_contract(
+            head,
+            "# readLifecycleRecoveryPin CreateLineageCurrent\n" + failing,
+            "thin lineage missing issues diagnosis")
+        self.assertNotEqual(missing_issues.returncode, 0)
+        self.assertIn("issues network diagnosis", missing_issues.stderr)
+
     def test_self_review_flags_lineage_oracle_missing_recovery_pin(self):
         head, record = self.seed_frozen_performance_round()
         path = self.state / (record["round_key"] + ".json")
