@@ -103,10 +103,43 @@ done
 echo "S2_MCP_QUOTA_POSTEXEC_NATIVE_USED_BYTES=${mcp_after:-UNREADABLE}"
 echo "S2_MCP_QUOTA_POSTEXEC_LIMIT_BYTES=$mcp_limit"
 echo "S2_MCP_QUOTA_POSTEXEC_READ_ATTEMPTS=$mcp_after_read_attempts"
-if [ -z "$mcp_after" ] || [ "$mcp_after" -gt "$mcp_limit" ]; then
+if [ -z "$mcp_after" ]; then
   echo "S2_MCP_FAIL: bounded read-only native quota accounting not within its exact limit" >&2
   cat "$work/mcp-quota-after.last-error" >&2 || :
   exit 97
+fi
+if [ "$mcp_after" -gt "$mcp_limit" ]; then
+  # Incus reports kernel project-quota curspace. At the hard edge that
+  # counter can sit one filesystem block above the configured limit while
+  # unprivileged allocation is still refused. Accept only that one-block
+  # overage, and only after an independent kernel hard-limit match and
+  # EDQUOT. A larger overage still FAILS closed.
+  mcp_block_size="$(stat -f -c %S "$work/mounted")"
+  test "$mcp_block_size" -gt 0
+  if [ "$mcp_after" -gt $((mcp_limit + mcp_block_size)) ]; then
+    echo "S2_MCP_FAIL: bounded read-only native quota accounting not within its exact limit" >&2
+    cat "$work/mcp-quota-after.last-error" >&2 || :
+    exit 97
+  fi
+  mcp_kernel="$(sudo python3 scripts/s2_project_quota_state.py "$mcp_spool")"
+  mcp_kernel_used="$(printf '%s\n' "$mcp_kernel" | sed -n 's/^USED_BYTES=//p')"
+  mcp_kernel_hard="$(printf '%s\n' "$mcp_kernel" | sed -n 's/^HARD_LIMIT_BYTES=//p')"
+  test "$mcp_kernel_used" = "$mcp_after"
+  test "$mcp_kernel_hard" = "$mcp_limit"
+  mcp_probe="$mcp_spool/.boxweave-s2-mcp-quota-one-block-probe"
+  sudo test ! -e "$mcp_probe"
+  mcp_probe_rc=0
+  sudo env LC_ALL=C timeout 20s setpriv --bounding-set=-sys_resource --nnp -- \
+    fallocate -l $((mcp_block_size * 2)) "$mcp_probe" > "$work/mcp-quota-one-block-probe.log" 2>&1 || mcp_probe_rc=$?
+  if [ "$mcp_probe_rc" -eq 0 ] || ! grep -Fq 'Disk quota exceeded' "$work/mcp-quota-one-block-probe.log"; then
+    echo "S2_MCP_FAIL: one filesystem block overage was not refused by kernel project quota" >&2
+    cat "$work/mcp-quota-one-block-probe.log" >&2 || :
+    sudo rm -f -- "$mcp_probe"
+    exit 97
+  fi
+  sudo rm -f -- "$mcp_probe"
+  sudo test ! -e "$mcp_probe"
+  echo "S2_MCP_QUOTA_POSTEXEC_ONE_BLOCK_KERNEL_REFUSAL=PASS"
 fi
 echo "S2_MCP_REAL_GUEST_QUOTA_ORIGINAL_RECEIPT_OUTPUT_EXIT_ONE=PASS"
 
