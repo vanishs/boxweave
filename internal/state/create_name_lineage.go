@@ -114,8 +114,8 @@ func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uui
 }
 
 type projectCreateLineage struct {
-	count            int
-	resource, intent string
+	count                int
+	id, resource, intent string
 }
 
 type projectRenameLineage struct {
@@ -140,7 +140,7 @@ func loadProjectNameLineage(ctx context.Context, q lineageQuery, project string)
 // signed Activity watermark so issues diagnosis can reuse one Project scan.
 func loadProjectNameLineageAt(ctx context.Context, q lineageQuery, project string, watermark int64, bounded bool) (map[string]projectCreateLineage, map[string][]projectRenameLineage, error) {
 	creates := map[string]projectCreateLineage{}
-	createSQL := `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_create'`
+	createSQL := `SELECT id,box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_create'`
 	createArgs := []any{project}
 	if bounded {
 		createSQL += ` AND rowid<=?`
@@ -151,8 +151,8 @@ func loadProjectNameLineageAt(ctx context.Context, q lineageQuery, project strin
 		return nil, nil, err
 	}
 	for rows.Next() {
-		var uuid, incarnation, resource, intent string
-		if err = rows.Scan(&uuid, &incarnation, &resource, &intent); err != nil {
+		var id, uuid, incarnation, resource, intent string
+		if err = rows.Scan(&id, &uuid, &incarnation, &resource, &intent); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -160,7 +160,9 @@ func loadProjectNameLineageAt(ctx context.Context, q lineageQuery, project strin
 		item := creates[key]
 		item.count++
 		if item.count == 1 {
-			item.resource, item.intent = resource, intent
+			item.id, item.resource, item.intent = id, resource, intent
+		} else if id < item.id {
+			item.id = id
 		}
 		creates[key] = item
 	}
