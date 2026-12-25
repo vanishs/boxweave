@@ -103,9 +103,36 @@ SEARCH_METHOD = (
     "Do not skip a reproduced defect only because a latency lead is easier to measure.",
     "Do not skip a correctness or recovery lead only because existing tests passed.",
     "Choose one feasible remaining candidate. Do not default to the previous topic or a named historical PR.",
+    "After a confirmed candidate, remeasure sibling readers of the chosen fact and continue remaining disagreements before finish.",
 )
 LEAD_STATUSES = {"candidate", "covered", "skip"}
 DEFECT_OUTCOMES = {"defect_found", "none_found", "unobserved", "blocked"}
+CLOSEOUT_STATUSES = {"closed", "remaining", "blocked"}
+PERFORMANCE_REMAINING_GAINS = {"within_noise", "none", "material"}
+CLOSURE_RESET_KEYS = (
+    "contract",
+    "selected_task",
+    "selection_reason",
+    "workload",
+    "check_digest",
+    "baseline_dry_run",
+    "nominated_diff",
+    "nominated_paths",
+    "candidate_success",
+    "confirmed_final",
+    "last_verdict",
+    "evaluations",
+    "evaluation_reports",
+    "candidate_paths",
+    "yardstick",
+    "sigma_hat",
+    "noise_model",
+    "noise_df",
+    "frozen_noise_ratio",
+    "search_mode",
+    "cost_ratio",
+    "rejected",
+)
 REPAIR_FAMILIES = {"correctness-reliability", "mcp-usability", "installed-native"}
 LATENCY_FAMILIES = {"source-latency", "engineering-efficiency", "maintainability"}
 DEBUG_OPTIONAL_STEPS = (
@@ -540,12 +567,15 @@ def require_opportunity(record):
 
 
 def require_discover_complete(record):
+    if record.get("closure_needs_discover"):
+        raise SystemExit("rediscover the remaining sibling readers of the chosen fact before freeze")
     opportunity = require_opportunity(record)
     family = opportunity.get("family")
     if not family:
         raise SystemExit("opportunity needs the chosen family")
-    catalog = require_lead_catalog(opportunity, family)
+    catalog = require_lead_catalog(opportunity, family, record)
     require_defect_inspection(opportunity, family, catalog["leads"])
+    require_closure_opportunity(record, opportunity)
     return opportunity
 
 
@@ -917,6 +947,13 @@ def nominated_product_paths(record):
     return sorted({str(path) for path in (contract.get("allowed_paths") or []) if path})
 
 
+def completed_nominated_paths(record):
+    paths = set(nominated_product_paths(record))
+    for cycle in record.get("closure_history") or []:
+        paths.update(str(path) for path in (cycle.get("nominated_paths") or []) if path)
+    return sorted(paths)
+
+
 def parse_product_paths(value):
     if isinstance(value, (list, tuple)):
         items = value
@@ -933,6 +970,122 @@ def last_chosen_topic(handoff=None):
     if isinstance(opportunity, dict):
         return str(opportunity.get("chosen") or "")
     return ""
+
+
+def last_topic_closeout(handoff=None):
+    payload = last_handoff_payload() if handoff is None else handoff
+    if not isinstance(payload, dict):
+        return {}
+    closeout = payload.get("topic_closeout")
+    return closeout if isinstance(closeout, dict) else {}
+
+
+def in_fact_closure(record):
+    return bool(record.get("closure_history") or record.get("phase") == "CLOSURE"
+                or record.get("closure_needs_discover"))
+
+
+def require_closure_opportunity(record, opportunity):
+    if not in_fact_closure(record):
+        return
+    original = str(record.get("original_fact") or "")
+    remaining = named_strings((record.get("topic_closeout") or {}).get("remaining"))
+    chosen = str((opportunity or {}).get("chosen") or "")
+    if original and chosen != original and chosen not in remaining:
+        raise SystemExit(
+            "continue the chosen fact or a remaining sibling reader; do not pick an unrelated topic")
+    compared = named_strings(((opportunity or {}).get("defect_inspection") or {}).get("compared_readers"))
+    missing = [reader for reader in remaining if reader not in compared]
+    if missing:
+        raise SystemExit(
+            "closure discovery must compare remaining sibling readers: " + ", ".join(missing))
+
+
+def require_topic_closeout(record, payload):
+    if not record.get("confirmed_final"):
+        raise SystemExit("topic closeout requires a confirmed final candidate")
+    if not isinstance(payload, dict):
+        raise SystemExit("topic closeout needs a JSON object")
+    opportunity = record.get("opportunity") or {}
+    compared = named_strings((opportunity.get("defect_inspection") or {}).get("compared_readers"))
+    fact = str(payload.get("fact") or "").strip()
+    if not fact:
+        raise SystemExit("topic closeout needs the chosen fact")
+    original = str(record.get("original_fact") or opportunity.get("chosen") or "")
+    allowed_facts = {original, str(opportunity.get("chosen") or "")}
+    allowed_facts.update(named_strings(record.get("original_compared_readers")))
+    allowed_facts.update(named_strings((record.get("topic_closeout") or {}).get("remaining")))
+    allowed_facts.discard("")
+    if allowed_facts and fact not in allowed_facts:
+        raise SystemExit("topic closeout fact must stay on the chosen fact")
+    tree = str(payload.get("tree") or "").strip()
+    if tree != "confirmed-candidate":
+        raise SystemExit("topic closeout must remeasure sibling readers on the confirmed candidate")
+    readers = payload.get("readers")
+    if not isinstance(readers, list) or len(readers) < 2:
+        raise SystemExit("topic closeout needs sibling reader remeasurements")
+    seen = {}
+    for item in readers:
+        if (not isinstance(item, dict) or not item.get("reader")
+                or not str(item.get("evidence") or "").strip()):
+            raise SystemExit("each closeout reader needs reader, agrees and evidence")
+        if not isinstance(item.get("agrees"), bool):
+            raise SystemExit("each closeout reader needs agrees true or false")
+        seen[str(item["reader"])] = item
+    missing = [reader for reader in compared if reader not in seen]
+    if missing:
+        raise SystemExit("topic closeout must remeasure compared readers: " + ", ".join(missing))
+    remaining = sorted(name for name, item in seen.items() if item.get("agrees") is not True)
+    declared = sorted(set(named_strings(payload.get("remaining"))))
+    if declared != remaining:
+        raise SystemExit("topic closeout remaining must list the sibling readers that still disagree")
+    status = payload.get("status")
+    if status not in CLOSEOUT_STATUSES:
+        raise SystemExit("topic closeout status must be closed, remaining or blocked")
+    stop_reason = str(payload.get("stop_reason") or "").strip()
+    if not stop_reason:
+        raise SystemExit("topic closeout needs the stop reason")
+    if status == "closed" and remaining:
+        raise SystemExit("closed topic closeout cannot leave a remaining sibling disagreement")
+    if status == "remaining" and not remaining:
+        raise SystemExit("remaining topic closeout needs the sibling readers that still disagree")
+    family = opportunity.get("family") or (record.get("contract") or {}).get("family") or ""
+    remaining_gain = str(payload.get("remaining_gain") or "").strip()
+    if family in LATENCY_FAMILIES:
+        if remaining_gain not in PERFORMANCE_REMAINING_GAINS:
+            raise SystemExit("performance closeout needs remaining_gain within_noise, none or material")
+        if status == "closed" and remaining_gain == "material":
+            raise SystemExit("closed performance closeout cannot leave a material remaining gain")
+        if status == "remaining" and remaining_gain != "material" and not remaining:
+            raise SystemExit("remaining performance closeout needs a material remaining gain")
+    return {
+        "fact": fact,
+        "tree": tree,
+        "readers": [
+            {
+                "reader": str(item["reader"]),
+                "agrees": bool(item["agrees"]),
+                "evidence": str(item["evidence"]).strip(),
+            }
+            for item in readers
+        ],
+        "remaining": remaining,
+        "status": status,
+        "stop_reason": stop_reason,
+        "remaining_gain": remaining_gain,
+    }
+
+
+def require_finish_closeout(record, outcome):
+    if not record.get("confirmed_final"):
+        return
+    closeout = record.get("topic_closeout") or {}
+    if not closeout:
+        raise SystemExit("confirmed candidate needs topic closeout before finish")
+    if closeout.get("status") == "remaining":
+        raise SystemExit("continue remaining sibling readers of the chosen fact before finish")
+    if outcome == "COMPLETED" and closeout.get("status") != "closed":
+        raise SystemExit("COMPLETED requires a closed topic closeout of sibling readers of the chosen fact")
 
 
 def defect_survey_payload():
@@ -995,7 +1148,7 @@ def discovery_survey_payload():
     }
 
 
-def require_lead_catalog(payload, family):
+def require_lead_catalog(payload, family, record=None):
     leads = payload.get("leads")
     if not isinstance(leads, list) or len(leads) < 3:
         raise SystemExit("opportunity needs a catalog of at least three leads")
@@ -1049,7 +1202,7 @@ def require_lead_catalog(payload, family):
         raise SystemExit("reject at least one lead from a different surface")
     previous = last_chosen_topic()
     remeasured = payload.get("remeasured_remaining_cost") is True
-    if previous:
+    if previous and not in_fact_closure(record or {}):
         previous_rows = [item for item in leads if item.get("lead") == previous]
         if previous == payload["chosen"]:
             if not remeasured:
@@ -1186,9 +1339,9 @@ def cmd_discover(args):
         family = payload.get("family") or payload.get("chosen_family")
         if not family:
             raise SystemExit("opportunity needs the chosen family")
-        catalog = require_lead_catalog(payload, family)
+        catalog = require_lead_catalog(payload, family, record)
         defect = require_defect_inspection(payload, family, catalog["leads"])
-        record["opportunity"] = {
+        opportunity = {
             "chosen": payload["chosen"],
             "family": family,
             "surface": catalog["surface"],
@@ -1202,6 +1355,12 @@ def cmd_discover(args):
             "defect_inspection": defect,
             "feasibility": payload.get("feasibility") or "",
         }
+        require_closure_opportunity(record, opportunity)
+        if not record.get("original_fact"):
+            record["original_fact"] = payload["chosen"]
+            record["original_compared_readers"] = list(defect.get("compared_readers") or [])
+        record["opportunity"] = opportunity
+        record["closure_needs_discover"] = False
         record_target_share(record, payload)
         record["phase"] = "DISCOVER"
         save_record(record)
@@ -3213,7 +3372,7 @@ def require_completed_evidence(record, args):
                 raise SystemExit("COMPLETED final confirmation must replay surrounding checks: " + reason)
         if not check.get("workload_oracle_digest"):
             raise SystemExit("COMPLETED requires the frozen workload oracle digest")
-    nominated_paths = nominated_product_paths(record)
+    nominated_paths = completed_nominated_paths(record)
     product_paths = parse_product_paths(getattr(args, "product_paths", ""))
     if not product_paths:
         product_paths = list(nominated_paths)
@@ -3263,6 +3422,9 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "workload_oracle_digest": completed_oracle_digest(record),
         "repaired_behavior": contract.get("repaired_behavior"),
         "last_verdict": record.get("last_verdict"),
+        "original_fact": record.get("original_fact"),
+        "topic_closeout": record.get("topic_closeout"),
+        "closure_history": record.get("closure_history") or [],
     }
     if evidence:
         record["handoff"]["product_evidence"] = evidence
@@ -3272,6 +3434,46 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
     tmp.write_text(json.dumps(record["handoff"], indent=2) + "\n", encoding="utf-8")
     tmp.replace(path)
     return record
+
+
+def cmd_closeout(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        payload = json.loads(Path(args.evidence).read_text(encoding="utf-8"))
+        record["topic_closeout"] = require_topic_closeout(record, payload)
+        save_record(record)
+        print(json.dumps(record, indent=2))
+        return 0
+
+
+def cmd_continue_closure(args):
+    with state_lock():
+        record = require_live_round(load_active_record(args.baseline))
+        closeout = record.get("topic_closeout") or {}
+        if closeout.get("status") != "remaining":
+            raise SystemExit("continue-closure requires a remaining topic closeout")
+        history = list(record.get("closure_history") or [])
+        history.append({
+            "opportunity": record.get("opportunity"),
+            "contract": record.get("contract"),
+            "nominated_diff": record.get("nominated_diff"),
+            "nominated_paths": nominated_product_paths(record),
+            "confirmed_final": bool(record.get("confirmed_final")),
+            "last_verdict": record.get("last_verdict"),
+            "check_digest": record.get("check_digest"),
+            "topic_closeout": closeout,
+            "true_evals_used": record.get("true_evals_used"),
+        })
+        record["closure_history"] = history
+        for key in CLOSURE_RESET_KEYS:
+            record.pop(key, None)
+        record["true_evals_used"] = 0
+        record["status"] = "STARTED"
+        record["phase"] = "CLOSURE"
+        record["closure_needs_discover"] = True
+        save_record(record)
+        print(json.dumps(record, indent=2))
+        return 0
 
 
 def cmd_finish(args):
@@ -3294,6 +3496,7 @@ def cmd_finish(args):
             if not (record.get("candidate_success") and record.get("confirmed_final")):
                 raise SystemExit("COMPLETED requires a confirmed final candidate")
             evidence = require_completed_evidence(record, args)
+        require_finish_closeout(record, args.outcome)
         record["status"] = args.outcome
         record["terminal_reason"] = args.reason
         record["finished_at"] = int(time.time())
@@ -3891,6 +4094,15 @@ def evaluate_debug_round(record):
     add("finish_recorded", "finish" in runner_steps, "the round must finish with a retrievable handoff")
     add("handoff_written", (STATE_DIR / "last-handoff.json").is_file(),
         "finish must write last-handoff.json")
+    if record.get("confirmed_final") or record.get("status") == "COMPLETED":
+        closeout = record.get("topic_closeout") or {}
+        add("topic_closeout_recorded",
+            closeout.get("status") in CLOSEOUT_STATUSES and bool(closeout.get("stop_reason")),
+            "a confirmed candidate must remeasure sibling readers of the chosen fact before finish")
+        if record.get("status") == "COMPLETED":
+            add("completed_topic_closeout",
+                closeout.get("status") == "closed" and not closeout.get("remaining"),
+                "COMPLETED requires sibling readers of the chosen fact to agree on the confirmed candidate")
     for step in DEBUG_AGENT_STEPS:
         add("agent_" + step, step in agent_steps,
             "debug rounds record this off-runner discovery step")
@@ -4941,6 +5153,21 @@ def evaluate_self_review(record):
             "apply": True,
         })
     if record.get("status") == "COMPLETED":
+        closeout = (handoff.get("topic_closeout") or record.get("topic_closeout") or {})
+        if closeout.get("status") != "closed" or closeout.get("remaining"):
+            findings.append({
+                "id": "completed_without_topic_closeout",
+                "kind": "product_handoff",
+                "evidence": "COMPLETED finished without a closed remeasurement of sibling readers of the chosen fact.",
+                "proposal": "After a confirmed candidate, remeasure sibling readers of the chosen fact. Continue remaining disagreements in the same request. COMPLETED requires those readers to agree, or remaining work to be blocked rather than claimed complete.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
         evidence = handoff.get("product_evidence") or {}
         missing = [key for key in (
             "baseline", "check_digest", "workload_oracle_digest",
@@ -4958,7 +5185,7 @@ def evaluate_self_review(record):
                 ],
                 "apply": True,
             })
-        nominated_paths = [str(path) for path in (evidence.get("nominated_paths") or nominated_product_paths(record)) if path]
+        nominated_paths = [str(path) for path in (evidence.get("nominated_paths") or completed_nominated_paths(record)) if path]
         product_paths = [str(path) for path in (evidence.get("product_paths") or []) if path]
         extra_reason = str(evidence.get("product_extra_reason") or "").strip()
         extra_paths = sorted(set(product_paths) - set(nominated_paths))
@@ -5212,6 +5439,13 @@ def main():
     p = sub.add_parser("open-retest")
     p.add_argument("--baseline")
     p.set_defaults(func=cmd_open_retest)
+    p = sub.add_parser("closeout")
+    p.add_argument("--baseline")
+    p.add_argument("--evidence", required=True)
+    p.set_defaults(func=cmd_closeout)
+    p = sub.add_parser("continue-closure")
+    p.add_argument("--baseline")
+    p.set_defaults(func=cmd_continue_closure)
     p = sub.add_parser("finish")
     p.add_argument("--baseline")
     p.add_argument("--outcome", required=True)

@@ -185,6 +185,48 @@ class DuoDiscoverTests(unittest.TestCase):
             "feasibility": "source checkout",
         }
 
+    def closeout_payload(self, status="closed", remaining=None, family="correctness-reliability",
+                         fact="controlled fixture"):
+        remaining = list(remaining or [])
+        readers = [
+            {
+                "reader": "createNameLineageOK",
+                "agrees": "createNameLineageOK" not in remaining,
+                "evidence": "createNameLineageOK remeasured on the confirmed candidate",
+            },
+            {
+                "reader": "issuesRenameChainReaches",
+                "agrees": "issuesRenameChainReaches" not in remaining,
+                "evidence": "issuesRenameChainReaches remeasured on the confirmed candidate",
+            },
+        ]
+        payload = {
+            "fact": fact,
+            "tree": "confirmed-candidate",
+            "readers": readers,
+            "remaining": remaining,
+            "status": status,
+            "stop_reason": (
+                "sibling readers of the chosen fact agree"
+                if status == "closed"
+                else "remaining sibling readers still disagree"
+                if status == "remaining"
+                else "remaining sibling repair is blocked"
+            ),
+        }
+        if family in {"source-latency", "engineering-efficiency", "maintainability"}:
+            payload["remaining_gain"] = "material" if status == "remaining" else "within_noise"
+        return payload
+
+    def record_closeout(self, baseline, status="closed", remaining=None,
+                        family="correctness-reliability", fact="controlled fixture"):
+        payload = self.closeout_payload(status, remaining, family, fact)
+        path = Path(self.tmp.name) / ("closeout-" + status + ".json")
+        path.write_text(json.dumps(payload))
+        recorded = self.run_round("closeout", "--baseline", baseline, "--evidence", str(path))
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        return json.loads(recorded.stdout)
+
     def record_opportunity(self, baseline, chosen="controlled fixture",
                            family="correctness-reliability", surface="state-reads"):
         payload = self.opportunity_payload(chosen, family=family, surface=surface)
@@ -932,6 +974,14 @@ class DuoDiscoverTests(unittest.TestCase):
             "--candidate-json", str(cand_path)).stdout)
         self.assertTrue(result["success"], result)
         self.assertEqual(result["status"], "SUCCESS")
+        missing_closeout = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "final pair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertNotEqual(missing_closeout.returncode, 0)
+        self.assertIn("topic closeout", missing_closeout.stderr)
+        self.record_closeout(head, family="source-latency", fact="native ledger " + head)
         finished = self.run_round(
             "finish", "--baseline", head, "--outcome", "COMPLETED",
             "--reason", "final pair confirmed",
@@ -1094,6 +1144,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "verdict", "--baseline", head, "--baseline-json", str(base_path),
             "--candidate-json", str(cand_path)).stdout)
         self.assertTrue(verdict["success"], verdict)
+        self.record_closeout(head, fact="controlled repair")
         finished = self.run_round(
             "finish", "--baseline", head, "--outcome", "COMPLETED",
             "--reason", "controlled repair confirmed",
@@ -2935,6 +2986,66 @@ class DuoDiscoverTests(unittest.TestCase):
             "--reason", "missing product evidence")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("evidence tier", refused.stderr)
+        missing_closeout = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "confirmed source gain",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertNotEqual(missing_closeout.returncode, 0)
+        self.assertIn("topic closeout", missing_closeout.stderr)
+        remaining = Path(self.tmp.name) / "remaining-closeout.json"
+        remaining.write_text(json.dumps(self.closeout_payload(
+            "remaining", ["issuesRenameChainReaches"], fact="completed evidence")))
+        recorded_remaining = self.run_round(
+            "closeout", "--baseline", head, "--evidence", str(remaining))
+        self.assertEqual(recorded_remaining.returncode, 0, recorded_remaining.stdout + recorded_remaining.stderr)
+        remaining_finish = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "confirmed source gain",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertNotEqual(remaining_finish.returncode, 0)
+        self.assertIn("remaining sibling", remaining_finish.stderr)
+        continued = self.run_round("continue-closure", "--baseline", head)
+        self.assertEqual(continued.returncode, 0, continued.stdout + continued.stderr)
+        unrelated = self.opportunity_payload(
+            "closure unrelated lead", family="source-latency", surface="mcp-tools")
+        unrelated_path = Path(self.tmp.name) / "unrelated-closure.json"
+        unrelated_path.write_text(json.dumps(unrelated))
+        refused_unrelated = self.run_round(
+            "discover", "--baseline", head, "--opportunity", str(unrelated_path))
+        self.assertNotEqual(refused_unrelated.returncode, 0)
+        self.assertIn("unrelated topic", refused_unrelated.stderr)
+        sibling = self.opportunity_payload("completed evidence")
+        sibling["reason"] = "remaining sibling reader issuesRenameChainReaches still disagrees"
+        sibling_path = Path(self.tmp.name) / "sibling-closure.json"
+        sibling_path.write_text(json.dumps(sibling))
+        rediscovered = self.run_round(
+            "discover", "--baseline", head, "--opportunity", str(sibling_path))
+        self.assertEqual(rediscovered.returncode, 0, rediscovered.stdout + rediscovered.stderr)
+        self.dry_run_contract(head, path)
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "remaining sibling reader")
+        baseline = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff)).stdout)
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        self.run_round("verdict", "--baseline", head, "--baseline-json", str(base_path),
+                       "--candidate-json", str(cand_path))
+        self.run_round("open-retest", "--baseline", head)
+        final_base = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "baseline", "--final-retest").stdout)
+        final_cand = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate",
+            "--patch", str(diff), "--final-retest").stdout)
+        base_path.write_text(json.dumps(final_base))
+        cand_path.write_text(json.dumps(final_cand))
+        verdict = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertTrue(verdict["success"], verdict)
+        self.record_closeout(head, fact="completed evidence")
         mismatched = self.run_round(
             "finish", "--baseline", head, "--outcome", "COMPLETED",
             "--reason", "confirmed source gain",
@@ -3051,6 +3162,33 @@ class DuoDiscoverTests(unittest.TestCase):
         refused = self.run_round("discover", "--baseline", second, "--opportunity", str(path))
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("last handoff topic", refused.stderr)
+
+    def test_completed_closeout_requires_compared_reader_remeasurement(self):
+        head, record = self.seed_bound_round()
+        baseline, candidate = self.final_pair(record)
+        self.record_reports(record, baseline, candidate)
+        base_path = Path(self.tmp.name) / "closeout-base.json"
+        cand_path = Path(self.tmp.name) / "closeout-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        result = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertTrue(result["success"], result)
+        payload = self.closeout_payload(family="source-latency", fact="native ledger " + head)
+        payload["readers"] = [
+            payload["readers"][0],
+            {
+                "reader": "unrelatedReader",
+                "agrees": True,
+                "evidence": "this reader is not a compared reader of the chosen fact",
+            },
+        ]
+        path = Path(self.tmp.name) / "narrow-closeout.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("closeout", "--baseline", head, "--evidence", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("compared readers", refused.stderr)
 
     def test_performance_freeze_refuses_state_oracle_without_query_only_reads(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
