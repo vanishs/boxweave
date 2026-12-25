@@ -57,7 +57,15 @@ func TestDuoDiscoverUnfilteredIssues(t *testing.T) {
 	}
 	if len(got.History) == 0 { t.Fatal("missing History sample") }
 	if got.History[0].State != "FAILED" { t.Fatalf("History sample lost FAILED: %+v", got.History) }
-	_ = "NETWORK_ORPHAN_BINDING"
+	orphan := "22222222-2222-4222-8222-000000000002"
+	if _, err = s.db.ExecContext(ctx, "INSERT INTO network_bindings(project,box_uuid,incarnation,nic,bridge,acl,mac,ipv4,ipv6,state,observed_at) VALUES('user-1001',?,?,'eth0','bwbr0','bw-dd','02:16:3e:dd:00:01','10.24.18.201','fd43:18::c9','PINNED',1)", orphan, orphan); err != nil { t.Fatal(err) }
+	orphanPage, err := s.ReadActivity(ctx, ActivityQuery{Layer: "user-1001", Requester: tok.ID, View: "issues", Limit: 50})
+	if err != nil { t.Fatal(err) }
+	foundOrphan := false
+	for _, issue := range orphanPage.Issues {
+		if issue.Reason == "NETWORK_ORPHAN_BINDING" && issue.BoxUUID == orphan { foundOrphan = true }
+	}
+	if !foundOrphan { t.Fatalf("missing NETWORK_ORPHAN_BINDING: %+v", orphanPage.Issues) }
 	path := strings.TrimSuffix(s.ExecArchiveDir(), ".exec-archive")
 	if path == "" || filepath.Base(path) != "ledger.db" { t.Fatal(path) }
 	snap, err := OpenDiagnosticSnapshot(ctx, path)

@@ -696,6 +696,183 @@ def recent_product_file_identities(limit=8):
     return rows
 
 
+GO_FUNC_DEF = re.compile(r"^func (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(", re.M)
+PY_FUNC_DEF = re.compile(r"^def ([A-Za-z_][A-Za-z0-9_]*)\(", re.M)
+INVENTORY_TEST_TIMEOUT = 600
+INVENTORY_PYTHON_COMMANDS = (
+    [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_mcp_testkit.py", "-q"],
+    [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_uninstall_core.py", "-q"],
+    [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_v1_stable_gate.py", "-q"],
+    [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_s4_raw_operation_witness.py"],
+    [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_pr177_installed_recovery.py", "-q"],
+    [sys.executable, "scripts/test_pr191_n2_evidence_identity.py"],
+    [sys.executable, "scripts/test_pr191_s25_evidence_check.py"],
+    [sys.executable, "scripts/test_pr191_s2_witness_map.py"],
+    [sys.executable, "scripts/test_pr191_ci_apt_sources.py"],
+)
+_INVENTORY_READS = None
+_INVENTORY_TESTS = None
+
+
+def defined_symbols(path, text):
+    if path.endswith(".go"):
+        return GO_FUNC_DEF.findall(text)[:20]
+    if path.endswith(".py"):
+        return PY_FUNC_DEF.findall(text)[:20]
+    return []
+
+
+def sibling_reader_hits(symbol, origin):
+    hits = []
+    try:
+        raw = git("grep", "-l", "-F", symbol, "--", "internal", "cmd", "scripts")
+    except subprocess.CalledProcessError:
+        return hits
+    for line in raw.splitlines():
+        path = line.strip()
+        if path and path != origin and is_recent_product_file(path) and (ROOT / path).is_file():
+            hits.append(path)
+        if len(hits) >= 4:
+            break
+    return hits
+
+
+def read_recent_product_files(limit=8):
+    global _INVENTORY_READS
+    if _INVENTORY_READS is not None:
+        return _INVENTORY_READS
+    rows = []
+    for path in recent_product_files(limit):
+        target = ROOT / path
+        if not target.is_file():
+            continue
+        data = target.read_bytes()
+        text = data.decode("utf-8", errors="replace")
+        symbols = defined_symbols(path, text)
+        siblings = []
+        for symbol in symbols[:8]:
+            readers = sibling_reader_hits(symbol, path)
+            if readers:
+                siblings.append({"name": symbol, "paths": readers})
+        rows.append({
+            "path": path,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "bytes": len(data),
+            "functions": symbols,
+            "sibling_readers": siblings,
+        })
+    _INVENTORY_READS = rows
+    return rows
+
+
+def inventory_python_commands():
+    commands = []
+    for command in INVENTORY_PYTHON_COMMANDS:
+        script = next((part for part in command if str(part).startswith("scripts/")), "")
+        pattern = ""
+        if "-p" in command:
+            pattern = command[command.index("-p") + 1]
+        if script and not (ROOT / script).is_file():
+            continue
+        if pattern and not list((ROOT / "scripts").glob(pattern)):
+            continue
+        commands.append(list(command))
+    return commands
+
+
+def run_inventory_command(command, timeout):
+    env = dict(os.environ, CGO_ENABLED="1")
+    try:
+        proc = subprocess.run(
+            command, cwd=ROOT, env=env, text=True, capture_output=True, timeout=timeout,
+        )
+        return {
+            "command": command,
+            "exit": proc.returncode,
+            "tail": ((proc.stdout or "") + (proc.stderr or ""))[-800:],
+        }
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        return {
+            "command": command,
+            "exit": 124,
+            "tail": ((stdout + stderr)[-800:] or "inventory source test timed out"),
+        }
+
+
+def run_inventory_source_tests(files=None):
+    global _INVENTORY_TESTS
+    if _INVENTORY_TESTS is not None:
+        return _INVENTORY_TESTS
+    if os.environ.get("DUODISCOVER_INVENTORY_SKIP_TESTS") == "1":
+        _INVENTORY_TESTS = {
+            "state": "SKIPPED",
+            "note": "This inventory skipped the source test run. A skipped suite is not a clean baseline.",
+        }
+        return _INVENTORY_TESTS
+    python_commands = inventory_python_commands()
+    runs = [
+        run_inventory_command(
+            ["go", "test", "-count=1", "./...", "-timeout", f"{INVENTORY_TEST_TIMEOUT}s"],
+            INVENTORY_TEST_TIMEOUT + 30,
+        )
+    ]
+    for command in python_commands:
+        runs.append(run_inventory_command(command, INVENTORY_TEST_TIMEOUT))
+    failed = any(row.get("exit") != 0 for row in runs)
+    _INVENTORY_TESTS = {
+        "state": "FAILED" if failed else "PASSED",
+        "go": "go test -count=1 ./...",
+        "python_tests": [" ".join(command) for command in python_commands],
+        "runs": runs,
+        "note": "Passing tests are not none_found. Failed tests are defect evidence.",
+    }
+    return _INVENTORY_TESTS
+
+
+def last_inventory_path():
+    return STATE_DIR / "last-inventory.json"
+
+
+def write_last_inventory(payload):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    last_inventory_path().write_text(json.dumps({
+        "at_ns": time.time_ns(),
+        "baseline": payload.get("baseline"),
+        "output": payload,
+    }, indent=2) + "\n", encoding="utf-8")
+
+
+def inventory_survey_from_file(path):
+    if not path.is_file():
+        return {}
+    try:
+        pending = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    output = pending.get("output") or pending
+    return output if isinstance(output, dict) else {}
+
+
+def latest_inventory_survey():
+    pending = inventory_survey_from_file(pending_inventory_path())
+    if pending:
+        return pending
+    stored = inventory_survey_from_file(last_inventory_path())
+    if stored:
+        return stored
+    record = latest_debug_record(live_only=True)
+    if not isinstance(record, dict):
+        return {}
+    for event in reversed(load_debug_events(record)):
+        if event.get("kind") == "runner" and event.get("step") == "inventory":
+            output = event.get("output")
+            if isinstance(output, dict):
+                return output
+    return {}
+
+
 def named_strings(value):
     if not isinstance(value, list):
         return []
@@ -718,11 +895,11 @@ def last_chosen_topic(handoff=None):
 
 
 def defect_survey_payload():
+    files = recent_product_files()
+    reads = read_recent_product_files()
+    tests = run_inventory_source_tests(files)
     return {
-        "source_tests": {
-            "state": "UNOBSERVED",
-            "note": "Inventory does not run the test suite. An unrun suite is not a clean baseline.",
-        },
+        "source_tests": tests,
         "recent_ci": {
             "state": "UNOBSERVED",
             "note": "Inventory does not inspect CI. Missing inspection is not a passed check.",
@@ -736,10 +913,11 @@ def defect_survey_payload():
             ],
         },
         "recent_source": {
-            "state": "UNOBSERVED",
-            "files": recent_product_files(),
+            "state": "READ" if reads else "UNOBSERVED",
+            "files": files,
             "identities": recent_product_file_identities(),
-            "note": "Inventory lists recently changed product files and their current identities. It does not read them or compare sibling readers.",
+            "reads": reads,
+            "note": "Inventory reads recently changed product files and names sibling readers of the defined symbols. Passing tests are not none found.",
             "look_for": [
                 "sibling readers of the same ledger fact that no longer agree",
                 "diagnosis, recovery and native paths that accept different states",
@@ -767,6 +945,7 @@ def discovery_survey_payload():
         "recent_commits": recent_commits(),
         "recent_product_files": recent_product_files(),
         "recent_product_file_identities": recent_product_file_identities(),
+        "recent_product_file_reads": read_recent_product_files(),
         "previously_chosen": previous,
         "search_surfaces": [dict(row) for row in SEARCH_SURFACES],
         "search_method": list(SEARCH_METHOD),
@@ -908,7 +1087,17 @@ def require_defect_inspection(payload, family, leads):
         raise SystemExit("defect_inspection needs evidence of what was checked")
     if outcome == "unobserved":
         raise SystemExit("unobserved defect inspection is not none_found; inspect failing tests, CI and correctness or recovery symptoms before choosing")
+    inventory = latest_inventory_survey()
+    source_tests = ((inventory.get("defect_survey") or {}).get("source_tests")
+                    or ((inventory.get("survey") or {}).get("defect_survey") or {}).get("source_tests")
+                    or {})
+    if outcome == "none_found" and source_tests.get("state") == "FAILED":
+        raise SystemExit("inventory source tests failed; none_found is not available while those tests fail")
     files, readers = require_recent_source_inspection(inspection, outcome, leads)
+    reads = inventory.get("recent_product_file_reads") or ((inventory.get("survey") or {}).get("recent_product_file_reads") or [])
+    read_paths = {row.get("path") for row in reads if isinstance(row, dict) and row.get("path")}
+    if read_paths and not set(files).intersection(read_paths):
+        raise SystemExit("recent_source_files must include a product file inventory read")
     defect_leads = [
         item for item in leads
         if item.get("family") == "correctness-reliability"
@@ -4426,6 +4615,7 @@ def cmd_inventory(_args):
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
     write_pending_inventory(payload)
+    write_last_inventory(payload)
     print(json.dumps(payload, indent=2))
     return 0
 

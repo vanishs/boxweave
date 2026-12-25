@@ -69,7 +69,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.state = Path(self.tmp.name) / "state"
-        self.env = dict(os.environ, DUODISCOVER_STATE_DIR=str(self.state))
+        self.env = dict(os.environ, DUODISCOVER_STATE_DIR=str(self.state),
+                        DUODISCOVER_INVENTORY_SKIP_TESTS="1")
 
     def run_round(self, *args, env=None, cwd=None):
         return subprocess.run([sys.executable, str(ROUND), *args], cwd=cwd or ROOT,
@@ -194,7 +195,8 @@ class DuoDiscoverTests(unittest.TestCase):
         return json.loads(recorded.stdout)
 
     def seed_noise(self, baseline, sigma=0.02):
-        records = list(self.state.glob("*.json"))
+        records = [path for path in self.state.glob("*.json")
+                   if path.name not in {"pending-inventory.json", "last-inventory.json"}]
         self.assertTrue(records)
         path = max(records, key=lambda item: item.stat().st_mtime)
         record = json.loads(path.read_text())
@@ -658,7 +660,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_timeout_and_changed_harness_are_refused(self):
         baseline = "timeout-" + next(tempfile._get_candidate_names())
         self.start_selected(baseline)
-        path = next(self.state.glob("*.json"))
+        path = next(path for path in self.state.glob("*.json")
+                    if path.name not in {"pending-inventory.json", "last-inventory.json"})
         record = json.loads(path.read_text())
         record["started_at"] = int(__import__("time").time()) - 10_000
         path.write_text(json.dumps(record, indent=2) + "\n")
@@ -666,7 +669,9 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotEqual(timed.returncode, 0)
         live = "harness-" + next(tempfile._get_candidate_names())
         self.start_selected(live)
-        path = max(self.state.glob("*.json"), key=lambda item: item.stat().st_mtime)
+        path = max((path for path in self.state.glob("*.json")
+                    if path.name not in {"pending-inventory.json", "last-inventory.json"}),
+                   key=lambda item: item.stat().st_mtime)
         record = json.loads(path.read_text())
         record["harness_digest"] = "changed"
         path.write_text(json.dumps(record, indent=2) + "\n")
@@ -1567,9 +1572,9 @@ class DuoDiscoverTests(unittest.TestCase):
                       inventory["required_discovery"])
         self.assertIn("unobserved defect inspection is not none found",
                       inventory["required_discovery"])
-        self.assertEqual(inventory["defect_survey"]["source_tests"]["state"], "UNOBSERVED")
+        self.assertEqual(inventory["defect_survey"]["source_tests"]["state"], "SKIPPED")
         self.assertEqual(inventory["survey"]["defect_survey"]["recent_ci"]["state"], "UNOBSERVED")
-        self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "UNOBSERVED")
+        self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "READ")
         self.assertEqual(inventory["survey"]["recent_product_files"],
                          duodiscover_round.recent_product_files())
         self.assertTrue(inventory["survey"]["recent_product_files"])
@@ -1577,6 +1582,12 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual([row["path"] for row in identities],
                          inventory["survey"]["recent_product_files"])
         self.assertTrue(all(row.get("sha256") and row.get("bytes") for row in identities))
+        reads = inventory["survey"]["recent_product_file_reads"]
+        self.assertEqual([row["path"] for row in reads],
+                         inventory["survey"]["recent_product_files"])
+        self.assertTrue(all(row.get("sha256") and row.get("bytes") and "functions" in row
+                            for row in reads))
+        self.assertTrue(any(row.get("functions") for row in reads))
         self.assertTrue(duodiscover_round.is_recent_product_file("scripts/uninstall_core.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("scripts/test_maintenance_preview.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("internal/state/create_name_lineage_test.go"))
@@ -1608,7 +1619,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("attention and the first issues page as optional live checks, not the default topic",
                       inventory["optional_live_checks"])
         round_records = [path for path in self.state.glob("*.json")
-                         if path.name != "pending-inventory.json"]
+                         if path.name not in {"pending-inventory.json", "last-inventory.json"}]
         self.assertFalse(round_records)
         self.assertTrue((self.state / "pending-inventory.json").is_file())
         missing = self.run_round("handoff")
@@ -1655,6 +1666,45 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotIn("After #360", skill)
         self.assertNotIn("AT-AT", skill)
         self.assertNotIn("atat-inventory", skill)
+        self.assertIn("Inventory reads the listed product files", skill)
+        self.assertIn("runs the source test suite", skill)
+
+    def test_inventory_reads_listed_files_and_runs_the_source_suite(self):
+        env = dict(self.env)
+        env.pop("DUODISCOVER_INVENTORY_SKIP_TESTS", None)
+        inventory = json.loads(self.run_round("inventory", env=env).stdout)
+        reads = inventory["survey"]["recent_product_file_reads"]
+        self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "READ")
+        self.assertTrue(reads)
+        self.assertTrue(all((ROOT / row["path"]).read_bytes() for row in reads))
+        tests = inventory["defect_survey"]["source_tests"]
+        self.assertIn(tests["state"], {"PASSED", "FAILED"})
+        self.assertEqual(tests["go"], "go test -count=1 ./...")
+        self.assertTrue(tests["runs"])
+        self.assertEqual(tests["runs"][0]["command"][:4],
+                         ["go", "test", "-count=1", "./..."])
+
+    def test_discover_refuses_none_found_when_inventory_tests_failed(self):
+        inventory = json.loads(self.run_round("inventory").stdout)
+        inventory["defect_survey"]["source_tests"] = {
+            "state": "FAILED",
+            "note": "fixture failed suite",
+        }
+        inventory["survey"]["defect_survey"]["source_tests"] = inventory["defect_survey"]["source_tests"]
+        pending = self.state / "pending-inventory.json"
+        pending.write_text(json.dumps({
+            "at_ns": __import__("time").time_ns(),
+            "baseline": inventory["baseline"],
+            "output": inventory,
+        }))
+        (self.state / "last-inventory.json").write_text(pending.read_text())
+        baseline = "failed-suite-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        path = Path(self.tmp.name) / "failed-suite.json"
+        path.write_text(json.dumps(self.opportunity_payload()))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("inventory source tests failed", refused.stderr)
 
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
@@ -2384,7 +2434,15 @@ class DuoDiscoverTests(unittest.TestCase):
             "\t}\n"
             "\tif len(got.History) == 0 { t.Fatal(\"missing History sample\") }\n"
             "\tif got.History[0].State != \"FAILED\" { t.Fatalf(\"History sample lost FAILED: %+v\", got.History) }\n"
-            "\t_ = \"NETWORK_ORPHAN_BINDING\"\n"
+            "\torphan := \"22222222-2222-4222-8222-000000000002\"\n"
+            "\tif _, err = s.db.ExecContext(ctx, \"INSERT INTO network_bindings(project,box_uuid,incarnation,nic,bridge,acl,mac,ipv4,ipv6,state,observed_at) VALUES('user-1001',?,?,'eth0','bwbr0','bw-dd','02:16:3e:dd:00:01','10.24.18.201','fd43:18::c9','PINNED',1)\", orphan, orphan); err != nil { t.Fatal(err) }\n"
+            "\torphanPage, err := s.ReadActivity(ctx, ActivityQuery{Layer: \"user-1001\", Requester: tok.ID, View: \"issues\", Limit: 50})\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tfoundOrphan := false\n"
+            "\tfor _, issue := range orphanPage.Issues {\n"
+            "\t\tif issue.Reason == \"NETWORK_ORPHAN_BINDING\" && issue.BoxUUID == orphan { foundOrphan = true }\n"
+            "\t}\n"
+            "\tif !foundOrphan { t.Fatalf(\"missing NETWORK_ORPHAN_BINDING: %+v\", orphanPage.Issues) }\n"
             "\tpath := strings.TrimSuffix(s.ExecArchiveDir(), \".exec-archive\")\n"
             "\tif path == \"\" || filepath.Base(path) != \"ledger.db\" { t.Fatal(path) }\n"
             "\tsnap, err := OpenDiagnosticSnapshot(ctx, path)\n"
