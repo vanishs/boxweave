@@ -218,3 +218,48 @@ func TestDiagnosticSnapshotReadLedgerAfterRename(t *testing.T) {
 		}
 	}
 }
+
+func TestIssuesLineageRejectsStaleNameAfterLaterRename(t *testing.T) {
+	ctx := context.Background()
+	s, a, _, _, target := n3OwnedCreateForRepair(t)
+	box, err := s.OwnedBox(ctx, a.Layer, target.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RenameOwnedBox(ctx, box, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta-stale", a.Layer, a.ActorID, a.TokenID, "rename-beta-stale-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); err != nil {
+		t.Fatal(err)
+	}
+	intent, _ = json.Marshal(map[string]string{"box_id": target.UUID, "name": "gamma"})
+	if _, err = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',5,6)`,
+		"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "ffffffffffffffffffffffffffffffff", "rename-gamma-stale", a.Layer, a.ActorID, a.TokenID, "rename-gamma-stale-key", "box_rename", "digest", intent, "box:beta", target.UUID, target.Incarnation, "native-rename-2"); err != nil {
+		t.Fatal(err)
+	}
+	ok, _, err := createNameLineageOK(ctx, s.db, a.Layer, target.UUID, target.Incarnation, "beta")
+	if err != nil || ok {
+		t.Fatal("linear reader accepted a stale current name", ok, err)
+	}
+	creates, renames, err := loadProjectNameLineage(ctx, s.db, a.Layer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromProject, _ := createNameLineageFromProject(creates, renames, target.UUID, target.Incarnation, "beta")
+	reaches := issuesRenameChainReaches(creates[lineageKey(target.UUID, target.Incarnation)].resource, "beta", target.UUID, renames[lineageKey(target.UUID, target.Incarnation)])
+	if fromProject || reaches {
+		t.Fatal("issues or native lineage accepted a stale current name", fromProject, reaches)
+	}
+	got := n3NetworkIssuesForBox(t, s, a, target.UUID)
+	found := false
+	for _, issue := range got {
+		if issue.Reason == "NETWORK_CREATE_LINEAGE_MISMATCH" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("stale current name hidden from issues", got)
+	}
+}

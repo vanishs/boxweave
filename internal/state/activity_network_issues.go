@@ -4,11 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 )
 
 // activityNameLineageOK loads Project Create and rename rows once, then
-// returns the owned Box identities whose current name is reachable on the
-// same rename graph the issues query previously walked once per Box.
+// returns the owned Box identities whose current name is the end of the
+// same verified rename chain the recovery and native readers accept.
 // The same Create grouping is reused by binding and orphan diagnosis so
 // those queries do not rescan Project operations. The result stays in
 // memory so Doctor query-only snapshots can reuse it.
@@ -83,44 +84,25 @@ func splitLineageKey(key string) (string, string, bool) {
 }
 
 func issuesRenameChainReaches(createResource, currentName, uuid string, renames []projectRenameLineage) bool {
-	start := ""
-	if len(createResource) > 4 {
-		start = createResource[4:]
+	start, cut := strings.CutPrefix(createResource, "box:")
+	if !cut || start == "" || currentName == "" || uuid == "" {
+		return false
 	}
 	if currentName == start {
 		return true
 	}
-	seen := map[string]bool{}
-	queue := []string{start}
-	depth := map[string]int{start: 0}
-	for len(queue) > 0 {
-		name := queue[0]
-		queue = queue[1:]
-		if name == currentName {
-			return true
+	expected := start
+	for i := 0; i < maxRenameLineage; i++ {
+		if i >= len(renames) {
+			return false
 		}
-		if seen[name] {
-			continue
+		from, to, valid := renameIntentNames(renames[i].resource, renames[i].intent, uuid)
+		if !valid || from != expected {
+			return false
 		}
-		seen[name] = true
-		if depth[name] >= 64 {
-			continue
-		}
-		for _, rn := range renames {
-			var intent struct {
-				Name  string `json:"name"`
-				BoxID string `json:"box_id"`
-			}
-			if json.Unmarshal([]byte(rn.intent), &intent) != nil {
-				continue
-			}
-			if rn.resource != "box:"+name || intent.BoxID != uuid {
-				continue
-			}
-			if _, known := depth[intent.Name]; !known {
-				depth[intent.Name] = depth[name] + 1
-				queue = append(queue, intent.Name)
-			}
+		expected = to
+		if expected == currentName {
+			return len(renames) == i+1
 		}
 	}
 	return false
