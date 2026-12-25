@@ -3961,6 +3961,149 @@ class DuoDiscoverTests(unittest.TestCase):
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("recovery_pin_oracle_missed_historical_resource", ids)
 
+    def test_debug_report_recovers_dry_run_after_a_later_success(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", head)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.record_opportunity(head, "recovered dry-run")
+        check = Path(self.tmp.name) / "recovered_dry_run.py"
+        check.write_text(
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "recovered dry-run",
+            "workload": "recovered dry-run",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "repaired_behavior": "The frozen check accepts the repaired behavior after the intended fix.",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "recovered_dry_run.json"
+        path.write_text(json.dumps(contract))
+        refused = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("allowed paths cannot include the evaluator or oracle", refused.stderr)
+        contract["oracle_paths"] = ["internal/state/activity_query_test.go"]
+        path.write_text(json.dumps(contract))
+        dry = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "recovered dry-run")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        self.run_round("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered dry-run", "--retry", "keep oracle paths separate")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("recovered_dry_run", [row["id"] for row in review["findings"]])
+
+    def test_oracle_covers_exported_recovery_target_wrapper(self):
+        covered = duodiscover_round.oracle_covers_sibling_readers(
+            "got, err := s.ReadRecoveryTarget(ctx, a.Layer, stopID)\n"
+            "RecoveryBoxResourceMatches(got)\n",
+            [{"path": "internal/state/diagnostic_recovery.go",
+              "functions": ["readDiagnosticOriginalTxAuthority"],
+              "symbols": ["readRecoveryTarget"]}],
+        )
+        self.assertEqual(covered, [])
+
+    def freeze_recovery_ownership_contract(self, baseline, check_body, title):
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.record_opportunity(baseline, title)
+        check = Path(self.tmp.name) / (title.replace(" ", "_") + ".py")
+        check.write_text(check_body)
+        contract = {
+            "family": "correctness-reliability",
+            "title": title,
+            "workload": "recovery ownership leftover names",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": ["internal/state/operation_recover.go"],
+            "oracle_paths": ["internal/state/create_name_lineage_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "repaired_behavior": "The check accepts the repaired recovery ownership behavior.",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / (title.replace(" ", "_") + ".json")
+        path.write_text(json.dumps(contract))
+        dry = self.run_round("dry-run", "--baseline", baseline, "--contract", str(path))
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        return self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", title)
+
+    def test_freeze_refuses_recovery_ownership_oracle_missing_legacy_never_renamed(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing_legacy = self.freeze_recovery_ownership_contract(
+            head,
+            "# RecoveryBoxResourceMatches leftover owned never-renamed historical "
+            "readLifecycleRecoveryPin\n" + failing,
+            "thin ownership missing legacy never-renamed")
+        self.assertNotEqual(missing_legacy.returncode, 0)
+        self.assertIn("without a create original", missing_legacy.stderr)
+
+    def test_self_review_flags_recovery_ownership_oracle_missing_legacy_never_renamed(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["decision"] = "correctness"
+        record["contract"]["allowed_paths"] = ["internal/state/operation_recover.go"]
+        record["contract"]["oracle_paths"] = ["internal/state/create_name_lineage_test.go"]
+        check = Path(self.tmp.name) / "ownership_check.py"
+        check.write_text(
+            "RecoveryBoxResourceMatches leftover owned never-renamed historical "
+            "readLifecycleRecoveryPin ReadRecoveryTarget\n"
+        )
+        record["contract"]["check"] = {"kind": "python", "frozen_path": str(check)}
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        patch = (
+            "diff --git a/internal/state/operation_recover.go b/internal/state/operation_recover.go\n"
+            "--- a/internal/state/operation_recover.go\n"
+            "+++ b/internal/state/operation_recover.go\n"
+            "@@ -616,7 +616,7 @@ func RecoveryBoxResourceMatches(t RecoveryTarget) bool {\n"
+            "-\t\t\treturn true\n"
+            "+\t\t\treturn !t.CurrentNameLineageChecked || t.CurrentNameLineageOK\n"
+        )
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "input": {"patch_contents": patch},
+        }) + "\n")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("recovery_ownership_oracle_missed_legacy_never_renamed", ids)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2334,6 +2334,47 @@ def require_lineage_correctness_oracle(contract):
             )
 
 
+def require_recovery_ownership_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "correctness":
+        return
+    paths = [str(path) for path in contract.get("allowed_paths") or []]
+    text = contract_check_source_text(contract)
+    ownership = any(path.endswith("operation_recover.go") for path in paths) or (
+        "RecoveryBoxResourceMatches" in text
+    )
+    if not ownership:
+        return
+    if "RecoveryBoxResourceMatches" not in text:
+        raise SystemExit(
+            "recovery ownership correctness oracle must call RecoveryBoxResourceMatches"
+        )
+    lowered = text.lower()
+    if "leftover" not in lowered or "owned" not in lowered:
+        raise SystemExit(
+            "recovery ownership correctness oracle must cover leftover owned create-time names"
+        )
+    if "historical" not in lowered:
+        raise SystemExit(
+            "recovery ownership correctness oracle must cover historical operation resources after a completed rename"
+        )
+    if "never-renamed" not in lowered and "never renamed" not in lowered:
+        raise SystemExit(
+            "recovery ownership correctness oracle must keep never-renamed recovery ownership matching"
+        )
+    if ("without a create original" not in lowered
+            and "no create original" not in lowered
+            and "RegisterOwnedBox" not in text):
+        raise SystemExit(
+            "recovery ownership correctness oracle must keep never-renamed recovery matching without a create original"
+        )
+    if "readLifecycleRecoveryPin" not in text:
+        raise SystemExit(
+            "recovery ownership correctness oracle must call readLifecycleRecoveryPin"
+        )
+
+
 def require_issues_surrounding_oracle(contract):
     if (contract or {}).get("evaluator") != "frozen-check":
         return
@@ -2508,6 +2549,7 @@ def require_baseline_dry_run(record, contract):
         if dry.get("correct") is not False or dry.get("failure_kind") != "oracle":
             raise SystemExit("correctness freeze requires a baseline dry-run that fails with the intended oracle")
         require_lineage_correctness_oracle(contract)
+        require_recovery_ownership_oracle(contract)
         return
     if contract.get("decision") != "performance":
         return
@@ -3968,6 +4010,7 @@ def evaluate_debug_round(record):
             + (f": {last_invalid_reason}" if last_invalid_reason else ""))
     unexpected = []
     pending_inspect = False
+    pending_dry_run = False
     for event in events:
         if event.get("kind") != "runner":
             continue
@@ -3979,6 +4022,12 @@ def evaluate_debug_round(record):
             else:
                 pending_inspect = False
             continue
+        if step == "dry-run":
+            if exit_code not in (0, None):
+                pending_dry_run = True
+            else:
+                pending_dry_run = False
+            continue
         if exit_code in (0, None):
             continue
         if step in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
@@ -3986,6 +4035,8 @@ def evaluate_debug_round(record):
         unexpected.append(step or "runner")
     if pending_inspect:
         unexpected.append("inspect-patch")
+    if pending_dry_run:
+        unexpected.append("dry-run")
     add("runner_commands_succeeded", not unexpected,
         "debug rounds must not hide a refused runner command such as an unknown debug-note")
     gaps = [row for row in checks if not row["ok"]]
@@ -4137,6 +4188,20 @@ def cmd_debug_report(_args):
     save_record(fresh)
     print(json.dumps(report, indent=2))
     return 0
+
+
+def recovered_dry_runs(events):
+    recovered = []
+    pending = False
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") != "dry-run":
+            continue
+        if event.get("exit") not in (0, None):
+            pending = True
+        elif pending:
+            recovered.append({"later_status": "DRY_RUN"})
+            pending = False
+    return recovered
 
 
 def recovered_inspect_patches(events):
@@ -4454,6 +4519,12 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
         if "activityNetworkBindingIssues" in symbols and (
                 "n3NetworkIssuesForBox" in haystack or "NETWORK_CREATE_LINEAGE_MISMATCH" in haystack):
             continue
+        exported = []
+        for name in symbols:
+            if name and name[0].islower():
+                exported.append(name[0].upper() + name[1:])
+        if any(re.search(r"\b" + re.escape(name) + r"\b", haystack) for name in exported):
+            continue
         missing.append(rel)
     return missing
 
@@ -4579,6 +4650,31 @@ def evaluate_self_review(record):
                 ],
                 "apply": True,
             })
+        oracle_lower = (oracle_text or "").lower()
+        ownership_changed = (
+            "operation_recover.go" in (patch_text or "")
+            or "RecoveryBoxResourceMatches" in patch_changed_symbols(patch_text)
+            or "readRecoveryTarget" in patch_changed_symbols(patch_text)
+        )
+        if ownership_changed and (
+                "leftover" not in oracle_lower or "owned" not in oracle_lower
+                or ("never-renamed" not in oracle_lower and "never renamed" not in oracle_lower)
+                or ("without a create original" not in oracle_lower
+                    and "no create original" not in oracle_lower
+                    and "RegisterOwnedBox" not in (oracle_text or ""))):
+            findings.append({
+                "id": "recovery_ownership_oracle_missed_legacy_never_renamed",
+                "kind": "evaluation_gap",
+                "evidence": "The confirmed recovery-ownership candidate can change RecoveryBoxResourceMatches, and the frozen check does not keep never-renamed recovery matching without a create original.",
+                "proposal": "A recovery-ownership correctness oracle must refuse leftover owned create-time names after a later successful rename, keep historical recovery ownership after a completed rename, and keep never-renamed recovery matching both with create lineage and without a create original. Requiring createNameLineageOK for every current-name match breaks legacy recovery fixtures that RegisterOwnedBox without a create original.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
         if missing_siblings:
             findings.append({
                 "id": "correctness_oracle_missed_sibling_readers",
@@ -4625,6 +4721,19 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    if recovered_dry_runs(events):
+        findings.append({
+            "id": "recovered_dry_run",
+            "kind": "recovered_refusal",
+            "evidence": "A dry-run command was refused and a later dry-run succeeded.",
+            "proposal": "Keep allowed paths out of oracle_paths. Treat a later successful dry-run as recovery of an earlier dry-run refusal.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
