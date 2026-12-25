@@ -76,6 +76,27 @@ class MaintenancePreview(unittest.TestCase):
         r["native"]["evidence"]["sha256"] = "d" * 64
         self.assertNotEqual(self.plan(r, l)["preview_sha256"], p["preview_sha256"])
 
+    def test_omitted_peer_original_is_review_not_crash(self):
+        r, l = fixture()
+        uid = r["ledger"]["boxes"][0]["uuid"]
+        uid2 = "11111111-1111-4111-8111-000000000002"
+        r["ledger"]["boxes"].append({"uuid": uid2, "incarnation": uid2, "name": "test-box-2",
+                                     "create_proof": True, "binding_state": "PINNED",
+                                     "create_original": "b" * 32})
+        r["native"]["owned_matched"] = [uid, uid2]
+        r["ledger"]["peers"] = [{
+            "source": uid, "source_incarnation": uid,
+            "target": uid2, "target_incarnation": uid2,
+            "state": "CONFIRMED", "last_verified_original": "c" * 32}]
+        exact = self.plan(r, l)
+        self.assertEqual(exact["status"], "REVIEW_ONLY")
+        r["native"]["owned_matched"] = [uid]
+        unmatched = self.plan(r, l)
+        self.assertEqual(unmatched["status"], "BLOCKED")
+        self.assertIn("PEER_ORIGINAL_UNVERIFIED", {x["code"] for x in unmatched["blockers"]})
+        self.assertFalse(unmatched["ready"])
+        self.assertFalse(unmatched["apply_available"])
+
     def test_offline_unknown_and_pending_create(self):
         r, l = fixture()
         r["installation"]["identity"]["runtime"] = "UNVERIFIED"
