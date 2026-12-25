@@ -657,31 +657,28 @@ def is_recent_product_file(path):
     return True
 
 
-def recent_product_files(limit=8, search_limit=64):
+def recent_product_files(limit=8):
+    # Skill-only commits can fill a short git-log window. Keep walking until
+    # recently changed product files are found, including merge landings.
+    try:
+        raw = git("log", "--name-only", "--pretty=format:", "-m", "--first-parent")
+    except subprocess.CalledProcessError:
+        return []
     files = []
     seen = set()
-    window = max(int(limit), 1)
-    max_window = max(int(search_limit), window)
-    while True:
-        try:
-            raw = git("log", f"-{window}", "--name-only", "--pretty=format:")
-        except subprocess.CalledProcessError:
-            return []
-        files = []
-        seen = set()
-        for line in raw.splitlines():
-            path = line.strip()
-            if not path or path in seen:
-                continue
-            if not is_recent_product_file(path):
-                continue
-            if not (ROOT / path).is_file():
-                continue
-            seen.add(path)
-            files.append(path)
-        if files or window >= max_window:
-            return files
-        window = min(window * 2, max_window)
+    for line in raw.splitlines():
+        path = line.strip()
+        if not path or path in seen:
+            continue
+        if not is_recent_product_file(path):
+            continue
+        if not (ROOT / path).is_file():
+            continue
+        seen.add(path)
+        files.append(path)
+        if len(files) >= limit:
+            break
+    return files
 
 
 def named_strings(value):

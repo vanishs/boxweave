@@ -1547,10 +1547,15 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(inventory["survey"]["recent_product_files"],
                          duodiscover_round.recent_product_files())
         self.assertTrue(inventory["survey"]["recent_product_files"])
-        self.assertTrue(duodiscover_round.recent_product_files(limit=1, search_limit=64))
         self.assertTrue(duodiscover_round.is_recent_product_file("scripts/uninstall_core.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("scripts/test_maintenance_preview.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("internal/state/create_name_lineage_test.go"))
+        recent_window = subprocess.check_output(
+            ["git", "-C", str(ROOT), "log", "-8", "--name-only", "--pretty=format:"],
+            text=True)
+        if not any(duodiscover_round.is_recent_product_file(path.strip())
+                   for path in recent_window.splitlines()):
+            self.assertTrue(duodiscover_round.recent_product_files())
         self.assertIn("passing tests or CI are not none found",
                       inventory["required_discovery"])
         self.assertIn("state", inventory["survey"]["packages"])
