@@ -735,7 +735,17 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertFalse(payload["authoritative"])
         self.assertEqual(payload["role"], "exploratory")
         self.assertEqual(payload["boxes"], 1024)
-        self.assertTrue(payload["correct"])
+        self.assertTrue(payload.get("tests_ok"), payload)
+        self.assertTrue(payload["correct"], payload)
+
+    def test_ledger_helper_state_suite_timeout_covers_slow_ci(self):
+        self.assertGreaterEqual(duodiscover_round.STATE_TEST_TIMEOUT, 600)
+        source = ROUND.read_text()
+        self.assertIn('"-timeout", f"{STATE_TEST_TIMEOUT}s"', source)
+        self.assertNotIn(
+            '["go", "test", "-count=1", "./internal/state", "-timeout", "180s"]',
+            source,
+        )
 
     def test_patch_identity_is_the_inspected_bytes(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()

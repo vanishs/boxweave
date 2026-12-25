@@ -729,6 +729,9 @@ def recent_product_file_identities(limit=8):
 GO_FUNC_DEF = re.compile(r"^func (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(", re.M)
 PY_FUNC_DEF = re.compile(r"^def ([A-Za-z_][A-Za-z0-9_]*)\(", re.M)
 INVENTORY_TEST_TIMEOUT = 600
+# Full ./internal/state is the ledger helper's correctness gate. A 180s cap
+# fails that suite on a slow CI runner even when the round still has budget.
+STATE_TEST_TIMEOUT = 600
 INVENTORY_PYTHON_COMMANDS = (
     [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_mcp_testkit.py", "-q"],
     [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_uninstall_core.py", "-q"],
@@ -1444,7 +1447,8 @@ def measure_at_commit(commit, task, timeout):
         )
         clean_worktree(worktree)
         tests = run_timed(
-            ["go", "test", "-count=1", "./internal/state", "-timeout", "180s"],
+            ["go", "test", "-count=1", "./internal/state",
+             "-timeout", f"{STATE_TEST_TIMEOUT}s"],
             worktree, timeout,
         )
         measure_src = worktree / "dd_ledger_measure.go"
@@ -1463,7 +1467,7 @@ def measure_at_commit(commit, task, timeout):
         payload["tests_ok"] = tests.returncode == 0
         if tests.returncode != 0:
             payload["correct"] = False
-            payload["error"] = (payload.get("error") or "") + tests.stdout[-500:]
+            payload["error"] = (payload.get("error") or "") + (tests.stdout + tests.stderr)[-500:]
         return payload
     finally:
         subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
@@ -3136,7 +3140,8 @@ def cmd_slow_loop(args):
             timeout = remaining_seconds(record, task)
             started = time.monotonic_ns()
             tests = run_timed(
-                ["go", "test", "-count=1", "./internal/state", "-timeout", "180s"],
+                ["go", "test", "-count=1", "./internal/state",
+                 "-timeout", f"{STATE_TEST_TIMEOUT}s"],
                 worktree, timeout,
             )
             measure_src = worktree / "dd_ledger_measure.go"
