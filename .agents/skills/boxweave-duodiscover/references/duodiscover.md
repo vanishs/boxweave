@@ -552,7 +552,7 @@ Source · PDF pp. 12–16 · [PDF p. 12](duodiscover-original.pdf#page=12) · [P
 
 <a id="ref-7"></a>
 
-- R. Bera, K. Kanellopoulos, and O. Mutlu. Dpc4 2026. [https://sites.google.com/view/dpc4-2026/home,](https://sites.google.com/view/dpc4-2026/home,) 2026.
+- R. Bera, K. Kanellopoulos, and O. Mutlu. Dpc4 2026. [https://sites.google.com/view/dpc4-2026/home](https://sites.google.com/view/dpc4-2026/home), 2026.
 
 <a id="ref-8"></a>
 
@@ -632,7 +632,7 @@ Source · PDF pp. 12–16 · [PDF p. 12](duodiscover-original.pdf#page=12) · [P
 
 <a id="ref-27"></a>
 
-- Google. Google workload traces version 2. [https://console.cloud.google.com/storage/browser/external-traces-v2,](https://console.cloud.google.com/storage/browser/external-traces-v2,) 2025. Accessed: 2025-11-13.
+- Google. Google workload traces version 2. [https://console.cloud.google.com/storage/browser/external-traces-v2](https://console.cloud.google.com/storage/browser/external-traces-v2), 2025. Accessed: 2025-11-13.
 
 <a id="ref-28"></a>
 
@@ -1155,10 +1155,10 @@ The black line marks parity with Pallas. Each column below is a configuration nu
 | Sparse MLA | D | D | D | D | C/D | C | — | — | — |
 | Masked Dense MLA | D | O | D | — | — | — | — | — | — |
 | Stream Index Top-k | D† | D† | P† | P† | D | D† | — | — | — |
-| GLM-5.2 Stream Index Top-k | D | D | D | D | P† | P | D | D | P |
+| GLM-5.2 Stream Index Top-k | D | D | D | D | P | P | D | D | P |
 | Kimi Delta Attention | D | P/D | D | D | — | — | — | — | — |
 
-D = DuoDiscover (blue), C = Claude Code (green), P = PerfAgent (orange), O = OpenEvolve (red). A dash means no configuration. A slash marks bars whose tops are equal in the drawing. † marks a gap under 0.25 PDF point. These letters encode bar order only.
+D = DuoDiscover (blue), C = Claude Code (green), P = PerfAgent (orange), O = OpenEvolve (red). A dash means no configuration. A slash marks bars whose tops are equal in the drawing. † marks a gap under 0.25 PDF point. These letters encode bar order only. GLM-5.2 configuration 4 is PerfAgent, and the gap to DuoDiscover is just over that mark, so the cell is not daggered.
 
 The two stream-index plots spike at configurations 4 and 8 respectively. MLA configuration 1 is a tie between PerfAgent and Claude Code. Sparse MLA configuration 4 is a tie between Claude Code and DuoDiscover. Kimi configuration 1 is a tie between PerfAgent and DuoDiscover. The paper reports five kernel-level wins for DuoDiscover. Counting individual configurations would answer a different question.
 
@@ -1692,4 +1692,4 @@ python3 source_reader.py
 python3 source_reader.py --page 17
 ```
 
-Display notes that belong to the PDF extraction, not to the reading order: page 3 keeps trailing spaces; equation (1) on page 17 uses encoded braces; pages 29–31 draw N and τ with misencoded glyphs. The bibliography extraction writes `N. V˜u`; the printed name is N. Vũ, and this guide uses the printed form. Image descriptions were checked against the rendered figures. Unlabeled bar heights were not digitized into invented percentages. Equal bar tops are marked as ties. No benchmark was rerun to reproduce the paper.
+Display notes that belong to the PDF extraction, not to the reading order: page 3 keeps trailing spaces; equation (1) on page 17 uses encoded braces; pages 29–31 draw N and τ with misencoded glyphs. The bibliography extraction writes `N. V˜u`; the printed name is N. Vũ, and this guide uses the printed form. Image descriptions were checked against the rendered figures. Unlabeled bar heights were not digitized into invented percentages. Equal bar tops are marked as ties. A later recheck against the pinned PDF kept the paper wording, table cells and figure counts, moved two bibliography commas out of the link targets, and removed the dagger from GLM-5.2 configuration 4 because that bar gap is just over 0.25 PDF point. No benchmark was rerun to reproduce the paper.
