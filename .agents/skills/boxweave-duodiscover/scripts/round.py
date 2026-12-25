@@ -2546,6 +2546,48 @@ def require_recovery_ownership_oracle(contract):
         )
 
 
+def require_create_pin_repair_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "correctness":
+        return
+    paths = [str(path) for path in contract.get("allowed_paths") or []]
+    text = contract_check_source_text(contract)
+    pin_repair = any(path.endswith((
+        "network_pin_repair.go",
+        "network_pin_repair_check.go",
+    )) for path in paths) or "CreatePinRepairStatus" in text
+    if not pin_repair:
+        return
+    if "CreatePinRepairStatus" not in text:
+        raise SystemExit(
+            "create-pin repair correctness oracle must call CreatePinRepairStatus"
+        )
+    if "CheckCreatePinRepair" not in text:
+        raise SystemExit(
+            "create-pin repair correctness oracle must call CheckCreatePinRepair"
+        )
+    lowered = text.lower()
+    if "leftover" not in lowered or "owned" not in lowered:
+        raise SystemExit(
+            "create-pin repair correctness oracle must cover leftover owned create-time names"
+        )
+    if "never-renamed" not in lowered and "never renamed" not in lowered:
+        raise SystemExit(
+            "create-pin repair correctness oracle must keep never-renamed create pin repair"
+        )
+    if "readLifecycleRecoveryPin" not in text:
+        raise SystemExit(
+            "create-pin repair correctness oracle must call readLifecycleRecoveryPin"
+        )
+    if ("ReadReviewedRecoveryPostcheck" not in text
+            and "reviewed_postcheck" not in text
+            and "ReplayReviewedRecovery" not in text):
+        raise SystemExit(
+            "create-pin repair correctness oracle must cover reviewed recovery postcheck"
+        )
+
+
 def require_issues_surrounding_oracle(contract):
     if (contract or {}).get("evaluator") != "frozen-check":
         return
@@ -2721,6 +2763,7 @@ def require_baseline_dry_run(record, contract):
             raise SystemExit("correctness freeze requires a baseline dry-run that fails with the intended oracle")
         require_lineage_correctness_oracle(contract)
         require_recovery_ownership_oracle(contract)
+        require_create_pin_repair_oracle(contract)
         return
     if contract.get("decision") != "performance":
         return
@@ -2766,7 +2809,22 @@ def run_python_check_once(path, check, worktree, timeout):
         payload["correct"] = False
     if payload.get("correct") is not True and not payload.get("failure_kind"):
         payload["failure_kind"] = "harness"
-    return attach_check_output(payload, proc.stdout, proc.stderr)
+    payload = attach_check_output(payload, proc.stdout, proc.stderr)
+    return classify_python_check_failure(payload)
+
+
+def classify_python_check_failure(payload):
+    if payload.get("correct") is True:
+        return payload
+    text = " ".join(str(payload.get(key) or "") for key in (
+        "stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "error", "reason"))
+    lowered = text.lower()
+    if ("build failed" in lowered or "[build failed]" in lowered
+            or "cannot find package" in lowered or "no tests to run" in lowered
+            or "[no tests to run]" in lowered):
+        payload["failure_kind"] = "harness"
+        payload["reason"] = payload.get("reason") or "python frozen-check harness failure"
+    return payload
 
 
 def run_check_payload(check, decision, worktree, timeout, frozen=False):
@@ -3090,6 +3148,8 @@ def cmd_evaluate(args):
             if contract.get("decision") == "performance":
                 freeze_noise(record)
             note_true_evaluation(record, time.monotonic_ns() - started)
+            if report.get("failure_kind") == "harness":
+                record["true_evals_used"] = max(int(record.get("true_evals_used", 1)) - 1, 0)
             save_record(record)
             print(json.dumps(report, indent=2))
             return 0 if report["correct"] or contract.get("decision") == "correctness" else 1
@@ -4175,6 +4235,17 @@ def evaluate_debug_round(record):
                 "a failed evaluation must keep failure_kind and the check output tail")
             add("failed_evaluation_assertion_readable", readable,
                 "a failed evaluation must keep the assertion or FAIL line, not only a truncated dump")
+            harness_mislabeled = False
+            for item in (record.get("evaluation_reports") or []):
+                text = " ".join(str(item.get(key) or "") for key in (
+                    "stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"))
+                lowered = text.lower()
+                if (("build failed" in lowered or "[build failed]" in lowered)
+                        and item.get("failure_kind") != "harness"):
+                    harness_mislabeled = True
+            add("python_build_failure_classified_harness",
+                not harness_mislabeled,
+                "a compile or build failure must be recorded as harness, not as the intended oracle")
         if contract.get("evaluator") == "frozen-check":
             dry_at = next((event.get("at_ns") for event in events
                            if event.get("kind") == "runner" and event.get("step") == "dry-run"
@@ -4751,6 +4822,12 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
                 exported.append(name[0].upper() + name[1:])
         if any(re.search(r"\b" + re.escape(name) + r"\b", haystack) for name in exported):
             continue
+        wrappers = {
+            "checkCreatePinRepairTx": ("CheckCreatePinRepair",),
+            "createPinRepairStatusTx": ("CreatePinRepairStatus", "CheckCreatePinRepair"),
+        }
+        if any(wrapper in haystack for name in functions for wrapper in wrappers.get(name, ())):
+            continue
         missing.append(rel)
     return missing
 
@@ -4895,6 +4972,33 @@ def evaluate_self_review(record):
                 "kind": "evaluation_gap",
                 "evidence": "The confirmed recovery-ownership candidate can change RecoveryBoxResourceMatches, readRecoveryTarget or RecoveryTarget, and the frozen check does not keep never-renamed recovery matching without a create original, ReadRecoveryTarget, or RecoveryWitnessDigest.",
                 "proposal": "A recovery-ownership correctness oracle must refuse leftover owned create-time names after a later successful rename, keep historical recovery ownership after a completed rename, keep never-renamed recovery matching both with create lineage and without a create original, read leftover ownership through ReadRecoveryTarget, and keep RecoveryWitnessDigest stable. Requiring createNameLineageOK for every current-name match breaks legacy recovery fixtures that RegisterOwnedBox without a create original. Adding a RecoveryTarget field without json:\"-\" changes RecoveryWitnessDigest and diagnostic original digest.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
+        pin_repair_changed = (
+            "network_pin_repair.go" in (patch_text or "")
+            or "network_pin_repair_check.go" in (patch_text or "")
+            or "createPinRepairStatusTx" in patch_changed_symbols(patch_text)
+            or "CreatePinRepairStatus" in patch_changed_symbols(patch_text)
+        )
+        if pin_repair_changed and (
+                "CreatePinRepairStatus" not in (oracle_text or "")
+                or "CheckCreatePinRepair" not in (oracle_text or "")
+                or "leftover" not in (oracle_text or "").lower()
+                or "owned" not in (oracle_text or "").lower()
+                or ("ReadReviewedRecoveryPostcheck" not in (oracle_text or "")
+                    and "reviewed_postcheck" not in (oracle_text or "")
+                    and "ReplayReviewedRecovery" not in (oracle_text or ""))):
+            findings.append({
+                "id": "create_pin_repair_oracle_missed_sibling_readers",
+                "kind": "evaluation_gap",
+                "evidence": "The confirmed create-pin repair candidate can change CreatePinRepairStatus or createPinRepairStatusTx, and the frozen check does not cover CheckCreatePinRepair, leftover owned create-time names, or reviewed recovery postcheck.",
+                "proposal": "A create-pin repair correctness oracle must call CreatePinRepairStatus and CheckCreatePinRepair, refuse leftover owned create-time names after a later successful rename, keep never-renamed create pin repair, call readLifecycleRecoveryPin, and cover reviewed recovery postcheck. CheckCreatePinRepair covers checkCreatePinRepairTx. CreatePinRepairStatus covers createPinRepairStatusTx.",
                 "paths": [
                     ".agents/skills/boxweave-duodiscover/SKILL.md",
                     ".agents/skills/boxweave-duodiscover/scripts/round.py",

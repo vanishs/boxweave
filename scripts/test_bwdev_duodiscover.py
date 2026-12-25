@@ -4302,6 +4302,95 @@ class DuoDiscoverTests(unittest.TestCase):
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("recovery_ownership_oracle_missed_legacy_never_renamed", ids)
 
+    def freeze_create_pin_repair_contract(self, baseline, check_body, title):
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.record_opportunity(baseline, title)
+        check = Path(self.tmp.name) / (title.replace(" ", "_") + ".py")
+        check.write_text(check_body)
+        contract = {
+            "family": "correctness-reliability",
+            "title": title,
+            "workload": "create pin repair leftover names",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": ["internal/state/network_pin_repair.go"],
+            "oracle_paths": ["internal/state/network_pin_repair_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "repaired_behavior": "The check accepts the repaired create-pin repair behavior.",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / (title.replace(" ", "_") + ".json")
+        path.write_text(json.dumps(contract))
+        dry = self.run_round("dry-run", "--baseline", baseline, "--contract", str(path))
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        return self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", title)
+
+    def test_freeze_refuses_create_pin_repair_oracle_missing_postcheck(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing_postcheck = self.freeze_create_pin_repair_contract(
+            head,
+            "# CreatePinRepairStatus CheckCreatePinRepair leftover owned never-renamed "
+            "readLifecycleRecoveryPin\n" + failing,
+            "thin pin repair missing postcheck")
+        self.assertNotEqual(missing_postcheck.returncode, 0)
+        self.assertIn("reviewed recovery postcheck", missing_postcheck.stderr)
+
+    def test_python_build_failure_is_harness_and_does_not_spend_screening_budget(self):
+        payload = duodiscover_round.classify_python_check_failure({
+            "correct": False,
+            "failure_kind": "oracle",
+            "stderr_tail": "FAIL\tgithub.com/vanishs/boxweave/internal/state [build failed]\n",
+        })
+        self.assertEqual(payload["failure_kind"], "harness")
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        check_body = (
+            "import json, os, pathlib, subprocess, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "env = dict(os.environ, CGO_ENABLED='1')\n"
+            "proc = subprocess.run(['go','test','-count=1','./internal/state',"
+            "'-run','TestN3RepairMissingLedgerAtomicAndReplay','-timeout','60s'],"
+            " cwd=root, env=env, text=True, capture_output=True)\n"
+            "text = proc.stdout + proc.stderr\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1,"
+            " 'stdout_tail': text[-1500:], 'stderr_tail': proc.stderr[-1500:]}))\n"
+            "sys.exit(1)\n"
+        )
+        frozen = self.freeze_create_pin_repair_contract(
+            head,
+            "# CreatePinRepairStatus CheckCreatePinRepair leftover owned never-renamed "
+            "readLifecycleRecoveryPin ReadReviewedRecoveryPostcheck\n" + check_body,
+            "python build failure stays harness")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        original = (ROOT / "internal/state/network_pin_repair.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/network_pin_repair.go",
+            original + "\nthis is not valid go\n",
+            "broken_pin_repair.go",
+        )
+        before = json.loads(self.run_round("status", "--baseline", head).stdout)
+        used_before = int(before.get("true_evals_used") or 0)
+        result = self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff))
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["correct"])
+        self.assertEqual(payload["failure_kind"], "harness")
+        after = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(int(after.get("true_evals_used") or 0), used_before)
+
     def test_patch_changed_symbols_keeps_recovery_target_type_hunk(self):
         patch = (
             "@@ -15,6 +15,7 @@ type RecoveryTarget struct {\n"
