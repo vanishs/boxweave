@@ -79,6 +79,8 @@ class DuoDiscoverTests(unittest.TestCase):
         started = json.loads(self.run_round("start", "--query", "DuoDiscover",
                                             "--baseline", baseline).stdout)
         self.assertEqual(started["status"], "STARTED")
+        self.record_opportunity(baseline, "native ledger " + baseline,
+                                family="source-latency", surface="state-reads")
         selected = json.loads(self.run_round(
             "select", "--baseline", baseline, "--task", "native-ledger-proven-create",
             "--reason", "fixture").stdout)
@@ -166,8 +168,9 @@ class DuoDiscoverTests(unittest.TestCase):
             "feasibility": "source checkout",
         }
 
-    def record_opportunity(self, baseline, chosen="controlled fixture"):
-        payload = self.opportunity_payload(chosen)
+    def record_opportunity(self, baseline, chosen="controlled fixture",
+                           family="correctness-reliability", surface="state-reads"):
+        payload = self.opportunity_payload(chosen, family=family, surface=surface)
         path = Path(self.tmp.name) / ("opportunity-" + baseline.replace("/", "_") + ".json")
         path.write_text(json.dumps(payload))
         recorded = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
@@ -243,6 +246,8 @@ class DuoDiscoverTests(unittest.TestCase):
         resumed = json.loads(self.run_round("start", "--query", "DuoDiscover",
                                             "--baseline", baseline).stdout)
         self.assertEqual(resumed["status"], "RESUMED")
+        self.record_opportunity(baseline, "native-ledger-proven-create",
+                                family="source-latency", surface="state-reads")
         self.run_round("select", "--baseline", baseline, "--task", "native-ledger-proven-create",
                        "--reason", "first")
         overwrite = self.run_round("select", "--baseline", baseline, "--task",
@@ -276,7 +281,8 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "installed.json"
         path.write_text(json.dumps(contract))
-        self.record_opportunity(baseline, "installed native view")
+        self.record_opportunity(baseline, "installed native view",
+                                family="installed-native", surface="network-connectivity")
         selected = json.loads(self.run_round(
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "no lab").stdout)
@@ -746,7 +752,8 @@ class DuoDiscoverTests(unittest.TestCase):
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "cheap deterministic engineering check")
         self.assertNotEqual(missing.returncode, 0)
-        self.record_opportunity(baseline, "offline scenario validation")
+        self.record_opportunity(baseline, "offline scenario validation",
+                                family="engineering-efficiency", surface="mcp-tools")
         refused_direct = self.run_round(
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "direct evaluator is not executable")
@@ -794,7 +801,8 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "bad.json"
         path.write_text(json.dumps(contract))
-        self.record_opportunity(baseline, "bad sqlite family")
+        self.record_opportunity(baseline, "bad sqlite family",
+                                family="installed-native", surface="state-reads")
         result = self.run_round(
             "freeze", "--baseline", baseline, "--contract", str(path),
             "--reason", "should refuse")
@@ -1173,7 +1181,8 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         path = Path(self.tmp.name) / "perf.json"
         path.write_text(json.dumps(contract))
-        self.record_opportunity(head, "controlled performance fixture")
+        self.record_opportunity(head, "controlled performance fixture",
+                                family="source-latency", surface="state-reads")
         self.dry_run_contract(head, path)
         frozen = json.loads(self.run_round(
             "freeze", "--baseline", head, "--contract", str(path),
@@ -1385,7 +1394,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_frozen_go_test_refuses_skip_without_opt_in(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "100k issues walk")
+        self.record_opportunity(head, "100k issues walk",
+                                family="source-latency", surface="state-reads")
         contract = {
             "family": "source-latency",
             "title": "100k issues walk",
@@ -1432,7 +1442,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_failed_oracle_without_timings_is_recorded(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "failed oracle without timings")
+        self.record_opportunity(head, "failed oracle without timings",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "fail_perf.py"
         check.write_text(
             "import json\n"
@@ -1883,7 +1894,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_yardstick_is_rebuildable_and_fidelity_stays_diagnostic(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "yardstick fixture")
+        self.record_opportunity(head, "yardstick fixture",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "yard_check.py"
         check.write_text(
             "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
@@ -2006,7 +2018,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_go_build_failure_is_harness_not_oracle(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "build failure is not a reproduced defect")
+        self.record_opportunity(head, "build failure is not a reproduced defect",
+                                family="source-latency", surface="state-reads")
         contract = {
             "family": "source-latency",
             "title": "Build failure classification",
@@ -2054,7 +2067,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_unfiltered_empty_issues_candidate_is_rejected(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "unfiltered issues workload")
+        self.record_opportunity(head, "unfiltered issues workload",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "concurrent_check.py"
         check.write_text(
             "import json, os, re, subprocess, sys\n"
@@ -2275,7 +2289,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_performance_freeze_refuses_failing_workload_oracle_dry_run(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "failing workload oracle")
+        self.record_opportunity(head, "failing workload oracle",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "pass_perf.py"
         check.write_text("print('{\"correct\": true, \"samples_ns\": [1000], \"exit\": 0}')\n")
         oracle = Path(self.tmp.name) / "fail_workload.py"
@@ -2725,7 +2740,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_performance_freeze_refuses_state_oracle_without_query_only_reads(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "state read without query-only oracle")
+        self.record_opportunity(head, "state read without query-only oracle",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "state_perf.py"
         check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
         oracle = Path(self.tmp.name) / "writable_only_oracle.py"
@@ -2797,7 +2813,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_performance_dry_run_refuses_oracle_without_executed_query_only_flag(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "query-only comment without executed read")
+        self.record_opportunity(head, "query-only comment without executed read",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "state_perf.py"
         check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
         oracle = Path(self.tmp.name) / "comment_only_oracle.py"
@@ -2842,7 +2859,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_issues_oracle_without_unfiltered_flag_is_rejected(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "issues oracle without unfiltered flag")
+        self.record_opportunity(head, "issues oracle without unfiltered flag",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "issues_perf.py"
         check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
         oracle = Path(self.tmp.name) / "issues_oracle.py"
@@ -2961,7 +2979,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def test_issues_network_oracle_without_orphan_coverage_is_rejected(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
-        self.record_opportunity(head, "issues network diagnosis without orphan coverage")
+        self.record_opportunity(head, "issues network diagnosis without orphan coverage",
+                                family="source-latency", surface="state-reads")
         check = Path(self.tmp.name) / "issues_network_perf.py"
         check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
         oracle = Path(self.tmp.name) / "binding_only_oracle.py"
@@ -3108,7 +3127,7 @@ class DuoDiscoverTests(unittest.TestCase):
                                            family="correctness-reliability",
                                            surface="recovery-unknown")
         payload["defect_inspection"] = {
-            "checked": ["correctness-refusal", "recovery-unknown"],
+            "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
             "outcome": "defect_found",
             "evidence": "recovery fixture reproduced the UNKNOWN defect",
         }
@@ -3132,6 +3151,68 @@ class DuoDiscoverTests(unittest.TestCase):
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("missing_defect_inspection", ids)
         self.assertTrue(review["optimize_duodiscover"], review)
+
+    def test_select_refuses_without_discover_complete_opportunity(self):
+        baseline = "select-bypass-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        refused = self.run_round(
+            "select", "--baseline", baseline, "--task", "native-ledger-proven-create",
+            "--reason", "helper without discover")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("compared opportunity", refused.stderr)
+
+    def test_freeze_refuses_family_mismatch(self):
+        baseline = "family-mismatch-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        self.record_opportunity(baseline, "controlled repair")
+        contract = {
+            "family": "source-latency",
+            "title": "mismatched family",
+            "workload": "freeze must keep the discovered family",
+            "primary_metric": "median_ns",
+            "correctness": ["The discovered family stays frozen."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "repaired_behavior": "The timed path stays correct.",
+            "check": {
+                "kind": "python",
+                "source": str(Path(self.tmp.name) / "mismatch.py"),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        Path(contract["check"]["source"]).write_text(
+            "print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
+        path = Path(self.tmp.name) / "mismatch.json"
+        path.write_text(json.dumps(contract))
+        refused = self.run_round("dry-run", "--baseline", baseline, "--contract", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("family must match", refused.stderr)
+
+    def test_discover_refuses_defect_inspection_without_ci_tests(self):
+        baseline = "defect-ci-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("latency without CI inspection",
+                                           family="source-latency", surface="state-reads")
+        payload["defect_inspection"]["checked"] = ["correctness-refusal", "recovery-unknown"]
+        path = Path(self.tmp.name) / "missing-ci.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("ci-tests", refused.stderr)
+
+    def test_pilot_opportunity_matches_current_discover_schema(self):
+        baseline = "pilot-opportunity-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        path = ROOT / ".agents/skills/boxweave-duodiscover/references/pilots/unfiltered-issues/opportunity.json"
+        accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
 
 
 if __name__ == "__main__":

@@ -85,6 +85,8 @@ SEARCH_SURFACES = (
         "look_for": "wrong behavior, weakened oracles and refusal semantics",
     },
 )
+SEARCH_SURFACE_IDS = {row["id"] for row in SEARCH_SURFACES}
+DEFECT_CHECK_ALIASES = {"source_tests", "recent_ci"}
 SEARCH_METHOD = (
     "Survey several BoxWeave surfaces on this baseline before choosing a topic.",
     "List remaining costs, defects and waits from more than one surface and family.",
@@ -526,12 +528,28 @@ def require_opportunity(record):
     return opportunity
 
 
+def require_discover_complete(record):
+    opportunity = require_opportunity(record)
+    family = opportunity.get("family")
+    if not family:
+        raise SystemExit("opportunity needs the chosen family")
+    catalog = require_lead_catalog(opportunity, family)
+    require_defect_inspection(opportunity, family, catalog["leads"])
+    return opportunity
+
+
+def require_matching_family(opportunity, contract):
+    if (contract or {}).get("family") != (opportunity or {}).get("family"):
+        raise SystemExit("frozen contract family must match the discovered opportunity")
+
+
 def apply_contract(record, contract, reason, rejected=""):
     if record.get("contract"):
         raise SystemExit("round contract is frozen")
     if record.get("true_evals_used"):
         raise SystemExit("cannot freeze after measurement")
-    require_opportunity(record)
+    opportunity = require_discover_complete(record)
+    require_matching_family(opportunity, contract)
     family = validate_contract(contract)
     freeze_check(record, contract)
     record["contract"] = contract
@@ -575,16 +593,8 @@ def cmd_select(args):
             "budget": helper["budget"],
             "resource_bounds": family.get("resource_bounds", {}),
         }
-        if not record.get("opportunity"):
-            record["opportunity"] = {
-                "chosen": helper["id"],
-                "reason": args.reason,
-                "rejected": [{
-                    "lead": args.rejected or "other helpers",
-                    "why": args.rejected or "this helper was selected explicitly",
-                }],
-                "feasibility": "optional source helper",
-            }
+        opportunity = require_discover_complete(record)
+        require_matching_family(opportunity, contract)
         record = apply_contract(record, contract, args.reason, args.rejected)
         print(json.dumps(record, indent=2))
         return 0
@@ -758,6 +768,12 @@ def require_defect_inspection(payload, family, leads):
     if not isinstance(checked, list) or len({str(item) for item in checked if item}) < 2:
         raise SystemExit("defect_inspection needs at least two checked surfaces")
     checked_set = {str(item) for item in checked if item}
+    unknown = sorted(item for item in checked_set
+                     if item not in SEARCH_SURFACE_IDS and item not in DEFECT_CHECK_ALIASES)
+    if unknown:
+        raise SystemExit("defect_inspection checked surfaces must be known search surfaces")
+    if "ci-tests" not in checked_set and "source_tests" not in checked_set and "recent_ci" not in checked_set:
+        raise SystemExit("defect_inspection must check ci-tests, source_tests or recent_ci")
     if "correctness-refusal" not in checked_set and "recovery-unknown" not in checked_set:
         raise SystemExit("defect_inspection must check correctness-refusal or recovery-unknown")
     outcome = inspection.get("outcome")
@@ -2041,8 +2057,9 @@ def cmd_dry_run(args):
         record = require_live_round(load_active_record(args.baseline))
         if record.get("contract"):
             raise SystemExit("cannot dry-run after the true evaluation is frozen")
-        require_opportunity(record)
+        opportunity = require_discover_complete(record)
         contract = json.loads(Path(args.contract).read_text(encoding="utf-8"))
+        require_matching_family(opportunity, contract)
         validate_contract(contract)
         if contract.get("evaluator") != "frozen-check":
             raise SystemExit("dry-run requires a frozen-check contract")
