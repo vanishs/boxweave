@@ -1626,8 +1626,17 @@ def oracle_covers_query_only(text):
     return "OpenDiagnosticSnapshot(" in (text or "")
 
 
+def oracle_covers_orphan_bindings(text):
+    return "NETWORK_ORPHAN_BINDING" in (text or "")
+
+
 def contract_changes_state_reads(contract):
     return any(str(path).startswith("internal/state/") for path in (contract or {}).get("allowed_paths") or [])
+
+
+def contract_changes_issues_network_diagnosis(contract):
+    return any(str(path).endswith("activity_network_issues.go")
+               for path in (contract or {}).get("allowed_paths") or [])
 
 
 def contract_needs_unfiltered_issues(contract):
@@ -1653,6 +1662,21 @@ def require_query_only_oracle(contract):
     if not oracle_covers_query_only(read_text_if_file(oracle)):
         raise SystemExit(
             "performance workload oracle must cover query-only diagnostic snapshot reads of the changed state path"
+        )
+
+
+def require_orphan_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "performance":
+        return
+    if not contract_changes_issues_network_diagnosis(contract):
+        return
+    oracle = ((contract.get("check") or {}).get("workload_oracle")
+              or (contract.get("check") or {}).get("workload_oracle_path") or "")
+    if not oracle_covers_orphan_bindings(read_text_if_file(oracle)):
+        raise SystemExit(
+            "performance workload oracle must cover orphan binding diagnosis when issues network diagnosis can change"
         )
 
 
@@ -1806,6 +1830,7 @@ def require_baseline_dry_run(record, contract):
     if dry.get("workload_oracle_digest") != workload_oracle_digest(check.get("workload_oracle") or ""):
         raise SystemExit("dry-run the discovered workload oracle on the baseline before freeze")
     require_query_only_oracle(contract)
+    require_orphan_oracle(contract)
     if contract_changes_state_reads(contract) and dry.get("query_only_ok") is not True:
         raise SystemExit("performance dry-run must record executed query-only diagnostic snapshot reads")
     if contract_needs_unfiltered_issues(contract) and dry.get("unfiltered_ok") is not True:
@@ -1938,6 +1963,7 @@ def cmd_dry_run(args):
         if contract.get("evaluator") != "frozen-check":
             raise SystemExit("dry-run requires a frozen-check contract")
         require_query_only_oracle(contract)
+        require_orphan_oracle(contract)
         baseline = resolve_commit(record["baseline"])
         worktree = Path(tempfile.mkdtemp(prefix="dd-dry-"))
         check = dict(contract["check"])
@@ -2776,6 +2802,16 @@ def evaluate_debug_round(record):
                 add("performance_evaluations_repeat_samples",
                     bool(sampled) and all(len(item.get("samples_ns") or []) >= repeats for item in sampled),
                     "a performance evaluation must keep at least noise_repeats samples")
+                reports = list(record.get("evaluation_reports") or evaluations)
+                timed_reports = [item for item in reports if item.get("correct") is True]
+                if contract_changes_state_reads(contract):
+                    add("performance_evaluations_record_query_only",
+                        bool(timed_reports) and all(item.get("query_only_ok") is True for item in timed_reports),
+                        "a passing performance state-read evaluation must record executed query-only diagnostic snapshot reads")
+                if contract_needs_unfiltered_issues(contract):
+                    add("performance_evaluations_record_unfiltered",
+                        bool(timed_reports) and all(item.get("unfiltered_ok") is True for item in timed_reports),
+                        "a passing unfiltered issues evaluation must record executed unfiltered issues checks")
     unrecovered_invalid = False
     last_invalid_reason = ""
     for event in events:
@@ -3050,6 +3086,27 @@ def evaluate_self_review(record):
             "kind": "evaluation_gap",
             "evidence": "The frozen performance oracle does not call OpenDiagnosticSnapshot, or the round recorded no executed query-only diagnostic snapshot read.",
             "proposal": "Require the workload oracle to call OpenDiagnosticSnapshot and record query_only_ok whenever a candidate may change a state read. A writable evaluation store or a source comment is not enough.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    orphan_ok = oracle_covers_orphan_bindings(oracle_text)
+    patch_changes_orphans = bool(patch_text) and (
+        "activityOrphanNetworkBindings" in patch_text or "NETWORK_ORPHAN_BINDING" in patch_text
+        or "activity_network_issues.go" in patch_text
+    )
+    if (contract.get("decision") == "performance"
+            and (contract_changes_issues_network_diagnosis(contract) or patch_changes_orphans)
+            and not orphan_ok):
+        findings.append({
+            "id": "oracle_missed_orphan_bindings",
+            "kind": "evaluation_gap",
+            "evidence": "The confirmed candidate can change issues network diagnosis, including orphan Create grouping, and the frozen oracle does not cover orphan binding diagnosis.",
+            "proposal": "Require the workload oracle to cover orphan binding diagnosis whenever allowed paths include issues network diagnosis. An owned-Box binding check is not a substitute for that orphan path.",
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",

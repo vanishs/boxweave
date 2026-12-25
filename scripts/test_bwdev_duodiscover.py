@@ -1534,6 +1534,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("query-only diagnostic snapshot", skill)
         self.assertIn("query_only_ok", skill)
         self.assertIn("unfiltered_ok", skill)
+        self.assertIn("orphan binding diagnosis", skill)
         self.assertIn("Evaluate the frozen performance baseline twice before the first screening verdict", skill)
         self.assertIn("pooled log residuals of every snapshot evaluated more than once", skill)
         self.assertIn("Final confirmation replays the frozen check and the surrounding workload oracle from scratch", skill)
@@ -2946,6 +2947,85 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(payload.get("samples_ns") or [], [])
         self.assertEqual(payload.get("failure_kind"), "harness")
         self.assertIn("whole-command wall time is not a score", payload.get("reason") or "")
+
+    def test_issues_network_oracle_without_orphan_coverage_is_rejected(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "issues network diagnosis without orphan coverage")
+        check = Path(self.tmp.name) / "issues_network_perf.py"
+        check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
+        oracle = Path(self.tmp.name) / "binding_only_oracle.py"
+        oracle.write_text(
+            "# OpenDiagnosticSnapshot(ctx, path)\n"
+            "# NETWORK_CREATE_LINEAGE_MISMATCH\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, \"unfiltered_ok\": true}')\n"
+        )
+        contract = {
+            "family": "source-latency",
+            "title": "Issues network diagnosis without orphan coverage",
+            "workload": "unfiltered issues reads",
+            "primary_metric": "median_ns",
+            "correctness": ["Owned-Box binding diagnosis stays visible."],
+            "allowed_paths": ["internal/state/activity_network_issues.go"],
+            "oracle_paths": ["internal/state/activity_network_orphans_n3_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "repaired_behavior": "Issues network diagnosis stays correct.",
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": str(oracle),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "missing-orphan.json"
+        path.write_text(json.dumps(contract))
+        refused = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("orphan binding diagnosis", refused.stderr)
+
+    def test_self_review_flags_issues_oracle_without_orphan_coverage(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["allowed_paths"] = ["internal/state/activity_network_issues.go"]
+        record["contract"]["decision"] = "performance"
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        frozen_oracle = Path(record["contract"]["check"]["workload_oracle_path"])
+        frozen_oracle.write_text(
+            "OpenDiagnosticSnapshot(ctx, path)\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, \"unfiltered_ok\": true}')\n"
+        )
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "exit": 0,
+            "input": {
+                "cmd": "inspect-patch",
+                "patch_contents": (
+                    "diff --git a/internal/state/activity_network_issues.go "
+                    "b/internal/state/activity_network_issues.go\n"
+                    "+func activityOrphanNetworkBindings() {}\n"
+                ),
+            },
+            "output": {"status": "ACCEPTED"},
+        }) + "\n")
+        self.run_round("inventory")
+        self.record_debug_notes()
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("oracle_missed_orphan_bindings", ids)
+        self.assertTrue(review["optimize_duodiscover"], review)
+        self.assertGreater(review["apply_count"], 0)
 
 
 if __name__ == "__main__":
