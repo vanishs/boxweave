@@ -28,6 +28,8 @@ class QuotaBoundaryTests(unittest.TestCase):
             self.assertIn(". scripts/" + name, old)
         self.assertIn("S2_NATIVE_EXT4_PROJECT_QUOTA_BACKING_CONFIGURED=PASS", setup)
         self.assertIn("S2_MCP_REAL_GUEST_QUOTA_ORIGINAL_RECEIPT_OUTPUT_EXIT_ONE=PASS", witness)
+        self.assertIn("scripts/s2_project_quota_state.py", witness)
+        self.assertIn("S2_MCP_QUOTA_POSTEXEC_ONE_BLOCK_KERNEL_REFUSAL=PASS", witness)
         self.assertIn("S2_MCP_NATIVE_OUTPUT_404_TYPED_WITHOUT_FALSE_EXPIRY=PASS", witness)
         self.assertIn(". scripts/s2_mcp_quota_witness.sh", installed)
         self.assertLess(n2.index(". scripts/s2_ext4_quota_pool_lab.sh"),
@@ -39,6 +41,8 @@ class QuotaBoundaryTests(unittest.TestCase):
         self.assertIn(". scripts/s2_native_guest_quota_witness.sh", direct)
         self.assertIn(". scripts/pr191_scoped_s2_direct_quota.sh", installed)
         self.assertIn("S2_NATIVE_REAL_GUEST_RECORDED_EXEC_QUOTA_PARTIAL_OUTPUT=PASS", native)
+        self.assertIn("scripts/s2_project_quota_state.py", native)
+        self.assertIn("S2_NATIVE_GUEST_QUOTA_ONE_BLOCK_KERNEL_REFUSAL=PASS", native)
         self.assertIn("P1B_SCOPED_DIRECT_NATIVE_NO_SYNTHETIC_MCP_RECEIPTS=PASS", direct)
         self.assertNotIn("incus delete", direct)
         self.assertIn("quota_mcp cleanup", direct)

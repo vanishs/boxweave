@@ -106,8 +106,32 @@ PY
 echo "S2_NATIVE_GUEST_QUOTA_USAGE_AFTER_OUTPUT_BYTES=$quota_used_output"
 echo "S2_NATIVE_GUEST_QUOTA_VERIFIED_LIMIT_BYTES=$quota_limit"
 if [ "$quota_used_output" -gt "$quota_limit" ]; then
-  echo "S2_NATIVE_FAIL: actual native quota usage exceeded real limit" >&2
-  exit 122
+  # Same one-block kernel accounting edge as the MCP quota witness.
+  quota_block_size="$(stat -f -c %S "$work/mounted")"
+  test "$quota_block_size" -gt 0
+  if [ "$quota_used_output" -gt $((quota_limit + quota_block_size)) ]; then
+    echo "S2_NATIVE_FAIL: actual native quota usage exceeded real limit" >&2
+    exit 122
+  fi
+  quota_kernel="$(sudo python3 scripts/s2_project_quota_state.py "$native_quota_spool")"
+  quota_kernel_used="$(printf '%s\n' "$quota_kernel" | sed -n 's/^USED_BYTES=//p')"
+  quota_kernel_hard="$(printf '%s\n' "$quota_kernel" | sed -n 's/^HARD_LIMIT_BYTES=//p')"
+  test "$quota_kernel_used" = "$quota_used_output"
+  test "$quota_kernel_hard" = "$quota_limit"
+  quota_probe="$native_quota_spool/.boxweave-s2-native-quota-one-block-probe"
+  sudo test ! -e "$quota_probe"
+  quota_probe_rc=0
+  sudo env LC_ALL=C timeout 20s setpriv --bounding-set=-sys_resource --nnp -- \
+    fallocate -l $((quota_block_size * 2)) "$quota_probe" > "$work/quota-one-block-probe.log" 2>&1 || quota_probe_rc=$?
+  if [ "$quota_probe_rc" -eq 0 ] || ! grep -Fq 'Disk quota exceeded' "$work/quota-one-block-probe.log"; then
+    echo "S2_NATIVE_FAIL: one filesystem block overage was not refused by kernel project quota" >&2
+    cat "$work/quota-one-block-probe.log" >&2 || :
+    sudo rm -f -- "$quota_probe"
+    exit 122
+  fi
+  sudo rm -f -- "$quota_probe"
+  sudo test ! -e "$quota_probe"
+  echo "S2_NATIVE_GUEST_QUOTA_ONE_BLOCK_KERNEL_REFUSAL=PASS"
 fi
 echo "S2_NATIVE_REAL_GUEST_RECORDED_EXEC_QUOTA_PARTIAL_OUTPUT=PASS"
 
