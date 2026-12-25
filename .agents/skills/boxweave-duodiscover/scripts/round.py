@@ -658,8 +658,10 @@ def is_recent_product_file(path):
 
 
 def recent_product_files(limit=8):
+    # Skill-only commits can fill a short git-log window. Keep walking until
+    # recently changed product files are found, including merge landings.
     try:
-        raw = git("log", f"-{limit}", "--name-only", "--pretty=format:")
+        raw = git("log", "--name-only", "--pretty=format:", "-m", "--first-parent")
     except subprocess.CalledProcessError:
         return []
     files = []
@@ -674,6 +676,8 @@ def recent_product_files(limit=8):
             continue
         seen.add(path)
         files.append(path)
+        if len(files) >= limit:
+            break
     return files
 
 
