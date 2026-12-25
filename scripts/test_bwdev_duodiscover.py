@@ -3778,6 +3778,89 @@ class DuoDiscoverTests(unittest.TestCase):
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("correctness_oracle_missed_sibling_readers", ids)
         self.assertTrue(review["optimize_duodiscover"], review)
+        evidence = next(row["evidence"] for row in review["findings"]
+                        if row["id"] == "correctness_oracle_missed_sibling_readers")
+        self.assertIn("internal/native/forward.go", evidence)
+
+    def test_self_review_ignores_generic_patch_names_for_sibling_readers(self):
+        names = duodiscover_round.patch_changed_symbols(
+            "diff --git a/internal/state/create_name_lineage.go b/internal/state/create_name_lineage.go\n"
+            "--- a/internal/state/create_name_lineage.go\n"
+            "+++ b/internal/state/create_name_lineage.go\n"
+            "@@ -33,4 +33,2 @@ func (b NativeNetworkBox) CreateLineageCurrent() bool {\n"
+            "-	if b.NameLineageOK {\n"
+            "+	return b.NameLineageOK\n"
+            "@@ -81,6 +79,3 @@ func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName string) (bool, string, error) {\n"
+            "-	if currentName == createName {\n"
+            "+			return i == 0 && currentName == createName, createName, nil\n"
+            " // leftover create-time Name after SUCCEEDED rename\n"
+            "-	     OR (o.id IS NOT NULL AND (o.state!='SUCCEEDED' OR NOT EXISTS (\n"
+        )
+        self.assertIn("CreateLineageCurrent", names)
+        self.assertIn("createNameLineageOK", names)
+        self.assertNotIn("Name", names)
+        self.assertNotIn("NameLineageOK", names)
+        self.assertNotIn("SUCCEEDED", names)
+        self.assertNotIn("EXISTS", names)
+        self.assertNotIn("Handle", duodiscover_round.patch_changed_symbols(
+            "+type EndpointIdentity struct { Handle string }\n"))
+        siblings = duodiscover_round.correctness_sibling_reader_files(
+            {"allowed_paths": ["internal/state/create_name_lineage.go"],
+             "oracle_paths": ["internal/state/create_name_lineage_test.go"]},
+            "@@ -33,4 +33,2 @@ func (b NativeNetworkBox) CreateLineageCurrent() bool {\n"
+            "+	return b.NameLineageOK\n"
+            "@@ -81,6 +79,3 @@ func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName string) (bool, string, error) {\n"
+            "+			return i == 0 && currentName == createName, createName, nil\n",
+        )
+        self.assertNotIn("cmd/boxweave/main.go", siblings)
+        self.assertLess(len(siblings), 40)
+        covered = duodiscover_round.oracle_covers_sibling_readers(
+            "createNameLineageOK createNameLineageFromProject issuesRenameChainReaches "
+            "CreateLineageCurrent ReadNativeNetworkLedger",
+            [{"path": "internal/state/network_native_inventory.go",
+              "functions": ["ReadNativeNetworkLedger"]}],
+        )
+        self.assertEqual(covered, [])
+
+    def test_self_review_flags_lineage_oracle_missing_recovery_pin(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["decision"] = "correctness"
+        record["contract"]["allowed_paths"] = [
+            "internal/state/create_name_lineage.go",
+            "internal/state/activity_network_issues.go",
+        ]
+        record["contract"]["oracle_paths"] = ["internal/state/create_name_lineage_test.go"]
+        check = Path(self.tmp.name) / "lineage_check.py"
+        check.write_text(
+            "createNameLineageOK createNameLineageFromProject issuesRenameChainReaches "
+            "CreateLineageCurrent\n"
+        )
+        record["contract"]["check"] = {"kind": "python", "frozen_path": str(check)}
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        patch = (
+            "diff --git a/internal/state/create_name_lineage.go b/internal/state/create_name_lineage.go\n"
+            "--- a/internal/state/create_name_lineage.go\n"
+            "+++ b/internal/state/create_name_lineage.go\n"
+            "@@ -81,6 +79,3 @@ func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName string) (bool, string, error) {\n"
+            "+			return i == 0 && currentName == createName, createName, nil\n"
+        )
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "input": {"patch_contents": patch},
+        }) + "\n")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("correctness_oracle_missed_sibling_readers", ids)
+        evidence = next(row["evidence"] for row in review["findings"]
+                        if row["id"] == "correctness_oracle_missed_sibling_readers")
+        self.assertIn("internal/state/lifecycle_recovery_pin.go", evidence)
 
 
 if __name__ == "__main__":

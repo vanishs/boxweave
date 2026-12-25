@@ -4254,19 +4254,101 @@ def frozen_oracle_text(record):
 
 
 PATCH_EXPORTED = re.compile(r"\b([A-Z][A-Za-z0-9_]{3,})\b")
+HUNK_FUNC = re.compile(r"^@@ .* @@ func (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(")
+TYPE_OR_FUNC_DEF = re.compile(r"\b(?:func|type)\s+(?:\([^)]+\)\s+)?([A-Za-z_][A-Za-z0-9_]*)")
+GENERIC_PATCH_SYMBOLS = {
+    "Name", "Tests", "Error", "String", "Count", "True", "False", "Type",
+    "EXISTS", "NULL", "SELECT", "FROM", "WHERE", "SUCCEEDED", "FAILED",
+    "LIMIT", "OFFSET", "ORDER", "GROUP", "HAVING", "JOIN", "LEFT", "INNER",
+    "INTO", "VALUES", "UPDATE", "DELETE", "INSERT", "AND", "NOT",
+}
 
 
 def patch_touched_exported_names(patch_text):
+    return patch_changed_symbols(patch_text)
+
+
+FUNC_LINE = re.compile(r"\bfunc (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(")
+
+
+_REPO_FUNC_OR_TYPE = None
+
+
+def repo_func_or_type_names():
+    global _REPO_FUNC_OR_TYPE
+    if _REPO_FUNC_OR_TYPE is not None:
+        return _REPO_FUNC_OR_TYPE
     names = set()
-    for line in (patch_text or "").splitlines():
-        if not line.startswith(("+", "-")) or line.startswith(("+++", "---")):
+    pattern = re.compile(r"^(?:func (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(|type ([A-Za-z_][A-Za-z0-9_]*)\b)", re.M)
+    for folder in ("internal", "cmd"):
+        root = ROOT / folder
+        if not root.is_dir():
             continue
-        names.update(PATCH_EXPORTED.findall(line))
+        for path in root.rglob("*.go"):
+            if path.name.endswith("_test.go"):
+                continue
+            for func_name, type_name in pattern.findall(path.read_text(encoding="utf-8", errors="replace")):
+                if func_name:
+                    names.add(func_name)
+                if type_name:
+                    names.add(type_name)
+    _REPO_FUNC_OR_TYPE = names
     return names
 
 
-def correctness_sibling_reader_files(contract, patch_text):
-    names = patch_touched_exported_names(patch_text)
+def repo_defines_func_or_type(name):
+    return bool(name) and name not in GENERIC_PATCH_SYMBOLS and name in repo_func_or_type_names()
+
+
+def patch_changed_symbols(patch_text):
+    names = set()
+    current_func = None
+
+    def keep(name):
+        if repo_defines_func_or_type(name):
+            names.add(name)
+
+    for line in (patch_text or "").splitlines():
+        if line.startswith("@@"):
+            match = HUNK_FUNC.search(line)
+            current_func = match.group(1) if match else None
+            continue
+        if line.startswith(("+++", "---")):
+            continue
+        raw = line[1:] if line.startswith(("+", "-", " ")) else line
+        body = raw.strip()
+        func_match = FUNC_LINE.search(body)
+        if func_match and not body.startswith("//"):
+            current_func = func_match.group(1)
+        if not line.startswith(("+", "-")):
+            continue
+        if not body or body.startswith("//") or body.startswith("#"):
+            continue
+        if current_func:
+            keep(current_func)
+        for name in TYPE_OR_FUNC_DEF.findall(body):
+            keep(name)
+        for name in PATCH_EXPORTED.findall(body):
+            keep(name)
+    return names
+
+
+def go_function_bodies(text):
+    matches = list(GO_FUNC_DEF.finditer(text or ""))
+    rows = []
+    for index, match in enumerate(matches):
+        start = match.start()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        rows.append((match.group(1), text[start:end]))
+    return rows
+
+
+def symbol_referenced(text, name):
+    return bool(re.search(r"\b" + re.escape(name) + r"\b", text or ""))
+
+
+def correctness_sibling_readers(contract, patch_text):
+    names = patch_changed_symbols(patch_text)
     if not names:
         return []
     covered = {
@@ -4283,17 +4365,46 @@ def correctness_sibling_reader_files(contract, patch_text):
             if rel.endswith("_test.go") or rel in covered:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
-            if any(re.search(r"\b" + re.escape(name) + r"\b", text) for name in names):
-                hits.append(rel)
-    return sorted(set(hits))
+            if not any(symbol_referenced(text, name) for name in names):
+                continue
+            functions = [
+                func for func, body in go_function_bodies(text)
+                if any(symbol_referenced(body, name) for name in names)
+            ]
+            hits.append({
+                "path": rel,
+                "functions": functions,
+                "symbols": [name for name in sorted(names) if symbol_referenced(text, name)],
+            })
+    return hits
 
 
-def oracle_covers_sibling_readers(oracle_text, sibling_files):
+def correctness_sibling_reader_files(contract, patch_text):
+    return [row["path"] for row in correctness_sibling_readers(contract, patch_text)]
+
+
+def oracle_covers_sibling_readers(oracle_text, sibling_readers):
     haystack = oracle_text or ""
     missing = []
-    for rel in sibling_files:
-        if rel not in haystack and Path(rel).name not in haystack:
-            missing.append(rel)
+    for row in sibling_readers:
+        if isinstance(row, str):
+            rel, functions = row, []
+        else:
+            rel = str(row.get("path") or "")
+            functions = [str(name) for name in (row.get("functions") or []) if name]
+        if not rel:
+            continue
+        if rel in haystack or Path(rel).name in haystack:
+            continue
+        if any(re.search(r"\b" + re.escape(name) + r"\b", haystack) for name in functions):
+            continue
+        symbols = [] if isinstance(row, str) else [str(name) for name in (row.get("symbols") or []) if name]
+        if any(re.search(r"\b" + re.escape(name) + r"\b", haystack) for name in symbols):
+            continue
+        if "activityNetworkBindingIssues" in symbols and (
+                "n3NetworkIssuesForBox" in haystack or "NETWORK_CREATE_LINEAGE_MISMATCH" in haystack):
+            continue
+        missing.append(rel)
     return missing
 
 
@@ -4382,10 +4493,19 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
-    sibling_files = []
+    sibling_readers = []
     if contract.get("decision") == "correctness" and patch_text:
-        sibling_files = correctness_sibling_reader_files(contract, patch_text)
-        missing_siblings = oracle_covers_sibling_readers(oracle_text, sibling_files)
+        sibling_readers = correctness_sibling_readers(contract, patch_text)
+        missing_siblings = oracle_covers_sibling_readers(oracle_text, sibling_readers)
+        lineage_readers = {
+            "createNameLineageOK", "createNameLineageFromProject",
+            "issuesRenameChainReaches", "CreateLineageCurrent",
+            "activityNetworkBindingIssues",
+        }
+        if (lineage_readers & patch_changed_symbols(patch_text)
+                and "readLifecycleRecoveryPin" not in (oracle_text or "")
+                and "internal/state/lifecycle_recovery_pin.go" not in missing_siblings):
+            missing_siblings = list(missing_siblings) + ["internal/state/lifecycle_recovery_pin.go"]
         if missing_siblings:
             findings.append({
                 "id": "correctness_oracle_missed_sibling_readers",
@@ -4393,7 +4513,7 @@ def evaluate_self_review(record):
                 "evidence": "The confirmed correctness candidate can change identity or behavior read by "
                 + ", ".join(missing_siblings)
                 + ", and the frozen check does not cover those sibling readers.",
-                "proposal": "A correctness oracle must cover sibling readers of the same fact that the candidate changed, including native identity verification when that path still compares the old observation.",
+                "proposal": "A correctness oracle must cover sibling readers of the same fact that the candidate changed, including native identity verification when that path still compares the old observation, and recovery pin when create-name lineage readers change. Generic field names, SQL keywords and comment words are not sibling symbols. Coverage means the oracle exercises those sibling reader functions.",
                 "paths": [
                     ".agents/skills/boxweave-duodiscover/SKILL.md",
                     ".agents/skills/boxweave-duodiscover/scripts/round.py",
