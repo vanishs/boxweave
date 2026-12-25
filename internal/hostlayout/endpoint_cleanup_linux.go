@@ -79,6 +79,9 @@ func removeStaleEndpointAt(root string, rootUID uint32, owner EndpointOwner, id 
 	if !current.Present {
 		return current, nil
 	}
+	if original.Socket.Handle == "" {
+		return EndpointObservation{}, ErrEndpointSocket
+	}
 	if !current.Socket.SameSocket(original.Socket) {
 		return EndpointObservation{}, ErrEndpointSocket
 	}
@@ -93,11 +96,9 @@ func removeStaleEndpointAt(root string, rootUID uint32, owner EndpointOwner, id 
 	if unix.Fstat(fd, &st) != nil || !endpointIdentity(st).SameSocket(original.Socket) {
 		return EndpointObservation{}, ErrEndpointSocket
 	}
-	if original.Socket.Handle != "" {
-		handle, herr := endpointHandle(fd)
-		if herr != nil || handle != original.Socket.Handle {
-			return EndpointObservation{}, ErrEndpointSocket
-		}
+	handle, herr := endpointHandle(fd)
+	if herr != nil || handle != original.Socket.Handle {
+		return EndpointObservation{}, ErrEndpointSocket
 	}
 	if e = staleEndpoint(path); e != nil {
 		return EndpointObservation{}, e

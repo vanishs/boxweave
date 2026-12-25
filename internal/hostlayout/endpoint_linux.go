@@ -50,8 +50,10 @@ type EndpointIdentity struct {
 }
 
 // SameSocket reports whether two observations name the same socket.
-// Legacy records without a handle still match on device, inode and ctime.
-// When both sides recorded a handle, a reused inode or ctime is not enough.
+// Non-destructive verification of a legacy record without a handle still
+// matches on device, inode and ctime. Destructive cleanup refuses a
+// handle-less original. When both sides recorded a handle, a reused inode
+// or ctime is not enough.
 func (a EndpointIdentity) SameSocket(b EndpointIdentity) bool {
 	if a.Device != b.Device || a.Inode != b.Inode || a.ChangeSec != b.ChangeSec || a.ChangeNSec != b.ChangeNSec {
 		return false

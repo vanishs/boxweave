@@ -457,8 +457,9 @@ func (r Reader) VerifyPinnedDeleteNIC(ctx context.Context, name, uuid, bridge, a
 	return err
 }
 
-// VerifyForwardSocketIdentity checks a confirmed Unix listener's exact
-// recorded inode without opening a connection to the guest service.
+// VerifyForwardSocketIdentity checks a confirmed Unix listener's recorded
+// socket identity without opening a connection to the guest service.
+// A legacy handle-less record still matches on device, inode and ctime.
 func (f ForwardSpec) VerifyForwardSocketIdentity(original hostlayout.EndpointObservation) error {
 	if f.Endpoints.Listen.Type != endpoint.Unix {
 		return nil
