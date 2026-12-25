@@ -35,13 +35,37 @@ func readLifecycleRecoveryPin(ctx context.Context, q credentialRowQuery, t Recov
 		if originalResource == "" {
 			return pin, "CONFLICT", nil
 		}
-		current := strings.TrimPrefix(t.Resource, "box:")
-		ok, _, e := createNameLineageOK(ctx, q, t.Layer, t.UUID, t.Incarnation, current)
+		requested := strings.TrimPrefix(t.Resource, "box:")
+		if requested == "" || t.Resource != "box:"+requested {
+			return pin, "CONFLICT", nil
+		}
+		ownedName := t.Name
+		var currentName string
+		e = q.QueryRowContext(ctx, `SELECT name FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=? AND state='OWNED'`, t.Layer, t.UUID, t.Incarnation).Scan(&currentName)
+		if errors.Is(e, sql.ErrNoRows) {
+			return pin, "CONFLICT", nil
+		}
 		if e != nil {
 			return pin, "", e
 		}
-		if current == "" || t.Resource != "box:"+current || !ok {
+		if currentName == "" || (ownedName != "" && ownedName != currentName) {
 			return pin, "CONFLICT", nil
+		}
+		ok, _, e := createNameLineageOK(ctx, q, t.Layer, t.UUID, t.Incarnation, currentName)
+		if e != nil {
+			return pin, "", e
+		}
+		if !ok {
+			return pin, "CONFLICT", nil
+		}
+		if requested != currentName {
+			includes, includeErr := createNameLineageIncludes(ctx, q, t.Layer, t.UUID, t.Incarnation, currentName, requested)
+			if includeErr != nil {
+				return pin, "", includeErr
+			}
+			if !includes {
+				return pin, "CONFLICT", nil
+			}
 		}
 		modern = staged || requiresVerifiedCreateBinding(intent)
 	}
