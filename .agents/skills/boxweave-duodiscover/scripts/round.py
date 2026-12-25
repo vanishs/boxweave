@@ -681,6 +681,21 @@ def recent_product_files(limit=8):
     return files
 
 
+def recent_product_file_identities(limit=8):
+    rows = []
+    for path in recent_product_files(limit):
+        target = ROOT / path
+        if not target.is_file():
+            continue
+        data = target.read_bytes()
+        rows.append({
+            "path": path,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "bytes": len(data),
+        })
+    return rows
+
+
 def named_strings(value):
     if not isinstance(value, list):
         return []
@@ -723,7 +738,8 @@ def defect_survey_payload():
         "recent_source": {
             "state": "UNOBSERVED",
             "files": recent_product_files(),
-            "note": "Inventory lists recently changed product files. It does not read them or compare sibling readers.",
+            "identities": recent_product_file_identities(),
+            "note": "Inventory lists recently changed product files and their current identities. It does not read them or compare sibling readers.",
             "look_for": [
                 "sibling readers of the same ledger fact that no longer agree",
                 "diagnosis, recovery and native paths that accept different states",
@@ -750,6 +766,7 @@ def discovery_survey_payload():
         "mcp_tools": mcp_tool_names(),
         "recent_commits": recent_commits(),
         "recent_product_files": recent_product_files(),
+        "recent_product_file_identities": recent_product_file_identities(),
         "previously_chosen": previous,
         "search_surfaces": [dict(row) for row in SEARCH_SURFACES],
         "search_method": list(SEARCH_METHOD),
@@ -914,6 +931,8 @@ def require_defect_inspection(payload, family, leads):
         blocked = str(inspection.get("blocked_reason") or payload.get("feasibility") or "").strip()
         if not blocked:
             raise SystemExit("blocked defect_inspection needs the missing prerequisite")
+        if family in LATENCY_FAMILIES:
+            raise SystemExit("blocked defect inspection is not none_found; do not choose a latency lead")
     return {
         "checked": [str(item) for item in checked if item],
         "outcome": outcome,
@@ -1479,6 +1498,7 @@ REPORT_DIGEST_KEYS = (
     "correct", "tests_ok", "tamper_ok", "semantic_digest", "workload",
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
     "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
+    "history_ok", "network_ok",
 )
 
 
@@ -1973,6 +1993,14 @@ def oracle_covers_orphan_bindings(text):
     return "NETWORK_ORPHAN_BINDING" in (text or "")
 
 
+def oracle_covers_history(text):
+    return ".History" in (text or "")
+
+
+def oracle_covers_issues_network_diagnosis(text):
+    return "NETWORK_" in (text or "")
+
+
 def contract_changes_state_reads(contract):
     return any(str(path).startswith("internal/state/") for path in (contract or {}).get("allowed_paths") or [])
 
@@ -2023,6 +2051,26 @@ def require_orphan_oracle(contract):
         )
 
 
+def require_issues_surrounding_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "performance":
+        return
+    if not contract_needs_unfiltered_issues(contract):
+        return
+    oracle = ((contract.get("check") or {}).get("workload_oracle")
+              or (contract.get("check") or {}).get("workload_oracle_path") or "")
+    text = read_text_if_file(oracle)
+    if not oracle_covers_history(text):
+        raise SystemExit(
+            "performance workload oracle must cover History sample rows when the timed path is an unfiltered issues read"
+        )
+    if not oracle_covers_issues_network_diagnosis(text):
+        raise SystemExit(
+            "performance workload oracle must cover issues network diagnosis when the timed path is an unfiltered issues read"
+        )
+
+
 def require_oracle_execution_evidence(contract, workload):
     if (contract or {}).get("decision") != "performance":
         return workload
@@ -2033,6 +2081,10 @@ def require_oracle_execution_evidence(contract, workload):
         missing.append("query_only_ok")
     if contract_needs_unfiltered_issues(contract) and workload.get("unfiltered_ok") is not True:
         missing.append("unfiltered_ok")
+    if contract_needs_unfiltered_issues(contract) and workload.get("history_ok") is not True:
+        missing.append("history_ok")
+    if contract_needs_unfiltered_issues(contract) and workload.get("network_ok") is not True:
+        missing.append("network_ok")
     if not missing:
         return workload
     failed = dict(workload)
@@ -2053,6 +2105,10 @@ def surrounding_evidence_complete(contract, report):
         return False, "performance evidence requires executed query-only diagnostic snapshot reads"
     if contract_needs_unfiltered_issues(contract) and report.get("unfiltered_ok") is not True:
         return False, "performance evidence requires executed unfiltered issues checks"
+    if contract_needs_unfiltered_issues(contract) and report.get("history_ok") is not True:
+        return False, "performance evidence requires executed History sample checks"
+    if contract_needs_unfiltered_issues(contract) and report.get("network_ok") is not True:
+        return False, "performance evidence requires executed issues network diagnosis checks"
     return True, ""
 
 
@@ -2063,6 +2119,10 @@ def copy_surrounding_evidence(payload, workload):
         payload["query_only_ok"] = workload.get("query_only_ok") is True
     if "unfiltered_ok" in workload:
         payload["unfiltered_ok"] = workload.get("unfiltered_ok") is True
+    if "history_ok" in workload:
+        payload["history_ok"] = workload.get("history_ok") is True
+    if "network_ok" in workload:
+        payload["network_ok"] = workload.get("network_ok") is True
     return payload
 
 
@@ -2174,10 +2234,15 @@ def require_baseline_dry_run(record, contract):
         raise SystemExit("dry-run the discovered workload oracle on the baseline before freeze")
     require_query_only_oracle(contract)
     require_orphan_oracle(contract)
+    require_issues_surrounding_oracle(contract)
     if contract_changes_state_reads(contract) and dry.get("query_only_ok") is not True:
         raise SystemExit("performance dry-run must record executed query-only diagnostic snapshot reads")
     if contract_needs_unfiltered_issues(contract) and dry.get("unfiltered_ok") is not True:
         raise SystemExit("performance dry-run must record executed unfiltered issues checks")
+    if contract_needs_unfiltered_issues(contract) and dry.get("history_ok") is not True:
+        raise SystemExit("performance dry-run must record executed History sample checks")
+    if contract_needs_unfiltered_issues(contract) and dry.get("network_ok") is not True:
+        raise SystemExit("performance dry-run must record executed issues network diagnosis checks")
     repeats = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
     if int(dry.get("repeats") or 0) != repeats:
         raise SystemExit("dry-run repeats must match the frozen performance check")
@@ -2308,6 +2373,7 @@ def cmd_dry_run(args):
             raise SystemExit("dry-run requires a frozen-check contract")
         require_query_only_oracle(contract)
         require_orphan_oracle(contract)
+        require_issues_surrounding_oracle(contract)
         baseline = resolve_commit(record["baseline"])
         worktree = Path(tempfile.mkdtemp(prefix="dd-dry-"))
         check = dict(contract["check"])
@@ -2357,6 +2423,10 @@ def cmd_dry_run(args):
                 record["baseline_dry_run"]["query_only_ok"] = workload.get("query_only_ok") is True
             if workload and "unfiltered_ok" in workload:
                 record["baseline_dry_run"]["unfiltered_ok"] = workload.get("unfiltered_ok") is True
+            if workload and "history_ok" in workload:
+                record["baseline_dry_run"]["history_ok"] = workload.get("history_ok") is True
+            if workload and "network_ok" in workload:
+                record["baseline_dry_run"]["network_ok"] = workload.get("network_ok") is True
             record["baseline_dry_run"]["workload_oracle_digest"] = workload_oracle_digest(
                 check.get("workload_oracle") or "")
         save_record(record)
@@ -2491,6 +2561,10 @@ def cmd_evaluate(args):
                 report["query_only_ok"] = payload.get("query_only_ok") is True
             if "unfiltered_ok" in payload:
                 report["unfiltered_ok"] = payload.get("unfiltered_ok") is True
+            if "history_ok" in payload:
+                report["history_ok"] = payload.get("history_ok") is True
+            if "network_ok" in payload:
+                report["network_ok"] = payload.get("network_ok") is True
             for key in ("stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"):
                 if payload.get(key):
                     report[key] = payload[key]
@@ -2507,6 +2581,10 @@ def cmd_evaluate(args):
                 stored["query_only_ok"] = report["query_only_ok"]
             if "unfiltered_ok" in report:
                 stored["unfiltered_ok"] = report["unfiltered_ok"]
+            if "history_ok" in report:
+                stored["history_ok"] = report["history_ok"]
+            if "network_ok" in report:
+                stored["network_ok"] = report["network_ok"]
             record.setdefault("evaluations", []).append(stored)
             record.setdefault("evaluation_reports", []).append(report)
             if args.side == "candidate":
@@ -3464,6 +3542,11 @@ def evaluate_debug_round(record):
     for step in DEBUG_AGENT_STEPS:
         add("agent_" + step, step in agent_steps,
             "debug rounds record this off-runner discovery step")
+        noted = next((event.get("output") for event in reversed(events)
+                      if event.get("kind") == "agent" and event.get("step") == step), None)
+        if step in agent_steps:
+            add("agent_" + step + "_evidence", debug_note_complete(step, noted),
+                "required discovery notes must record the inspection evidence, not an empty acknowledgement")
     freeze_at = next((event.get("at_ns") for event in events
                       if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
     if freeze_at is not None:
@@ -3551,6 +3634,12 @@ def evaluate_debug_round(record):
                     add("performance_evaluations_record_unfiltered",
                         bool(timed_reports) and all(item.get("unfiltered_ok") is True for item in timed_reports),
                         "a passing unfiltered issues evaluation must record executed unfiltered issues checks")
+                    add("performance_evaluations_record_history",
+                        bool(timed_reports) and all(item.get("history_ok") is True for item in timed_reports),
+                        "a passing unfiltered issues evaluation must record executed History sample checks")
+                    add("performance_evaluations_record_network",
+                        bool(timed_reports) and all(item.get("network_ok") is True for item in timed_reports),
+                        "a passing unfiltered issues evaluation must record executed issues network diagnosis checks")
     unrecovered_invalid = False
     last_invalid_reason = ""
     for event in events:
@@ -3661,6 +3750,49 @@ def write_debug_report(record):
     return report
 
 
+def debug_note_mapping(payload):
+    return payload if isinstance(payload, dict) else {}
+
+
+def require_debug_note(step, output):
+    data = debug_note_mapping(output)
+    if step == "source_ci_inspection":
+        checked = {str(item) for item in (data.get("checked") or []) if item}
+        if not (checked & {"ci-tests", "source_tests", "recent_ci"}):
+            raise SystemExit("source_ci_inspection needs checked ci-tests, source_tests or recent_ci")
+        if not str(data.get("evidence") or "").strip():
+            raise SystemExit("source_ci_inspection needs evidence of tests or CI")
+        return
+    if step == "recent_source_inspection":
+        files = named_strings(data.get("recent_source_files"))
+        readers = named_strings(data.get("compared_readers"))
+        if not files or len(set(readers)) < 2:
+            raise SystemExit("recent_source_inspection needs recent_source_files and at least two compared_readers")
+        return
+    if step == "related_skills":
+        skills = named_strings(data.get("skills") or data.get("related_skills"))
+        if not skills:
+            raise SystemExit("related_skills needs the skills considered for this round")
+        return
+    if step == "family_or_cost_comparison":
+        compared = named_strings(data.get("families") or data.get("compared"))
+        if len(set(compared)) < 2:
+            raise SystemExit("family_or_cost_comparison needs at least two compared families or costs")
+        return
+    if step == "lead_catalog":
+        leads = data.get("leads")
+        if not isinstance(leads, list) or len(leads) < 3:
+            raise SystemExit("lead_catalog needs at least three leads")
+
+
+def debug_note_complete(step, output):
+    try:
+        require_debug_note(step, output)
+    except SystemExit:
+        return False
+    return True
+
+
 def cmd_debug_note(args):
     record = recording_debug_record("debug-note")
     if record is None:
@@ -3668,12 +3800,15 @@ def cmd_debug_note(args):
     if (args.step not in DEBUG_AGENT_STEPS and args.step not in DEBUG_OPTIONAL_STEPS
             and not args.step.startswith("agent_")):
         raise SystemExit("unknown debug step")
+    output = parse_debug_payload(args.output)
+    if args.step in DEBUG_AGENT_STEPS:
+        require_debug_note(args.step, output)
     append_debug_event(record, {
         "at_ns": time.time_ns(),
         "kind": "agent",
         "step": args.step,
         "input": parse_debug_payload(args.input),
-        "output": parse_debug_payload(args.output),
+        "output": output,
         "note": args.note,
     })
     print(json.dumps({"status": "RECORDED", "step": args.step, "round_key": record["round_key"]}, indent=2))
@@ -3880,6 +4015,44 @@ def evaluate_self_review(record):
         "activityOrphanNetworkBindings" in patch_text or "NETWORK_ORPHAN_BINDING" in patch_text
         or "activity_network_issues.go" in patch_text
     )
+    history_ok = oracle_covers_history(oracle_text)
+    network_ok = oracle_covers_issues_network_diagnosis(oracle_text)
+    executed_history = any(
+        item.get("history_ok") is True for item in (record.get("evaluation_reports") or [])
+    )
+    executed_network = any(
+        item.get("network_ok") is True for item in (record.get("evaluation_reports") or [])
+    )
+    if (contract.get("decision") == "performance" and contract_needs_unfiltered_issues(contract)
+            and (not history_ok or not executed_history)):
+        findings.append({
+            "id": "oracle_missed_history_sample",
+            "kind": "evaluation_gap",
+            "evidence": "The frozen unfiltered issues oracle does not check History sample rows, or the round recorded no executed History check.",
+            "proposal": "Require an unfiltered issues oracle to check History sample membership or order and record history_ok. An issues-page check alone cannot prove History stayed intact.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    if (contract.get("decision") == "performance" and contract_needs_unfiltered_issues(contract)
+            and (not network_ok or not executed_network)):
+        findings.append({
+            "id": "oracle_missed_issues_network_diagnosis",
+            "kind": "evaluation_gap",
+            "evidence": "The frozen unfiltered issues oracle does not check issues network diagnosis, or the round recorded no executed network check.",
+            "proposal": "Require an unfiltered issues oracle to cover issues network diagnosis and record network_ok. An owned-Box binding check is not a substitute for that path.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
     if (contract.get("decision") == "performance"
             and (contract_changes_issues_network_diagnosis(contract) or patch_changes_orphans)
             and not orphan_ok):
@@ -4010,6 +4183,21 @@ def evaluate_self_review(record):
             "kind": "discovery_gap",
             "evidence": "The recorded opportunity has no observed defect inspection of failing tests, CI or correctness and recovery symptoms.",
             "proposal": "Inspect defects before choosing. Record defect_inspection. Unobserved is not none found.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    elif (isinstance(inspection, dict) and inspection.get("outcome") == "blocked"
+          and chosen_family in LATENCY_FAMILIES):
+        findings.append({
+            "id": "blocked_inspection_chose_latency",
+            "kind": "discovery_gap",
+            "evidence": "Defect inspection was blocked and the round still chose a latency family.",
+            "proposal": "Blocked inspection is not none found. Choose a feasible repair family, or record none_found only after the inspection actually ran.",
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",

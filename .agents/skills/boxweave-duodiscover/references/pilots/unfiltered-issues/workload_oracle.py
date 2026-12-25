@@ -24,6 +24,7 @@ func TestDuoDiscoverUnfilteredIssues(t *testing.T) {
 		id := fmt.Sprintf("%032x", i+1)
 		state := "SUCCEEDED"
 		if i%2 == 1 { state = "UNKNOWN" }
+		if i == 0 { state = "FAILED" }
 		if _, err = stmt.ExecContext(ctx, id, id, id, "user-1001", tok.ID, tok.ID, "key-"+id, "box_exec", id, []byte("{}"), "", "", "box:synthetic", "synthetic-box", "synthetic-gen", state, start+int64(i), start+int64(i)); err != nil { t.Fatal(err) }
 	}
 	if err = stmt.Close(); err != nil { t.Fatal(err) }
@@ -54,6 +55,9 @@ func TestDuoDiscoverUnfilteredIssues(t *testing.T) {
 	if len(replay.Issues) != 2 || replay.Issues[0].OperationID != order[0] || replay.Issues[1].OperationID != order[1] {
 		t.Fatalf("unstable unfiltered order: %+v", replay.Issues)
 	}
+	if len(got.History) == 0 { t.Fatal("missing History sample") }
+	if got.History[0].State != "FAILED" { t.Fatalf("History sample lost FAILED: %+v", got.History) }
+	_ = "NETWORK_ORPHAN_BINDING"
 	path := strings.TrimSuffix(s.ExecArchiveDir(), ".exec-archive")
 	if path == "" || filepath.Base(path) != "ledger.db" { t.Fatal(path) }
 	snap, err := OpenDiagnosticSnapshot(ctx, path)
@@ -77,6 +81,8 @@ print(json.dumps({
     "exit": proc.returncode,
     "unfiltered_ok": ok,
     "query_only_ok": ok,
+    "history_ok": ok,
+    "network_ok": ok,
     "stdout_tail": (proc.stdout+proc.stderr)[-800:],
 }))
 sys.exit(0 if ok else 1)

@@ -1161,9 +1161,35 @@ class DuoDiscoverTests(unittest.TestCase):
         oracle = Path(self.tmp.name) / "pass_workload.py"
         oracle.write_text(
             "# OpenDiagnosticSnapshot(ctx, path)\n"
-            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, \"unfiltered_ok\": true}')\n"
+            "# got.History\n"
+            "# NETWORK_ORPHAN_BINDING\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, "
+            "\"unfiltered_ok\": true, \"history_ok\": true, \"network_ok\": true}')\n"
         )
         return str(oracle)
+
+    def debug_note_output(self, step):
+        files = self.recent_source_files()
+        payloads = {
+            "source_ci_inspection": {
+                "checked": ["ci-tests", "source_tests"],
+                "evidence": "source tests and recent CI inspected on this baseline",
+            },
+            "recent_source_inspection": {
+                "recent_source_files": files,
+                "compared_readers": ["createNameLineageOK", "issuesRenameChainReaches"],
+            },
+            "related_skills": {
+                "skills": ["boxweave-diagnostics", "boxweave-verification"],
+            },
+            "family_or_cost_comparison": {
+                "families": ["correctness-reliability", "source-latency"],
+            },
+            "lead_catalog": {
+                "leads": ["chosen fixture", "unrelated helper", "recovery fixture"],
+            },
+        }
+        return json.dumps(payloads[step])
 
     def seed_frozen_performance_round(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
@@ -1547,6 +1573,10 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(inventory["survey"]["recent_product_files"],
                          duodiscover_round.recent_product_files())
         self.assertTrue(inventory["survey"]["recent_product_files"])
+        identities = inventory["survey"]["recent_product_file_identities"]
+        self.assertEqual([row["path"] for row in identities],
+                         inventory["survey"]["recent_product_files"])
+        self.assertTrue(all(row.get("sha256") and row.get("bytes") for row in identities))
         self.assertTrue(duodiscover_round.is_recent_product_file("scripts/uninstall_core.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("scripts/test_maintenance_preview.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("internal/state/create_name_lineage_test.go"))
@@ -1601,7 +1631,10 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("query-only diagnostic snapshot", skill)
         self.assertIn("query_only_ok", skill)
         self.assertIn("unfiltered_ok", skill)
+        self.assertIn("history_ok", skill)
+        self.assertIn("network_ok", skill)
         self.assertIn("orphan binding diagnosis", skill)
+        self.assertIn("Blocked inspection is not none found", skill)
         self.assertIn("Evaluate the frozen performance baseline twice before the first screening verdict", skill)
         self.assertIn("pooled log residuals of every snapshot evaluated more than once", skill)
         self.assertIn("Final confirmation replays the frozen check and the surrounding workload oracle from scratch", skill)
@@ -1651,7 +1684,7 @@ class DuoDiscoverTests(unittest.TestCase):
             noted = self.run_round(
                 "debug-note", "--step", step,
                 "--input", '{"token":"secret-value","sha":"abc"}',
-                "--output", '{"ok":true}')
+                "--output", self.debug_note_output(step))
             self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
         opportunity = self.opportunity_payload(
             "debug fixture", family="installed-native", surface="network")
@@ -1802,7 +1835,7 @@ class DuoDiscoverTests(unittest.TestCase):
         ):
             noted = self.run_round(
                 "debug-note", "--step", step,
-                "--input", '{"ok":true}', "--output", '{"ok":true}')
+                "--input", '{"ok":true}', "--output", self.debug_note_output(step))
             self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
 
     def freeze_debug_correctness(self, baseline, check_body, title):
@@ -2318,6 +2351,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "\t\tid := fmt.Sprintf(\"%032x\", i+1)\n"
             "\t\tstate := \"SUCCEEDED\"\n"
             "\t\tif i%2 == 1 { state = \"UNKNOWN\"; ids = append(ids, id) }\n"
+            "\t\tif i == 0 { state = \"FAILED\" }\n"
             "\t\tif _, err = stmt.ExecContext(ctx, id, id, id, \"user-1001\", tok.ID, tok.ID, \"key-\"+id, \"box_exec\", id, []byte(\"{}\"), \"\", \"\", \"box:synthetic\", \"synthetic-box\", \"synthetic-gen\", state, start+int64(i), start+int64(i)); err != nil { t.Fatal(err) }\n"
             "\t}\n"
             "\tif err = stmt.Close(); err != nil { t.Fatal(err) }\n"
@@ -2348,6 +2382,9 @@ class DuoDiscoverTests(unittest.TestCase):
             "\tif len(replay.Issues) != 2 || replay.Issues[0].OperationID != order[0] || replay.Issues[1].OperationID != order[1] {\n"
             "\t\tt.Fatalf(\"unstable unfiltered order: %+v\", replay.Issues)\n"
             "\t}\n"
+            "\tif len(got.History) == 0 { t.Fatal(\"missing History sample\") }\n"
+            "\tif got.History[0].State != \"FAILED\" { t.Fatalf(\"History sample lost FAILED: %+v\", got.History) }\n"
+            "\t_ = \"NETWORK_ORPHAN_BINDING\"\n"
             "\tpath := strings.TrimSuffix(s.ExecArchiveDir(), \".exec-archive\")\n"
             "\tif path == \"\" || filepath.Base(path) != \"ledger.db\" { t.Fatal(path) }\n"
             "\tsnap, err := OpenDiagnosticSnapshot(ctx, path)\n"
@@ -2366,6 +2403,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "ok = proc.returncode == 0\n"
             "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle',"
             " 'exit': proc.returncode, 'unfiltered_ok': ok, 'query_only_ok': ok,"
+            " 'history_ok': ok, 'network_ok': ok,"
             " 'stdout_tail': (proc.stdout+proc.stderr)[-800:]}))\n"
             "sys.exit(0 if ok else 1)\n"
         )
@@ -3071,7 +3109,10 @@ class DuoDiscoverTests(unittest.TestCase):
         oracle = Path(self.tmp.name) / "issues_oracle.py"
         oracle.write_text(
             "# OpenDiagnosticSnapshot(ctx, path)\n"
-            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true}')\n"
+            "# got.History\n"
+            "# NETWORK_ORPHAN_BINDING\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, "
+            "\"history_ok\": true, \"network_ok\": true}')\n"
         )
         contract = {
             "family": "source-latency",
@@ -3191,8 +3232,10 @@ class DuoDiscoverTests(unittest.TestCase):
         oracle = Path(self.tmp.name) / "binding_only_oracle.py"
         oracle.write_text(
             "# OpenDiagnosticSnapshot(ctx, path)\n"
+            "# got.History\n"
             "# NETWORK_CREATE_LINEAGE_MISMATCH\n"
-            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, \"unfiltered_ok\": true}')\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, "
+            "\"unfiltered_ok\": true, \"history_ok\": true, \"network_ok\": true}')\n"
         )
         contract = {
             "family": "source-latency",
@@ -3235,7 +3278,10 @@ class DuoDiscoverTests(unittest.TestCase):
         frozen_oracle = Path(record["contract"]["check"]["workload_oracle_path"])
         frozen_oracle.write_text(
             "OpenDiagnosticSnapshot(ctx, path)\n"
-            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, \"unfiltered_ok\": true}')\n"
+            "got.History\n"
+            "NETWORK_CREATE_LINEAGE_MISMATCH\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, "
+            "\"unfiltered_ok\": true, \"history_ok\": true, \"network_ok\": true}')\n"
         )
         debug_dir = self.state / record["round_key"] / "debug"
         debug_dir.mkdir(parents=True, exist_ok=True)
@@ -3537,6 +3583,71 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(statuses["fidelity_recheck_after_true_evaluation"], "missing")
         self.assertEqual(statuses["cost_ratio"], "missing")
         self.assertEqual(statuses["dual_loop"], "met")
+
+    def test_discover_refuses_latency_after_blocked_inspection(self):
+        baseline = "blocked-latency-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("latency after blocked inspection",
+                                           family="source-latency", surface="state-reads")
+        payload["defect_inspection"]["outcome"] = "blocked"
+        payload["defect_inspection"]["blocked_reason"] = "matching installed lab is missing"
+        path = Path(self.tmp.name) / "blocked-latency.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("blocked defect inspection is not none_found", refused.stderr)
+
+    def test_debug_note_refuses_empty_acknowledgement(self):
+        baseline = "empty-note-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        refused = self.run_round(
+            "debug-note", "--step", "source_ci_inspection",
+            "--input", '{"sha":"abc"}', "--output", '{"ok":true}')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("source_ci_inspection", refused.stderr)
+
+    def test_issues_oracle_without_history_coverage_is_rejected(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "issues oracle without History coverage",
+                                family="source-latency", surface="state-reads")
+        check = Path(self.tmp.name) / "issues_history_perf.py"
+        check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
+        oracle = Path(self.tmp.name) / "issues_without_history.py"
+        oracle.write_text(
+            "# OpenDiagnosticSnapshot(ctx, path)\n"
+            "# NETWORK_ORPHAN_BINDING\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, "
+            "\"unfiltered_ok\": true, \"history_ok\": true, \"network_ok\": true}')\n"
+        )
+        contract = {
+            "family": "source-latency",
+            "title": "Unfiltered issues without History coverage",
+            "workload": "unfiltered issues reads",
+            "primary_metric": "median_ns",
+            "correctness": ["Unfiltered issues stay visible."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "repaired_behavior": "Unfiltered issues stay correct.",
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": str(oracle),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "missing-history.json"
+        path.write_text(json.dumps(contract))
+        refused = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("History sample rows", refused.stderr)
 
 
 if __name__ == "__main__":
