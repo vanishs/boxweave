@@ -11,7 +11,7 @@
       "surface": "state-reads",
       "cost": "unfiltered issues query",
       "status": "candidate",
-      "why": "64 unfiltered issues reads stayed about 1.22 s while overview stayed about 0.12 s"
+      "why": "64 unfiltered issues reads stayed about 1.22 s while overview stayed about 0.12 s; compared readActivityIssues and activityIssueRank"
     },
     {
       "lead": "installed native_network",
@@ -27,7 +27,7 @@
       "surface": "recovery-unknown",
       "cost": "UNKNOWN recovery or refusal",
       "status": "skip",
-      "why": "compared createNameLineageOK and issuesRenameChainReaches after reading internal/state/create_name_lineage.go; this replay fixture found no remaining recovery split"
+      "why": "compared readActivityIssues and activityIssueRank after reading internal/state/activity_query.go; this replay fixture found no remaining recovery split"
     },
     {
       "lead": "drop UNKNOWN from issues",
@@ -35,7 +35,7 @@
       "surface": "correctness-refusal",
       "cost": "issues UNKNOWN visibility",
       "status": "skip",
-      "why": "compared createNameLineageOK and issuesRenameChainReaches; previous handoff forbids retrying this known correctness failure as search"
+      "why": "compared readActivityIssues and activityIssueRank; previous handoff forbids retrying this known correctness failure as search"
     }
   ],
   "surveyed_surfaces": ["state-reads", "ci-tests", "recovery-unknown", "network-connectivity"],
@@ -84,11 +84,11 @@
     "checked": ["correctness-refusal", "recovery-unknown", "ci-tests", "recent_source"],
     "outcome": "none_found",
     "recent_source_files": [
-      "internal/state/create_name_lineage.go",
+      "internal/state/activity_query.go",
       "internal/state/activity_network_issues.go"
     ],
-    "compared_readers": ["createNameLineageOK", "issuesRenameChainReaches"],
-    "evidence": "read internal/state/create_name_lineage.go and compared createNameLineageOK with issuesRenameChainReaches on this replay baseline; remaining issues-read cost is still the chosen lead"
+    "compared_readers": ["readActivityIssues", "activityIssueRank"],
+    "evidence": "read internal/state/activity_query.go and compared readActivityIssues with activityIssueRank on this replay baseline; remaining issues-read cost is still the chosen lead"
   },
   "feasibility": "source query change in activity_query.go; installed lab unmatched"
 }

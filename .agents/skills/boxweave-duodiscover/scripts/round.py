@@ -884,6 +884,47 @@ def cites_recent_source(text, files, readers):
     return any(item and item in haystack for item in list(files) + list(readers))
 
 
+def payload_chosen_why(leads):
+    for item in leads or []:
+        if isinstance(item, dict) and item.get("why"):
+            return str(item.get("why") or "")
+    return ""
+
+
+def chosen_lead_why(leads, chosen):
+    for item in leads or []:
+        if isinstance(item, dict) and item.get("lead") == chosen:
+            return str(item.get("why") or "")
+    return payload_chosen_why(leads)
+
+
+def require_compared_readers_match_chosen(chosen_why, readers):
+    missing = [reader for reader in readers if reader not in str(chosen_why or "")]
+    if missing or len(set(readers)) < 2:
+        raise SystemExit(
+            "compared_readers must be readers of the chosen fact and named in the chosen lead")
+
+
+def nominated_product_paths(record):
+    stored = [str(path) for path in (record.get("nominated_paths") or []) if path]
+    if stored:
+        return sorted(set(stored))
+    nominated = record.get("nominated_diff")
+    mapped = (record.get("candidate_paths") or {}).get(nominated) if nominated else None
+    if mapped:
+        return sorted({str(path) for path in mapped if path})
+    contract = record.get("contract") or {}
+    return sorted({str(path) for path in (contract.get("allowed_paths") or []) if path})
+
+
+def parse_product_paths(value):
+    if isinstance(value, (list, tuple)):
+        items = value
+    else:
+        items = str(value or "").replace(",", " ").split()
+    return sorted({str(item).strip() for item in items if str(item).strip()})
+
+
 def last_chosen_topic(handoff=None):
     payload = last_handoff_payload() if handoff is None else handoff
     if not isinstance(payload, dict):
@@ -1030,7 +1071,7 @@ def require_lead_catalog(payload, family):
     }
 
 
-def require_recent_source_inspection(inspection, outcome, leads):
+def require_recent_source_inspection(inspection, outcome, leads, chosen=""):
     checked = {str(item) for item in (inspection.get("checked") or []) if item}
     if "recent_source" not in checked:
         raise SystemExit("defect_inspection must check recent_source")
@@ -1040,6 +1081,7 @@ def require_recent_source_inspection(inspection, outcome, leads):
         raise SystemExit("defect_inspection needs recent_source_files that were read")
     if len(set(readers)) < 2:
         raise SystemExit("defect_inspection needs at least two compared_readers of the same fact")
+    require_compared_readers_match_chosen(chosen_lead_why(leads, chosen), readers)
     missing = [path for path in files if not (ROOT / path).is_file()]
     if missing:
         raise SystemExit("recent_source_files must exist on this baseline")
@@ -1093,7 +1135,8 @@ def require_defect_inspection(payload, family, leads):
                     or {})
     if outcome == "none_found" and source_tests.get("state") == "FAILED":
         raise SystemExit("inventory source tests failed; none_found is not available while those tests fail")
-    files, readers = require_recent_source_inspection(inspection, outcome, leads)
+    files, readers = require_recent_source_inspection(
+        inspection, outcome, leads, payload.get("chosen"))
     reads = inventory.get("recent_product_file_reads") or ((inventory.get("survey") or {}).get("recent_product_file_reads") or [])
     read_paths = {row.get("path") for row in reads if isinstance(row, dict) and row.get("path")}
     if read_paths and not set(files).intersection(read_paths):
@@ -1877,6 +1920,7 @@ def cmd_verdict(args):
                 return emit_verdict(record, result)
             if screening:
                 record["nominated_diff"] = candidate["candidate_id"]
+                record["nominated_paths"] = nominated_product_paths(record)
                 record["nominated_pair"] = pair_id
                 record["phase"] = "SCREEN"
                 result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
@@ -1927,6 +1971,7 @@ def cmd_verdict(args):
             result.update({"status": "SLOWDOWN", "reason": "candidate is slower beyond the A.1 pair threshold"})
         elif screening:
             record["nominated_diff"] = candidate["candidate_id"]
+            record["nominated_paths"] = nominated_product_paths(record)
             record["nominated_pair"] = pair_id
             record["phase"] = "SCREEN"
             result.update({"status": "NOMINATED", "reason": "screening may nominate; final confirmation is required"})
@@ -2657,6 +2702,7 @@ def cmd_evaluate(args):
                 return 2
             candidate_id = inspect["patch_digest"]
             refuse_climbed_confirmation(record, candidate_id)
+            record.setdefault("candidate_paths", {})[candidate_id] = list(inspect.get("paths") or [])
         worktree = Path(tempfile.mkdtemp(prefix="dd-eval-"))
         try:
             subprocess.check_call(
@@ -3075,6 +3121,16 @@ def require_completed_evidence(record, args):
                 raise SystemExit("COMPLETED final confirmation must replay surrounding checks: " + reason)
         if not check.get("workload_oracle_digest"):
             raise SystemExit("COMPLETED requires the frozen workload oracle digest")
+    nominated_paths = nominated_product_paths(record)
+    product_paths = parse_product_paths(getattr(args, "product_paths", ""))
+    if not product_paths:
+        product_paths = list(nominated_paths)
+    extra_paths = sorted(set(product_paths) - set(nominated_paths))
+    missing_paths = sorted(set(nominated_paths) - set(product_paths))
+    extra_reason = str(getattr(args, "product_extra_reason", "") or "").strip()
+    if (extra_paths or missing_paths) and not extra_reason:
+        raise SystemExit(
+            "COMPLETED product PR paths must match the nominated diff, or name extra files with --product-extra-reason")
     return {
         "baseline": record.get("baseline"),
         "check_digest": record.get("check_digest") or check.get("digest"),
@@ -3084,6 +3140,11 @@ def require_completed_evidence(record, args):
         "final_verdict": verdict,
         "evidence_tier": args.evidence_tier,
         "product_pr": args.product_pr,
+        "nominated_paths": nominated_paths,
+        "product_paths": product_paths,
+        "product_extra_paths": extra_paths,
+        "product_missing_paths": missing_paths,
+        "product_extra_reason": extra_reason,
         "source_timing_is_not_installed_acceptance": args.evidence_tier == "source",
     }
 
@@ -3429,11 +3490,17 @@ def evaluate_method_scorecard(record, events=None):
             "no opportunity was recorded",
         ))
 
+    chosen_why = chosen_lead_why(
+        (record.get("opportunity") or {}).get("leads") if isinstance(record.get("opportunity"), dict) else [],
+        (record.get("opportunity") or {}).get("chosen") if isinstance(record.get("opportunity"), dict) else "",
+    )
+    compared = named_strings(inspection.get("compared_readers")) if isinstance(inspection, dict) else []
     recent_ok = (
         isinstance(inspection, dict)
         and "recent_source" in {str(item) for item in (inspection.get("checked") or []) if item}
         and len(named_strings(inspection.get("recent_source_files"))) >= 1
-        and len(set(named_strings(inspection.get("compared_readers")))) >= 2
+        and len(set(compared)) >= 2
+        and all(reader in chosen_why for reader in compared)
     )
     if recent_ok:
         rows.append(method_row(
@@ -3717,8 +3784,12 @@ def evaluate_debug_round(record):
         isinstance(inspection, dict)
         and "recent_source" in {str(item) for item in (inspection.get("checked") or []) if item}
         and len(named_strings(inspection.get("recent_source_files"))) >= 1
-        and len(set(named_strings(inspection.get("compared_readers")))) >= 2,
-        "discovery must read recently changed product files and compare sibling readers")
+        and len(set(named_strings(inspection.get("compared_readers")))) >= 2
+        and all(reader in chosen_lead_why(
+            opportunity.get("leads") if isinstance(opportunity, dict) else [],
+            opportunity.get("chosen") if isinstance(opportunity, dict) else "")
+            for reader in named_strings(inspection.get("compared_readers"))),
+        "discovery must read recently changed product files and compare sibling readers of the chosen fact")
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
@@ -3957,6 +4028,9 @@ def require_debug_note(step, output):
         readers = named_strings(data.get("compared_readers"))
         if not files or len(set(readers)) < 2:
             raise SystemExit("recent_source_inspection needs recent_source_files and at least two compared_readers")
+        fact = str(data.get("fact") or data.get("evidence") or "")
+        if not fact or any(reader not in fact for reader in readers):
+            raise SystemExit("recent_source_inspection compared_readers must be named as readers of the same fact")
         return
     if step == "related_skills":
         skills = named_strings(data.get("skills") or data.get("related_skills"))
@@ -4111,7 +4185,7 @@ def proposal_for_gap(gap):
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
                 "scripts/test_bwdev_duodiscover.py",
             ],
-            "proposal": "Refuse discover until recently changed product files were read and sibling readers compared.",
+            "proposal": "Refuse discover until recently changed product files were read and sibling readers of the chosen fact were compared.",
         },
         "inventory_recorded": {
             "paths": [
@@ -4165,12 +4239,62 @@ def candidate_patch_texts(events):
 
 
 def frozen_oracle_text(record):
-    check = ((record.get("contract") or {}).get("check") or {})
+    contract = record.get("contract") or {}
+    check = contract.get("check") or {}
     for key in ("workload_oracle_path", "workload_oracle"):
         text = read_text_if_file(check.get(key))
         if text:
             return text
+    if contract.get("decision") == "correctness":
+        for key in ("frozen_path", "source"):
+            text = read_text_if_file(check.get(key))
+            if text:
+                return text
     return ""
+
+
+PATCH_EXPORTED = re.compile(r"\b([A-Z][A-Za-z0-9_]{3,})\b")
+
+
+def patch_touched_exported_names(patch_text):
+    names = set()
+    for line in (patch_text or "").splitlines():
+        if not line.startswith(("+", "-")) or line.startswith(("+++", "---")):
+            continue
+        names.update(PATCH_EXPORTED.findall(line))
+    return names
+
+
+def correctness_sibling_reader_files(contract, patch_text):
+    names = patch_touched_exported_names(patch_text)
+    if not names:
+        return []
+    covered = {
+        str(path) for path in list(contract.get("allowed_paths") or []) + list(contract.get("oracle_paths") or [])
+        if path
+    }
+    hits = []
+    for folder in ("internal", "cmd"):
+        root = ROOT / folder
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*.go"):
+            rel = str(path.relative_to(ROOT))
+            if rel.endswith("_test.go") or rel in covered:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if any(re.search(r"\b" + re.escape(name) + r"\b", text) for name in names):
+                hits.append(rel)
+    return sorted(set(hits))
+
+
+def oracle_covers_sibling_readers(oracle_text, sibling_files):
+    haystack = oracle_text or ""
+    missing = []
+    for rel in sibling_files:
+        if rel not in haystack and Path(rel).name not in haystack:
+            missing.append(rel)
+    return missing
 
 
 def evaluate_self_review(record):
@@ -4258,6 +4382,26 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    sibling_files = []
+    if contract.get("decision") == "correctness" and patch_text:
+        sibling_files = correctness_sibling_reader_files(contract, patch_text)
+        missing_siblings = oracle_covers_sibling_readers(oracle_text, sibling_files)
+        if missing_siblings:
+            findings.append({
+                "id": "correctness_oracle_missed_sibling_readers",
+                "kind": "evaluation_gap",
+                "evidence": "The confirmed correctness candidate can change identity or behavior read by "
+                + ", ".join(missing_siblings)
+                + ", and the frozen check does not cover those sibling readers.",
+                "proposal": "A correctness oracle must cover sibling readers of the same fact that the candidate changed, including native identity verification when that path still compares the old observation.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
     if patch_text and SQLITE_WRITE.search(patch_text) and not query_only_ok:
         findings.append({
             "id": "candidate_write_without_query_only_oracle",
@@ -4348,6 +4492,7 @@ def evaluate_self_review(record):
         })
     inspection = (opportunity or {}).get("defect_inspection") if isinstance(opportunity, dict) else None
     chosen_family = str((opportunity or {}).get("family") or "")
+    chosen = str((opportunity or {}).get("chosen") or "")
     skipped_defects = [
         item for item in (leads or [])
         if isinstance(item, dict)
@@ -4427,7 +4572,9 @@ def evaluate_self_review(record):
     elif (isinstance(inspection, dict) and inspection.get("outcome") == "none_found"
           and (not named_strings(inspection.get("recent_source_files"))
                or len(set(named_strings(inspection.get("compared_readers")))) < 2
-               or "recent_source" not in {str(item) for item in (inspection.get("checked") or []) if item})):
+               or "recent_source" not in {str(item) for item in (inspection.get("checked") or []) if item}
+               or any(reader not in chosen_lead_why(leads, chosen)
+                      for reader in named_strings(inspection.get("compared_readers"))))):
         findings.append({
             "id": "missing_recent_source_inspection",
             "kind": "discovery_gap",
@@ -4455,6 +4602,23 @@ def evaluate_self_review(record):
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    if (isinstance(inspection, dict)
+            and named_strings(inspection.get("compared_readers"))
+            and any(reader not in chosen_lead_why(leads, chosen)
+                    for reader in named_strings(inspection.get("compared_readers")))):
+        findings.append({
+            "id": "compared_readers_not_chosen_fact",
+            "kind": "discovery_gap",
+            "evidence": "compared_readers were not all named as readers of the chosen lead.",
+            "proposal": "compared_readers must be readers of the same fact as the chosen lead. Concatenating readers from another fact does not count as that comparison.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "apply": True,
@@ -4489,6 +4653,28 @@ def evaluate_self_review(record):
                 "paths": [
                     ".agents/skills/boxweave-duodiscover/SKILL.md",
                     ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ],
+                "apply": True,
+            })
+        nominated_paths = [str(path) for path in (evidence.get("nominated_paths") or nominated_product_paths(record)) if path]
+        product_paths = [str(path) for path in (evidence.get("product_paths") or []) if path]
+        extra_reason = str(evidence.get("product_extra_reason") or "").strip()
+        extra_paths = sorted(set(product_paths) - set(nominated_paths))
+        missing_paths = sorted(set(nominated_paths) - set(product_paths))
+        if not product_paths or ((extra_paths or missing_paths) and not extra_reason):
+            findings.append({
+                "id": "completed_product_pr_diff_mismatch",
+                "kind": "product_handoff",
+                "evidence": "COMPLETED product PR evidence does not match the nominated diff"
+                + ("" if not extra_paths else "; extra files: " + ", ".join(extra_paths))
+                + ("" if not missing_paths else "; missing nominated files: " + ", ".join(missing_paths))
+                + ("." if product_paths else "; product_paths were not recorded."),
+                "proposal": "COMPLETED product PR evidence must match the nominated diff. Name every extra file and why it belongs on that PR. Do not treat a broader product patch as the nominated candidate.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
                 ],
                 "apply": True,
             })
@@ -4731,6 +4917,8 @@ def main():
     p.add_argument("--retry", default="")
     p.add_argument("--evidence-tier", default="")
     p.add_argument("--product-pr", default="")
+    p.add_argument("--product-paths", default="")
+    p.add_argument("--product-extra-reason", default="")
     p.set_defaults(func=cmd_finish)
     p = sub.add_parser("status")
     p.add_argument("--baseline")

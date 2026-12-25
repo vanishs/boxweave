@@ -111,7 +111,7 @@ class DuoDiscoverTests(unittest.TestCase):
                 "surface": surface,
                 "cost": chosen,
                 "status": "candidate",
-                "why": "chosen fixture lead",
+                "why": "chosen fixture lead compared createNameLineageOK and issuesRenameChainReaches",
             },
             {
                 "lead": "unrelated helper",
@@ -1183,6 +1183,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "recent_source_inspection": {
                 "recent_source_files": files,
                 "compared_readers": ["createNameLineageOK", "issuesRenameChainReaches"],
+                "fact": "create-name lineage compared createNameLineageOK and issuesRenameChainReaches",
             },
             "related_skills": {
                 "skills": ["boxweave-diagnostics", "boxweave-verification"],
@@ -1668,6 +1669,9 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotIn("atat-inventory", skill)
         self.assertIn("Inventory reads the listed product files", skill)
         self.assertIn("runs the source test suite", skill)
+        self.assertIn("correctness frozen check", skill)
+        self.assertIn("`compared_readers` must be readers of the chosen fact", skill)
+        self.assertIn("name extra files", skill)
 
     def test_inventory_reads_listed_files_and_runs_the_source_suite(self):
         env = dict(self.env)
@@ -2931,6 +2935,14 @@ class DuoDiscoverTests(unittest.TestCase):
             "--reason", "missing product evidence")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("evidence tier", refused.stderr)
+        mismatched = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "confirmed source gain",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0",
+            "--product-paths", "internal/state/credential_inventory.go internal/native/forward.go")
+        self.assertNotEqual(mismatched.returncode, 0)
+        self.assertIn("nominated diff", mismatched.stderr)
         finished = self.run_round(
             "finish", "--baseline", head, "--outcome", "COMPLETED",
             "--reason", "confirmed source gain",
@@ -2944,6 +2956,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(evidence["baseline_evaluate"]["role"], "final-baseline")
         self.assertEqual(evidence["candidate_evaluate"]["role"], "final-candidate")
         self.assertEqual(evidence["product_pr"], "https://github.com/vanishs/boxweave/pull/0")
+        self.assertEqual(evidence["nominated_paths"], ["internal/state/credential_inventory.go"])
+        self.assertEqual(evidence["product_paths"], ["internal/state/credential_inventory.go"])
 
     def test_fidelity_permutation_shuffles_yardstick_scores(self):
         body = Path(ROUND).read_text().split("def permutation_p", 1)[1].split("\ndef ", 1)[0]
@@ -3582,7 +3596,7 @@ class DuoDiscoverTests(unittest.TestCase):
         payload["defect_inspection"]["recent_source_files"] = self.recent_source_files()
         payload["defect_inspection"]["evidence"] = (
             "read " + self.recent_source_files()[0]
-            + " and compared createNameLineageOK with issuesRenameChainReaches on this replay baseline; remaining issues-read cost is still the chosen lead"
+            + " and compared readActivityIssues with activityIssueRank on this replay baseline; remaining issues-read cost is still the chosen lead"
         )
         adapted = Path(self.tmp.name) / "pilot-opportunity.json"
         adapted.write_text(json.dumps(payload))
@@ -3706,6 +3720,64 @@ class DuoDiscoverTests(unittest.TestCase):
         refused = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("History sample rows", refused.stderr)
+
+
+    def test_discover_refuses_compared_readers_from_another_fact(self):
+        baseline = "mixed-readers-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("endpoint cleanup identity")
+        payload["defect_inspection"]["compared_readers"] = [
+            "inspectEndpointAt", "createNameLineageOK"]
+        path = Path(self.tmp.name) / "mixed-readers.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("chosen fact", refused.stderr)
+
+    def test_self_review_reads_correctness_frozen_check(self):
+        check = Path(self.tmp.name) / "correctness_oracle.py"
+        check.write_text("print('replacement socket removed using original observation')\n")
+        record = {
+            "contract": {
+                "decision": "correctness",
+                "check": {"kind": "python", "frozen_path": str(check), "source": str(check)},
+            }
+        }
+        text = duodiscover_round.frozen_oracle_text(record)
+        self.assertIn("replacement socket removed using original observation", text)
+
+    def test_self_review_flags_correctness_oracle_missing_sibling_readers(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["decision"] = "correctness"
+        record["contract"]["allowed_paths"] = ["internal/hostlayout/endpoint_linux.go"]
+        record["contract"]["oracle_paths"] = ["internal/hostlayout/endpoint_linux_test.go"]
+        check = Path(self.tmp.name) / "endpoint_check.py"
+        check.write_text("print('removeStaleEndpointAt')\n")
+        record["contract"]["check"] = {"kind": "python", "frozen_path": str(check)}
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        patch = (
+            "diff --git a/internal/hostlayout/endpoint_linux.go b/internal/hostlayout/endpoint_linux.go\n"
+            "--- a/internal/hostlayout/endpoint_linux.go\n"
+            "+++ b/internal/hostlayout/endpoint_linux.go\n"
+            "@@ -1,1 +1,2 @@\n"
+            " package hostlayout\n"
+            "+type EndpointIdentity struct { Handle string }\n"
+        )
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "input": {"patch_contents": patch},
+        }) + "\n")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("correctness_oracle_missed_sibling_readers", ids)
+        self.assertTrue(review["optimize_duodiscover"], review)
 
 
 if __name__ == "__main__":
