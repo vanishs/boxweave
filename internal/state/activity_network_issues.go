@@ -9,11 +9,17 @@ import (
 // activityNameLineageOK loads Project Create and rename rows once, then
 // returns the owned Box identities whose current name is reachable on the
 // same rename graph the issues query previously walked once per Box.
-// The result stays in memory so Doctor query-only snapshots can reuse it.
-func activityNameLineageOK(ctx context.Context, tx *sql.Tx, q ActivityQuery, watermark int64) (string, error) {
+// The same Create grouping is reused by binding and orphan diagnosis so
+// those queries do not rescan Project operations. The result stays in
+// memory so Doctor query-only snapshots can reuse it.
+func activityNameLineageOK(ctx context.Context, tx *sql.Tx, q ActivityQuery, watermark int64) (string, string, error) {
 	creates, renames, err := loadProjectNameLineageAt(ctx, tx, q.Layer, watermark, true)
 	if err != nil {
-		return "", err
+		return "", "", err
+	}
+	createJSON, err := activityCreateGroupsJSON(creates)
+	if err != nil {
+		return "", "", err
 	}
 	query := `SELECT uuid,incarnation,name FROM owned_boxes WHERE project=? AND state='OWNED'`
 	args := []any{q.Layer}
@@ -23,14 +29,14 @@ func activityNameLineageOK(ctx context.Context, tx *sql.Tx, q ActivityQuery, wat
 	}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer rows.Close()
 	ok := make([][2]string, 0)
 	for rows.Next() {
 		var uuid, incarnation, name string
 		if err = rows.Scan(&uuid, &incarnation, &name); err != nil {
-			return "", err
+			return "", "", err
 		}
 		item := creates[lineageKey(uuid, incarnation)]
 		if item.count == 1 && issuesRenameChainReaches(item.resource, name, uuid, renames[lineageKey(uuid, incarnation)]) {
@@ -38,13 +44,42 @@ func activityNameLineageOK(ctx context.Context, tx *sql.Tx, q ActivityQuery, wat
 		}
 	}
 	if err = rows.Err(); err != nil {
-		return "", err
+		return "", "", err
 	}
 	raw, err := json.Marshal(ok)
+	if err != nil {
+		return "", "", err
+	}
+	return string(raw), createJSON, nil
+}
+
+func activityCreateGroupsJSON(creates map[string]projectCreateLineage) (string, error) {
+	groups := make([][4]any, 0, len(creates))
+	for key, item := range creates {
+		uuid, incarnation, ok := splitLineageKey(key)
+		if !ok {
+			continue
+		}
+		id := ""
+		if item.count == 1 {
+			id = item.id
+		}
+		groups = append(groups, [4]any{uuid, incarnation, item.count, id})
+	}
+	raw, err := json.Marshal(groups)
 	if err != nil {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+func splitLineageKey(key string) (string, string, bool) {
+	for i := 0; i < len(key); i++ {
+		if key[i] == 0 {
+			return key[:i], key[i+1:], true
+		}
+	}
+	return "", "", false
 }
 
 func issuesRenameChainReaches(createResource, currentName, uuid string, renames []projectRenameLineage) bool {
@@ -94,7 +129,7 @@ func issuesRenameChainReaches(createResource, currentName, uuid string, renames 
 // activityNetworkBindingIssues describes local ledger inconsistencies, not
 // native proof or permission to reconstruct a row. Link only a unique exact
 // original Create; never infer attribution from a name or an IP alone.
-func activityNetworkBindingIssues(q ActivityQuery, watermark int64, lineageOK string, labelWhere string, labelArgs []any) (string, []any) {
+func activityNetworkBindingIssues(q ActivityQuery, lineageOK, createJSON string, labelWhere string, labelArgs []any) (string, []any) {
 	query := `SELECT reason,original,box_uuid,resource,state,at_ns FROM (
 	 SELECT CASE
 	   WHEN COALESCE(cr.n,0)>1
@@ -127,15 +162,15 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, lineageOK st
 	 FROM owned_boxes b
 	 LEFT JOIN network_bindings n ON n.project=b.project AND n.box_uuid=b.uuid AND n.incarnation=b.incarnation AND n.nic='eth0'
 	 LEFT JOIN (
-	   SELECT z.box_uuid AS box_uuid, z.incarnation AS incarnation, COUNT(*) AS n,
-	          CASE WHEN COUNT(*)=1 THEN MIN(z.id) ELSE NULL END AS create_id
-	   FROM operations z
-	   WHERE z.layer=? AND z.action='box_create' AND z.rowid<=?
-	   GROUP BY z.box_uuid, z.incarnation
+	   SELECT json_extract(ln.value,'$[0]') AS box_uuid,
+	          json_extract(ln.value,'$[1]') AS incarnation,
+	          json_extract(ln.value,'$[2]') AS n,
+	          CASE WHEN json_extract(ln.value,'$[2]')=1 THEN json_extract(ln.value,'$[3]') ELSE NULL END AS create_id
+	   FROM json_each(?) ln
 	 ) cr ON cr.box_uuid=b.uuid AND cr.incarnation=b.incarnation
 	 LEFT JOIN operations o ON o.id=cr.create_id
 	 WHERE b.project=? AND b.state='OWNED'`
-	args := []any{lineageOK, q.Layer, watermark, q.Layer}
+	args := []any{lineageOK, createJSON, q.Layer}
 	if q.BoxUUID != "" {
 		query += " AND b.uuid=?"
 		args = append(args, q.BoxUUID)
@@ -149,21 +184,20 @@ func activityNetworkBindingIssues(q ActivityQuery, watermark int64, lineageOK st
 // not a legitimate historical tombstone. Read-only diagnosis can identify
 // that orphan without adopting a foreign Box or fabricating native causality.
 // The exact scoped Create is linked only when unique in the signed watermark.
-func activityOrphanNetworkBindings(q ActivityQuery, watermark int64, labelWhere string, labelArgs []any) (string, []any) {
+func activityOrphanNetworkBindings(q ActivityQuery, createJSON string, labelWhere string, labelArgs []any) (string, []any) {
 	query := `SELECT 'NETWORK_ORPHAN_BINDING',COALESCE(o.id,''),n.box_uuid,
 	 'network-binding:'||n.box_uuid||'/'||n.incarnation,n.state,n.observed_at
 	 FROM network_bindings n
 	 LEFT JOIN (
-	   SELECT c.box_uuid AS box_uuid, c.incarnation AS incarnation,
-	          CASE WHEN COUNT(*)=1 THEN MIN(c.id) ELSE NULL END AS create_id
-	   FROM operations c
-	   WHERE c.layer=? AND c.action='box_create' AND c.rowid<=?
-	   GROUP BY c.box_uuid, c.incarnation
+	   SELECT json_extract(ln.value,'$[0]') AS box_uuid,
+	          json_extract(ln.value,'$[1]') AS incarnation,
+	          CASE WHEN json_extract(ln.value,'$[2]')=1 THEN json_extract(ln.value,'$[3]') ELSE NULL END AS create_id
+	   FROM json_each(?) ln
 	 ) cr ON cr.box_uuid=n.box_uuid AND cr.incarnation=n.incarnation
 	 LEFT JOIN operations o ON o.id=cr.create_id
 	 WHERE n.project=? AND n.state='PINNED'
 	  AND NOT EXISTS(SELECT 1 FROM owned_boxes b WHERE b.project=n.project AND b.uuid=n.box_uuid AND b.incarnation=n.incarnation AND b.state='OWNED')`
-	args := []any{q.Layer, watermark, q.Layer}
+	args := []any{createJSON, q.Layer}
 	if q.BoxUUID != "" {
 		query += " AND n.box_uuid=?"
 		args = append(args, q.BoxUUID)
