@@ -253,6 +253,68 @@ func TestEndpointCleanupExactStaleOnly(t *testing.T) {
 	}
 }
 
+func TestEndpointSameSocketRequiresMatchingHandle(t *testing.T) {
+	original := EndpointIdentity{Device: 1, Inode: 2, ChangeSec: 3, ChangeNSec: 4, Handle: "aa"}
+	same := original
+	if !original.SameSocket(same) {
+		t.Fatal("identical handle observations differed")
+	}
+	replaced := original
+	replaced.Handle = "bb"
+	if original.SameSocket(replaced) {
+		t.Fatal("reused inode and ctime matched a different handle")
+	}
+	legacy := original
+	legacy.Handle = ""
+	if !legacy.SameSocket(original) {
+		t.Fatal("legacy handle-less observation refused non-destructive compare")
+	}
+}
+
+func TestEndpointCleanupRefusesHandlelessOriginal(t *testing.T) {
+	root, owner, path := endpointFixture(t)
+	observe := func() EndpointObservation {
+		t.Helper()
+		o, e := inspectEndpointAt(root, uint32(os.Geteuid()), owner, testEndpointID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return o
+	}
+	l, e := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	l.SetUnlinkOnClose(false)
+	if e = os.Chmod(path, 0660); e != nil {
+		l.Close()
+		t.Fatal(e)
+	}
+	if e = os.Chown(path, int(owner.UID), int(owner.GID)); e != nil {
+		l.Close()
+		t.Fatal(e)
+	}
+	original := observe()
+	if original.Socket.Handle == "" {
+		t.Fatal("observation omitted the socket handle")
+	}
+	if e = l.Close(); e != nil {
+		t.Fatal(e)
+	}
+	legacy := original
+	legacy.Socket.Handle = ""
+	if _, e = removeStaleEndpointAt(root, uint32(os.Geteuid()), owner, testEndpointID, legacy); !errors.Is(e, ErrEndpointSocket) {
+		t.Fatal("handle-less original authorized cleanup", e)
+	}
+	if observe().Socket != original.Socket {
+		t.Fatal("handle-less cleanup modified the socket")
+	}
+	after, e := removeStaleEndpointAt(root, uint32(os.Geteuid()), owner, testEndpointID, original)
+	if e != nil || after.Present || !original.SameDirectory(after) {
+		t.Fatal(after, e)
+	}
+}
+
 func TestEndpointMountOnlyCanonicalSelfBind(t *testing.T) {
 	raw := "10 1 0:38 /fixture/rootfs / ro - btrfs /dev/sda rw\n11 10 0:38 /fixture/rootfs/var/lib/boxweave/endpoints /var/lib/boxweave/endpoints rw - btrfs /dev/sda rw\n"
 	if !endpointSelfBindMatches(raw, 10, 11, endpoint.HostSocketDir) {

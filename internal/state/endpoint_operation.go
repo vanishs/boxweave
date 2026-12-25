@@ -104,7 +104,7 @@ func validSocketObservation(o hostlayout.EndpointObservation, present bool) bool
 }
 
 func sameOriginalSocket(a, b hostlayout.EndpointObservation) bool {
-	return validSocketObservation(a, true) && validSocketObservation(b, true) && a.SameDirectory(b) && a.Socket == b.Socket
+	return validSocketObservation(a, true) && validSocketObservation(b, true) && a.SameDirectory(b) && a.Socket.SameSocket(b.Socket)
 }
 
 func encodeSocket(o hostlayout.EndpointObservation) string {
