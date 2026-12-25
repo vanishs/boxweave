@@ -6,6 +6,8 @@ package state
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,6 +54,12 @@ func TestDuoDiscoverUnfilteredIssues(t *testing.T) {
 	if len(replay.Issues) != 2 || replay.Issues[0].OperationID != order[0] || replay.Issues[1].OperationID != order[1] {
 		t.Fatalf("unstable unfiltered order: %+v", replay.Issues)
 	}
+	path := strings.TrimSuffix(s.ExecArchiveDir(), ".exec-archive")
+	if path == "" || filepath.Base(path) != "ledger.db" { t.Fatal(path) }
+	snap, err := OpenDiagnosticSnapshot(ctx, path)
+	if err != nil { t.Fatal(err) }
+	defer snap.Close()
+	if _, err = snap.Schema(ctx); err != nil { t.Fatal("query-only diagnostic snapshot", err) }
 }
 """))
 try:
@@ -63,5 +71,12 @@ finally:
     if target.exists():
         target.unlink()
 ok = proc.returncode == 0
-print(json.dumps({"correct": ok, "failure_kind": None if ok else "oracle", "exit": proc.returncode, "stdout_tail": (proc.stdout+proc.stderr)[-800:]}))
+print(json.dumps({
+    "correct": ok,
+    "failure_kind": None if ok else "oracle",
+    "exit": proc.returncode,
+    "unfiltered_ok": ok,
+    "query_only_ok": ok,
+    "stdout_tail": (proc.stdout+proc.stderr)[-800:],
+}))
 sys.exit(0 if ok else 1)

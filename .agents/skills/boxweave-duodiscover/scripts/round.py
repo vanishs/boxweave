@@ -888,22 +888,53 @@ def pair_resolved(left, right, sigma):
     return abs(float(left) - float(right)) > max(2.0 * sigma, 0.01) * mean
 
 
+def snapshot_identity(item, record):
+    role = item.get("role") or ""
+    if role in {"baseline", "final-baseline"}:
+        return "baseline:" + str(record.get("baseline") or "baseline")
+    candidate = item.get("candidate_id")
+    if candidate:
+        return "candidate:" + str(candidate)
+    return ""
+
+
+def snapshot_observations(item):
+    median = item.get("median_ns")
+    if isinstance(median, (int, float)) and median > 0:
+        return [float(median)]
+    samples = []
+    for value in item.get("samples_ns") or []:
+        if isinstance(value, (int, float)) and value > 0:
+            samples.append(float(value))
+    return samples
+
+
 def freeze_noise(record):
-    baselines = [item for item in record.get("evaluations", []) if item.get("role") == "baseline"]
-    if len(baselines) < 2:
+    grouped = {}
+    for item in record.get("evaluations") or []:
+        if item.get("correct") is False:
+            continue
+        identity = snapshot_identity(item, record)
+        observations = snapshot_observations(item)
+        if not identity or not observations:
+            continue
+        grouped.setdefault(identity, []).extend(observations)
+    groups = [values for values in grouped.values() if len(values) >= 2]
+    if not groups:
         return
-    pooled = []
-    for item in baselines:
-        pooled.extend(item.get("samples_ns") or [])
-    sigma, df = estimate_sigma([pooled])
+    sigma, df = estimate_sigma(groups)
     if sigma is None:
         return
     record["sigma_hat"] = sigma
     record["noise_df"] = df
     record["noise_model"] = "a1"
-    record["noise_sampling_unit"] = "repeated measurements of one frozen baseline state"
+    record["noise_sampling_unit"] = (
+        "pooled log residuals of every snapshot evaluated more than once"
+    )
+    record["noise_snapshots"] = sorted(grouped)
     record["frozen_noise_ratio"] = max(2.0 * sigma, 0.01)
-    record["phase"] = "SCREEN"
+    if record.get("phase") in {None, "NOISE", "SCREEN"}:
+        record["phase"] = "SCREEN"
     save_record(record)
 
 
@@ -1104,7 +1135,7 @@ REPORT_DIGEST_KEYS = (
     "role", "candidate_id", "samples_ns", "median_ns", "min_ns", "max_ns",
     "correct", "tests_ok", "tamper_ok", "semantic_digest", "workload",
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
-    "evaluator", "decision", "workload_ok",
+    "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
 )
 
 
@@ -1216,6 +1247,9 @@ def generic_report_complete(report, record):
             if check.get("workload_oracle") or check.get("workload_oracle_path"):
                 if report.get("workload_ok") is not True:
                     return False, "performance evidence requires a passing workload oracle"
+            ok, reason = surrounding_evidence_complete(record.get("contract") or {}, report)
+            if not ok:
+                return False, reason
             if report.get("exit") not in (0, None) and report.get("exit") != 0:
                 return False, "performance evidence requires a successful run"
         elif report.get("failure_kind") == "harness":
@@ -1481,13 +1515,32 @@ def protected_paths(contract):
 
 
 def inspect_candidate(baseline, patch, contract):
-    result = inspect_patch(baseline, patch, set(contract["allowed_paths"]))
-    if result["status"] != "ACCEPTED":
-        return result
-    blocked = sorted(path for path in result["paths"] if path in protected_paths(contract) or path.endswith("_test.go"))
+    if isinstance(patch, (bytes, bytearray)):
+        result = inspect_patch_bytes(baseline, patch, set(contract["allowed_paths"]))
+    else:
+        result = inspect_patch(baseline, patch, set(contract["allowed_paths"]))
+    blocked = sorted(
+        path for path in result.get("paths") or []
+        if path in protected_paths(contract) or is_gaming_path(path)
+    )
     if blocked:
-        return {"status": "REFUSED", "reason": "candidate edits the evaluator or oracle", "paths": blocked}
+        return {
+            "status": "REFUSED",
+            "reason": "candidate edits a timer, fixture, test or oracle",
+            "paths": blocked,
+        }
     return result
+
+
+def is_gaming_path(path):
+    text = str(path or "")
+    return (
+        text.endswith("_test.go")
+        or text.startswith("tests/")
+        or "/testdata/" in text
+        or text.endswith("_timer.go")
+        or "/timer/" in text
+    )
 
 
 def cmd_inspect_patch(args):
@@ -1553,7 +1606,6 @@ def oracle_unchanged(worktree, contract):
     return True, ""
 
 
-QUERY_ONLY_MARKERS = ("OpenDiagnosticSnapshot", "query_only", "query-only")
 SQLITE_WRITE = re.compile(
     r"\b(CREATE\s+TEMP(?:ORARY)?\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|"
     r"INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b",
@@ -1571,11 +1623,22 @@ def read_text_if_file(path):
 
 
 def oracle_covers_query_only(text):
-    return any(marker in (text or "") for marker in QUERY_ONLY_MARKERS)
+    return "OpenDiagnosticSnapshot(" in (text or "")
 
 
 def contract_changes_state_reads(contract):
     return any(str(path).startswith("internal/state/") for path in (contract or {}).get("allowed_paths") or [])
+
+
+def contract_needs_unfiltered_issues(contract):
+    paths = " ".join(str(path) for path in (contract or {}).get("allowed_paths") or [])
+    text = " ".join([
+        paths,
+        str((contract or {}).get("workload") or ""),
+        str((contract or {}).get("primary_metric") or ""),
+        str((contract or {}).get("title") or ""),
+    ]).lower()
+    return "activity_query.go" in paths or "issues" in text
 
 
 def require_query_only_oracle(contract):
@@ -1591,6 +1654,49 @@ def require_query_only_oracle(contract):
         raise SystemExit(
             "performance workload oracle must cover query-only diagnostic snapshot reads of the changed state path"
         )
+
+
+def require_oracle_execution_evidence(contract, workload):
+    if (contract or {}).get("decision") != "performance":
+        return workload
+    if not isinstance(workload, dict) or workload.get("correct") is not True:
+        return workload
+    missing = []
+    if contract_changes_state_reads(contract) and workload.get("query_only_ok") is not True:
+        missing.append("query_only_ok")
+    if contract_needs_unfiltered_issues(contract) and workload.get("unfiltered_ok") is not True:
+        missing.append("unfiltered_ok")
+    if not missing:
+        return workload
+    failed = dict(workload)
+    failed["correct"] = False
+    failed["failure_kind"] = "oracle"
+    failed["failure_excerpt"] = (
+        "workload oracle did not record executed surrounding checks: " + ", ".join(missing)
+    )
+    return failed
+
+
+def surrounding_evidence_complete(contract, report):
+    if (contract or {}).get("decision") != "performance":
+        return True, ""
+    if report.get("correct") is not True:
+        return True, ""
+    if contract_changes_state_reads(contract) and report.get("query_only_ok") is not True:
+        return False, "performance evidence requires executed query-only diagnostic snapshot reads"
+    if contract_needs_unfiltered_issues(contract) and report.get("unfiltered_ok") is not True:
+        return False, "performance evidence requires executed unfiltered issues checks"
+    return True, ""
+
+
+def copy_surrounding_evidence(payload, workload):
+    if not isinstance(workload, dict):
+        return payload
+    if "query_only_ok" in workload:
+        payload["query_only_ok"] = workload.get("query_only_ok") is True
+    if "unfiltered_ok" in workload:
+        payload["unfiltered_ok"] = workload.get("unfiltered_ok") is True
+    return payload
 
 
 def workload_oracle_digest(path):
@@ -1700,6 +1806,10 @@ def require_baseline_dry_run(record, contract):
     if dry.get("workload_oracle_digest") != workload_oracle_digest(check.get("workload_oracle") or ""):
         raise SystemExit("dry-run the discovered workload oracle on the baseline before freeze")
     require_query_only_oracle(contract)
+    if contract_changes_state_reads(contract) and dry.get("query_only_ok") is not True:
+        raise SystemExit("performance dry-run must record executed query-only diagnostic snapshot reads")
+    if contract_needs_unfiltered_issues(contract) and dry.get("unfiltered_ok") is not True:
+        raise SystemExit("performance dry-run must record executed unfiltered issues checks")
     repeats = int(check.get("repeats") or contract.get("budget", {}).get("noise_repeats") or 1)
     if int(dry.get("repeats") or 0) != repeats:
         raise SystemExit("dry-run repeats must match the frozen performance check")
@@ -1798,7 +1908,7 @@ def run_check_payload(check, decision, worktree, timeout, frozen=False):
                 "failure_kind": "harness",
                 "exit": proc.returncode,
                 "samples_ns": [],
-                "reason": "missing or ambiguous operation metric",
+                "reason": "missing or ambiguous operation metric; whole-command wall time is not a score",
             }, proc.stdout, proc.stderr)
         if metric is not None:
             samples.append(metric)
@@ -1847,7 +1957,10 @@ def cmd_dry_run(args):
             )
             if contract.get("decision") == "performance":
                 oracle = Path(check.get("workload_oracle") or "").expanduser().resolve()
-                workload = run_workload_oracle_path(oracle, check, worktree, timeout)
+                workload = require_oracle_execution_evidence(
+                    contract, run_workload_oracle_path(oracle, check, worktree, timeout),
+                )
+                payload = copy_surrounding_evidence(payload, workload)
                 if workload.get("correct") is not True:
                     payload["correct"] = False
                     payload["failure_kind"] = workload.get("failure_kind") or "oracle"
@@ -1870,6 +1983,10 @@ def cmd_dry_run(args):
         if contract.get("decision") == "performance":
             record["baseline_dry_run"]["repeats"] = int(check.get("repeats") or 1)
             record["baseline_dry_run"]["workload_ok"] = bool(workload and workload.get("correct") is True)
+            if workload and "query_only_ok" in workload:
+                record["baseline_dry_run"]["query_only_ok"] = workload.get("query_only_ok") is True
+            if workload and "unfiltered_ok" in workload:
+                record["baseline_dry_run"]["unfiltered_ok"] = workload.get("unfiltered_ok") is True
             record["baseline_dry_run"]["workload_oracle_digest"] = workload_oracle_digest(
                 check.get("workload_oracle") or "")
         save_record(record)
@@ -1898,13 +2015,9 @@ def cmd_evaluate(args):
         inspect = None
         candidate_id = "baseline"
         if args.side == "candidate":
-            inspect = inspect_patch_bytes(baseline, patch_bytes, set(contract["allowed_paths"]))
+            inspect = inspect_candidate(baseline, patch_bytes, contract)
             if inspect["status"] != "ACCEPTED":
                 print(json.dumps(inspect, indent=2))
-                return 2
-            blocked = [path for path in inspect["paths"] if path in protected_paths(contract) or path.endswith("_test.go")]
-            if blocked:
-                print(json.dumps({"status": "REFUSED", "reason": "candidate edits the evaluator or oracle", "paths": blocked}, indent=2))
                 return 2
             candidate_id = inspect["patch_digest"]
         worktree = Path(tempfile.mkdtemp(prefix="dd-eval-"))
@@ -1936,7 +2049,10 @@ def cmd_evaluate(args):
             timeout = remaining_seconds(record, {"budget": contract["budget"]})
             payload = run_frozen_check(record, worktree, timeout)
             if payload.get("correct") is True and (contract.get("check") or {}).get("workload_oracle_path"):
-                workload = run_workload_oracle(record, worktree, timeout)
+                workload = require_oracle_execution_evidence(
+                    contract, run_workload_oracle(record, worktree, timeout),
+                )
+                payload = copy_surrounding_evidence(payload, workload)
                 if workload.get("correct") is not True:
                     payload["correct"] = False
                     payload["failure_kind"] = workload.get("failure_kind") or "oracle"
@@ -1992,6 +2108,10 @@ def cmd_evaluate(args):
             }
             if "workload_ok" in payload:
                 report["workload_ok"] = payload.get("workload_ok") is True
+            if "query_only_ok" in payload:
+                report["query_only_ok"] = payload.get("query_only_ok") is True
+            if "unfiltered_ok" in payload:
+                report["unfiltered_ok"] = payload.get("unfiltered_ok") is True
             for key in ("stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"):
                 if payload.get(key):
                     report[key] = payload[key]
@@ -2004,11 +2124,15 @@ def cmd_evaluate(args):
             }
             if "workload_ok" in report:
                 stored["workload_ok"] = report["workload_ok"]
+            if "query_only_ok" in report:
+                stored["query_only_ok"] = report["query_only_ok"]
+            if "unfiltered_ok" in report:
+                stored["unfiltered_ok"] = report["unfiltered_ok"]
             record.setdefault("evaluations", []).append(stored)
             record.setdefault("evaluation_reports", []).append(report)
-            if args.side == "baseline" and not args.final_retest and len([
-                item for item in record["evaluations"] if item.get("role") == "baseline"
-            ]) >= 2:
+            if args.side == "candidate":
+                clear_success(record)
+            if contract.get("decision") == "performance":
                 freeze_noise(record)
             save_record(record)
             print(json.dumps(report, indent=2))
@@ -2237,7 +2361,9 @@ def require_completed_evidence(record, args):
     check = contract.get("check") or {}
     if not (record.get("check_digest") or check.get("digest") or record.get("harness_digest")):
         raise SystemExit("COMPLETED requires the frozen check digest")
-    nominated = record.get("nominated_diff") or record.get("candidate_success")
+    nominated = record.get("nominated_diff")
+    if not nominated or record.get("candidate_success") != nominated:
+        raise SystemExit("COMPLETED requires the nominated diff")
     baseline = latest_report(record, "final-baseline")
     candidate = latest_report(record, "final-candidate", nominated)
     if not baseline or not candidate:
@@ -2248,6 +2374,10 @@ def require_completed_evidence(record, args):
     if contract.get("decision") == "performance":
         if baseline.get("workload_ok") is not True or candidate.get("workload_ok") is not True:
             raise SystemExit("COMPLETED performance evidence requires a passing workload oracle")
+        for report in (baseline, candidate):
+            ok, reason = surrounding_evidence_complete(contract, report)
+            if not ok:
+                raise SystemExit("COMPLETED final confirmation must replay surrounding checks: " + reason)
         if not check.get("workload_oracle_digest"):
             raise SystemExit("COMPLETED requires the frozen workload oracle digest")
     return {
@@ -2910,12 +3040,16 @@ def evaluate_self_review(record):
     oracle_text = frozen_oracle_text(record)
     patch_text = "\n".join(candidate_patch_texts(events))
     query_only_ok = oracle_covers_query_only(oracle_text)
-    if contract_changes_state_reads(contract) and contract.get("decision") == "performance" and not query_only_ok:
+    executed_query_only = any(
+        item.get("query_only_ok") is True for item in (record.get("evaluation_reports") or [])
+    )
+    if (contract_changes_state_reads(contract) and contract.get("decision") == "performance"
+            and (not query_only_ok or not executed_query_only)):
         findings.append({
             "id": "oracle_missed_query_only_reads",
             "kind": "evaluation_gap",
-            "evidence": "The frozen performance oracle does not cover query-only diagnostic snapshot reads of the changed state path.",
-            "proposal": "Require the workload oracle to cover query-only diagnostic snapshot reads whenever a candidate may change a state read. A writable evaluation store is not enough.",
+            "evidence": "The frozen performance oracle does not call OpenDiagnosticSnapshot, or the round recorded no executed query-only diagnostic snapshot read.",
+            "proposal": "Require the workload oracle to call OpenDiagnosticSnapshot and record query_only_ok whenever a candidate may change a state read. A writable evaluation store or a source comment is not enough.",
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",

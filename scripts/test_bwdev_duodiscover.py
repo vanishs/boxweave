@@ -1131,8 +1131,8 @@ class DuoDiscoverTests(unittest.TestCase):
     def passing_workload_oracle(self):
         oracle = Path(self.tmp.name) / "pass_workload.py"
         oracle.write_text(
-            "# covers OpenDiagnosticSnapshot query-only diagnostic reads\n"
-            "print('{\"correct\": true, \"exit\": 0}')\n"
+            "# OpenDiagnosticSnapshot(ctx, path)\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true, \"unfiltered_ok\": true}')\n"
         )
         return str(oracle)
 
@@ -1204,6 +1204,8 @@ class DuoDiscoverTests(unittest.TestCase):
             "min_ns": ordered[0],
             "max_ns": ordered[-1],
             "workload_ok": True,
+            "query_only_ok": True,
+            "unfiltered_ok": True,
         }
         report.update(overrides)
         report["report_digest"] = duodiscover_round.report_digest(report)
@@ -1530,7 +1532,12 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("process_ok", skill)
         self.assertIn("not evidence that DuoDiscover itself needs no change", skill)
         self.assertIn("query-only diagnostic snapshot", skill)
+        self.assertIn("query_only_ok", skill)
+        self.assertIn("unfiltered_ok", skill)
         self.assertIn("Evaluate the frozen performance baseline twice before the first screening verdict", skill)
+        self.assertIn("pooled log residuals of every snapshot evaluated more than once", skill)
+        self.assertIn("Final confirmation replays the frozen check and the surrounding workload oracle from scratch", skill)
+        self.assertIn("candidate that edits a timer, fixture, test or oracle is refused", skill)
         self.assertIn("lead catalog", skill)
         self.assertIn("not the default next topic", skill)
         self.assertNotIn("DuoDiscover debug", skill)
@@ -1953,7 +1960,10 @@ class DuoDiscoverTests(unittest.TestCase):
         }
         duodiscover_round.freeze_noise(record)
         self.assertGreater(record.get("sigma_hat") or 0.0, 0.0)
-        self.assertEqual(record.get("noise_sampling_unit"), "repeated measurements of one frozen baseline state")
+        self.assertEqual(
+            record.get("noise_sampling_unit"),
+            "pooled log residuals of every snapshot evaluated more than once",
+        )
 
     def test_open_retest_requires_a_nominated_diff(self):
         head, record = self.seed_frozen_performance_round()
@@ -2051,7 +2061,7 @@ class DuoDiscoverTests(unittest.TestCase):
         )
         oracle = Path(self.tmp.name) / "unfiltered_oracle.py"
         oracle.write_text(
-            "# covers OpenDiagnosticSnapshot query-only diagnostic reads\n"
+            "# OpenDiagnosticSnapshot(ctx, path)\n"
             "import json, os, pathlib, subprocess, sys, textwrap\n"
             "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
             "target = root / 'internal/state/dd_unfiltered_oracle_test.go'\n"
@@ -2060,6 +2070,8 @@ class DuoDiscoverTests(unittest.TestCase):
             "import (\n"
             "\t\"context\"\n"
             "\t\"fmt\"\n"
+            "\t\"path/filepath\"\n"
+            "\t\"strings\"\n"
             "\t\"testing\"\n"
             "\t\"time\"\n"
             ")\n"
@@ -2107,6 +2119,12 @@ class DuoDiscoverTests(unittest.TestCase):
             "\tif len(replay.Issues) != 2 || replay.Issues[0].OperationID != order[0] || replay.Issues[1].OperationID != order[1] {\n"
             "\t\tt.Fatalf(\"unstable unfiltered order: %+v\", replay.Issues)\n"
             "\t}\n"
+            "\tpath := strings.TrimSuffix(s.ExecArchiveDir(), \".exec-archive\")\n"
+            "\tif path == \"\" || filepath.Base(path) != \"ledger.db\" { t.Fatal(path) }\n"
+            "\tsnap, err := OpenDiagnosticSnapshot(ctx, path)\n"
+            "\tif err != nil { t.Fatal(err) }\n"
+            "\tdefer snap.Close()\n"
+            "\tif _, err = snap.Schema(ctx); err != nil { t.Fatal(\"query-only diagnostic snapshot\", err) }\n"
             "}\n"
             "'''))\n"
             "try:\n"
@@ -2118,7 +2136,8 @@ class DuoDiscoverTests(unittest.TestCase):
             "        target.unlink()\n"
             "ok = proc.returncode == 0\n"
             "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle',"
-            " 'exit': proc.returncode, 'stdout_tail': (proc.stdout+proc.stderr)[-800:]}))\n"
+            " 'exit': proc.returncode, 'unfiltered_ok': ok, 'query_only_ok': ok,"
+            " 'stdout_tail': (proc.stdout+proc.stderr)[-800:]}))\n"
             "sys.exit(0 if ok else 1)\n"
         )
         contract = {
@@ -2250,7 +2269,7 @@ class DuoDiscoverTests(unittest.TestCase):
         check.write_text("print('{\"correct\": true, \"samples_ns\": [1000], \"exit\": 0}')\n")
         oracle = Path(self.tmp.name) / "fail_workload.py"
         oracle.write_text(
-            "# covers OpenDiagnosticSnapshot query-only diagnostic reads\n"
+            "# OpenDiagnosticSnapshot(ctx, path)\n"
             "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n"
         )
         contract = {
@@ -2763,6 +2782,170 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("candidate_write_without_query_only_oracle", ids)
         self.assertTrue(review["optimize_duodiscover"], review)
         self.assertGreater(review["apply_count"], 0)
+
+    def test_performance_dry_run_refuses_oracle_without_executed_query_only_flag(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "query-only comment without executed read")
+        check = Path(self.tmp.name) / "state_perf.py"
+        check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
+        oracle = Path(self.tmp.name) / "comment_only_oracle.py"
+        oracle.write_text(
+            "# OpenDiagnosticSnapshot(ctx, path)\n"
+            "print('{\"correct\": true, \"exit\": 0}')\n"
+        )
+        contract = {
+            "family": "source-latency",
+            "title": "State read without executed query-only flag",
+            "workload": "changed state read",
+            "primary_metric": "median_ns",
+            "correctness": ["The timed path stays correct."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "repaired_behavior": "The timed state read stays correct.",
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": str(oracle),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "missing-query-only-flag.json"
+        path.write_text(json.dumps(contract))
+        dry = json.loads(self.run_round("dry-run", "--baseline", head, "--contract", str(path)).stdout)
+        self.assertFalse(dry["correct"])
+        self.assertFalse(dry["workload_ok"])
+        refused = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "oracle omitted executed query-only evidence")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("workload oracle", refused.stderr)
+
+    def test_issues_oracle_without_unfiltered_flag_is_rejected(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "issues oracle without unfiltered flag")
+        check = Path(self.tmp.name) / "issues_perf.py"
+        check.write_text("print('{\"correct\": true, \"samples_ns\": [1000, 1100], \"exit\": 0}')\n")
+        oracle = Path(self.tmp.name) / "issues_oracle.py"
+        oracle.write_text(
+            "# OpenDiagnosticSnapshot(ctx, path)\n"
+            "print('{\"correct\": true, \"exit\": 0, \"query_only_ok\": true}')\n"
+        )
+        contract = {
+            "family": "source-latency",
+            "title": "Unfiltered issues without executed flag",
+            "workload": "unfiltered issues reads",
+            "primary_metric": "median_ns",
+            "correctness": ["Unfiltered issues stay visible."],
+            "allowed_paths": ["internal/state/activity_query.go"],
+            "oracle_paths": ["internal/state/activity_query_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "performance",
+            "repaired_behavior": "Unfiltered issues stay correct.",
+            "check": {
+                "kind": "python",
+                "source": str(check),
+                "workload_oracle": str(oracle),
+            },
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "missing-unfiltered-flag.json"
+        path.write_text(json.dumps(contract))
+        dry = json.loads(self.run_round("dry-run", "--baseline", head, "--contract", str(path)).stdout)
+        self.assertFalse(dry["correct"])
+        self.assertFalse(dry["workload_ok"])
+
+    def test_a1_noise_pools_every_repeated_snapshot(self):
+        record = {
+            "round_key": "noise-pool",
+            "baseline": "abc",
+            "evaluations": [
+                {"role": "baseline", "median_ns": 100, "samples_ns": [100, 100], "correct": True},
+                {"role": "baseline", "median_ns": 102, "samples_ns": [102, 102], "correct": True},
+                {"role": "candidate", "candidate_id": "cand", "median_ns": 80, "samples_ns": [80, 80], "correct": True},
+                {"role": "candidate", "candidate_id": "cand", "median_ns": 120, "samples_ns": [120, 120], "correct": True},
+            ],
+        }
+        duodiscover_round.freeze_noise(record)
+        self.assertGreater(record.get("sigma_hat") or 0.0, 0.0)
+        self.assertIn("baseline:abc", record.get("noise_snapshots") or [])
+        self.assertIn("candidate:cand", record.get("noise_snapshots") or [])
+
+    def test_candidate_timer_or_fixture_edit_is_refused(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        check = Path(self.tmp.name) / "timer_check.py"
+        check.write_text("print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Timer and fixture stay frozen",
+            "workload": "reject candidate edits to tests or fixtures",
+            "primary_metric": "pass/fail",
+            "correctness": ["Tests and fixtures stay frozen."],
+            "allowed_paths": ["internal/state/network_native_inventory.go"],
+            "oracle_paths": ["internal/state/network_native_inventory_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "repaired_behavior": "The frozen check accepts the repaired behavior.",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "timer.json"
+        path.write_text(json.dumps(contract))
+        self.record_opportunity(head, "timer freeze")
+        self.dry_run_contract(head, path)
+        self.run_round("freeze", "--baseline", head, "--contract", str(path), "--reason", "timer stays frozen")
+        oracle = ROOT / "internal/state/network_native_inventory_test.go"
+        edited = Path(self.tmp.name) / "timer_edit.go"
+        edited.write_text(oracle.read_text() + "\n// timer edit\n")
+        diff = Path(self.tmp.name) / "timer.diff"
+        raw = subprocess.run(
+            ["git", "diff", "--no-index", "--",
+             "internal/state/network_native_inventory_test.go", str(edited)],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        diff.write_text(raw.stdout.replace("b" + str(edited), "b/internal/state/network_native_inventory_test.go")
+                        .replace(str(edited), "internal/state/network_native_inventory_test.go"))
+        refused = self.run_round("inspect-patch", "--baseline", head, "--patch", str(diff))
+        self.assertNotEqual(refused.returncode, 0)
+        payload = json.loads(refused.stdout)
+        self.assertEqual(payload["status"], "REFUSED")
+        self.assertEqual(payload["reason"], "candidate edits a timer, fixture, test or oracle")
+
+    def test_missing_operation_metric_names_wall_time_refusal(self):
+        check = {
+            "kind": "go-test",
+            "package": "./internal/state",
+            "run": "^TestAdmissionIdempotencyAndRevocation$",
+            "metric_key": "TOTAL_MS",
+            "metric_unit": "ms",
+            "repeats": 1,
+        }
+        payload = duodiscover_round.run_check_payload(
+            check, "performance", ROOT, 120, frozen=True,
+        )
+        self.assertFalse(payload["correct"])
+        self.assertEqual(payload.get("samples_ns") or [], [])
+        self.assertEqual(payload.get("failure_kind"), "harness")
+        self.assertIn("whole-command wall time is not a score", payload.get("reason") or "")
 
 
 if __name__ == "__main__":
