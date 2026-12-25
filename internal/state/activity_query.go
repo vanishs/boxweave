@@ -379,7 +379,7 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	if err != nil {
 		return err
 	}
-	lineageOK, err := activityNameLineageOK(ctx, tx, q, cursor.MaxRowID)
+	lineageOK, createJSON, err := activityNameLineageOK(ctx, tx, q, cursor.MaxRowID)
 	if err != nil {
 		return err
 	}
@@ -464,10 +464,10 @@ func readActivityIssuesAt(ctx context.Context, tx *sql.Tx, q ActivityQuery, out 
 	args = append(args, forwardArgs...)
 	args = append(args, labelArgs...)
 
-	networkSQL, networkArgs := activityNetworkBindingIssues(q, cursor.MaxRowID, lineageOK, labelWhere, labelArgs)
+	networkSQL, networkArgs := activityNetworkBindingIssues(q, lineageOK, createJSON, labelWhere, labelArgs)
 	branches = append(branches, networkSQL)
 	args = append(args, networkArgs...)
-	orphanSQL, orphanArgs := activityOrphanNetworkBindings(q, cursor.MaxRowID, labelWhere, labelArgs)
+	orphanSQL, orphanArgs := activityOrphanNetworkBindings(q, createJSON, labelWhere, labelArgs)
 	branches = append(branches, orphanSQL)
 	args = append(args, orphanArgs...)
 
