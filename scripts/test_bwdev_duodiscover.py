@@ -1550,12 +1550,26 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertTrue(duodiscover_round.is_recent_product_file("scripts/uninstall_core.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("scripts/test_maintenance_preview.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("internal/state/create_name_lineage_test.go"))
-        recent_window = subprocess.check_output(
-            ["git", "-C", str(ROOT), "log", "-8", "--name-only", "--pretty=format:"],
+        walked = []
+        seen = set()
+        raw = subprocess.check_output(
+            ["git", "-C", str(ROOT), "log", "--name-only", "--pretty=format:",
+             "-m", "--first-parent"],
             text=True)
-        if not any(duodiscover_round.is_recent_product_file(path.strip())
-                   for path in recent_window.splitlines()):
-            self.assertTrue(duodiscover_round.recent_product_files())
+        for line in raw.splitlines():
+            path = line.strip()
+            if not path or path in seen:
+                continue
+            if not duodiscover_round.is_recent_product_file(path):
+                continue
+            if not (ROOT / path).is_file():
+                continue
+            seen.add(path)
+            walked.append(path)
+            if len(walked) >= 8:
+                break
+        self.assertEqual(duodiscover_round.recent_product_files(), walked)
+        self.assertTrue(walked)
         self.assertIn("passing tests or CI are not none found",
                       inventory["required_discovery"])
         self.assertIn("state", inventory["survey"]["packages"])
@@ -1966,6 +1980,49 @@ class DuoDiscoverTests(unittest.TestCase):
         names = {row["name"]: row["ok"] for row in report["checks"]}
         self.assertTrue(names["failed_evaluation_reason_recorded"], report)
         self.assertTrue(names["failed_evaluation_assertion_readable"], report)
+
+    def test_debug_report_recomputes_instead_of_returning_a_finish_cache(self):
+        baseline = "debug-cache-" + next(tempfile._get_candidate_names())
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
+        self.run_round("inventory")
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "cache fixture", "--retry", "recompute the report")
+        report_path = self.state / started["round_key"] / "debug" / "debug-report.json"
+        stale = json.loads(report_path.read_text())
+        stale["worked_as_expected"] = False
+        stale["process_ok"] = False
+        stale["gaps"] = [{"name": "stale_finish_cache", "ok": False, "detail": "cached"}]
+        report_path.write_text(json.dumps(stale, indent=2) + "\n")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertNotIn("stale_finish_cache", [row["name"] for row in report.get("gaps") or []])
+        self.assertEqual(report["worked_as_expected"], report["process_ok"])
+        rewritten = json.loads(report_path.read_text())
+        self.assertEqual(rewritten["gaps"], report["gaps"])
+
+    def test_empty_inventory_product_survey_is_a_process_gap(self):
+        baseline = "debug-empty-survey-" + next(tempfile._get_candidate_names())
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
+        self.run_round("inventory")
+        events_path = self.state / started["round_key"] / "debug" / "events.jsonl"
+        rows = []
+        for line in events_path.read_text().splitlines():
+            event = json.loads(line)
+            if event.get("kind") == "runner" and event.get("step") == "inventory":
+                survey = (event.get("output") or {}).setdefault("survey", {})
+                survey["recent_product_files"] = []
+            rows.append(json.dumps(event))
+        events_path.write_text("\n".join(rows) + "\n")
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "empty survey fixture", "--retry", "walk product history")
+        report = json.loads(self.run_round("debug-report").stdout)
+        names = {row["name"]: row["ok"] for row in report["checks"]}
+        self.assertFalse(names["inventory_listed_recent_product_files"], report)
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertTrue(review["optimize_duodiscover"], review)
+        self.assertIn("inventory_listed_recent_product_files",
+                      [item["id"] for item in review.get("findings") or []])
 
     def test_yardstick_is_rebuildable_and_fidelity_stays_diagnostic(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()

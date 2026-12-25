@@ -3422,6 +3422,16 @@ def evaluate_debug_round(record):
 
     add("debug_round_started", "start" in runner_steps, "start must create the debug round identity")
     add("inventory_recorded", "inventory" in runner_steps, "inventory is required discovery evidence")
+    inventory_event = next((event for event in events
+                            if event.get("kind") == "runner" and event.get("step") == "inventory"
+                            and event.get("exit") in (0, None)), None)
+    inventory_files = []
+    if isinstance(inventory_event, dict):
+        survey = (inventory_event.get("output") or {}).get("survey") or {}
+        inventory_files = named_strings(survey.get("recent_product_files"))
+    if "inventory" in runner_steps:
+        add("inventory_listed_recent_product_files", bool(inventory_files),
+            "inventory must list recently changed product files; a skill-only streak is not an empty survey")
     add("opportunity_before_freeze",
         "discover" in runner_steps and ("freeze" not in runner_steps or runner_steps.index("discover") < runner_steps.index("freeze")),
         "opportunity must be recorded before the true evaluation is frozen")
@@ -3674,11 +3684,10 @@ def cmd_debug_report(_args):
     record = latest_debug_record(live_only=False)
     if record is None:
         raise SystemExit("no DuoDiscover DuoDiscover round")
-    path = debug_dir(record) / "debug-report.json"
-    if path.is_file():
-        print(path.read_text(encoding="utf-8"), end="")
-        return 0
-    print(json.dumps(evaluate_debug_round(record), indent=2))
+    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
+    report = write_debug_report(fresh)
+    save_record(fresh)
+    print(json.dumps(report, indent=2))
     return 0
 
 
@@ -3786,6 +3795,14 @@ def proposal_for_gap(gap):
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
             ],
             "proposal": "Keep inventory on the recorded round, including a matching pre-start inventory.",
+        },
+        "inventory_listed_recent_product_files": {
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "proposal": "Keep walking first-parent history until inventory lists recently changed product files. A skill-only streak is not an empty survey.",
         },
         "baseline_dry_run_before_freeze": {
             "paths": [".agents/skills/boxweave-duodiscover/scripts/round.py"],
