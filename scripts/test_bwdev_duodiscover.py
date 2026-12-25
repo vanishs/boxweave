@@ -158,6 +158,11 @@ class DuoDiscoverTests(unittest.TestCase):
                 "cost": "unrelated helper",
                 "why": "not this fixture",
             }],
+            "defect_inspection": {
+                "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
+                "outcome": "none_found",
+                "evidence": "fixture inspected correctness, recovery and tests; no reproduced defect",
+            },
             "feasibility": "source checkout",
         }
 
@@ -1507,6 +1512,10 @@ class DuoDiscoverTests(unittest.TestCase):
                       inventory["required_discovery"])
         self.assertIn("survey several BoxWeave surfaces on this baseline",
                       inventory["required_discovery"])
+        self.assertIn("unobserved defect inspection is not none found",
+                      inventory["required_discovery"])
+        self.assertEqual(inventory["defect_survey"]["source_tests"]["state"], "UNOBSERVED")
+        self.assertEqual(inventory["survey"]["defect_survey"]["recent_ci"]["state"], "UNOBSERVED")
         self.assertIn("state", inventory["survey"]["packages"])
         self.assertIn("box_create", inventory["survey"]["mcp_tools"])
         self.assertGreaterEqual(len(inventory["survey"]["search_surfaces"]), 6)
@@ -1644,6 +1653,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("agent_related_skills", names)
         self.assertIn("agent_lead_catalog", names)
         self.assertIn("opportunity_has_lead_catalog", names)
+        self.assertIn("opportunity_has_defect_inspection", names)
         early = self.run_round("self-review")
         self.assertEqual(early.returncode, 0, early.stdout + early.stderr)
         review = json.loads(early.stdout)
@@ -3026,6 +3036,102 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("oracle_missed_orphan_bindings", ids)
         self.assertTrue(review["optimize_duodiscover"], review)
         self.assertGreater(review["apply_count"], 0)
+
+    def test_discover_refuses_catalog_without_correctness_lead(self):
+        baseline = "defect-catalog-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("latency only catalog",
+                                           family="source-latency", surface="state-reads")
+        for lead in payload["leads"]:
+            if lead.get("family") == "correctness-reliability" or lead.get("surface") in {
+                    "correctness-refusal", "recovery-unknown"}:
+                lead["family"] = "engineering-efficiency"
+                lead["surface"] = "install-upgrade"
+        path = Path(self.tmp.name) / "no-correctness-lead.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("correctness or recovery lead", refused.stderr)
+
+    def test_discover_refuses_missing_defect_inspection(self):
+        baseline = "defect-missing-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("latency without defect inspection",
+                                           family="source-latency", surface="state-reads")
+        payload.pop("defect_inspection")
+        path = Path(self.tmp.name) / "missing-defect.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("defect_inspection", refused.stderr)
+
+    def test_discover_refuses_unobserved_defect_inspection(self):
+        baseline = "defect-unobserved-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("latency after unobserved defects",
+                                           family="source-latency", surface="state-reads")
+        payload["defect_inspection"]["outcome"] = "unobserved"
+        payload["defect_inspection"]["evidence"] = "tests and CI were not inspected"
+        path = Path(self.tmp.name) / "unobserved-defect.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("unobserved", refused.stderr)
+
+    def test_discover_refuses_latency_while_reproduced_defect_remains(self):
+        baseline = "defect-latency-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("batch another issues scan",
+                                           family="source-latency", surface="state-reads")
+        payload["leads"].append({
+            "lead": "UNKNOWN recovery defect",
+            "family": "correctness-reliability",
+            "surface": "recovery-unknown",
+            "why": "reproduced wrong recovery behavior",
+            "status": "candidate",
+        })
+        payload["defect_inspection"] = {
+            "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
+            "outcome": "defect_found",
+            "evidence": "recovery fixture reproduced the UNKNOWN defect",
+        }
+        path = Path(self.tmp.name) / "latency-over-defect.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("reproduced defect", refused.stderr)
+
+    def test_discover_accepts_repair_when_defect_found(self):
+        baseline = "defect-repair-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("UNKNOWN recovery defect",
+                                           family="correctness-reliability",
+                                           surface="recovery-unknown")
+        payload["defect_inspection"] = {
+            "checked": ["correctness-refusal", "recovery-unknown"],
+            "outcome": "defect_found",
+            "evidence": "recovery fixture reproduced the UNKNOWN defect",
+        }
+        path = Path(self.tmp.name) / "repair-defect.json"
+        path.write_text(json.dumps(payload))
+        accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+    def test_self_review_flags_missing_defect_inspection(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["opportunity"].pop("defect_inspection", None)
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text("")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("missing_defect_inspection", ids)
+        self.assertTrue(review["optimize_duodiscover"], review)
 
 
 if __name__ == "__main__":

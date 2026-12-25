@@ -62,11 +62,11 @@ SEARCH_SURFACES = (
     },
     {
         "id": "state-reads",
-        "look_for": "inventory, ledger, history and diagnosis reads still paid on this baseline",
+        "look_for": "wrong, missing or refused reads, plus inventory, ledger, history and diagnosis costs still paid on this baseline",
     },
     {
         "id": "recovery-unknown",
-        "look_for": "UNKNOWN, recover, cancel and original-effect handling",
+        "look_for": "UNKNOWN, recover, cancel, original-effect defects and remaining waits",
     },
     {
         "id": "network-connectivity",
@@ -88,11 +88,16 @@ SEARCH_SURFACES = (
 SEARCH_METHOD = (
     "Survey several BoxWeave surfaces on this baseline before choosing a topic.",
     "List remaining costs, defects and waits from more than one surface and family.",
-    "Mark last-handoff, already-landed and saturated topics as covered or skip unless remaining cost was remeasured.",
-    "Keep a catalog of at least three leads from at least two families and two surfaces.",
+    "Inspect failing tests, recent CI and correctness or recovery symptoms. Unobserved is not none found.",
+    "Mark last-handoff, already-landed and saturated topics as covered or skip unless remaining cost or a remaining defect was remeasured.",
+    "Keep a catalog of at least three leads from at least two families and two surfaces, including one inspected correctness or recovery lead.",
+    "Do not skip a reproduced defect only because a latency lead is easier to measure.",
     "Choose one feasible remaining candidate. Do not default to the previous topic or a named historical PR.",
 )
 LEAD_STATUSES = {"candidate", "covered", "skip"}
+DEFECT_OUTCOMES = {"defect_found", "none_found", "unobserved", "blocked"}
+REPAIR_FAMILIES = {"correctness-reliability", "mcp-usability", "installed-native"}
+LATENCY_FAMILIES = {"source-latency", "engineering-efficiency", "maintainability"}
 DEBUG_OPTIONAL_STEPS = (
     "baseline_dry_run",
     "host_status_or_mcp_unavailable",
@@ -626,6 +631,34 @@ def last_chosen_topic(handoff=None):
     return ""
 
 
+def defect_survey_payload():
+    return {
+        "source_tests": {
+            "state": "UNOBSERVED",
+            "note": "Inventory does not run the test suite. An unrun suite is not a clean baseline.",
+        },
+        "recent_ci": {
+            "state": "UNOBSERVED",
+            "note": "Inventory does not inspect CI. Missing inspection is not a passed check.",
+        },
+        "correctness_recovery": {
+            "state": "UNOBSERVED",
+            "look_for": [
+                "wrong or refused behavior",
+                "UNKNOWN, recover and original-effect handling",
+                "failing tests and regressions",
+            ],
+        },
+        "required": [
+            "inspect failing tests, recent CI and correctness or recovery symptoms before discover",
+            "record defect_inspection with outcome defect_found, none_found, unobserved or blocked",
+            "UNOBSERVED is not none_found",
+            "a reproduced defect stays a candidate unless it is blocked or already covered",
+        ],
+        "note": "Inventory names the defect search. It does not claim that no bug exists.",
+    }
+
+
 def discovery_survey_payload():
     handoff = last_handoff_payload()
     previous = last_chosen_topic(handoff)
@@ -636,7 +669,8 @@ def discovery_survey_payload():
         "previously_chosen": previous,
         "search_surfaces": [dict(row) for row in SEARCH_SURFACES],
         "search_method": list(SEARCH_METHOD),
-        "note": "This survey is discovery evidence, not a closed task list. Inspect several surfaces before choosing.",
+        "defect_survey": defect_survey_payload(),
+        "note": "This survey is discovery evidence, not a closed task list. Inspect several surfaces, including defects, before choosing.",
     }
 
 
@@ -716,6 +750,54 @@ def require_lead_catalog(payload, family):
     }
 
 
+def require_defect_inspection(payload, family, leads):
+    inspection = payload.get("defect_inspection")
+    if not isinstance(inspection, dict):
+        raise SystemExit("opportunity needs defect_inspection of failing tests, CI and correctness or recovery symptoms")
+    checked = inspection.get("checked")
+    if not isinstance(checked, list) or len({str(item) for item in checked if item}) < 2:
+        raise SystemExit("defect_inspection needs at least two checked surfaces")
+    checked_set = {str(item) for item in checked if item}
+    if "correctness-refusal" not in checked_set and "recovery-unknown" not in checked_set:
+        raise SystemExit("defect_inspection must check correctness-refusal or recovery-unknown")
+    outcome = inspection.get("outcome")
+    if outcome not in DEFECT_OUTCOMES:
+        raise SystemExit("defect_inspection outcome must be defect_found, none_found, unobserved or blocked")
+    evidence = str(inspection.get("evidence") or "").strip()
+    if not evidence:
+        raise SystemExit("defect_inspection needs evidence of what was checked")
+    if outcome == "unobserved":
+        raise SystemExit("unobserved defect inspection is not none_found; inspect failing tests, CI and correctness or recovery symptoms before choosing")
+    defect_leads = [
+        item for item in leads
+        if item.get("family") == "correctness-reliability"
+        or item.get("surface") in {"correctness-refusal", "recovery-unknown"}
+    ]
+    if not defect_leads:
+        raise SystemExit("catalog needs an inspected correctness or recovery lead")
+    if outcome == "defect_found":
+        remaining = [
+            item for item in defect_leads
+            if (item.get("status") or "candidate") == "candidate"
+        ]
+        if not remaining:
+            raise SystemExit("a reproduced defect must stay a candidate unless it is blocked or already covered")
+        if family in LATENCY_FAMILIES:
+            raise SystemExit("do not choose a latency lead while a reproduced defect remains a candidate")
+        if family not in REPAIR_FAMILIES:
+            raise SystemExit("a reproduced defect needs a repair family")
+    if outcome == "blocked":
+        blocked = str(inspection.get("blocked_reason") or payload.get("feasibility") or "").strip()
+        if not blocked:
+            raise SystemExit("blocked defect_inspection needs the missing prerequisite")
+    return {
+        "checked": [str(item) for item in checked if item],
+        "outcome": outcome,
+        "evidence": evidence,
+        "blocked_reason": str(inspection.get("blocked_reason") or ""),
+    }
+
+
 def cmd_discover(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
@@ -728,6 +810,7 @@ def cmd_discover(args):
         if not family:
             raise SystemExit("opportunity needs the chosen family")
         catalog = require_lead_catalog(payload, family)
+        defect = require_defect_inspection(payload, family, catalog["leads"])
         record["opportunity"] = {
             "chosen": payload["chosen"],
             "family": family,
@@ -739,6 +822,7 @@ def cmd_discover(args):
             "surveyed_surfaces": catalog["surveyed_surfaces"],
             "remeasured_remaining_cost": catalog["remeasured_remaining_cost"],
             "previously_chosen": catalog["previously_chosen"],
+            "defect_inspection": defect,
             "feasibility": payload.get("feasibility") or "",
         }
         record["phase"] = "DISCOVER"
@@ -2715,6 +2799,11 @@ def evaluate_debug_round(record):
     add("opportunity_has_lead_catalog",
         isinstance(leads, list) and len(leads) >= 3 and isinstance(surveyed, list) and len(surveyed) >= 2,
         "discovery must record a catalog of at least three leads from at least two surveyed surfaces")
+    inspection = opportunity.get("defect_inspection") if isinstance(opportunity, dict) else None
+    add("opportunity_has_defect_inspection",
+        isinstance(inspection, dict) and inspection.get("outcome") in DEFECT_OUTCOMES
+        and inspection.get("outcome") != "unobserved" and bool(inspection.get("evidence")),
+        "discovery must record an observed defect inspection; unobserved is not none found")
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
@@ -3016,6 +3105,14 @@ def proposal_for_gap(gap):
             ],
             "proposal": "Refuse discover until the opportunity records a multi-surface lead catalog.",
         },
+        "opportunity_has_defect_inspection": {
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "proposal": "Refuse discover until the opportunity records an observed defect inspection. Unobserved is not none found.",
+        },
         "inventory_recorded": {
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
@@ -3203,6 +3300,69 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    inspection = (opportunity or {}).get("defect_inspection") if isinstance(opportunity, dict) else None
+    chosen_family = str((opportunity or {}).get("family") or "")
+    skipped_defects = [
+        item for item in (leads or [])
+        if isinstance(item, dict)
+        and (item.get("family") == "correctness-reliability"
+             or item.get("surface") in {"correctness-refusal", "recovery-unknown"})
+        and (item.get("status") or "candidate") == "skip"
+    ]
+    remaining_defects = [
+        item for item in (leads or [])
+        if isinstance(item, dict)
+        and (item.get("family") == "correctness-reliability"
+             or item.get("surface") in {"correctness-refusal", "recovery-unknown"})
+        and (item.get("status") or "candidate") == "candidate"
+    ]
+    if record.get("opportunity") and (
+            not isinstance(inspection, dict)
+            or inspection.get("outcome") not in DEFECT_OUTCOMES
+            or inspection.get("outcome") == "unobserved"
+            or not inspection.get("evidence")):
+        findings.append({
+            "id": "missing_defect_inspection",
+            "kind": "discovery_gap",
+            "evidence": "The recorded opportunity has no observed defect inspection of failing tests, CI or correctness and recovery symptoms.",
+            "proposal": "Inspect defects before choosing. Record defect_inspection. Unobserved is not none found.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    elif (isinstance(inspection, dict) and inspection.get("outcome") == "defect_found"
+          and chosen_family in LATENCY_FAMILIES):
+        findings.append({
+            "id": "skipped_reproduced_defect",
+            "kind": "discovery_gap",
+            "evidence": "The round found a reproduced defect and still chose a latency family.",
+            "proposal": "Keep a reproduced defect as a candidate. Do not skip it only because a latency lead is easier to measure.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/duodiscover.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    elif (chosen_family in LATENCY_FAMILIES and skipped_defects and not remaining_defects
+          and (not isinstance(inspection, dict) or inspection.get("outcome") != "none_found")):
+        findings.append({
+            "id": "skipped_unexcluded_defect",
+            "kind": "discovery_gap",
+            "evidence": "Correctness or recovery leads were skipped and a latency family was chosen without a none_found defect inspection.",
+            "proposal": "Do not treat skipped bug leads as proof that no defect remains. Record none_found only after inspecting failing tests, CI and correctness or recovery symptoms.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
     previous = str((opportunity or {}).get("previously_chosen") or "")
     chosen = str((opportunity or {}).get("chosen") or "")
     if previous and chosen and previous == chosen and opportunity.get("remeasured_remaining_cost") is not True:
@@ -3322,11 +3482,15 @@ def cmd_inventory(_args):
             "survey several BoxWeave surfaces on this baseline",
             "current source costs still paid on this baseline",
             "failing tests, regressions and recent CI",
+            "correctness, recovery and refusal defects on this baseline",
+            "unobserved defect inspection is not none found",
             "open PRs as remaining baseline cost, not automatic skips",
             "catalog at least three leads from at least two families and two surfaces",
+            "keep a reproduced defect as a candidate unless it is blocked or already covered",
             "mark covered or saturated leads instead of reselecting them without a remeasured remaining cost",
         ],
         "survey": discovery_survey_payload(),
+        "defect_survey": defect_survey_payload(),
         "optional_live_checks": [
             "host_status and installed commit match when MCP is connected",
             "attention and the first issues page as optional live checks, not the default topic",
