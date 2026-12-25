@@ -1572,6 +1572,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("DuoDiscover DuoDiscover", skill)
         self.assertIn("round.py self-review", skill)
         self.assertIn("process_ok", skill)
+        self.assertIn("method_ok", skill)
+        self.assertIn("Paper Table 3 and Table 16 numbers are reference only", skill)
         self.assertIn("not evidence that DuoDiscover itself needs no change", skill)
         self.assertIn("query-only diagnostic snapshot", skill)
         self.assertIn("query_only_ok", skill)
@@ -1662,6 +1664,13 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertEqual(finished["status"], "UNAVAILABLE")
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertTrue(report["worked_as_expected"], report)
+        self.assertTrue(report["method_ok"], report)
+        self.assertEqual(report["method_scorecard"]["paper_reference"]["table_3"]["swe_efficiency"]["tau"], 0.66)
+        self.assertIn("reference context, not BoxWeave acceptance thresholds",
+                      report["method_scorecard"]["paper_reference"]["note"])
+        statuses = {row["name"]: row["status"] for row in report["method_scorecard"]["items"]}
+        self.assertEqual(statuses["discovery_defect_inspection"], "met")
+        self.assertEqual(statuses["dual_loop"], "not_applicable")
         self.assertIn("inventory", report["runner_steps"])
         self.assertIn("related_skills", report["agent_steps"])
         events = (self.state / started["round_key"] / "debug" / "events.jsonl").read_text()
@@ -1671,6 +1680,7 @@ class DuoDiscoverTests(unittest.TestCase):
         review = json.loads(self.run_round("self-review").stdout)
         self.assertFalse(review["optimize_duodiscover"], review)
         self.assertEqual(review["apply_count"], 0)
+        self.assertTrue(review["method_ok"], review)
         self.assertTrue((self.state / started["round_key"] / "debug" / "self-review.md").is_file())
 
     def test_ordinary_round_does_not_write_a_debug_report(self):
@@ -3384,6 +3394,59 @@ class DuoDiscoverTests(unittest.TestCase):
         adapted.write_text(json.dumps(payload))
         accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(adapted))
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+    def test_method_scorecard_marks_cheap_direct_round_not_applicable(self):
+        record = {
+            "status": "NO_CHANGE",
+            "search_mode": "direct",
+            "opportunity": self.opportunity_payload("scorecard fixture"),
+            "contract": {
+                "evaluator": "frozen-check",
+                "decision": "correctness",
+            },
+        }
+        scorecard = duodiscover_round.evaluate_method_scorecard(record, [])
+        statuses = {row["name"]: row["status"] for row in scorecard["items"]}
+        self.assertTrue(scorecard["method_ok"], scorecard)
+        self.assertEqual(statuses["dual_loop"], "not_applicable")
+        self.assertEqual(statuses["noise_frozen"], "not_applicable")
+        self.assertIn("reference context, not BoxWeave acceptance thresholds",
+                      scorecard["paper_reference"]["note"])
+
+    def test_method_scorecard_flags_yardstick_recheck_and_missing_cost_ratio(self):
+        record = {
+            "status": "NO_CHANGE",
+            "search_mode": "dual",
+            "opportunity": self.opportunity_payload(
+                "expensive scorecard fixture", family="source-latency", surface="state-reads"),
+            "contract": {
+                "evaluator": "frozen-check",
+                "decision": "performance",
+                "expensive_evaluation": True,
+            },
+            "noise_model": "a1",
+            "sigma_hat": 0.02,
+            "noise_df": 2,
+            "last_true_eval_ns": 100,
+            "yardstick": {
+                "status": "recheck",
+                "score_direction": "higher-is-better",
+                "last_elapsed_ns": 10,
+                "scores": {"baseline": 1.0},
+            },
+            "last_fidelity": {
+                "verified": True,
+                "distinguishable_states": 6,
+                "kendall_tau": 0.8,
+                "p_value": 0.01,
+            },
+        }
+        scorecard = duodiscover_round.evaluate_method_scorecard(record, [])
+        statuses = {row["name"]: row["status"] for row in scorecard["items"]}
+        self.assertFalse(scorecard["method_ok"], scorecard)
+        self.assertEqual(statuses["fidelity_recheck_after_true_evaluation"], "missing")
+        self.assertEqual(statuses["cost_ratio"], "missing")
+        self.assertEqual(statuses["dual_loop"], "met")
 
 
 if __name__ == "__main__":

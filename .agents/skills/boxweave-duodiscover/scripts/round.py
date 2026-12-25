@@ -1376,6 +1376,8 @@ def fidelity_locked(args):
         result["cost_ratio"] = record["cost_ratio"]
     if len(states) < 6:
         result["reason"] = "fewer than 6 distinguishable states"
+        record["last_fidelity"] = result
+        save_record(record)
         print(json.dumps(result, indent=2))
         return 0
     tau, compared = kendall_tau_pairs(kept, true_direction, proxy_direction)
@@ -1418,6 +1420,8 @@ def fidelity_locked(args):
     if missing or unbound or yardstick.get("status") in {None, "invalidated"}:
         result["reason"] = "pairs are not joined to recorded yardstick and true evaluations"
         result["missing_candidate_ids"] = sorted(set(missing + unbound))
+        record["last_fidelity"] = result
+        save_record(record)
         print(json.dumps(result, indent=2))
         return 0
     if tau >= 0.5 and p_value < 0.05:
@@ -1425,6 +1429,7 @@ def fidelity_locked(args):
         result["status"] = "VERIFIED"
         yardstick["status"] = "validated"
         record["yardstick"] = yardstick
+        record["last_fidelity"] = result
         save_record(record)
         result["note"] = "Fidelity math passed on recorded states. This command does not authorize promotion."
     else:
@@ -1446,7 +1451,8 @@ def fidelity_locked(args):
             else:
                 yardstick["status"] = yardstick.get("status", "untested")
             record["yardstick"] = yardstick
-            save_record(record)
+        record["last_fidelity"] = result
+        save_record(record)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -3051,6 +3057,317 @@ def record_command_event(args, output, code, error):
     })
 
 
+PAPER_METHOD_REFERENCE = {
+    "note": (
+        "Paper Table 3 and Table 16 are experimental results from the paper's "
+        "benchmarks. They are reference context, not BoxWeave acceptance thresholds."
+    ),
+    "table_3": {
+        "swe_efficiency": {"faster_by": "22x", "validated": "5.3 of 9.2", "tau": 0.66},
+        "sol_exec": {"faster_by": "53x", "validated": "11 of 15", "tau": 0.76},
+    },
+    "table_16_swe_efficiency": {
+        "targets_pursued": 9.2,
+        "yardsticks_validated": 5.3,
+        "candidates_scored": 358,
+        "true_evaluations": 59,
+        "confirmed_gains": 12.3,
+    },
+    "method_thresholds": {
+        "distinguishable_states": 6,
+        "kendall_tau": 0.5,
+        "permutation_p": 0.05,
+        "pair_floor": 0.01,
+    },
+}
+
+
+def method_row(name, status, detail, evidence=None):
+    row = {"name": name, "status": status, "detail": detail}
+    if evidence is not None:
+        row["evidence"] = evidence
+    return row
+
+
+def evaluate_method_scorecard(record, events=None):
+    events = events if events is not None else load_debug_events(record)
+    runner_steps = [event.get("step") for event in events if event.get("kind") == "runner"]
+    contract = record.get("contract") or {}
+    opportunity = record.get("opportunity") or {}
+    inspection = opportunity.get("defect_inspection") if isinstance(opportunity, dict) else None
+    yardstick = record.get("yardstick") or {}
+    fidelity = record.get("last_fidelity") or {}
+    expensive = contract.get("expensive_evaluation") is True
+    performance = contract.get("decision") == "performance" or contract.get("evaluator") == "sqlite-ledger"
+    unavailable = record.get("status") == "UNAVAILABLE" or contract.get("evaluator") in {"none", "unavailable"}
+    rows = []
+
+    if isinstance(inspection, dict) and inspection.get("outcome") in DEFECT_OUTCOMES and inspection.get("outcome") != "unobserved" and inspection.get("evidence"):
+        rows.append(method_row(
+            "discovery_defect_inspection", "met",
+            "defect inspection recorded an observed outcome",
+            {"outcome": inspection.get("outcome")},
+        ))
+    elif record.get("opportunity"):
+        rows.append(method_row(
+            "discovery_defect_inspection", "missing",
+            "discovery needs an observed defect inspection",
+        ))
+    else:
+        rows.append(method_row(
+            "discovery_defect_inspection", "unobserved",
+            "no opportunity was recorded",
+        ))
+
+    recent_ok = (
+        isinstance(inspection, dict)
+        and "recent_source" in {str(item) for item in (inspection.get("checked") or []) if item}
+        and len(named_strings(inspection.get("recent_source_files"))) >= 1
+        and len(set(named_strings(inspection.get("compared_readers")))) >= 2
+    )
+    if recent_ok:
+        rows.append(method_row(
+            "discovery_recent_source", "met",
+            "recent product files and sibling readers were compared",
+            {
+                "recent_source_files": named_strings(inspection.get("recent_source_files")),
+                "compared_readers": named_strings(inspection.get("compared_readers")),
+            },
+        ))
+    elif record.get("opportunity"):
+        rows.append(method_row(
+            "discovery_recent_source", "missing",
+            "none_found or discovery skipped the recent-source comparison",
+        ))
+    else:
+        rows.append(method_row(
+            "discovery_recent_source", "unobserved",
+            "no opportunity was recorded",
+        ))
+
+    freeze_at = next((event.get("at_ns") for event in events
+                      if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
+    candidate_at = next((event.get("at_ns") for event in events
+                         if event.get("kind") == "runner"
+                         and event.get("step") in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
+                         and ((event.get("input") or {}).get("side") == "candidate"
+                              or (event.get("input") or {}).get("patch"))), None)
+    if unavailable and record.get("contract"):
+        rows.append(method_row(
+            "freeze_before_edit", "met",
+            "unavailable contract was frozen or recorded before any candidate edit",
+        ))
+    elif candidate_at is not None and freeze_at is not None and candidate_at < freeze_at:
+        rows.append(method_row(
+            "freeze_before_edit", "missing",
+            "a candidate edit or score ran before freeze",
+        ))
+    elif record.get("contract") and (freeze_at is not None or not events):
+        rows.append(method_row(
+            "freeze_before_edit", "met",
+            "true evaluation was frozen before candidate edits",
+        ))
+    elif freeze_at is None:
+        rows.append(method_row(
+            "freeze_before_edit", "missing" if record.get("status") in TERMINAL else "unobserved",
+            "true evaluation was not frozen",
+        ))
+    else:
+        rows.append(method_row(
+            "freeze_before_edit", "met",
+            "true evaluation was frozen before candidate edits",
+        ))
+
+    if unavailable:
+        rows.append(method_row(
+            "true_evaluation_cost", "not_applicable",
+            "unavailable rounds do not run a true evaluation",
+        ))
+        rows.append(method_row(
+            "dual_loop", "not_applicable",
+            "unavailable rounds stay off the yardstick path",
+        ))
+    else:
+        rows.append(method_row(
+            "true_evaluation_cost",
+            "met" if contract else "unobserved",
+            "expensive true evaluation" if expensive else "cheap or undeclared true evaluation stays on direct measurement",
+            {"expensive_evaluation": expensive, "search_mode": record.get("search_mode") or "direct"},
+        ))
+        if yardstick and not expensive:
+            rows.append(method_row(
+                "dual_loop", "missing",
+                "a yardstick was registered for a true evaluation that was not declared expensive",
+            ))
+        elif not expensive:
+            rows.append(method_row(
+                "dual_loop", "not_applicable",
+                "cheap source evaluation uses direct measurement; dual-loop advantage remains unvalidated",
+            ))
+        elif yardstick:
+            rows.append(method_row(
+                "dual_loop", "met",
+                "expensive evaluation registered a yardstick",
+                {"status": yardstick.get("status"), "kind": yardstick.get("kind")},
+            ))
+        else:
+            rows.append(method_row(
+                "dual_loop", "met",
+                "expensive evaluation stayed on direct measurement because no yardstick validated",
+            ))
+
+    if not performance or unavailable:
+        rows.append(method_row(
+            "noise_frozen", "not_applicable",
+            "Appendix A.1 noise applies to noisy performance evaluations",
+        ))
+    elif record.get("noise_model") == "a1" and "sigma_hat" in record:
+        rows.append(method_row(
+            "noise_frozen", "met",
+            "Appendix A.1 noise is frozen",
+            {"sigma_hat": record.get("sigma_hat"), "noise_df": record.get("noise_df")},
+        ))
+    elif any(item.get("role") == "baseline" for item in record.get("evaluations") or []):
+        rows.append(method_row(
+            "noise_frozen", "missing",
+            "performance baseline was measured but Appendix A.1 noise is not frozen",
+        ))
+    else:
+        rows.append(method_row(
+            "noise_frozen", "unobserved",
+            "performance noise has not been measured yet",
+        ))
+
+    if not yardstick:
+        for name, detail in (
+            ("yardstick_score_direction", "no yardstick was registered"),
+            ("fidelity_thresholds", "no yardstick was registered"),
+            ("fidelity_recheck_after_true_evaluation", "no yardstick was registered"),
+            ("cost_ratio", "no yardstick was registered"),
+        ):
+            rows.append(method_row(name, "not_applicable", detail))
+    else:
+        direction = yardstick.get("score_direction")
+        rows.append(method_row(
+            "yardstick_score_direction",
+            "met" if direction in SCORE_DIRECTIONS else "missing",
+            "yardstick score direction is recorded" if direction in SCORE_DIRECTIONS
+            else "yardstick score direction is missing",
+            {"score_direction": direction, "true_score_direction": true_score_direction(record)},
+        ))
+        states = fidelity.get("distinguishable_states")
+        tau = fidelity.get("kendall_tau")
+        p_value = fidelity.get("p_value")
+        if not fidelity:
+            rows.append(method_row(
+                "fidelity_thresholds", "unobserved",
+                "yardstick has not been fidelity-tested yet; untested does not stop climbing",
+                {"yardstick_status": yardstick.get("status")},
+            ))
+        else:
+            validated = (
+                fidelity.get("verified") is True
+                and isinstance(states, int) and states >= 6
+                and isinstance(tau, (int, float)) and tau >= 0.5
+                and isinstance(p_value, (int, float)) and p_value < 0.05
+            )
+            if validated or yardstick.get("status") == "invalidated":
+                status = "met"
+                detail = "fidelity result recorded against paper thresholds"
+            elif (states or 0) < 6 or fidelity.get("verified") is not True:
+                status = "unobserved"
+                detail = "fidelity has not yet validated or invalidated the yardstick"
+            else:
+                status = "missing"
+                detail = "fidelity claimed verification without the paper thresholds"
+            rows.append(method_row(
+                "fidelity_thresholds", status, detail,
+                {
+                    "yardstick_status": yardstick.get("status"),
+                    "distinguishable_states": states,
+                    "kendall_tau": tau,
+                    "p_value": p_value,
+                    "p_negative": fidelity.get("p_negative"),
+                    "verified": fidelity.get("verified"),
+                },
+            ))
+        if yardstick.get("status") == "recheck":
+            rows.append(method_row(
+                "fidelity_recheck_after_true_evaluation", "missing",
+                "a validated yardstick still needs a fidelity recheck after the later true evaluation",
+            ))
+        elif yardstick.get("status") == "validated":
+            rows.append(method_row(
+                "fidelity_recheck_after_true_evaluation", "met",
+                "validated yardstick is current for the recorded true evaluations",
+            ))
+        else:
+            rows.append(method_row(
+                "fidelity_recheck_after_true_evaluation", "not_applicable",
+                "recheck applies after a yardstick has been validated",
+                {"yardstick_status": yardstick.get("status")},
+            ))
+        if record.get("cost_ratio") is not None:
+            rows.append(method_row(
+                "cost_ratio", "met",
+                "cost ratio r = c_f/c_g is recorded",
+                {"cost_ratio": record.get("cost_ratio")},
+            ))
+        elif record.get("last_true_eval_ns") and yardstick.get("last_elapsed_ns"):
+            rows.append(method_row(
+                "cost_ratio", "missing",
+                "both costs were timed but r was not recorded",
+            ))
+        else:
+            rows.append(method_row(
+                "cost_ratio", "unobserved",
+                "cost ratio needs one timed true evaluation and one timed yardstick run",
+            ))
+
+    last_verdict = record.get("last_verdict") or {}
+    if record.get("status") == "COMPLETED":
+        confirmed = bool(record.get("confirmed_final")) and last_verdict.get("status") == "SUCCESS"
+        rows.append(method_row(
+            "confirmation_uses_true_evaluation",
+            "met" if confirmed else "missing",
+            "COMPLETED requires a true-evaluation final verdict, not a yardstick score",
+            {"confirmed_final": bool(record.get("confirmed_final")), "last_verdict": last_verdict.get("status")},
+        ))
+    else:
+        rows.append(method_row(
+            "confirmation_uses_true_evaluation", "not_applicable",
+            "this round did not claim a confirmed product gain",
+            {"product_outcome": record.get("status"), "true_evals": len(record.get("evaluations") or []),
+             "yardstick_scores": len((yardstick.get("scores") or {}))},
+        ))
+
+    if yardstick.get("status") == "invalidated":
+        rows.append(method_row(
+            "fallback_to_true_evaluation",
+            "met" if (record.get("search_mode") or "direct") == "direct" else "missing",
+            "invalidated yardstick falls back to direct measurement",
+            {"search_mode": record.get("search_mode"), "switch_kind": bool(yardstick.get("switch_kind"))},
+        ))
+    else:
+        rows.append(method_row(
+            "fallback_to_true_evaluation", "not_applicable",
+            "fallback applies after a yardstick is invalidated",
+        ))
+
+    missing = [row for row in rows if row["status"] == "missing"]
+    return {
+        "method_ok": not missing,
+        "items": rows,
+        "missing": missing,
+        "paper_reference": PAPER_METHOD_REFERENCE,
+        "note": (
+            "This scorecard compares this round with the paper method thresholds. "
+            "Paper benchmark numbers are reference only. method_ok is not a product gain, "
+            "and one round does not prove the whole DuoDiscover feature is complete."
+        ),
+    }
+
+
 def evaluate_debug_round(record):
     events = load_debug_events(record)
     runner_steps = [event.get("step") for event in events if event.get("kind") == "runner"]
@@ -3218,6 +3535,7 @@ def evaluate_debug_round(record):
     add("runner_commands_succeeded", not unexpected,
         "debug rounds must not hide a refused runner command such as an unknown debug-note")
     gaps = [row for row in checks if not row["ok"]]
+    scorecard = evaluate_method_scorecard(record, events)
     return {
         "round_key": record.get("round_key"),
         "baseline": record.get("baseline"),
@@ -3232,7 +3550,9 @@ def evaluate_debug_round(record):
         "gaps": gaps,
         "process_ok": not gaps,
         "worked_as_expected": not gaps,
-        "note": "This report evaluates the DuoDiscover process and whether measurement evidence can be explained. process_ok is not a product gain. product_outcome is the round result.",
+        "method_scorecard": scorecard,
+        "method_ok": scorecard["method_ok"],
+        "note": "This report evaluates the DuoDiscover process and whether measurement evidence can be explained. process_ok is not a product gain. product_outcome is the round result. method_ok compares this round with the paper method thresholds. Paper benchmark numbers are reference only.",
     }
 
 
@@ -3251,6 +3571,7 @@ def write_debug_report(record):
         f"- events: {report['event_count']}",
         f"- process_ok: {str(report['process_ok']).lower()}",
         f"- worked_as_expected: {str(report['worked_as_expected']).lower()}",
+        f"- method_ok: {str(report.get('method_ok')).lower()}",
         "",
         "## Checks",
         "",
@@ -3262,7 +3583,18 @@ def write_debug_report(record):
         lines.extend(["", "## Gaps", ""])
         for row in report["gaps"]:
             lines.append(f"- {row['name']}: {row['detail']}")
-    lines.extend(["", report["note"], ""])
+    scorecard = report.get("method_scorecard") or {}
+    lines.extend(["", "## Method scorecard", ""])
+    for row in scorecard.get("items") or []:
+        lines.append(f"- {row['status']}: {row['name']} — {row['detail']}")
+    lines.extend([
+        "",
+        scorecard.get("note") or "",
+        (scorecard.get("paper_reference") or {}).get("note") or "",
+        "",
+        report["note"],
+        "",
+    ])
     (path / "debug-report.md").write_text("\n".join(lines), encoding="utf-8")
     last = STATE_DIR / "last-debug-report.json"
     last.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -3721,12 +4053,29 @@ def evaluate_self_review(record):
                 ],
                 "apply": True,
             })
+    scorecard = report.get("method_scorecard") or evaluate_method_scorecard(record, events)
+    for row in scorecard.get("missing") or []:
+        findings.append({
+            "id": "method_" + row["name"],
+            "kind": "method_gap",
+            "evidence": row.get("detail") or row["name"],
+            "proposal": "Repair the DuoDiscover method gap recorded by this round's paper-method scorecard. Do not treat paper benchmark numbers as the acceptance threshold.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
     apply_findings = [row for row in findings if row.get("apply")]
     return {
         "round_key": record.get("round_key"),
         "baseline": record.get("baseline"),
         "product_outcome": record.get("status"),
         "process_ok": report.get("process_ok"),
+        "method_ok": scorecard.get("method_ok"),
+        "method_scorecard": scorecard,
         "findings": findings,
         "apply_count": len(apply_findings),
         "optimize_duodiscover": bool(apply_findings),
@@ -3752,6 +4101,7 @@ def write_self_review(record):
         f"- baseline: `{review['baseline']}`",
         f"- product_outcome: `{review['product_outcome']}`",
         f"- process_ok: {str(review['process_ok']).lower()}",
+        f"- method_ok: {str(review.get('method_ok')).lower()}",
         f"- optimize_duodiscover: {str(review['optimize_duodiscover']).lower()}",
         "",
         "## Findings",
