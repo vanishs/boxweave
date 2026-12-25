@@ -4202,10 +4202,25 @@ class DuoDiscoverTests(unittest.TestCase):
         missing_legacy = self.freeze_recovery_ownership_contract(
             head,
             "# RecoveryBoxResourceMatches leftover owned never-renamed historical "
-            "readLifecycleRecoveryPin\n" + failing,
+            "readLifecycleRecoveryPin ReadRecoveryTarget RecoveryWitnessDigest\n" + failing,
             "thin ownership missing legacy never-renamed")
         self.assertNotEqual(missing_legacy.returncode, 0)
         self.assertIn("without a create original", missing_legacy.stderr)
+
+    def test_freeze_refuses_recovery_ownership_oracle_missing_witness_digest(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing_digest = self.freeze_recovery_ownership_contract(
+            head,
+            "# RecoveryBoxResourceMatches leftover owned never-renamed historical "
+            "without a create original readLifecycleRecoveryPin ReadRecoveryTarget\n" + failing,
+            "thin ownership missing witness digest")
+        self.assertNotEqual(missing_digest.returncode, 0)
+        self.assertIn("RecoveryWitnessDigest", missing_digest.stderr)
 
     def test_self_review_flags_recovery_ownership_oracle_missing_legacy_never_renamed(self):
         head, record = self.seed_frozen_performance_round()
@@ -4219,7 +4234,7 @@ class DuoDiscoverTests(unittest.TestCase):
         check = Path(self.tmp.name) / "ownership_check.py"
         check.write_text(
             "RecoveryBoxResourceMatches leftover owned never-renamed historical "
-            "readLifecycleRecoveryPin ReadRecoveryTarget\n"
+            "readLifecycleRecoveryPin ReadRecoveryTarget RecoveryWitnessDigest\n"
         )
         record["contract"]["check"] = {"kind": "python", "frozen_path": str(check)}
         path.write_text(json.dumps(record, indent=2) + "\n")
@@ -4241,6 +4256,49 @@ class DuoDiscoverTests(unittest.TestCase):
         review = json.loads(self.run_round("self-review").stdout)
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("recovery_ownership_oracle_missed_legacy_never_renamed", ids)
+
+    def test_self_review_flags_recovery_ownership_oracle_missing_witness_digest(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["decision"] = "correctness"
+        record["contract"]["allowed_paths"] = ["internal/state/operation_recover.go"]
+        record["contract"]["oracle_paths"] = ["internal/state/create_name_lineage_test.go"]
+        check = Path(self.tmp.name) / "ownership_digest_check.py"
+        check.write_text(
+            "RecoveryBoxResourceMatches leftover owned never-renamed historical "
+            "without a create original readLifecycleRecoveryPin ReadRecoveryTarget\n"
+        )
+        record["contract"]["check"] = {"kind": "python", "frozen_path": str(check)}
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        patch = (
+            "diff --git a/internal/state/operation_recover.go b/internal/state/operation_recover.go\n"
+            "--- a/internal/state/operation_recover.go\n"
+            "+++ b/internal/state/operation_recover.go\n"
+            "@@ -15,6 +15,7 @@ type RecoveryTarget struct {\n"
+            " \tNameLineageOK                                                          bool\n"
+            "+\tLeftoverCreateName                                                     bool `json:\"-\"`\n"
+        )
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "input": {"patch_contents": patch},
+        }) + "\n")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("recovery_ownership_oracle_missed_legacy_never_renamed", ids)
+
+    def test_patch_changed_symbols_keeps_recovery_target_type_hunk(self):
+        patch = (
+            "@@ -15,6 +15,7 @@ type RecoveryTarget struct {\n"
+            " \tNameLineageOK                                                          bool\n"
+            "+\tLeftoverCreateName                                                     bool `json:\"-\"`\n"
+        )
+        self.assertIn("RecoveryTarget", duodiscover_round.patch_changed_symbols(patch))
 
 
 if __name__ == "__main__":

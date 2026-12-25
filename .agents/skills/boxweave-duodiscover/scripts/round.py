@@ -2532,6 +2532,14 @@ def require_recovery_ownership_oracle(contract):
         raise SystemExit(
             "recovery ownership correctness oracle must call readLifecycleRecoveryPin"
         )
+    if "ReadRecoveryTarget" not in text:
+        raise SystemExit(
+            "recovery ownership correctness oracle must call ReadRecoveryTarget"
+        )
+    if "RecoveryWitnessDigest" not in text:
+        raise SystemExit(
+            "recovery ownership correctness oracle must keep RecoveryWitnessDigest stable"
+        )
 
 
 def require_issues_surrounding_oracle(contract):
@@ -4582,6 +4590,7 @@ def frozen_oracle_text(record):
 
 PATCH_EXPORTED = re.compile(r"\b([A-Z][A-Za-z0-9_]{3,})\b")
 HUNK_FUNC = re.compile(r"^@@ .* @@ func (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(")
+HUNK_TYPE = re.compile(r"^@@ .* @@ type ([A-Za-z_][A-Za-z0-9_]*)\b")
 TYPE_OR_FUNC_DEF = re.compile(r"\b(?:func|type)\s+(?:\([^)]+\)\s+)?([A-Za-z_][A-Za-z0-9_]*)")
 GENERIC_PATCH_SYMBOLS = {
     "Name", "Tests", "Error", "String", "Count", "True", "False", "Type",
@@ -4637,7 +4646,7 @@ def patch_changed_symbols(patch_text):
 
     for line in (patch_text or "").splitlines():
         if line.startswith("@@"):
-            match = HUNK_FUNC.search(line)
+            match = HUNK_FUNC.search(line) or HUNK_TYPE.search(line)
             current_func = match.group(1) if match else None
             continue
         if line.startswith(("+++", "---")):
@@ -4873,12 +4882,14 @@ def evaluate_self_review(record):
                 or ("never-renamed" not in oracle_lower and "never renamed" not in oracle_lower)
                 or ("without a create original" not in oracle_lower
                     and "no create original" not in oracle_lower
-                    and "RegisterOwnedBox" not in (oracle_text or ""))):
+                    and "RegisterOwnedBox" not in (oracle_text or ""))
+                or "ReadRecoveryTarget" not in (oracle_text or "")
+                or "RecoveryWitnessDigest" not in (oracle_text or "")):
             findings.append({
                 "id": "recovery_ownership_oracle_missed_legacy_never_renamed",
                 "kind": "evaluation_gap",
-                "evidence": "The confirmed recovery-ownership candidate can change RecoveryBoxResourceMatches, and the frozen check does not keep never-renamed recovery matching without a create original.",
-                "proposal": "A recovery-ownership correctness oracle must refuse leftover owned create-time names after a later successful rename, keep historical recovery ownership after a completed rename, and keep never-renamed recovery matching both with create lineage and without a create original. Requiring createNameLineageOK for every current-name match breaks legacy recovery fixtures that RegisterOwnedBox without a create original.",
+                "evidence": "The confirmed recovery-ownership candidate can change RecoveryBoxResourceMatches, readRecoveryTarget or RecoveryTarget, and the frozen check does not keep never-renamed recovery matching without a create original, ReadRecoveryTarget, or RecoveryWitnessDigest.",
+                "proposal": "A recovery-ownership correctness oracle must refuse leftover owned create-time names after a later successful rename, keep historical recovery ownership after a completed rename, keep never-renamed recovery matching both with create lineage and without a create original, read leftover ownership through ReadRecoveryTarget, and keep RecoveryWitnessDigest stable. Requiring createNameLineageOK for every current-name match breaks legacy recovery fixtures that RegisterOwnedBox without a create original. Adding a RecoveryTarget field without json:\"-\" changes RecoveryWitnessDigest and diagnostic original digest.",
                 "paths": [
                     ".agents/skills/boxweave-duodiscover/SKILL.md",
                     ".agents/skills/boxweave-duodiscover/scripts/round.py",
