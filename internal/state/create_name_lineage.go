@@ -70,18 +70,15 @@ func createNameLineageOK(ctx context.Context, q credentialRowQuery, project, uui
 		return false, "", nil
 	}
 	var originals int
-	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM operations WHERE layer=? AND action='box_create' AND box_uuid=? AND incarnation=?`, project, uuid, incarnation).Scan(&originals); err != nil {
+	var resource, intent sql.NullString
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*), MIN(resource_key), MIN(safe_intent) FROM operations WHERE layer=? AND action='box_create' AND box_uuid=? AND incarnation=?`, project, uuid, incarnation).Scan(&originals, &resource, &intent); err != nil {
 		return false, "", err
 	}
-	if originals != 1 {
+	if originals != 1 || !resource.Valid || !intent.Valid {
 		return false, "", nil
 	}
-	var resource, intent string
-	if err := q.QueryRowContext(ctx, `SELECT resource_key,safe_intent FROM operations WHERE layer=? AND action='box_create' AND box_uuid=? AND incarnation=?`, project, uuid, incarnation).Scan(&resource, &intent); err != nil {
-		return false, "", err
-	}
-	createName, ok := createIntentBoxName(intent)
-	if !ok || resource != "box:"+createName {
+	createName, ok := createIntentBoxName(intent.String)
+	if !ok || resource.String != "box:"+createName {
 		return false, "", nil
 	}
 	if currentName == createName {

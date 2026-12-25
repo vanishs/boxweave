@@ -212,7 +212,13 @@ func TestForwardSchemaSnapshotBusyRetryHonorsContext(t *testing.T) {
 	if !scan.Scan() || scan.Text() != "HELD" {
 		t.Fatal("writer not held", scan.Text(), scan.Err())
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	if s, e := OpenDiagnosticSnapshot(context.Background(), path); !errors.Is(e, ErrDiagnosticBusy) {
+		if s != nil {
+			s.Close()
+		}
+		t.Fatal("held writer must be busy before the cancelled retry", e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	snap, e := OpenForwardSchemaSnapshot(ctx, path, SchemaVersion)
@@ -231,6 +237,45 @@ func TestForwardSchemaSnapshotBusyRetryHonorsContext(t *testing.T) {
 		t.Fatal("writer did not commit", scan.Text(), scan.Err())
 	}
 	fmt.Fprintln(in, "exit")
+}
+
+func TestRetryBusySnapshotKeepsBusyWhenCancelledAttemptHitsCaptureLimit(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	attempts := 0
+	snap, err := retryBusySnapshot(ctx, func() (*DiagnosticSnapshot, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, ErrDiagnosticBusy
+		}
+		cancel()
+		return nil, ErrDiagnosticBound
+	})
+	if snap != nil {
+		snap.Close()
+		t.Fatal("cancelled busy retry returned a snapshot")
+	}
+	if !errors.Is(err, ErrDiagnosticBusy) {
+		t.Fatal("cancelled busy retry must keep the busy refusal", err)
+	}
+	if attempts < 2 {
+		t.Fatal("retry did not reach the cancelled capture attempt", attempts)
+	}
+}
+
+func TestRetryBusySnapshotKeepsCaptureLimitWithoutPriorBusy(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	snap, err := retryBusySnapshot(ctx, func() (*DiagnosticSnapshot, error) {
+		return nil, ErrDiagnosticBound
+	})
+	if snap != nil {
+		snap.Close()
+		t.Fatal("cancelled first capture returned a snapshot")
+	}
+	if !errors.Is(err, ErrDiagnosticBound) {
+		t.Fatal("cancelled first capture must keep the capture-limit refusal", err)
+	}
 }
 
 func TestMaintenanceSnapshotRetriesUntilHeldWriterCommits(t *testing.T) {
@@ -316,7 +361,13 @@ func TestMaintenanceSnapshotBusyRetryHonorsContext(t *testing.T) {
 	if !scan.Scan() || scan.Text() != "HELD" {
 		t.Fatal("writer not held", scan.Text(), scan.Err())
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	if s, e := OpenDiagnosticSnapshot(context.Background(), path); !errors.Is(e, ErrDiagnosticBusy) {
+		if s != nil {
+			s.Close()
+		}
+		t.Fatal("held writer must be busy before the cancelled retry", e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	snap, e := OpenMaintenanceSnapshot(ctx, path)
