@@ -79,7 +79,10 @@ func removeStaleEndpointAt(root string, rootUID uint32, owner EndpointOwner, id 
 	if !current.Present {
 		return current, nil
 	}
-	if current.Socket != original.Socket {
+	if original.Socket.Handle == "" {
+		return EndpointObservation{}, ErrEndpointSocket
+	}
+	if !current.Socket.SameSocket(original.Socket) {
 		return EndpointObservation{}, ErrEndpointSocket
 	}
 	// Pin the original leaf, reject symlink/mount/identity changes, and
@@ -90,16 +93,20 @@ func removeStaleEndpointAt(root string, rootUID uint32, owner EndpointOwner, id 
 	}
 	defer unix.Close(fd)
 	var st, again unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || endpointIdentity(st) != original.Socket {
+	if unix.Fstat(fd, &st) != nil || !endpointIdentity(st).SameSocket(original.Socket) {
+		return EndpointObservation{}, ErrEndpointSocket
+	}
+	handle, herr := endpointHandle(fd)
+	if herr != nil || handle != original.Socket.Handle {
 		return EndpointObservation{}, ErrEndpointSocket
 	}
 	if e = staleEndpoint(path); e != nil {
 		return EndpointObservation{}, e
 	}
-	if unix.Fstatat(d, name, &again, unix.AT_SYMLINK_NOFOLLOW) != nil || endpointIdentity(again) != original.Socket {
+	if unix.Fstatat(d, name, &again, unix.AT_SYMLINK_NOFOLLOW) != nil || !endpointIdentity(again).SameSocket(original.Socket) {
 		return EndpointObservation{}, ErrEndpointSocket
 	}
-	if latest, e := inspectEndpointAt(root, rootUID, owner, id); e != nil || !latest.Present || !original.SameDirectory(latest) || latest.Socket != original.Socket {
+	if latest, e := inspectEndpointAt(root, rootUID, owner, id); e != nil || !latest.Present || !original.SameDirectory(latest) || !latest.Socket.SameSocket(original.Socket) {
 		return EndpointObservation{}, ErrEndpointSocket
 	}
 	if e = unix.Unlinkat(d, name, 0); e != nil {

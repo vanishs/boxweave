@@ -202,7 +202,7 @@ func compareEndpointDispatch(recorded, current hostlayout.EndpointObservation, c
 			recorded.Socket != (hostlayout.EndpointIdentity{}) || current.Socket != (hostlayout.EndpointIdentity{}) {
 			return ErrEndpointPathUnverified
 		}
-	} else if recorded.Socket.Inode == 0 || recorded.Socket != current.Socket {
+	} else if recorded.Socket.Inode == 0 || !recorded.Socket.SameSocket(current.Socket) {
 		return ErrEndpointPathUnverified
 	}
 	return nil
@@ -457,14 +457,15 @@ func (r Reader) VerifyPinnedDeleteNIC(ctx context.Context, name, uuid, bridge, a
 	return err
 }
 
-// VerifyForwardSocketIdentity checks a confirmed Unix listener's exact
-// recorded inode without opening a connection to the guest service.
+// VerifyForwardSocketIdentity checks a confirmed Unix listener's recorded
+// socket identity without opening a connection to the guest service.
+// A legacy handle-less record still matches on device, inode and ctime.
 func (f ForwardSpec) VerifyForwardSocketIdentity(original hostlayout.EndpointObservation) error {
 	if f.Endpoints.Listen.Type != endpoint.Unix {
 		return nil
 	}
 	current, e := f.ObserveEndpointSocket()
-	if e != nil || !original.Present || !current.Present || !original.SameDirectory(current) || current.Socket != original.Socket {
+	if e != nil || !original.Present || !current.Present || !original.SameDirectory(current) || !current.Socket.SameSocket(original.Socket) {
 		return ErrEndpointPathUnverified
 	}
 	return nil

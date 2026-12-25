@@ -1,6 +1,7 @@
 package hostlayout
 
 import (
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/user"
@@ -39,9 +40,28 @@ func EndpointServiceOwner() (EndpointOwner, error) {
 
 // EndpointIdentity is an observation, not ownership authority or proof of
 // liveness. Ctime detects pathname reuse beyond a bare inode comparison.
+// Handle is the filesystem file handle captured at observation time. Inode
+// and ctime can be reused after unlink; the handle stays stable for the
+// original socket and changes when the pathname is replaced.
 type EndpointIdentity struct {
 	Device, Inode         uint64
 	ChangeSec, ChangeNSec int64
+	Handle                string `json:",omitempty"`
+}
+
+// SameSocket reports whether two observations name the same socket.
+// Non-destructive verification of a legacy record without a handle still
+// matches on device, inode and ctime. Destructive cleanup refuses a
+// handle-less original. When both sides recorded a handle, a reused inode
+// or ctime is not enough.
+func (a EndpointIdentity) SameSocket(b EndpointIdentity) bool {
+	if a.Device != b.Device || a.Inode != b.Inode || a.ChangeSec != b.ChangeSec || a.ChangeNSec != b.ChangeNSec {
+		return false
+	}
+	if a.Handle == "" || b.Handle == "" {
+		return true
+	}
+	return a.Handle == b.Handle
 }
 
 type EndpointObservation struct {
@@ -51,7 +71,15 @@ type EndpointObservation struct {
 }
 
 func endpointIdentity(st unix.Stat_t) EndpointIdentity {
-	return EndpointIdentity{uint64(st.Dev), st.Ino, st.Ctim.Sec, st.Ctim.Nsec}
+	return EndpointIdentity{Device: uint64(st.Dev), Inode: st.Ino, ChangeSec: st.Ctim.Sec, ChangeNSec: st.Ctim.Nsec}
+}
+
+func endpointHandle(fd int) (string, error) {
+	handle, _, err := unix.NameToHandleAt(fd, "", unix.AT_EMPTY_PATH)
+	if err != nil || handle.Size() == 0 {
+		return "", ErrEndpointSocket
+	}
+	return hex.EncodeToString(handle.Bytes()), nil
 }
 
 func openEndpointChild(fd int, name string, flags uint64) (int, error) {
@@ -128,7 +156,12 @@ func inspectEndpointAt(root string, rootUID uint32, owner EndpointOwner, id stri
 		endpointIdentity(cur) != endpointIdentity(st) {
 		return o, ErrEndpointSocket
 	}
+	handle, err := endpointHandle(f)
+	if err != nil {
+		return o, ErrEndpointSocket
+	}
 	o.Socket = endpointIdentity(st)
+	o.Socket.Handle = handle
 	return o, nil
 }
 
