@@ -27,7 +27,7 @@
       "surface": "recovery-unknown",
       "cost": "UNKNOWN recovery or refusal",
       "status": "skip",
-      "why": "this replay fixture inspected recovery and refusal symptoms and found no reproduced defect"
+      "why": "compared createNameLineageOK and issuesRenameChainReaches after reading internal/state/create_name_lineage.go; this replay fixture found no remaining recovery split"
     },
     {
       "lead": "drop UNKNOWN from issues",
@@ -35,7 +35,7 @@
       "surface": "correctness-refusal",
       "cost": "issues UNKNOWN visibility",
       "status": "skip",
-      "why": "known correctness failure; previous handoff forbids retrying it as search"
+      "why": "compared createNameLineageOK and issuesRenameChainReaches; previous handoff forbids retrying this known correctness failure as search"
     }
   ],
   "surveyed_surfaces": ["state-reads", "ci-tests", "recovery-unknown", "network-connectivity"],
@@ -81,9 +81,14 @@
     }
   ],
   "defect_inspection": {
-    "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
+    "checked": ["correctness-refusal", "recovery-unknown", "ci-tests", "recent_source"],
     "outcome": "none_found",
-    "evidence": "this replay fixture inspected correctness, recovery and tests on the recorded baseline and found no reproduced defect that should replace the remaining issues-read cost"
+    "recent_source_files": [
+      "internal/state/create_name_lineage.go",
+      "internal/state/activity_network_issues.go"
+    ],
+    "compared_readers": ["createNameLineageOK", "issuesRenameChainReaches"],
+    "evidence": "read internal/state/create_name_lineage.go and compared createNameLineageOK with issuesRenameChainReaches on this replay baseline; remaining issues-read cost is still the chosen lead"
   },
   "feasibility": "source query change in activity_query.go; installed lab unmatched"
 }

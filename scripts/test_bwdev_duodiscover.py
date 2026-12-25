@@ -126,7 +126,7 @@ class DuoDiscoverTests(unittest.TestCase):
                 "surface": "recovery-unknown",
                 "cost": "recovery fixture",
                 "status": "skip",
-                "why": "not this fixture",
+                "why": "compared createNameLineageOK and issuesRenameChainReaches after reading internal/state/create_name_lineage.go; not this fixture",
             },
         ]
         last = self.state / "last-handoff.json"
@@ -143,8 +143,22 @@ class DuoDiscoverTests(unittest.TestCase):
                 })
         return leads
 
+    def recent_source_files(self):
+        files = list(duodiscover_round.recent_product_files())
+        extras = [
+            "internal/state/create_name_lineage.go",
+            "internal/state/activity_network_issues.go",
+        ]
+        for path in extras:
+            if path not in files and (ROOT / path).is_file():
+                files.append(path)
+        if not files:
+            self.fail("recent source fixture needs at least one product file")
+        return files[:2] if len(files) >= 2 else files
+
     def opportunity_payload(self, chosen="controlled fixture",
                             family="correctness-reliability", surface="state-reads"):
+        source_files = self.recent_source_files()
         return {
             "chosen": chosen,
             "family": family,
@@ -161,9 +175,11 @@ class DuoDiscoverTests(unittest.TestCase):
                 "why": "not this fixture",
             }],
             "defect_inspection": {
-                "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
+                "checked": ["correctness-refusal", "recovery-unknown", "ci-tests", "recent_source"],
                 "outcome": "none_found",
-                "evidence": "fixture inspected correctness, recovery and tests; no reproduced defect",
+                "recent_source_files": source_files,
+                "compared_readers": ["createNameLineageOK", "issuesRenameChainReaches"],
+                "evidence": "read " + source_files[0] + " and compared createNameLineageOK with issuesRenameChainReaches",
             },
             "feasibility": "source checkout",
         }
@@ -1527,6 +1543,12 @@ class DuoDiscoverTests(unittest.TestCase):
                       inventory["required_discovery"])
         self.assertEqual(inventory["defect_survey"]["source_tests"]["state"], "UNOBSERVED")
         self.assertEqual(inventory["survey"]["defect_survey"]["recent_ci"]["state"], "UNOBSERVED")
+        self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "UNOBSERVED")
+        self.assertEqual(inventory["survey"]["recent_product_files"],
+                         duodiscover_round.recent_product_files())
+        self.assertTrue(inventory["survey"]["recent_product_files"])
+        self.assertIn("passing tests or CI are not none found",
+                      inventory["required_discovery"])
         self.assertIn("state", inventory["survey"]["packages"])
         self.assertIn("box_create", inventory["survey"]["mcp_tools"])
         self.assertGreaterEqual(len(inventory["survey"]["search_surfaces"]), 6)
@@ -1587,6 +1609,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.run_round("inventory")
         for step in (
             "source_ci_inspection",
+            "recent_source_inspection",
             "related_skills",
             "family_or_cost_comparison",
             "lead_catalog",
@@ -1665,6 +1688,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("agent_lead_catalog", names)
         self.assertIn("opportunity_has_lead_catalog", names)
         self.assertIn("opportunity_has_defect_inspection", names)
+        self.assertIn("opportunity_has_recent_source_inspection", names)
         early = self.run_round("self-review")
         self.assertEqual(early.returncode, 0, early.stdout + early.stderr)
         review = json.loads(early.stdout)
@@ -1729,6 +1753,7 @@ class DuoDiscoverTests(unittest.TestCase):
     def record_debug_notes(self):
         for step in (
             "source_ci_inspection",
+            "recent_source_inspection",
             "related_skills",
             "family_or_cost_comparison",
             "lead_catalog",
@@ -3110,9 +3135,11 @@ class DuoDiscoverTests(unittest.TestCase):
             "status": "candidate",
         })
         payload["defect_inspection"] = {
-            "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
+            "checked": ["correctness-refusal", "recovery-unknown", "ci-tests", "recent_source"],
             "outcome": "defect_found",
-            "evidence": "recovery fixture reproduced the UNKNOWN defect",
+            "recent_source_files": self.recent_source_files(),
+            "compared_readers": ["createNameLineageOK", "issuesRenameChainReaches"],
+            "evidence": "recovery fixture reproduced the UNKNOWN defect after reading " + self.recent_source_files()[0],
         }
         path = Path(self.tmp.name) / "latency-over-defect.json"
         path.write_text(json.dumps(payload))
@@ -3127,9 +3154,11 @@ class DuoDiscoverTests(unittest.TestCase):
                                            family="correctness-reliability",
                                            surface="recovery-unknown")
         payload["defect_inspection"] = {
-            "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
+            "checked": ["correctness-refusal", "recovery-unknown", "ci-tests", "recent_source"],
             "outcome": "defect_found",
-            "evidence": "recovery fixture reproduced the UNKNOWN defect",
+            "recent_source_files": self.recent_source_files(),
+            "compared_readers": ["createNameLineageOK", "issuesRenameChainReaches"],
+            "evidence": "recovery fixture reproduced the UNKNOWN defect after reading " + self.recent_source_files()[0],
         }
         path = Path(self.tmp.name) / "repair-defect.json"
         path.write_text(json.dumps(payload))
@@ -3207,11 +3236,69 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("ci-tests", refused.stderr)
 
+    def test_discover_refuses_none_found_without_recent_source(self):
+        baseline = "defect-source-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("latency without recent source",
+                                           family="source-latency", surface="state-reads")
+        payload["defect_inspection"]["checked"] = ["correctness-refusal", "recovery-unknown", "ci-tests"]
+        payload["defect_inspection"].pop("recent_source_files")
+        payload["defect_inspection"].pop("compared_readers")
+        payload["defect_inspection"]["evidence"] = "source tests passed and recent CI had no failures"
+        path = Path(self.tmp.name) / "tests-only-none-found.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("recent_source", refused.stderr)
+
+    def test_discover_refuses_skipping_correctness_lead_from_tests_only(self):
+        baseline = "defect-skip-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.opportunity_payload("latency after tests-only skip",
+                                           family="source-latency", surface="state-reads")
+        for lead in payload["leads"]:
+            if lead.get("surface") == "recovery-unknown":
+                lead["why"] = "existing tests passed and no reproduced defect"
+        path = Path(self.tmp.name) / "tests-only-skip.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("existing tests passed", refused.stderr)
+
+    def test_self_review_flags_tests_only_none_found(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["opportunity"]["family"] = "source-latency"
+        record["opportunity"]["defect_inspection"] = {
+            "checked": ["correctness-refusal", "recovery-unknown", "ci-tests"],
+            "outcome": "none_found",
+            "evidence": "source tests passed and recent CI had no failures",
+        }
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text("")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("missing_recent_source_inspection", ids)
+        self.assertTrue(review["optimize_duodiscover"], review)
+
     def test_pilot_opportunity_matches_current_discover_schema(self):
         baseline = "pilot-opportunity-" + next(tempfile._get_candidate_names())
         self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
         path = ROOT / ".agents/skills/boxweave-duodiscover/references/pilots/unfiltered-issues/opportunity.json"
-        accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        payload = json.loads(path.read_text())
+        payload["defect_inspection"]["recent_source_files"] = self.recent_source_files()
+        payload["defect_inspection"]["evidence"] = (
+            "read " + self.recent_source_files()[0]
+            + " and compared createNameLineageOK with issuesRenameChainReaches on this replay baseline; remaining issues-read cost is still the chosen lead"
+        )
+        adapted = Path(self.tmp.name) / "pilot-opportunity.json"
+        adapted.write_text(json.dumps(payload))
+        accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(adapted))
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
 
 

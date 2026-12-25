@@ -47,6 +47,7 @@ DEBUG_HEADS = {
 }
 DEBUG_AGENT_STEPS = (
     "source_ci_inspection",
+    "recent_source_inspection",
     "related_skills",
     "family_or_cost_comparison",
     "lead_catalog",
@@ -86,14 +87,21 @@ SEARCH_SURFACES = (
     },
 )
 SEARCH_SURFACE_IDS = {row["id"] for row in SEARCH_SURFACES}
-DEFECT_CHECK_ALIASES = {"source_tests", "recent_ci"}
+DEFECT_CHECK_ALIASES = {"source_tests", "recent_ci", "recent_source"}
+PRODUCT_SOURCE_PREFIXES = ("internal/", "cmd/")
+TESTS_ONLY_EVIDENCE = re.compile(
+    r"\b(tests?|ci|suite|passed|green|failing tests?|no reproduced defect)\b",
+    re.I,
+)
 SEARCH_METHOD = (
     "Survey several BoxWeave surfaces on this baseline before choosing a topic.",
     "List remaining costs, defects and waits from more than one surface and family.",
     "Inspect failing tests, recent CI and correctness or recovery symptoms. Unobserved is not none found.",
+    "Read recently changed product files and compare sibling readers of the same ledger fact. Passing tests are not none found.",
     "Mark last-handoff, already-landed and saturated topics as covered or skip unless remaining cost or a remaining defect was remeasured.",
     "Keep a catalog of at least three leads from at least two families and two surfaces, including one inspected correctness or recovery lead.",
     "Do not skip a reproduced defect only because a latency lead is easier to measure.",
+    "Do not skip a correctness or recovery lead only because existing tests passed.",
     "Choose one feasible remaining candidate. Do not default to the previous topic or a named historical PR.",
 )
 LEAD_STATUSES = {"candidate", "covered", "skip"}
@@ -631,6 +639,39 @@ def recent_commits(limit=8):
     return [line for line in raw.splitlines() if line.strip()]
 
 
+def recent_product_files(limit=8):
+    try:
+        raw = git("log", f"-{limit}", "--name-only", "--pretty=format:")
+    except subprocess.CalledProcessError:
+        return []
+    files = []
+    seen = set()
+    for line in raw.splitlines():
+        path = line.strip()
+        if not path or path in seen:
+            continue
+        if not path.startswith(PRODUCT_SOURCE_PREFIXES):
+            continue
+        if path.endswith("_test.go"):
+            continue
+        if not (ROOT / path).is_file():
+            continue
+        seen.add(path)
+        files.append(path)
+    return files
+
+
+def named_strings(value):
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def cites_recent_source(text, files, readers):
+    haystack = str(text or "")
+    return any(item and item in haystack for item in list(files) + list(readers))
+
+
 def last_chosen_topic(handoff=None):
     payload = last_handoff_payload() if handoff is None else handoff
     if not isinstance(payload, dict):
@@ -659,10 +700,22 @@ def defect_survey_payload():
                 "failing tests and regressions",
             ],
         },
+        "recent_source": {
+            "state": "UNOBSERVED",
+            "files": recent_product_files(),
+            "note": "Inventory lists recently changed product files. It does not read them or compare sibling readers.",
+            "look_for": [
+                "sibling readers of the same ledger fact that no longer agree",
+                "diagnosis, recovery and native paths that accept different states",
+                "recent latency batching that left a correctness split",
+            ],
+        },
         "required": [
             "inspect failing tests, recent CI and correctness or recovery symptoms before discover",
+            "read recently changed product files and compare sibling readers of the same fact",
             "record defect_inspection with outcome defect_found, none_found, unobserved or blocked",
             "UNOBSERVED is not none_found",
+            "passing tests or CI are not none_found",
             "a reproduced defect stays a candidate unless it is blocked or already covered",
         ],
         "note": "Inventory names the defect search. It does not claim that no bug exists.",
@@ -676,6 +729,7 @@ def discovery_survey_payload():
         "packages": product_packages(),
         "mcp_tools": mcp_tool_names(),
         "recent_commits": recent_commits(),
+        "recent_product_files": recent_product_files(),
         "previously_chosen": previous,
         "search_surfaces": [dict(row) for row in SEARCH_SURFACES],
         "search_method": list(SEARCH_METHOD),
@@ -760,6 +814,39 @@ def require_lead_catalog(payload, family):
     }
 
 
+def require_recent_source_inspection(inspection, outcome, leads):
+    checked = {str(item) for item in (inspection.get("checked") or []) if item}
+    if "recent_source" not in checked:
+        raise SystemExit("defect_inspection must check recent_source")
+    files = named_strings(inspection.get("recent_source_files"))
+    readers = named_strings(inspection.get("compared_readers"))
+    if not files:
+        raise SystemExit("defect_inspection needs recent_source_files that were read")
+    if len(set(readers)) < 2:
+        raise SystemExit("defect_inspection needs at least two compared_readers of the same fact")
+    missing = [path for path in files if not (ROOT / path).is_file()]
+    if missing:
+        raise SystemExit("recent_source_files must exist on this baseline")
+    recent = recent_product_files()
+    if recent and not set(files).intersection(recent):
+        raise SystemExit("recent_source_files must include a recently changed product file")
+    evidence = str(inspection.get("evidence") or "")
+    if outcome == "none_found":
+        if not cites_recent_source(evidence, files, readers):
+            raise SystemExit("none_found evidence must name the recent source files or compared readers that were checked")
+        for item in leads:
+            if not isinstance(item, dict):
+                continue
+            if (item.get("family") != "correctness-reliability"
+                    and item.get("surface") not in {"correctness-refusal", "recovery-unknown"}):
+                continue
+            if (item.get("status") or "candidate") != "skip":
+                continue
+            if not cites_recent_source(item.get("why"), files, readers):
+                raise SystemExit("do not skip a correctness or recovery lead only because existing tests passed")
+    return files, readers
+
+
 def require_defect_inspection(payload, family, leads):
     inspection = payload.get("defect_inspection")
     if not isinstance(inspection, dict):
@@ -784,6 +871,7 @@ def require_defect_inspection(payload, family, leads):
         raise SystemExit("defect_inspection needs evidence of what was checked")
     if outcome == "unobserved":
         raise SystemExit("unobserved defect inspection is not none_found; inspect failing tests, CI and correctness or recovery symptoms before choosing")
+    files, readers = require_recent_source_inspection(inspection, outcome, leads)
     defect_leads = [
         item for item in leads
         if item.get("family") == "correctness-reliability"
@@ -811,6 +899,8 @@ def require_defect_inspection(payload, family, leads):
         "outcome": outcome,
         "evidence": evidence,
         "blocked_reason": str(inspection.get("blocked_reason") or ""),
+        "recent_source_files": files,
+        "compared_readers": readers,
     }
 
 
@@ -2821,6 +2911,12 @@ def evaluate_debug_round(record):
         isinstance(inspection, dict) and inspection.get("outcome") in DEFECT_OUTCOMES
         and inspection.get("outcome") != "unobserved" and bool(inspection.get("evidence")),
         "discovery must record an observed defect inspection; unobserved is not none found")
+    add("opportunity_has_recent_source_inspection",
+        isinstance(inspection, dict)
+        and "recent_source" in {str(item) for item in (inspection.get("checked") or []) if item}
+        and len(named_strings(inspection.get("recent_source_files"))) >= 1
+        and len(set(named_strings(inspection.get("compared_readers")))) >= 2,
+        "discovery must read recently changed product files and compare sibling readers")
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
@@ -3102,6 +3198,10 @@ def proposal_for_gap(gap):
             "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
             "proposal": "Require the missing discovery note before freeze, or narrow the required note if the round could not collect it.",
         },
+        "agent_recent_source_inspection": {
+            "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
+            "proposal": "Require the missing recent-source comparison note before freeze.",
+        },
         "agent_related_skills": {
             "paths": [".agents/skills/boxweave-duodiscover/SKILL.md"],
             "proposal": "Require the missing related-skills note before freeze.",
@@ -3129,6 +3229,14 @@ def proposal_for_gap(gap):
                 "scripts/test_bwdev_duodiscover.py",
             ],
             "proposal": "Refuse discover until the opportunity records an observed defect inspection. Unobserved is not none found.",
+        },
+        "opportunity_has_recent_source_inspection": {
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "proposal": "Refuse discover until recently changed product files were read and sibling readers compared.",
         },
         "inventory_recorded": {
             "paths": [
@@ -3380,6 +3488,41 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    elif (isinstance(inspection, dict) and inspection.get("outcome") == "none_found"
+          and (not named_strings(inspection.get("recent_source_files"))
+               or len(set(named_strings(inspection.get("compared_readers")))) < 2
+               or "recent_source" not in {str(item) for item in (inspection.get("checked") or []) if item})):
+        findings.append({
+            "id": "missing_recent_source_inspection",
+            "kind": "discovery_gap",
+            "evidence": "none_found was recorded without reading recently changed product files and comparing sibling readers.",
+            "proposal": "Read recently changed product files and compare sibling readers of the same fact before recording none_found. Passing tests or CI are not enough.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    elif (chosen_family in LATENCY_FAMILIES and isinstance(inspection, dict)
+          and inspection.get("outcome") == "none_found"
+          and TESTS_ONLY_EVIDENCE.search(str(inspection.get("evidence") or ""))
+          and not cites_recent_source(
+              inspection.get("evidence"),
+              named_strings(inspection.get("recent_source_files")),
+              named_strings(inspection.get("compared_readers")))):
+        findings.append({
+            "id": "tests_only_none_found",
+            "kind": "discovery_gap",
+            "evidence": "A latency family was chosen after none_found evidence that only cited tests or CI.",
+            "proposal": "Do not treat passing tests or CI as none found. Name the recent source files and compared readers in the inspection evidence.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
     previous = str((opportunity or {}).get("previously_chosen") or "")
     chosen = str((opportunity or {}).get("chosen") or "")
     if previous and chosen and previous == chosen and opportunity.get("remeasured_remaining_cost") is not True:
@@ -3500,7 +3643,9 @@ def cmd_inventory(_args):
             "current source costs still paid on this baseline",
             "failing tests, regressions and recent CI",
             "correctness, recovery and refusal defects on this baseline",
+            "recently changed product files and sibling readers of the same fact",
             "unobserved defect inspection is not none found",
+            "passing tests or CI are not none found",
             "open PRs as remaining baseline cost, not automatic skips",
             "catalog at least three leads from at least two families and two surfaces",
             "keep a reproduced defect as a candidate unless it is blocked or already covered",
