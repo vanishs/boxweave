@@ -3749,7 +3749,7 @@ def maintenance_preview(project, retention, host, report, local, planner_sha256=
                  bool(p.get("last_verified_original")))
         if not exact:
             offline = True
-            issue("PEER_ORIGINAL_UNVERIFIED", "REVIEW", p["original"] or p["source"], "Review original directional policy; no replay")
+            issue("PEER_ORIGINAL_UNVERIFIED", "REVIEW", p.get("original") or p["source"], "Review original directional policy; no replay")
         effect("RETIRE_PEER_DIRECTION", p, "IDENTITY_OBSERVED" if exact else "UNVERIFIED")
     for f in l.get("forwards", []):
         if f["state"] == "REVOKED":
