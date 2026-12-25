@@ -10,8 +10,8 @@
       "why": "controller e598e173 does not match 6fedd4db"
     },
     {
-      "lead": "AT-AT",
-      "why": "no authorized evaluated traces"
+      "lead": "MCP tool-call friction",
+      "why": "no reproduced contract failure on this baseline"
     },
     {
       "lead": "#354 ledger batching",

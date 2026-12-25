@@ -51,26 +51,24 @@
     },
     {
       "id": "mcp-usability",
-      "kind": "atat",
+      "kind": "mcp",
       "title": "MCP tool-call friction",
-      "evidence_tier": "evaluated-traces",
-      "acceptance": "AT-AT only with authorized evaluated traces. Hold-out task success and refusal semantics come before call count, time or tokens.",
+      "evidence_tier": "source-or-installed",
+      "acceptance": "Reproduce the tool-call friction with a frozen check. Preserve task success, result quality and refusal semantics. Do not add tool permissions or expand the API by default.",
       "invariants": [
-        "Discovery and hold-out tasks stay split.",
-        "Caller model, prompt and budget stay fixed.",
-        "Lab-generated journals are labeled lab-generated, not production.",
-        "No new tool permissions or API expansion by default."
+        "A candidate must not change the frozen evaluator.",
+        "No new tool permissions or API expansion by default.",
+        "Preserve refusal, ownership and original-effect semantics."
       ],
       "readonly": [
-        "raw traces, credentials, private inputs, MCP schemas unless a product change is separately authorized"
+        "credentials, private inputs, MCP schemas unless a product change is separately authorized"
       ],
       "default_budget": {
         "noise_repeats": 2,
         "true_evals": 4,
         "reserve_final_retests": 2,
         "wall_clock_seconds": 1800
-      },
-      "inapplicable_when": "no authorized evaluated traces or controlled lab executions exist"
+      }
     },
     {
       "id": "engineering-efficiency",

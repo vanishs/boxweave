@@ -535,8 +535,8 @@ def apply_contract(record, contract, reason, rejected=""):
     record["rejected"] = rejected
     record["workload"] = contract["workload"]
     record["family"] = family["id"]
-    if family["kind"] in {"product_installed", "atat"} and contract["evaluator"] == "sqlite-ledger":
-        raise SystemExit("installed and AT-AT families have no SQLite evaluator")
+    if family["kind"] in {"product_installed", "mcp"} and contract["evaluator"] == "sqlite-ledger":
+        raise SystemExit("installed and MCP families have no SQLite evaluator")
     if contract["evaluator"] in {"none", "unavailable"}:
         record["status"] = "UNAVAILABLE"
         record["unavailable_reason"] = (
@@ -2328,34 +2328,6 @@ def cmd_status(args):
     return 0
 
 
-def atat_inventory_payload():
-    scenarios = sorted((ROOT / "tests" / "mcp" / "scenarios").glob("*.json"))
-    evals = ROOT / "dev" / "evals" / "cases.json"
-    journals = sorted((ROOT / "tests" / "mcp").glob("**/*.jsonl"))
-    return {
-        "status": "UNAVAILABLE",
-        "success": False,
-        "authoritative": False,
-        "family": "mcp-usability",
-        "authorized_production_traces": False,
-        "lab_generated_journals_in_git": [str(path.relative_to(ROOT)) for path in journals],
-        "scenario_manifests": len(scenarios),
-        "harness_eval_cases": evals.is_file(),
-        "missing": [
-            "authorized evaluated agent trajectories with task success",
-            "caller model, prompt and budget identity",
-            "discovery/hold-out split with repeated held-out trials",
-        ],
-        "reusable_path": ".agents/skills/boxweave-duodiscover/references/atat-eval.md",
-        "note": "MCP scenarios, lab journals and harness evals are not AT-AT traces. This inventory never claims SUCCESS.",
-    }
-
-
-def cmd_atat_inventory(_args):
-    print(json.dumps(atat_inventory_payload(), indent=2))
-    return 0
-
-
 RELATED_SKILLS = (
     {
         "id": "boxweave-diagnostics",
@@ -2727,7 +2699,7 @@ def evaluate_debug_round(record):
         "gaps": gaps,
         "process_ok": not gaps,
         "worked_as_expected": not gaps,
-        "note": "This report evaluates the DuoDiscover process and whether measurement evidence can be explained. process_ok is not a product gain. product_outcome is the round result. Neither is AT-AT evidence.",
+        "note": "This report evaluates the DuoDiscover process and whether measurement evidence can be explained. process_ok is not a product gain. product_outcome is the round result.",
     }
 
 
@@ -3168,7 +3140,6 @@ def cmd_inventory(_args):
             "host_status and installed commit match when MCP is connected",
             "attention and the first issues page as optional live checks, not the default topic",
         ],
-        "atat": atat_inventory_payload(),
         "last_handoff": last_handoff_payload(),
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
@@ -3289,8 +3260,6 @@ def main():
     p = sub.add_parser("status")
     p.add_argument("--baseline")
     p.set_defaults(func=cmd_status)
-    p = sub.add_parser("atat-inventory")
-    p.set_defaults(func=cmd_atat_inventory)
     p = sub.add_parser("inventory")
     p.set_defaults(func=cmd_inventory)
     p = sub.add_parser("handoff")

@@ -705,6 +705,9 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertGreaterEqual(len(ids), 5)
         self.assertIn("source-latency", ids)
         self.assertIn("mcp-usability", ids)
+        mcp = next(family for family in families["families"] if family["id"] == "mcp-usability")
+        self.assertEqual(mcp["kind"], "mcp")
+        self.assertNotIn("inapplicable_when", mcp)
         self.assertIn("maintainability", ids)
         helper = next(item for item in families["helpers"] if item["id"] == "native-ledger-proven-create")
         self.assertEqual(helper["evaluator"], "sqlite-ledger")
@@ -792,14 +795,11 @@ class DuoDiscoverTests(unittest.TestCase):
             "--reason", "should refuse")
         self.assertNotEqual(result.returncode, 0)
 
-    def test_atat_inventory_never_succeeds_without_traces(self):
-        inventory = json.loads(self.run_round("atat-inventory").stdout)
-        self.assertEqual(inventory["status"], "UNAVAILABLE")
-        self.assertFalse(inventory["success"])
-        self.assertFalse(inventory["authorized_production_traces"])
-        self.assertGreaterEqual(inventory["scenario_manifests"], 1)
-        self.assertTrue(inventory["missing"])
-        self.assertNotEqual(inventory.get("status"), "SUCCESS")
+    def test_inventory_does_not_advertise_a_removed_trace_path(self):
+        inventory = json.loads(self.run_round("inventory").stdout)
+        self.assertNotIn("atat", inventory)
+        missing = self.run_round("atat-inventory")
+        self.assertNotEqual(missing.returncode, 0)
 
     def test_second_start_in_the_same_second_is_the_active_round(self):
         baseline = "same-second-" + next(tempfile._get_candidate_names())
@@ -1499,7 +1499,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "boxweave-mcp-development",
             "boxweave-ci-optimization",
         ])
-        self.assertEqual(inventory["atat"]["status"], "UNAVAILABLE")
+        self.assertNotIn("atat", inventory)
         self.assertIsNone(inventory["last_handoff"])
         self.assertIn("catalog at least three leads from at least two families and two surfaces",
                       inventory["required_discovery"])
@@ -1536,6 +1536,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotIn("DuoDiscover debug", skill)
         self.assertNotIn("a first issues page that hides the attention blocker", skill)
         self.assertNotIn("After #360", skill)
+        self.assertNotIn("AT-AT", skill)
+        self.assertNotIn("atat-inventory", skill)
 
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
@@ -1567,20 +1569,20 @@ class DuoDiscoverTests(unittest.TestCase):
                 "--output", '{"ok":true}')
             self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
         opportunity = self.opportunity_payload(
-            "debug fixture", family="mcp-usability", surface="mcp-tools")
+            "debug fixture", family="installed-native", surface="network")
         opportunity["reason"] = "record the process"
         path = Path(self.tmp.name) / "debug-opportunity.json"
         path.write_text(json.dumps(opportunity))
         self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
         contract = {
-            "family": "mcp-usability",
+            "family": "installed-native",
             "title": "Debug fixture",
-            "workload": "no authorized traces",
+            "workload": "unmatched installed lab",
             "primary_metric": "none",
-            "correctness": ["Missing traces stay unavailable."],
+            "correctness": ["Unmatched installed evidence stays unavailable."],
             "allowed_paths": [],
             "evaluator": "none",
-            "unavailable_reason": "debug fixture has no traces",
+            "unavailable_reason": "debug fixture has no matching installed lab",
             "budget": {
                 "noise_repeats": 2,
                 "true_evals": 4,
@@ -1649,20 +1651,20 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertTrue(started["debug"])
         self.record_debug_notes()
         opportunity = self.opportunity_payload(
-            "pre-start inventory", family="mcp-usability", surface="mcp-tools")
+            "pre-start inventory", family="installed-native", surface="network")
         opportunity["reason"] = "debug trace must keep inventory that ran before start"
         path = Path(self.tmp.name) / "prestart-inventory.json"
         path.write_text(json.dumps(opportunity))
         self.run_round("discover", "--baseline", head, "--opportunity", str(path))
         contract = {
-            "family": "mcp-usability",
+            "family": "installed-native",
             "title": "Pre-start inventory fixture",
-            "workload": "no authorized traces",
+            "workload": "unmatched installed lab",
             "primary_metric": "none",
-            "correctness": ["Missing traces stay unavailable."],
+            "correctness": ["Unmatched installed evidence stays unavailable."],
             "allowed_paths": [],
             "evaluator": "none",
-            "unavailable_reason": "debug fixture has no traces",
+            "unavailable_reason": "debug fixture has no matching installed lab",
             "budget": {
                 "noise_repeats": 2,
                 "true_evals": 4,
