@@ -580,6 +580,9 @@ def apply_contract(record, contract, reason, rejected=""):
     record["status"] = "SELECTED"
     record["phase"] = "NOISE"
     record["search_mode"] = "direct"
+    record_target_share(record, contract)
+    if opportunity.get("target_share") is not None and record.get("target_share") is None:
+        record_target_share(record, opportunity)
     save_record(record)
     return record
 
@@ -931,6 +934,7 @@ def cmd_discover(args):
             "defect_inspection": defect,
             "feasibility": payload.get("feasibility") or "",
         }
+        record_target_share(record, payload)
         record["phase"] = "DISCOVER"
         save_record(record)
         print(json.dumps(record, indent=2))
@@ -1050,6 +1054,18 @@ CHI2_005 = {
 }
 
 
+CHI2_005_Z = -1.6448536269514722
+
+
+def chi2_005(df):
+    """Lower 5% chi-square quantile. Table values cover df 1..30."""
+    if df <= 0:
+        return None
+    if df in CHI2_005:
+        return CHI2_005[df]
+    return df * (1.0 - 2.0 / (9.0 * df) + CHI2_005_Z * math.sqrt(2.0 / (9.0 * df))) ** 3
+
+
 def estimate_sigma(sample_groups):
     """Appendix A.1: pooled log residuals and a 95% upper confidence bound."""
     ssr = 0.0
@@ -1064,7 +1080,7 @@ def estimate_sigma(sample_groups):
         df += len(values) - 1
     if df <= 0:
         return None, df
-    chi = CHI2_005[min(df, 30)]
+    chi = chi2_005(df)
     sigma = math.sqrt(ssr / chi) if ssr > 0 else 0.0
     return sigma, df
 
@@ -1097,6 +1113,77 @@ def snapshot_observations(item):
         if isinstance(value, (int, float)) and value > 0:
             samples.append(float(value))
     return samples
+
+
+SCORE_DIRECTIONS = {"higher-is-better", "lower-is-better"}
+
+
+def orient_score(value, direction):
+    score = float(value)
+    if direction == "lower-is-better":
+        return -score
+    return score
+
+
+def true_score_direction(record):
+    contract = record.get("contract") or {}
+    if contract.get("decision") == "performance" or contract.get("evaluator") == "sqlite-ledger":
+        return "lower-is-better"
+    return "higher-is-better"
+
+
+def yardstick_score_direction(record):
+    direction = ((record.get("yardstick") or {}).get("score_direction")
+                 or "higher-is-better")
+    if direction not in SCORE_DIRECTIONS:
+        return "higher-is-better"
+    return direction
+
+
+def record_target_share(record, payload):
+    if not isinstance(payload, dict) or payload.get("target_share") is None:
+        return
+    share = float(payload["target_share"])
+    if not math.isfinite(share) or share < 0 or share >= 1:
+        raise SystemExit("target_share must be in [0, 1)")
+    record["target_share"] = share
+    record["amdahl_bound"] = 1.0 / (1.0 - share)
+
+
+def update_cost_ratio(record):
+    true_ns = record.get("last_true_eval_ns")
+    yard_ns = (record.get("yardstick") or {}).get("last_elapsed_ns")
+    if not true_ns or not yard_ns:
+        return None
+    ratio = float(true_ns) / float(yard_ns)
+    record["cost_ratio"] = ratio
+    if record.get("yardstick"):
+        record["yardstick"]["cost_ratio"] = ratio
+    return ratio
+
+
+def note_true_evaluation(record, elapsed_ns):
+    if elapsed_ns and elapsed_ns > 0:
+        record["last_true_eval_ns"] = int(elapsed_ns)
+    yardstick = record.get("yardstick")
+    if yardstick and yardstick.get("status") == "validated":
+        yardstick["status"] = "recheck"
+        record["yardstick"] = yardstick
+    update_cost_ratio(record)
+
+
+def refuse_climbed_confirmation(record, candidate_id):
+    blocked = set((record.get("yardstick") or {}).get("do_not_confirm") or [])
+    if candidate_id not in blocked:
+        return
+    already = any(
+        item.get("candidate_id") == candidate_id
+        for item in record.get("evaluations") or []
+    )
+    if not already:
+        raise SystemExit(
+            "invalidated yardstick: do not confirm a state climbed under that yardstick"
+        )
 
 
 def freeze_noise(record):
@@ -1142,7 +1229,9 @@ def cmd_measure_ledger(args):
             return 0 if payload.get("exit") == 0 else 1
         consume_eval(record, task, final_retest=args.final_retest)
         commit = resolve_commit(record["baseline"])
+        started = time.monotonic_ns()
         payload = measure_at_commit(commit, task, remaining_seconds(record, task))
+        note_true_evaluation(record, time.monotonic_ns() - started)
         role = "final-baseline" if args.final_retest else "baseline"
         bind_report(payload, record, task, role, "baseline",
                     payload.get("tests_ok") is True, payload.get("exit") == 0)
@@ -1174,10 +1263,16 @@ def eligible_pairs(pairs, sigma):
     return kept
 
 
-def kendall_tau_pairs(kept):
+def kendall_tau_pairs(kept, true_direction="higher-is-better",
+                     proxy_direction="higher-is-better"):
     concord = discord = 0
     for left, right in kept:
-        prod = (left["proxy"] - right["proxy"]) * (left["true"] - right["true"])
+        prod = (
+            (orient_score(left["proxy"], proxy_direction)
+             - orient_score(right["proxy"], proxy_direction))
+            * (orient_score(left["true"], true_direction)
+               - orient_score(right["true"], true_direction))
+        )
         if prod > 0:
             concord += 1
         elif prod < 0:
@@ -1188,22 +1283,29 @@ def kendall_tau_pairs(kept):
     return (concord - discord) / denom, denom
 
 
-def permutation_p(pairs, sigma, observed, trials=999, seed=1):
+def permutation_p(pairs, sigma, observed, trials=999, seed=1,
+                  true_direction="higher-is-better",
+                  proxy_direction="higher-is-better", tail="greater"):
     rng = random.Random(seed)
     proxies = [item["proxy"] for item in pairs]
-    ge = 0
+    hits = 0
     for _ in range(trials):
         shuffled = proxies[:]
         rng.shuffle(shuffled)
         fake = [{"id": item["id"], "proxy": value, "true": item["true"], "correct": True,
                  "candidate_id": item["candidate_id"]}
                 for item, value in zip(pairs, shuffled)]
-        tau, compared = kendall_tau_pairs(eligible_pairs(fake, sigma))
+        tau, compared = kendall_tau_pairs(
+            eligible_pairs(fake, sigma), true_direction, proxy_direction,
+        )
         if compared == 0:
             tau = 0.0
-        if tau >= observed:
-            ge += 1
-    return (ge + 1) / (trials + 1)
+        if tail == "less":
+            if tau <= observed:
+                hits += 1
+        elif tau >= observed:
+            hits += 1
+    return (hits + 1) / (trials + 1)
 
 
 def validate_pairs(pairs):
@@ -1257,22 +1359,38 @@ def fidelity_locked(args):
         return 0
     kept = eligible_pairs(pairs, sigma)
     states = {item["id"] for pair in kept for item in pair}
+    true_direction = true_score_direction(record)
+    proxy_direction = yardstick_score_direction(record)
     result = {
         "pairs": len(pairs),
         "distinguishable_states": len(states),
         "sigma_hat": sigma,
         "noise_model": "a1",
         "noise_unit": "relative log-residual upper bound with a 1% pair floor",
+        "true_score_direction": true_direction,
+        "yardstick_score_direction": proxy_direction,
         "verified": False,
         "status": "UNVERIFIED",
     }
+    if record.get("cost_ratio") is not None:
+        result["cost_ratio"] = record["cost_ratio"]
     if len(states) < 6:
         result["reason"] = "fewer than 6 distinguishable states"
         print(json.dumps(result, indent=2))
         return 0
-    tau, compared = kendall_tau_pairs(kept)
-    p_value = permutation_p(pairs, sigma, tau)
-    result.update({"kendall_tau": tau, "compared_pairs": compared, "p_value": p_value})
+    tau, compared = kendall_tau_pairs(kept, true_direction, proxy_direction)
+    p_value = permutation_p(
+        pairs, sigma, tau, true_direction=true_direction,
+        proxy_direction=proxy_direction, tail="greater",
+    )
+    p_negative = permutation_p(
+        pairs, sigma, tau, true_direction=true_direction,
+        proxy_direction=proxy_direction, tail="less",
+    )
+    result.update({
+        "kendall_tau": tau, "compared_pairs": compared, "p_value": p_value,
+        "p_negative": p_negative,
+    })
     recorded = {
         item.get("candidate_id")
         for item in record.get("evaluations", [])
@@ -1313,9 +1431,21 @@ def fidelity_locked(args):
         result["status"] = "DRIFT" if tau < 0.5 else "UNVERIFIED"
         result["reason"] = "ranking check failed"
         if yardstick:
-            yardstick["status"] = "invalidated" if tau < 0.5 else yardstick.get("status", "untested")
+            if tau < 0.5:
+                yardstick["status"] = "invalidated"
+                climbed = [
+                    candidate_id for candidate_id in (yardstick.get("scores") or {})
+                    if candidate_id != "baseline"
+                ]
+                yardstick["do_not_confirm"] = climbed
+                if tau < 0 and p_negative < 0.05:
+                    yardstick["switch_kind"] = True
+                    yardstick["invalidated_kind"] = yardstick.get("kind") or yardstick.get("target")
+                    yardstick["invalidated_digest"] = yardstick.get("digest")
+                record["search_mode"] = "direct"
+            else:
+                yardstick["status"] = yardstick.get("status", "untested")
             record["yardstick"] = yardstick
-            record["search_mode"] = "direct"
             save_record(record)
     print(json.dumps(result, indent=2))
     return 0
@@ -2237,6 +2367,7 @@ def cmd_evaluate(args):
                 print(json.dumps(inspect, indent=2))
                 return 2
             candidate_id = inspect["patch_digest"]
+            refuse_climbed_confirmation(record, candidate_id)
         worktree = Path(tempfile.mkdtemp(prefix="dd-eval-"))
         try:
             subprocess.check_call(
@@ -2264,6 +2395,7 @@ def cmd_evaluate(args):
                 return 2
             consume_eval(record, {"budget": contract["budget"]}, final_retest=args.final_retest)
             timeout = remaining_seconds(record, {"budget": contract["budget"]})
+            started = time.monotonic_ns()
             payload = run_frozen_check(record, worktree, timeout)
             if payload.get("correct") is True and (contract.get("check") or {}).get("workload_oracle_path"):
                 workload = require_oracle_execution_evidence(
@@ -2351,6 +2483,7 @@ def cmd_evaluate(args):
                 clear_success(record)
             if contract.get("decision") == "performance":
                 freeze_noise(record)
+            note_true_evaluation(record, time.monotonic_ns() - started)
             save_record(record)
             print(json.dumps(report, indent=2))
             return 0 if report["correct"] or contract.get("decision") == "correctness" else 1
@@ -2374,6 +2507,7 @@ def cmd_slow_loop(args):
         if inspect["status"] != "ACCEPTED":
             print(json.dumps(inspect, indent=2))
             return 2
+        refuse_climbed_confirmation(record, inspect["patch_digest"])
         consume_eval(record, task, final_retest=args.final_retest)
         worktree = Path(args.worktree).expanduser().resolve()
         if worktree.exists():
@@ -2398,6 +2532,7 @@ def cmd_slow_loop(args):
                 print(json.dumps({"status": "REFUSED", "reason": applied_reason}, indent=2))
                 return 2
             timeout = remaining_seconds(record, task)
+            started = time.monotonic_ns()
             tests = run_timed(
                 ["go", "test", "-count=1", "./internal/state", "-timeout", "180s"],
                 worktree, timeout,
@@ -2424,6 +2559,7 @@ def cmd_slow_loop(args):
                 "correct": bool(ok), "report_digest": measured["report_digest"],
             })
             record.setdefault("evaluation_reports", []).append(measured)
+            note_true_evaluation(record, time.monotonic_ns() - started)
             if not ok:
                 record_attempt(record, {"status": "FAILED", "role": role, "candidate_id": inspect["patch_digest"]})
             else:
@@ -2464,22 +2600,41 @@ def cmd_open_retest(args):
 def cmd_register_yardstick(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
-        frozen_contract(record)
+        contract = frozen_contract(record)
+        if contract.get("expensive_evaluation") is not True:
+            raise SystemExit("register a yardstick only when the true evaluation is expensive")
         source = Path(args.script).expanduser().resolve()
         if not source.is_file():
             raise SystemExit("yardstick script is not a file")
+        direction = args.score_direction or "higher-is-better"
+        if direction not in SCORE_DIRECTIONS:
+            raise SystemExit("yardstick score direction must be higher-is-better or lower-is-better")
+        kind = (args.kind or args.target).strip()
+        if not kind:
+            raise SystemExit("yardstick needs a kind or target")
         dest_dir = STATE_DIR / record["round_key"]
         dest_dir.mkdir(parents=True, exist_ok=True)
         frozen = dest_dir / "yardstick.py"
         frozen.write_bytes(source.read_bytes())
+        digest = hashlib.sha256(frozen.read_bytes()).hexdigest()
+        previous = record.get("yardstick") or {}
+        if previous.get("switch_kind"):
+            if digest == previous.get("invalidated_digest"):
+                raise SystemExit("significantly negative fidelity needs a different yardstick")
+            if kind == previous.get("invalidated_kind"):
+                raise SystemExit("significantly negative fidelity needs a different yardstick kind")
         record["yardstick"] = {
             "target": args.target,
-            "digest": hashlib.sha256(frozen.read_bytes()).hexdigest(),
+            "kind": kind,
+            "digest": digest,
             "frozen_path": str(frozen),
             "status": "untested",
+            "score_direction": direction,
             "scores": {},
             "snapshot": record["baseline"],
         }
+        if previous.get("do_not_confirm"):
+            record["yardstick"]["do_not_confirm"] = list(previous["do_not_confirm"])
         record["search_mode"] = "dual"
         save_record(record)
         print(json.dumps(record["yardstick"], indent=2))
@@ -2529,11 +2684,13 @@ def cmd_yardstick(args):
             if not oracle_ok:
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
+            started = time.monotonic_ns()
             proc = subprocess.run(
                 [sys.executable, str(frozen)], cwd=worktree,
                 env=dict(frozen_env(), DUODISCOVER_WORKTREE=str(worktree)),
                 text=True, capture_output=True, timeout=max(remaining_seconds(record, {"budget": contract["budget"]}), 1),
             )
+            yardstick["last_elapsed_ns"] = time.monotonic_ns() - started
             try:
                 payload = json.loads(proc.stdout)
             except json.JSONDecodeError:
@@ -2545,15 +2702,20 @@ def cmd_yardstick(args):
             scores[candidate_id] = float(payload["score"])
             yardstick["scores"] = scores
             record["yardstick"] = yardstick
+            ratio = update_cost_ratio(record)
             save_record(record)
-            print(json.dumps({
+            result = {
                 "authoritative": False,
                 "promotes": False,
                 "candidate_id": candidate_id,
                 "score": payload["score"],
                 "correct": True,
                 "yardstick_status": yardstick.get("status"),
-            }, indent=2))
+                "elapsed_ns": yardstick.get("last_elapsed_ns"),
+            }
+            if ratio is not None:
+                result["cost_ratio"] = ratio
+            print(json.dumps(result, indent=2))
             return 0
         finally:
             subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
@@ -2624,6 +2786,9 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "nominated_diff": record.get("nominated_diff"),
         "confirmed_final": bool(record.get("confirmed_final")),
         "search_mode": record.get("search_mode") or "direct",
+        "cost_ratio": record.get("cost_ratio"),
+        "target_share": record.get("target_share"),
+        "amdahl_bound": record.get("amdahl_bound"),
         "round_key": record.get("round_key"),
         "check_digest": record.get("check_digest") or check.get("digest"),
         "workload_oracle_digest": check.get("workload_oracle_digest"),
@@ -3736,6 +3901,9 @@ def main():
     p.add_argument("--baseline")
     p.add_argument("--script", required=True)
     p.add_argument("--target", required=True)
+    p.add_argument("--kind", default="")
+    p.add_argument("--score-direction", choices=("higher-is-better", "lower-is-better"),
+                   default="higher-is-better")
     p.set_defaults(func=cmd_register_yardstick)
     p = sub.add_parser("yardstick")
     p.add_argument("--baseline")

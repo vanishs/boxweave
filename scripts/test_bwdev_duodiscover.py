@@ -1943,6 +1943,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "oracle_paths": ["internal/state/network_native_inventory_test.go"],
             "evaluator": "frozen-check",
             "decision": "correctness",
+            "expensive_evaluation": True,
             "check": {"kind": "python", "source": str(check)},
             "budget": {
                 "noise_repeats": 2,
@@ -1981,6 +1982,76 @@ class DuoDiscoverTests(unittest.TestCase):
             "fidelity", "--pairs", str(pairs_path), "--baseline", head).stdout)
         self.assertFalse(fidelity["verified"])
         self.assertFalse(fidelity.get("promotes", False))
+        self.assertGreater(scored.get("elapsed_ns") or 0, 0)
+
+    def test_register_yardstick_refuses_cheap_true_evaluation(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "cheap yardstick fixture",
+                                family="source-latency", surface="state-reads")
+        check = Path(self.tmp.name) / "cheap_check.py"
+        check.write_text(
+            "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
+        contract = {
+            "family": "source-latency",
+            "title": "Cheap evaluation stays direct",
+            "workload": "refuse a yardstick on a cheap check",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check stays authoritative."],
+            "allowed_paths": ["internal/state/network_native_inventory.go"],
+            "oracle_paths": ["internal/state/network_native_inventory_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "cheap.json"
+        path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "freeze before cheap yardstick")
+        script = Path(self.tmp.name) / "cheap-yardstick.py"
+        script.write_text("import json\nprint(json.dumps({'correct': True, 'score': 1.0}))\n")
+        refused = self.run_round(
+            "register-yardstick", "--baseline", head, "--script", str(script),
+            "--target", "local issues scan")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("expensive", refused.stderr + refused.stdout)
+
+    def test_latency_fidelity_ranks_lower_median_as_better(self):
+        pairs = [
+            {"id": "a", "candidate_id": "ca", "proxy": 6, "true": 100, "correct": True},
+            {"id": "b", "candidate_id": "cb", "proxy": 5, "true": 120, "correct": True},
+            {"id": "c", "candidate_id": "cc", "proxy": 4, "true": 140, "correct": True},
+            {"id": "d", "candidate_id": "cd", "proxy": 3, "true": 160, "correct": True},
+            {"id": "e", "candidate_id": "ce", "proxy": 2, "true": 180, "correct": True},
+            {"id": "f", "candidate_id": "cf", "proxy": 1, "true": 200, "correct": True},
+        ]
+        kept = duodiscover_round.eligible_pairs(pairs, 0.002)
+        higher_true, _ = duodiscover_round.kendall_tau_pairs(kept)
+        lower_true, compared = duodiscover_round.kendall_tau_pairs(
+            kept, "lower-is-better", "higher-is-better",
+        )
+        self.assertEqual(compared, 15)
+        self.assertEqual(higher_true, -1)
+        self.assertEqual(lower_true, 1)
+
+    def test_chi_square_bound_uses_actual_degrees_of_freedom(self):
+        self.assertGreater(duodiscover_round.chi2_005(40), duodiscover_round.CHI2_005[30])
+        sigma_small, df_small = duodiscover_round.estimate_sigma([[100.0, 101.0]] * 32)
+        self.assertGreater(df_small, 30)
+        self.assertIsNotNone(sigma_small)
+
+    def test_validated_yardstick_needs_recheck_after_true_evaluation(self):
+        record = {"yardstick": {"status": "validated", "last_elapsed_ns": 10}}
+        duodiscover_round.note_true_evaluation(record, 100)
+        self.assertEqual(record["yardstick"]["status"], "recheck")
+        self.assertEqual(record["cost_ratio"], 10.0)
 
     def test_a1_pair_floor_and_sigma_from_repeated_samples(self):
         sigma, df = duodiscover_round.estimate_sigma([[100.0, 102.0], [101.0, 99.0]])
