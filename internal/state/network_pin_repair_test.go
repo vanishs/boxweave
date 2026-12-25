@@ -141,6 +141,68 @@ func TestN3RepairMissingLedgerAtomicAndReplay(t *testing.T) {
 	}
 }
 
+func TestCreatePinRepairRejectsLeftoverCreateNameAfterLaterRename(t *testing.T) {
+	ctx := context.Background()
+	s, a, c, pin, target := n3OwnedCreateForRepair(t)
+	st, e := s.CreatePinRepairStatus(ctx, target)
+	if e != nil || st != "COMPLETE" {
+		t.Fatal("never-renamed create pin repair", st, e)
+	}
+	intent, _ := json.Marshal(map[string]string{"box_id": target.UUID, "name": "beta"})
+	if _, e = s.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "rename-beta-pin-repair-leftover", a.Layer, a.ActorID, a.TokenID, "rename-beta-pin-repair-leftover-key", "box_rename", "digest", intent, "box:alpha", target.UUID, target.Incarnation, "native-rename"); e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.ReadRecoveryTarget(ctx, a.Layer, c.ID)
+	if e != nil || got.Name != "alpha" || !got.LeftoverCreateName {
+		t.Fatal(got, e)
+	}
+	st, e = s.CreatePinRepairStatus(ctx, got)
+	if e != nil || st != "CONFLICT" {
+		t.Fatal("leftover owned create-time name still accepted by create-pin repair", st, e)
+	}
+	if _, e = s.db.Exec("DELETE FROM network_bindings WHERE box_uuid=?", got.UUID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.db.Exec("DELETE FROM network_address_fences WHERE box_uuid=? AND family='ipv6'", got.UUID); e != nil {
+		t.Fatal(e)
+	}
+	got, e = s.ReadRecoveryTarget(ctx, a.Layer, c.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	st, e = s.CreatePinRepairStatus(ctx, got)
+	if e != nil || st != "CONFLICT" {
+		t.Fatal("leftover owned create-time name still missing-repairable", st, e)
+	}
+	p := RecoveryProof{Kind: RecoveryRepairPin, Reason: "CREATE_PIN_LEDGER_REPAIRED", NativeID: got.NativeID, UUID: got.UUID, Fingerprint: "independently-verified-test", CreateBinding: pin}
+	if e = s.CheckCreatePinRepair(ctx, got, p); !errors.Is(e, ErrResourceLocked) {
+		t.Fatal("CheckCreatePinRepair accepted leftover owned create-time name", e)
+	}
+
+	s2, a2, c2, _, target2 := n3OwnedCreateForRepair(t)
+	box, e := s2.OwnedBox(ctx, a2.Layer, target2.UUID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s2.RenameOwnedBox(ctx, box, "beta"); e != nil {
+		t.Fatal(e)
+	}
+	intent, _ = json.Marshal(map[string]string{"box_id": target2.UUID, "name": "beta"})
+	if _, e = s2.db.Exec(`INSERT INTO operations(id,tracking_id,request_id,layer,actor_id,token_id,key_digest,action,intent_digest,safe_intent,resource_key,box_uuid,incarnation,native_operation_id,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'SUCCEEDED',3,4)`,
+		"cccccccccccccccccccccccccccccccc", "dddddddddddddddddddddddddddddddd", "rename-beta-pin-repair-historical", a2.Layer, a2.ActorID, a2.TokenID, "rename-beta-pin-repair-historical-key", "box_rename", "digest", intent, "box:alpha", target2.UUID, target2.Incarnation, "native-rename"); e != nil {
+		t.Fatal(e)
+	}
+	historical, e := s2.ReadRecoveryTarget(ctx, a2.Layer, c2.ID)
+	if e != nil || historical.Name != "beta" || historical.Resource != "box:alpha" || !historical.NameLineageOK {
+		t.Fatal(historical, e)
+	}
+	st, e = s2.CreatePinRepairStatus(ctx, historical)
+	if e != nil || st != "UNSUPPORTED" {
+		t.Fatal("historical create pin repair after completed rename", st, e)
+	}
+}
+
 func TestN3RepairDoesNotChangeConflictingRecords(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []string{"foreign-fence", "wrong-existing-binding", "missing-original-reservation", "duplicate-stale-claim", "wrong-fence-origin"} {

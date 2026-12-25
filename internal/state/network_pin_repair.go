@@ -30,8 +30,15 @@ func createPinRepairStatusTx(ctx context.Context, tx *sql.Tx, t RecoveryTarget) 
 		t.Released || t.UUID == "" || t.UUID != t.Incarnation || t.Name == "" || t.Resource != "box:"+t.Name {
 		return "UNSUPPORTED", nil
 	}
+	ok, _, e := createNameLineageOK(ctx, tx, t.Layer, t.UUID, t.Incarnation, t.Name)
+	if e != nil {
+		return "", e
+	}
+	if !ok {
+		return "CONFLICT", nil
+	}
 	var nb, nf int
-	e := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM network_bindings WHERE project=? AND box_uuid=?),(SELECT COUNT(*) FROM network_address_fences WHERE project=? AND box_uuid=?)`, t.Layer, t.UUID, t.Layer, t.UUID).Scan(&nb, &nf)
+	e = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM network_bindings WHERE project=? AND box_uuid=?),(SELECT COUNT(*) FROM network_address_fences WHERE project=? AND box_uuid=?)`, t.Layer, t.UUID, t.Layer, t.UUID).Scan(&nb, &nf)
 	if e != nil {
 		return "", e
 	}
