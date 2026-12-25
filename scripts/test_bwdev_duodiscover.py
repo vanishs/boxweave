@@ -3881,6 +3881,12 @@ class DuoDiscoverTests(unittest.TestCase):
             "thin lineage missing issues diagnosis")
         self.assertNotEqual(missing_issues.returncode, 0)
         self.assertIn("issues network diagnosis", missing_issues.stderr)
+        missing_historical = self.freeze_lineage_contract(
+            head,
+            "# readLifecycleRecoveryPin CreateLineageCurrent n3NetworkIssuesForBox leftover create-time name\n" + failing,
+            "thin pin missing historical resource")
+        self.assertNotEqual(missing_historical.returncode, 0)
+        self.assertIn("leftover owned create-time names", missing_historical.stderr)
 
     def test_self_review_flags_lineage_oracle_missing_recovery_pin(self):
         head, record = self.seed_frozen_performance_round()
@@ -3921,6 +3927,39 @@ class DuoDiscoverTests(unittest.TestCase):
         evidence = next(row["evidence"] for row in review["findings"]
                         if row["id"] == "correctness_oracle_missed_sibling_readers")
         self.assertIn("internal/state/lifecycle_recovery_pin.go", evidence)
+
+    def test_self_review_flags_recovery_pin_oracle_missing_historical_resource(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["decision"] = "correctness"
+        record["contract"]["allowed_paths"] = [
+            "internal/state/lifecycle_recovery_pin.go",
+        ]
+        record["contract"]["oracle_paths"] = ["internal/state/create_name_lineage_test.go"]
+        check = Path(self.tmp.name) / "pin_check.py"
+        check.write_text("readLifecycleRecoveryPin leftover create-time name\n")
+        record["contract"]["check"] = {"kind": "python", "frozen_path": str(check)}
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        patch = (
+            "diff --git a/internal/state/lifecycle_recovery_pin.go b/internal/state/lifecycle_recovery_pin.go\n"
+            "--- a/internal/state/lifecycle_recovery_pin.go\n"
+            "+++ b/internal/state/lifecycle_recovery_pin.go\n"
+            "@@ -38,7 +38,8 @@ func readLifecycleRecoveryPin(ctx context.Context, q credentialRowQuery, t RecoveryTarget) (VerifiedCreateBinding, string, error) {\n"
+            "+\t\tcurrent := strings.TrimPrefix(t.Resource, \"box:\")\n"
+        )
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "input": {"patch_contents": patch},
+        }) + "\n")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("recovery_pin_oracle_missed_historical_resource", ids)
 
 
 if __name__ == "__main__":

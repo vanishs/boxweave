@@ -2322,6 +2322,16 @@ def require_lineage_correctness_oracle(contract):
             raise SystemExit(
                 "issues lineage correctness oracle must cover issues network diagnosis"
             )
+    if any(path.endswith("lifecycle_recovery_pin.go") for path in paths):
+        lowered = text.lower()
+        if "leftover" not in lowered or "owned" not in lowered:
+            raise SystemExit(
+                "recovery pin correctness oracle must cover leftover owned create-time names"
+            )
+        if "historical" not in lowered:
+            raise SystemExit(
+                "recovery pin correctness oracle must cover historical operation resources after a completed rename"
+            )
 
 
 def require_issues_surrounding_oracle(contract):
@@ -4551,6 +4561,24 @@ def evaluate_self_review(record):
                 and "ReadNativeNetworkLedger" not in (oracle_text or "")
                 and "internal/control/network_native_activity.go" not in missing_siblings):
             missing_siblings = list(missing_siblings) + ["internal/control/network_native_activity.go"]
+        oracle_lower = (oracle_text or "").lower()
+        if (("lifecycle_recovery_pin.go" in (patch_text or "")
+                or "readLifecycleRecoveryPin" in patch_changed_symbols(patch_text))
+                and ("leftover" not in oracle_lower or "owned" not in oracle_lower
+                     or "historical" not in oracle_lower)):
+            findings.append({
+                "id": "recovery_pin_oracle_missed_historical_resource",
+                "kind": "evaluation_gap",
+                "evidence": "The confirmed recovery-pin candidate can change leftover owned create-time names or historical operation resources after a completed rename, and the frozen check does not cover both of those cases.",
+                "proposal": "A recovery-pin correctness oracle must refuse leftover owned create-time names after a later successful rename, and must keep a historical operation resource PINNED after a completed rename whose owned name is the chain end. Treating the historical create-time resource as leftover after RenameOwnedBox hides that recovery break.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
         if missing_siblings:
             findings.append({
                 "id": "correctness_oracle_missed_sibling_readers",
