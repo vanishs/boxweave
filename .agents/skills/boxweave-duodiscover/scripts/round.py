@@ -4180,6 +4180,10 @@ def cmd_finish(args):
         if args.outcome not in TERMINAL:
             raise SystemExit("unknown terminal outcome")
         evidence = None
+        if args.outcome == "UNAVAILABLE" and record.get("confirmed_final"):
+            raise SystemExit(
+                "UNAVAILABLE cannot finish a confirmed candidate; "
+                "finish NO_CHANGE if Draft PR evidence is unavailable")
         if args.outcome == "COMPLETED":
             if not (record.get("candidate_success") and record.get("confirmed_final")):
                 raise SystemExit("COMPLETED requires a confirmed final candidate")

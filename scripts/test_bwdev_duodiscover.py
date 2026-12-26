@@ -6047,6 +6047,17 @@ sys.exit(runner.main())
             "--evidence-tier", "source")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("Draft PR", refused.stderr)
+        refused_unavailable = self.run_round(
+            "finish", "--baseline", head, "--outcome", "UNAVAILABLE",
+            "--reason", "confirmed repair, Draft PR unavailable",
+            "--retry", "open a Draft PR for the nominated diff")
+        self.assertNotEqual(refused_unavailable.returncode, 0)
+        self.assertIn("UNAVAILABLE cannot finish a confirmed candidate", refused_unavailable.stderr)
+        still_open = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(still_open["report"]["disposition"], "pending_evidence")
+        self.assertTrue(still_open["report"]["confirmed_final"])
+        self.assertEqual(still_open["next_step"]["state"], "ready_for_finish")
         finished = json.loads(self.run_round(
             "finish", "--baseline", head, "--outcome", "NO_CHANGE",
             "--reason", "confirmed repair, Draft PR unavailable",
@@ -6055,6 +6066,8 @@ sys.exit(runner.main())
         self.assertEqual(finished["handoff"]["report"]["disposition"], "terminal_no_change")
         self.assertEqual(finished["handoff"]["next_step"]["state"], "finished")
         self.assertFalse(finished["handoff"]["report"]["confirmed_gain"])
+        skill = (ROOT / SKILL).read_text()
+        self.assertIn("A confirmed candidate cannot finish `UNAVAILABLE`.", skill)
 
     def test_unresolved_sibling_next_step_is_continue_closure(self):
         head = subprocess.check_output(
