@@ -2260,7 +2260,7 @@ def emit_verdict(record, result):
     save_record(record)
     printed = dict(result)
     printed["report"] = canonical_round_report(record)
-    printed["next_step"] = round_next_step(record)
+    printed["next_step"] = printed["report"]["next_step"]
     print(json.dumps(printed, indent=2))
     return 0
 
@@ -4270,17 +4270,26 @@ def add_cost(container, key, elapsed):
     cost["ns"] += int(elapsed)
 
 
+def final_verdict_flags(record):
+    """Share the same strict evidence checks across all reporting surfaces."""
+    verdict = record.get("last_verdict")
+    if not isinstance(verdict, dict):
+        verdict = {}
+    status = verdict.get("status")
+    return status, status == "SUCCESS" and verdict.get("success") is True, record.get("confirmed_final") is True
+
+
+def round_gain_confirmed(record):
+    _, success, confirmed = final_verdict_flags(record)
+    return record.get("status") == "COMPLETED" and success and confirmed
+
+
 def canonical_round_report(record):
     """Map runner state to a consumer disposition. Local checks never confirm."""
     status = record.get("status")
     phase = record.get("phase")
-    verdict = record.get("last_verdict") if isinstance(record.get("last_verdict"), dict) else {}
-    verdict_status = verdict.get("status")
-    confirmed = bool(record.get("confirmed_final"))
-    canonical_success = verdict.get("success") is True and verdict_status == "SUCCESS"
-    confirmed_gain = (
-        status == "COMPLETED" and confirmed and canonical_success
-    )
+    verdict_status, canonical_success, confirmed = final_verdict_flags(record)
+    confirmed_gain = round_gain_confirmed(record)
     if confirmed_gain:
         disposition = "confirmed_success"
     elif status == "NO_CHANGE":
@@ -4324,7 +4333,7 @@ def round_next_step(record):
     }
     if status in TERMINAL:
         return dict(preserve, state="finished", action="none",
-                    confirmed_gain=status == "COMPLETED" and bool(record.get("confirmed_final")))
+                    confirmed_gain=round_gain_confirmed(record))
     if record.get("confirmed_final"):
         if not closeout:
             return dict(preserve, state="unresolved_closeout", action="closeout",
@@ -4361,7 +4370,7 @@ def cmd_status(args):
     record = load_active_record(args.baseline)
     require_round_key(record, getattr(args, "round_key", None))
     report = canonical_round_report(record)
-    next_step = round_next_step(record)
+    next_step = report["next_step"]
     if getattr(args, "brief", False):
         print(json.dumps({"baseline": record["baseline"], "round": record["round_key"],
                           "status": record["status"], "advice": search_advice(record),
@@ -4875,14 +4884,14 @@ def evaluate_method_scorecard(record, events=None):
                 "cost ratio needs one timed true evaluation and one timed yardstick run",
             ))
 
-    last_verdict = record.get("last_verdict") or {}
     if record.get("status") == "COMPLETED":
-        confirmed = bool(record.get("confirmed_final")) and last_verdict.get("status") == "SUCCESS"
+        verdict_status, _, final_flag = final_verdict_flags(record)
+        confirmed = round_gain_confirmed(record)
         rows.append(method_row(
             "confirmation_uses_true_evaluation",
             "met" if confirmed else "missing",
             "COMPLETED requires a true-evaluation final verdict, not a yardstick score",
-            {"confirmed_final": bool(record.get("confirmed_final")), "last_verdict": last_verdict.get("status")},
+            {"confirmed_final": final_flag, "last_verdict": verdict_status},
         ))
     else:
         rows.append(method_row(

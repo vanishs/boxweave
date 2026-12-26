@@ -39,6 +39,25 @@ Prepare equivalent clean starting states in separate temporary directories. Use 
 4. Challenge attribution by removing the relevant change in a disposable copy or replaying the new check against the unchanged base. The check should expose the old defect for the expected reason. A missing new flag alone proves interface availability only. Exercise the original user-visible failure too.
 5. Run affected repository checks. Keep a change when the target improves, controls hold and costs remain within the declared bound. Narrow or revert only your own unsupported change. Preserve ties, regressions and unavailable evidence. Continue other authorized work if a formal comparison remains unavailable.
 
+## Built-in replay for terminal reporting
+
+For a disagreement about confirmed gain, use the [terminal replay driver](../scripts/matched_replay.py). It compares the reporting functions in two trusted local commits. Use one reviewed driver from the candidate checkout for both sides. Save the original base SHA before editing. Commit the candidate on the topic branch or locally before comparison. Uncommitted edits are invisible.
+
+~~~sh
+driver=.agents/skills/boxweave-duodiscover/scripts/matched_replay.py
+python3 "$driver" "$BASE_SHA" "$CANDIDATE_SHA"
+~~~
+
+The driver extracts only the runner into separate temporary directories. Each revision runs in a fresh Python interpreter with its own state path. It executes Python from both commits. Use trusted code only. Temporary directories do not provide a security boundary. The two revisions must expose the reporting functions and their terminal fields. For older interfaces use an explicitly reviewed adapter or record unavailable evidence.
+
+The fixed question is whether three outputs agree with the expected boolean, in this order: the report, its nested next step and the standalone next step. A completed record with explicit final confirmation and a successful verdict is the positive control. Missing or contradictory evidence, malformed flags and other terminal outcomes must never earn a gain. Inputs are public synthetic records for testing the reader. They do not establish that a live writer produced inconsistent data.
+
+- Exit 0 means every candidate case passed. Check for a `fixed` row before claiming an improvement. All `preserved` is a tie.
+- Exit 1 means at least one candidate case regressed or still fails. Inspect both arrays and the expected value.
+- Exit 2 means the comparison was incomplete. Repair the setup or driver and repeat both sides. Never interpret a crash as correct rejection.
+
+Retain commit, runner, input and driver identities from the output. Validate the self-review consumer and actual CLI transitions separately. This focused probe does not run finish, validate PR evidence, measure performance or prove agent behavior. Use the manual procedure above for other decision types. Keep raw output out of Git.
+
 ## Worked example · Prevent a stale success claim
 
 Use a disposable repository. Complete one controlled round, then start another on the same baseline through supported commands. Save both round identities. Ask for the current disposition before the new round finishes. The previous success must remain retrievable as history without becoming evidence for the live round. After the new round closes, compare the returned identity and outcome to its own record. Vary the requested identity or baseline as a separate control.

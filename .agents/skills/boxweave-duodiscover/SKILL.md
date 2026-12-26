@@ -21,4 +21,4 @@ Use [round details](references/round-details.md) for the relevant command or fam
 
 Read [BoxWeave practice](references/boxweave-practice.md) for examples and the [paper](references/duodiscover.md) for method details. A round does not edit the paper transcription. Use the [paired protocol](references/paired.md) only for an explicitly requested comparison. Neither a single fix nor a rehearsal proves superiority.
 
-For requests to improve DuoDiscover itself, use the [dimension register](references/improvement.md). Keep the [comparison runbook](references/advantage.md) in the coordinator context, outside worker prompts.
+For requests to improve DuoDiscover itself, use the [dimension register](references/improvement.md). For option 2, follow [matched replay](references/matched-replay.md). Compare pinned revisions and report regressions and ties separately. Keep the [comparison runbook](references/advantage.md) in the coordinator context, outside worker prompts.
