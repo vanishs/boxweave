@@ -998,6 +998,8 @@ LEFTOVER_RENAME_SIBLINGS = (
     ("AdmitScoped", "snapshot_create leftover", "AdmitScoped leftover"),
     ("AdmitFileTransfer",),
     ("AdmitScopedPeerSet", "box_peer_set"),
+    ("box_create leftover rename-target", "leftover rename-target name occupancy"),
+    ("box_rename leftover rename-target occupancy",),
 )
 
 
@@ -2735,6 +2737,55 @@ def require_leftover_admission_oracle(contract):
         )
 
 
+def leftover_occupancy_fact(*parts):
+    blob = " ".join(str(part or "") for part in parts).lower()
+    return leftover_rename_fact(*parts) and (
+        "occupancy" in blob or "rename-target" in blob or "rename target" in blob
+        or "leftoverenametargetoccupied" in blob.replace("_", "")
+    )
+
+
+def require_leftover_occupancy_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "correctness":
+        return
+    paths = [str(path) for path in contract.get("allowed_paths") or []]
+    text = contract_check_source_text(contract)
+    blob = " ".join([
+        str(contract.get("title") or ""),
+        str(contract.get("workload") or ""),
+        str(contract.get("repaired_behavior") or ""),
+        " ".join(str(item) for item in contract.get("correctness") or []),
+        text,
+    ])
+    occupancy_paths = any(path.endswith((
+        "store.go",
+        "environment_images.go",
+    )) for path in paths)
+    if not leftover_occupancy_fact(blob) and not (
+            leftover_rename_fact(blob) and occupancy_paths
+            and "leftoverRenameTargetOccupied" in blob):
+        return
+    lowered = text.lower()
+    if "box_create" not in lowered and "box_create leftover" not in blob.lower():
+        raise SystemExit(
+            "leftover occupancy correctness oracle must refuse leftover rename-target box_create"
+        )
+    if "box_rename" not in lowered:
+        raise SystemExit(
+            "leftover occupancy correctness oracle must refuse leftover rename-target box_rename"
+        )
+    if "never-renamed" not in lowered and "never renamed" not in lowered:
+        raise SystemExit(
+            "leftover occupancy correctness oracle must keep never-renamed unused-name create or rename"
+        )
+    if "historical" not in lowered and "completed rename" not in lowered:
+        raise SystemExit(
+            "leftover occupancy correctness oracle must keep completed-rename historical create-time name reuse"
+        )
+
+
 def require_issues_surrounding_oracle(contract):
     if (contract or {}).get("evaluator") != "frozen-check":
         return
@@ -2961,6 +3012,7 @@ def require_baseline_dry_run(record, contract):
         require_recovery_ownership_oracle(contract)
         require_create_pin_repair_oracle(contract)
         require_leftover_admission_oracle(contract)
+        require_leftover_occupancy_oracle(contract)
         return
     if contract.get("decision") != "performance":
         return
@@ -3744,6 +3796,45 @@ def cmd_closeout(args):
         record = require_live_round(load_active_record(args.baseline))
         payload = json.loads(Path(args.evidence).read_text(encoding="utf-8"))
         record["topic_closeout"] = require_topic_closeout(record, payload)
+        save_record(record)
+        print(json.dumps(record, indent=2))
+        return 0
+
+
+def cmd_restart_check(args):
+    with state_lock():
+        record = load_active_record(args.baseline)
+        if record.get("status") in TERMINAL:
+            raise SystemExit("round already finished")
+        if not record.get("contract"):
+            raise SystemExit("restart-check requires a frozen true evaluation")
+        reason = str(args.reason or "").strip()
+        if not reason:
+            raise SystemExit("restart-check needs the frozen-check defect reason")
+        history = list(record.get("check_restarts") or [])
+        history.append({
+            "reason": reason,
+            "check_digest": record.get("check_digest"),
+            "previous_harness_digest": record.get("harness_digest"),
+            "true_evals_used": record.get("true_evals_used"),
+            "evaluations": [
+                {
+                    "role": item.get("role"),
+                    "candidate_id": item.get("candidate_id"),
+                    "correct": item.get("correct"),
+                }
+                for item in record.get("evaluations") or []
+            ],
+            "last_verdict": record.get("last_verdict"),
+        })
+        record["check_restarts"] = history
+        for key in CLOSURE_RESET_KEYS:
+            record.pop(key, None)
+        record["true_evals_used"] = 0
+        record["status"] = "STARTED"
+        record["phase"] = "DISCOVER"
+        record["closure_needs_discover"] = False
+        record["harness_digest"] = harness_digest()
         save_record(record)
         print(json.dumps(record, indent=2))
         return 0
@@ -4540,6 +4631,7 @@ def evaluate_debug_round(record):
     pending_inspect = False
     pending_dry_run = False
     pending_discover = False
+    pending_restart = False
     pending_debug_notes = {}
     for event in events:
         if event.get("kind") != "runner":
@@ -4571,6 +4663,12 @@ def evaluate_debug_round(record):
             else:
                 pending_debug_notes[note_step] = False
             continue
+        if step == "restart-check":
+            if exit_code not in (0, None):
+                pending_restart = True
+            else:
+                pending_restart = False
+            continue
         if exit_code in (0, None):
             continue
         if step in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
@@ -4582,6 +4680,8 @@ def evaluate_debug_round(record):
         unexpected.append("dry-run")
     if pending_discover:
         unexpected.append("discover")
+    if pending_restart:
+        unexpected.append("restart-check")
     unexpected.extend(
         "debug-note" for pending in pending_debug_notes.values() if pending)
     add("runner_commands_succeeded", not unexpected,
@@ -4677,8 +4777,10 @@ def require_debug_note(step, output, payload_input=None):
         readers = named_strings(data.get("compared_readers"))
         if not files or len(set(readers)) < 2:
             raise SystemExit("recent_source_inspection needs recent_source_files and at least two compared_readers")
-        fact = str(data.get("fact") or data.get("evidence") or "")
-        if not fact or any(reader not in fact for reader in readers):
+        fact = str(data.get("fact") or "")
+        evidence = str(data.get("evidence") or "")
+        named = fact + "\n" + evidence
+        if not named.strip() or any(reader not in named for reader in readers):
             raise SystemExit("recent_source_inspection compared_readers must be named as readers of the same fact")
         return
     if step == "related_skills":
@@ -5285,6 +5387,26 @@ def evaluate_self_review(record):
                 "internal/state/file_transfer_admission.go",
                 "internal/state/network_peer_scoped_admission.go",
             )))
+        occupancy_changed = leftover_occupancy_fact(
+            contract.get("title"), contract.get("workload"),
+            contract.get("repaired_behavior"), oracle_text, patch_text) or (
+            "leftoverRenameTargetOccupied" in (patch_text or ""))
+        if occupancy_changed and (
+                "box_create" not in (oracle_text or "").lower()
+                or "box_rename" not in (oracle_text or "").lower()):
+            findings.append({
+                "id": "leftover_occupancy_oracle_missed_sibling_readers",
+                "kind": "evaluation_gap",
+                "evidence": "The confirmed leftover occupancy candidate can change leftover rename-target occupancy, and the frozen check does not cover both box_create and box_rename leftover rename-target occupancy.",
+                "proposal": "A leftover occupancy correctness oracle must refuse leftover rename-target box_create and box_rename after a later successful rename, keep never-renamed unused-name create or rename, and keep completed-rename historical create-time name reuse.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
         if admission_changed and (
                 "AdmitFileTransfer" not in (oracle_text or "")
                 or ("AdmitScopedPeerSet" not in (oracle_text or "")
@@ -5946,6 +6068,10 @@ def main():
     p.add_argument("--baseline")
     p.add_argument("--evidence", required=True)
     p.set_defaults(func=cmd_closeout)
+    p = sub.add_parser("restart-check")
+    p.add_argument("--baseline")
+    p.add_argument("--reason", required=True)
+    p.set_defaults(func=cmd_restart_check)
     p = sub.add_parser("continue-closure")
     p.add_argument("--baseline")
     p.set_defaults(func=cmd_continue_closure)

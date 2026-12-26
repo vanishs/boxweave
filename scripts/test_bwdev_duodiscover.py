@@ -853,6 +853,21 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotEqual(overwrite.returncode, 0)
         measured = self.run_round("measure-ledger", "--baseline", baseline)
         self.assertNotEqual(measured.returncode, 0)
+        missing_reason = self.run_round("restart-check", "--baseline", baseline)
+        self.assertNotEqual(missing_reason.returncode, 0)
+        restarted = json.loads(self.run_round(
+            "restart-check", "--baseline", baseline,
+            "--reason", "frozen check rejected the intended repaired behavior").stdout)
+        self.assertEqual(restarted["status"], "STARTED")
+        self.assertIsNone(restarted.get("contract"))
+        self.assertEqual(restarted.get("true_evals_used"), 0)
+        self.assertEqual(len(restarted.get("check_restarts") or []), 1)
+        dry_again = self.run_round("dry-run", "--baseline", baseline, "--contract", str(path))
+        self.assertEqual(dry_again.returncode, 0, dry_again.stdout + dry_again.stderr)
+        frozen_again = json.loads(self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(path),
+            "--reason", "revised frozen check after restart").stdout)
+        self.assertEqual(frozen_again["status"], "SELECTED")
 
     def test_sqlite_contract_cannot_target_installed_family(self):
         baseline = "sqlite-family-" + next(tempfile._get_candidate_names())
@@ -4431,6 +4446,8 @@ class DuoDiscoverTests(unittest.TestCase):
             "AdmitScoped leftover admission path",
             "AdmitFileTransfer leftover admission path",
             "AdmitScopedPeerSet leftover admission path",
+            "box_create leftover rename-target name occupancy",
+            "box_rename leftover rename-target occupancy",
         ]
 
     def leftover_rename_opportunity(self, chosen, readers=None):
@@ -4498,6 +4515,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertIn("leftover rename closeout must remeasure sibling readers", str(raised.exception))
         self.assertIn("CreatePinRepairStatus", str(raised.exception))
         self.assertIn("AdmitFileTransfer", str(raised.exception))
+        self.assertIn("box_rename leftover rename-target occupancy", str(raised.exception))
         payload["readers"].extend({
             "reader": reader,
             "agrees": True,
@@ -4763,6 +4781,22 @@ class DuoDiscoverTests(unittest.TestCase):
         review = json.loads(self.run_round("self-review").stdout)
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("leftover_admission_oracle_missed_sibling_readers", ids)
+
+    def test_freeze_refuses_leftover_occupancy_oracle_missing_rename(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing = self.freeze_leftover_admission_contract(
+            head,
+            "# leftover owned never-renamed historical completed rename "
+            "without a create original non-UUID AdmitFileTransfer AdmitScopedPeerSet "
+            "readLifecycleRecoveryPin box_create leftover rename-target occupancy\n" + failing,
+            "thin leftover occupancy missing rename")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("box_rename", missing.stderr)
 
 
 
