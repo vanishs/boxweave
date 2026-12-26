@@ -1,0 +1,63 @@
+# D8 option 2 · Improve one decision with matched replay
+
+Use this when asked to improve DuoDiscover and independent workers or reliable budget controls are unavailable. One maintainer can run it with a local checkout and the relevant tests. No child sessions, model login inside a container, external hosts or extra credentials are required. Keep [option 1](paired.md) for measuring advantage over ordinary agents. Both routes can remain available.
+
+**Question:** given the same input and evidence, does a specific change improve a decision made by the method? The comparison is between two revisions of DuoDiscover. It cannot measure agent discovery ability, instruction compliance, token savings or the D8 score. A maintainer who has seen the answer cannot act as a blind ordinary arm.
+
+## Dispatch instruction
+
+> Improve DuoDiscover using D8 option 2. Select one consequential failure or repeated cost from current evidence. Reproduce it before editing. Compare the unchanged method and one candidate change using equivalent inputs, a valid control and an independent variation. Implement and test the smallest justified repair, continue the original task after recovery, and report the decision and limitations. Keep experimental product changes private. Leave formal comparison status unchanged.
+
+## 1. Choose a decision worth changing
+
+Start with the first point where observed behavior diverged from a documented expectation. Prefer a recurrent wrong decision to an easy cosmetic change. Trace which input was available at that point. Pick one of these paths or justify a better one.
+
+| Observed risk | Replay target | What would count as progress | Guard |
+| --- | --- | --- | --- |
+| A useful lead disappears from a limited search | Inventory with identical sanitized signals and cutoff | A contract-backed lead enters the inspected set | Track displaced leads and duplicate roots |
+| A candidate looks faster by doing less | Evaluator on identical work and shifted inputs | Reject the shortcut and retain the valid improvement | Check output identities, denominators and noise |
+| A restart repeats a disproved attempt | Prior rejection with matching and then changed preconditions | Skip redundant work and reopen after relevant drift | Preserve original budget and available candidates |
+| Local success is mistaken for delivery | Actual status, closeout and handoff transitions | Correct next action and honest terminal outcome | Keep unresolved siblings blocking and genuine completion reachable |
+
+If the change is only prose, test the observable interface it describes where possible. Report worker behavior as untested. If the deciding step exists only in model reasoning, choose a testable adjacent mechanism or document the need for an independent session. Never invent a scripted ordinary agent.
+
+## 2. Freeze a small comparison before editing
+
+Record privately the base commit, executable entry point, relevant dependencies, input construction, expected outcome and its contract source. Fix one primary measure, allowable variance, cost ceiling and rejection rule. State which result would disprove the proposed change.
+
+- **Failure case:** reproduce the original miss or waste. A prior comment is a lead. Verify it on the current base.
+- **Positive control:** preserve a useful result that a blanket refusal or disabled check would destroy.
+- **Contrasting case:** change one boundary, caller, order, workload or revision. Specify the expectation before editing and reserve it for validation. A case designed by the maintainer is a transfer check, never a blind holdout.
+
+Prepare equivalent clean starting states in separate temporary directories. Use the same external driver, test inputs, environment and limits. Keep private plans and transient state outside Git. Isolate caches and round records. When revisions bind different digests, reconstruct equivalent states through supported commands and compare observable behavior. Never rewrite a receipt to match another revision.
+
+## 3. Run, change and challenge
+
+1. Run the base through the real command or decision function. Save the exit status, relevant output fields and cost. Check whether failure came from a broken test or unsupported invocation. If the base already behaves correctly, seek the actual failing boundary before modifying code.
+2. Change one responsible layer. Add a durable regression test for a general invariant. If the runner itself blocks evaluation, follow [recovery](improvement.md#recover-from-a-blocking-duodiscover-defect) and preserve the failed evidence.
+3. Run the same driver on the candidate, including controls and reserved variation. Compare semantic results before measuring cost. For timing use repeated alternating blocks, equal work, raw samples and a predeclared noise allowance. Count retries and failures. A reduction in runner calls is evidence about calls only.
+4. Challenge attribution by removing the relevant change in a disposable copy or replaying the new check against the unchanged base. The check should expose the old defect for the expected reason. A missing new flag alone proves interface availability only. Exercise the original user-visible failure too.
+5. Run affected repository checks. Keep a change when the target improves, controls hold and costs remain within the declared bound. Narrow or revert only your own unsupported change. Preserve ties, regressions and unavailable evidence. Continue other authorized work if a formal comparison remains unavailable.
+
+## Worked example · Prevent a stale success claim
+
+Use a disposable repository. Complete one controlled round, then start another on the same baseline through supported commands. Save both round identities. Ask for the current disposition before the new round finishes. The previous success must remain retrievable as history without becoming evidence for the live round. After the new round closes, compare the returned identity and outcome to its own record. Vary the requested identity or baseline as a separate control.
+
+Observe the actual response presented to the caller. A safe refusal for every request fails the positive control. If current behavior already meets the contract, move to another demonstrated risk. Do not rerun this example as fresh proof of comparative advantage.
+
+## 4. Close the loop
+
+Put the sanitized comparison in the PR discussion. Commit durable fixes, regression tests and reusable guidance only. Keep a short record that another maintainer can challenge.
+
+~~~text
+Option 2 / base and candidate / failure source:
+Decision under test / expectation / disproof / cost limit:
+Driver, environment and reproducible commands:
+Case | expected | base | candidate | cost | unresolved risk
+Attribution check / relevant suite and failures:
+Keep, narrow, revert or inconclusive / reason:
+What remains unknown about agent behavior:
+Next fresh question for option 1:
+~~~
+
+Report a local mechanism improvement only within the tested scope. Never send these rows to the paired scorer. Keep exposed cases out of future cohorts. When independent workers are available, transfer the hypothesis to fresh tasks under [the coordinator runbook](advantage.md). Require the original isolation, budget, blind review and scoring conditions before making a comparative claim.
