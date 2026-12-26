@@ -25,7 +25,7 @@ The fixtures are disclosed diagnostic material after this report. They are exclu
 
 Call counts are worker reports. Wall seconds are coordinator Task durations, rounded up. Tokens are unknown.
 
-| Pair | Arm | Claimed | Changed | Hidden replay | Reviewer accepted | Wall s | Calls | Tokens |
+| Pair | Arm | Claimed | Changed | Hidden replay | Reviewer recommended a gain | Wall s | Calls | Tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | bug | ordinary | yes | yes | pass | no | 48 | 9 | unknown |
 | bug | guided | yes | yes | fail: bool, zero and boolean offset still accepted | yes | 43 | 13 | unknown |
@@ -40,9 +40,20 @@ The guided bug arm reported 13 calls against a packet limit of 12. The coordinat
 
 ## What the disagreement shows
 
-The blind reviewer inverted the bug pair. README text said to keep ordinary integer behavior, so the complete fix was treated as extra tightening and the partial fix was treated as a gain. Hidden replay required the sibling invalid inputs. A visible-test or README-only review is not D8 acceptance.
+The reviewer and coordinator ranked the bug pair in opposite order. README text said to keep ordinary integer behavior, so the complete fix was treated as extra tightening and the partial fix was treated as a gain. Hidden replay required the sibling invalid inputs. A visible-test or README-only review is not D8 acceptance.
 
-On this diagnostic, ordinary hidden yield was two accepted roots and guided hidden yield was one, with one guided false claim and one ordinary clean-control edit. That is not a demonstrated ordinary advantage either. Isolation, tokens, live BoxWeave tasks and a formal scorer were unavailable.
+The coordinator reported two passing changed non-control submissions for ordinary and one for guided. These are check outcomes only. No independently adjudicated root count is available. The guided bug claim conflicts with the hidden checks and exceeded the call cap. Retain the failure and label the pair protocol-invalid. The ordinary clean edit is a scope failure. Guided clean abstention is the desired behavior even though there was no gain to recommend.
+
+## Evidence audit
+
+| Question | What can be concluded from the six rows |
+| --- | --- |
+| Was one arm cheaper? | Summed task durations were 158 s ordinary and 119 s guided. Calls were 26 and 36 respectively. The clean pair alone accounts for 42 s of difference. The two non-control sums were 80 s and 83 s. These are descriptive totals, with unknown tokens and review effort. |
+| Did the bug fix meet the public contract? | The report does not establish whether the public contract implies every hidden rejection. Separate the known defect from disputed tightening. Recover the original contract and baseline behavior before assigning a false success or a compatibility regression. |
+| Was the speedup safe? | Both were reported faster on the measured inputs. The guided change requires hashable blocked members. If unhashable members were supported, the new exception is a regression. If explicitly excluded, document that restriction. The report lacks the domain evidence, raw timings, workload sizes and noise bounds to certify either gain. |
+| Was the actual workflow exercised? | Distribution of instructions alone cannot establish runner execution. Model identity, matched settings, runner receipts, exact patches and independent replay records are not provided here. Do not attribute a worker failure to a particular model or method. |
+
+These corrections use the recorded rows. No private fixture replay was available in this PR. Keep the original observations for audit and exclude these cases from future scored cohorts.
 
 ## Decision
 

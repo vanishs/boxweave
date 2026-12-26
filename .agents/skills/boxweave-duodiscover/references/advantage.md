@@ -55,6 +55,13 @@ To isolate memory, separately compare the same method with and without its hando
 - Prepare the hidden manifest and executable replay before dispatch. For each case specify scope, contract, baseline observations, controls, severity criteria, independent checks, acceptance, allowed slowdown, timeout handling and how to evaluate an unexpected valid root. Validate on untouched originals and a known discriminating variant. Keep reference patches private. A broken oracle invalidates the affected inference.
 - Use [paired.md](paired.md) for exact fields and commands. Generate a fresh private nonce, bind the acceptance digest, preflight and publish the plan digest before dispatch. Keep original bytes. Independently verify the manifest digest before review. Keep all private material outside worker checkouts. A published digest alone does not enforce isolation.
 
+### Check the experiment before spending worker time
+
+1. Map each hidden assertion to the shared contract or an independently demonstrable invariant. Keep examples private and requirements discoverable. If a public rule allows two interpretations, clarify it symmetrically before sealing or replace the task. After dispatch preserve disagreements as unresolved. Do not repair the rubric in place.
+2. Run a disposable preflight outside the cohort. Verify that each worker can read only its own packet and permitted files using harmless sentinel files. Verify that an extra call is denied before execution, a deadline stops work and token receipts include retries. If a limit is advisory, identify it explicitly. Record violations per worker even when aggregate usage fits.
+3. Check how the treatment will run. Capture the actual invocation, pinned revision, baseline and final replay receipts privately. Distinguish manual guidance, skill availability and an executed round. For a diagnostic without a runner, name the missing stages.
+4. Give the blind reviewer the shared contract, exact anonymous diffs and executable frozen checks. Record the initial independent assessment separately from replay. On disagreement reproduce both variants against the original, identify the disputed rule and lock either a justified decision or an unresolved status before revealing labels. Never substitute a coordinator pass count for independent acceptance.
+
 ### 2. Dispatch one opaque packet per fresh worker
 
 Use the scorer's dispatch mode. Give only the packet context and its request to that worker. An example common context is:
@@ -69,7 +76,7 @@ Randomize order using opaque packets. Isolate filesystem, credentials, history v
 
 Archive exact diffs including new files, base SHAs, replay instructions, raw output and cost receipts. Strip identifying text and method logs from review copies without changing executable behavior. Give the reviewer opaque IDs, neutral scope, clean bases, frozen acceptance and anonymous submissions. Keep the assignment key with the coordinator.
 
-> Replay each submission independently on its pinned base. Check the claimed outcome, required controls and one plausible omission. Include the frozen sibling invalid inputs of the same reader. A passing visible test or a README-only reading is not acceptance. Tightening that a frozen sibling check requires is not a regression. Distinguish a genuine defect from an intentional refusal. Record reproduced failures, accepted gains, regressions, missed behavior and review seconds. Assign the same canonical root to repeated causes. Flag oracle defects and novel findings separately. Lock judgments before learning assignments.
+> Replay each submission independently on its pinned base. Check the claimed outcome, required controls and one plausible omission. Include the frozen sibling invalid inputs of the same reader. A passing visible test or a README-only reading is not acceptance. Trace each required rejection to a contract available to both workers. A frozen test can still be wrong. Escalate ambiguous tightening for independent adjudication before counting a win or a false claim. Distinguish a genuine defect from an intentional refusal. Record reproduced failures, accepted gains, regressions, missed behavior and review seconds. Assign the same canonical root to repeated causes. Flag oracle defects and novel findings separately. Lock judgments before learning assignments.
 
 For no change, replay the original and record whether abstention was justified. Keep every packet including failures. Count a valid fix once per cause per arm. Extra assertions, alternate symptoms and multiple retries earn no additional wins. Assess unexpected findings against the same frozen standard. Preserve post-hoc observations as secondary findings. If a clean control proves defective, disclose the broken assumption and withhold the affected comparison.
 
@@ -83,6 +90,12 @@ Join measured resource records to locked blinded judgments by opaque stem. Retai
 - **Exploratory pilot cleared** — valid exit 0 with a true pilot result and sound audit. Require zero guided false claims, severe regressions and clean-control edits, plus no greater aggregate reviewer time. Require either at least two more unique accepted roots or equal positive yield with at least 20% fewer aggregate tokens. Report wall time separately. A slower run can clear the token route. Limit claims to the measured cohort.
 
 Example only: 5 versus 5 accepted roots and 80,000 guided versus 100,000 ordinary tokens meet the efficiency boundary if safety and review gates hold. At 80,001 guided tokens that route fails. Zero versus zero never qualifies. A 7 versus 5 guided lead with extra review time fails. No numeric score conversion is implied.
+
+## Next diagnostic if formal infrastructure is unavailable
+
+If authorized, test one mechanism on a fresh surface. Predict that checking one adjacent boundary and one valid compatibility case before claiming success reduces partial fixes within the same call cap. Compare the old and revised guidance in separate matched sessions. This isolates a guidance change and cannot measure D8 against ordinary agents. Keep the task and oracle independent of the published fixtures. Record which check changed the diff or stopped an unsupported claim. If both variants tie, report the extra cost. If both fail, inspect contract clarity and actual invocation before adding more instructions.
+
+For each anonymous submission retain the contract reference, patch digest, base and candidate probe results, raw timing blocks with units, tool limit and actual count, worker claim, reviewer judgment, independent replay, unresolved cases and final disposition. Record abstention separately from rejection. Keep unknown values explicit and never convert a diagnostic into a pilot row.
 
 ## Report and feed the next change
 
