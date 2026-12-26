@@ -71,10 +71,23 @@ class DuoDiscoverTests(unittest.TestCase):
         self.state = Path(self.tmp.name) / "state"
         self.env = dict(os.environ, DUODISCOVER_STATE_DIR=str(self.state),
                         DUODISCOVER_INVENTORY_SKIP_TESTS="1",
-                        DUODISCOVER_SKIP_SURROUNDING_TESTS="1")
+                        FIXTURE_MOCK_PACKAGES="1")
 
     def run_round(self, *args, env=None, cwd=None):
-        return subprocess.run([sys.executable, str(ROUND), *args], cwd=cwd or ROOT,
+        command = [sys.executable, str(ROUND), *args]
+        if (env or self.env).get("FIXTURE_MOCK_PACKAGES"):
+            # Only this test process can replace the expensive package stage.
+            fixture = """
+import sys
+sys.argv = sys.argv[1:]
+sys.path.insert(0, __import__('os').path.dirname(sys.argv[0]))
+import round as runner
+runner.run_surrounding_package_tests = lambda _, contract, timeout: dict(
+    correct=True, surrounding_ok=True, packages=runner.allowed_go_packages(contract), exit=0)
+sys.exit(runner.main())
+"""
+            command[1:1] = ["-c", fixture]
+        return subprocess.run(command, cwd=cwd or ROOT,
                               capture_output=True, text=True, env=env or self.env)
 
     def start_selected(self, baseline="cli-fixture"):
@@ -1702,7 +1715,10 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertTrue((self.state / "pending-inventory.json").is_file())
         missing = self.run_round("handoff")
         self.assertNotEqual(missing.returncode, 0)
-        skill = (ROOT / SKILL).read_text()
+        entry = (ROOT / SKILL).read_text()
+        self.assertIn("references/round-details.md", entry)
+        self.assertLess(len(entry), 6000)
+        skill = entry + (ROOT / SKILL).with_name("references").joinpath("round-details.md").read_text()
         self.assertIn("round.py inventory", skill)
         self.assertIn("start first, then inventory", skill)
         self.assertIn("boxweave-diagnostics", skill)
@@ -3997,7 +4013,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertLess(len(siblings), 40)
         covered = duodiscover_round.oracle_covers_sibling_readers(
             "createNameLineageOK createNameLineageFromProject issuesRenameChainReaches "
-            "CreateLineageCurrent ReadNativeNetworkLedger",
+            "CreateLineageCurrent ReadNativeNetworkLedger()",
             [{"path": "internal/state/network_native_inventory.go",
               "functions": ["ReadNativeNetworkLedger"]}],
         )
@@ -4192,6 +4208,75 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
         review = json.loads(self.run_round("self-review").stdout)
         self.assertIn("recovered_dry_run", [row["id"] for row in review["findings"]])
+
+    def test_round_limits_survive_refreeze(self):
+        import time
+        record = dict(started_at=int(time.time()), true_evals_used=1,
+                      check_restarts=[dict(true_evals_used=2)],
+                      closure_history=[dict(true_evals_used=1)],
+                      round_budget=dict(true_evals=5, reserve_final_retests=1, wall_clock_seconds=10))
+        task = dict(budget=dict(true_evals=50, reserve_final_retests=1, wall_clock_seconds=100))
+        self.assertFalse(duodiscover_round.budget_remaining(record, task)[0])
+        record["phase"] = "FINAL_RETEST"
+        self.assertTrue(duodiscover_round.budget_remaining(record, task, True)[0])
+        record["started_at"] -= 11
+        with self.assertRaises(SystemExit):
+            duodiscover_round.stage_timeout(record, task)
+
+    def test_package_receipts_are_bound(self):
+        contract = dict(decision="correctness", allowed_paths=[ALLOWED])
+        good = dict(correct=True, surrounding_ok=True, surrounding_exit=0,
+                    surrounding_packages=["./internal/state"])
+        check = duodiscover_round.surrounding_evidence_complete
+        digest = duodiscover_round.report_digest
+        self.assertTrue(check(contract, good)[0])
+        for change in (dict(surrounding_exit=False), dict(surrounding_exit=None),
+                       dict(surrounding_exit=1), dict(surrounding_skipped=True),
+                       dict(surrounding_packages=["./other"])):
+            bad = dict(good, **change)
+            self.assertFalse(check(contract, bad)[0])
+            self.assertNotEqual(digest(good), digest(bad))
+
+    def test_reader_mentions_are_not_calls(self):
+        readers = [dict(path=ALLOWED, functions=["Reader"])]
+        for source in (ALLOWED, "Reader", "# Reader()", "// Reader()", "/* Reader() */",
+                       "func Reader() {}", 'print("Reader()")'):
+            self.assertEqual(duodiscover_round.oracle_covers_sibling_readers(source, readers), [ALLOWED])
+
+    def test_pilot_thresholds_and_invalid_pairs(self):
+        import paired
+        plan = dict(model="m", tools="t", budget=100, tasks=[])
+        results = {}
+        for i in range(12):
+            key = str(i)
+            plan["tasks"].append(dict(id=key, kind="bug" if i < 6 else "optimization",
+                                      family=str(i % 3), sha="a"*40, clean=i >= 10,
+                                      held_out=i == 0, expensive=i == 1))
+            results[key] = {}
+            for arm in ("duo", "ordinary"):
+                win = i < (3 if arm == "duo" else 1)
+                results[key][arm] = dict(sha="a"*40, model="m", tools="t", budget=100,
+                                         replay=key+arm, claimed=win, accepted=win, severe=False,
+                                         changed=win, root=key, cost=100, review_seconds=1)
+        def passed():
+            return paired.score(plan, results)["pilot_pass"]
+        self.assertTrue(passed())
+        results["2"]["duo"]["root"] = "0"
+        self.assertFalse(passed())
+        results["1"]["duo"]["root"] = "0"
+        for pair in results.values():
+            pair["duo"]["cost"] = 80
+        self.assertTrue(passed())
+        results["10"]["duo"]["changed"] = True
+        self.assertFalse(passed())
+        results["10"]["duo"].update(changed=False, claimed=True)
+        self.assertFalse(passed())
+        results["10"]["duo"]["model"] = "other"
+        with self.assertRaises(ValueError):
+            passed()
+        del results["10"]
+        with self.assertRaises(ValueError):
+            passed()
 
     def test_oracle_covers_exported_recovery_target_wrapper(self):
         covered = duodiscover_round.oracle_covers_sibling_readers(
@@ -4632,7 +4717,7 @@ class DuoDiscoverTests(unittest.TestCase):
             "surrounding.go",
         )
         env = dict(self.env)
-        env.pop("DUODISCOVER_SKIP_SURROUNDING_TESTS", None)
+        env.pop("FIXTURE_MOCK_PACKAGES", None)
         candidate = json.loads(self.run_round(
             "evaluate", "--baseline", head, "--side", "candidate",
             "--patch", str(diff), env=env).stdout)

@@ -410,17 +410,35 @@ def frozen_contract(record):
     return contract
 
 
+def total_evals(record):
+    archived = sum(int(row.get("true_evals_used") or 0)
+                   for key in ("check_restarts", "closure_history")
+                   for row in record.get(key) or [])
+    return archived + int(record.get("true_evals_used") or 0)
+
+
 def remaining_seconds(record, task):
     elapsed = int(time.time()) - int(record["started_at"])
-    return int(task["budget"]["wall_clock_seconds"]) - elapsed
+    limit = int(task["budget"]["wall_clock_seconds"])
+    return min(limit, int(record.get("round_budget", {}).get("wall_clock_seconds", limit))) - elapsed
+
+
+def stage_timeout(record, contract):
+    left = remaining_seconds(record, contract)
+    if left <= 0:
+        raise SystemExit("wall clock budget exhausted before next evaluation stage")
+    return left
 
 
 def budget_remaining(record, task, final_retest=False):
     if remaining_seconds(record, task) <= 0:
         return False, "wall clock budget exhausted"
-    used = int(record.get("true_evals_used", 0))
+    used = total_evals(record)
     limit = int(task["budget"]["true_evals"])
     reserve = int(task["budget"]["reserve_final_retests"])
+    original = record.get("round_budget") or {}
+    limit = min(limit, int(original.get("true_evals", limit)))
+    reserve = max(reserve, int(original.get("reserve_final_retests", reserve)))
     if final_retest:
         if record.get("phase") != "FINAL_RETEST":
             return False, "final retest reserve is not open"
@@ -595,6 +613,7 @@ def apply_contract(record, contract, reason, rejected=""):
     require_matching_family(opportunity, contract)
     family = validate_contract(contract)
     freeze_check(record, contract)
+    record.setdefault("round_budget", dict(contract["budget"]))
     record["contract"] = contract
     record["selected_task"] = contract.get("helper") or contract["family"]
     record["selection_reason"] = reason
@@ -1977,7 +1996,8 @@ REPORT_DIGEST_KEYS = (
     "correct", "tests_ok", "tamper_ok", "semantic_digest", "workload",
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
     "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
-    "history_ok", "network_ok",
+    "history_ok", "network_ok", "surrounding_ok", "surrounding_packages",
+    "surrounding_exit", "surrounding_skipped",
 )
 
 
@@ -2844,15 +2864,6 @@ def run_surrounding_package_tests(worktree, contract, timeout):
     packages = allowed_go_packages(contract)
     if not packages:
         return {"correct": True, "surrounding_ok": True, "packages": []}
-    # The regression suite sets this so repeated correctness evaluates do not
-    # rerun the full package suite. Real rounds leave it unset.
-    if os.environ.get("DUODISCOVER_SKIP_SURROUNDING_TESTS") == "1":
-        return {
-            "correct": True,
-            "surrounding_ok": True,
-            "packages": packages,
-            "skipped": True,
-        }
     proc = subprocess.run(
         ["go", "test", "-count=1", *packages, "-timeout", f"{STATE_TEST_TIMEOUT}s"],
         cwd=worktree, env=dict(os.environ, CGO_ENABLED="1"),
@@ -2878,7 +2889,12 @@ def run_surrounding_package_tests(worktree, contract, timeout):
 
 def surrounding_evidence_complete(contract, report):
     if (contract or {}).get("decision") == "correctness":
-        if report.get("correct") is True and report.get("surrounding_ok") is not True:
+        packages = allowed_go_packages(contract)
+        if report.get("correct") is True and (
+                report.get("surrounding_ok") is not True or report.get("surrounding_skipped")
+                or (packages and (report.get("surrounding_packages") != packages
+                                  or type(report.get("surrounding_exit")) is not int
+                                  or report["surrounding_exit"] != 0))):
             return False, "correctness evidence requires surrounding package tests of the changed files"
         return True, ""
     if (contract or {}).get("decision") != "performance":
@@ -3077,6 +3093,7 @@ def classify_python_check_failure(payload):
 
 
 def run_check_payload(check, decision, worktree, timeout, frozen=False):
+    deadline = time.monotonic() + timeout
     if check["kind"] == "python":
         path = Path(check.get("frozen_path") if frozen else check.get("source") or "")
         if frozen:
@@ -3090,7 +3107,7 @@ def run_check_payload(check, decision, worktree, timeout, frozen=False):
         samples = []
         last = None
         for _ in range(max(repeats, 1)):
-            payload = run_python_check_once(path, check, worktree, timeout)
+            payload = run_python_check_once(path, check, worktree, deadline - time.monotonic())
             last = payload
             if payload.get("correct") is not True:
                 return payload
@@ -3108,7 +3125,7 @@ def run_check_payload(check, decision, worktree, timeout, frozen=False):
     last = None
     env = frozen_env(check)
     for _ in range(max(repeats, 1)):
-        proc = run_timed(cmd, worktree, timeout, env=env)
+        proc = run_timed(cmd, worktree, deadline - time.monotonic(), env=env)
         last = proc
         text = proc.stdout + proc.stderr
         unmatched = "no tests to run" in text or "[no tests to run]" in text
@@ -3299,11 +3316,15 @@ def cmd_evaluate(args):
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
             consume_eval(record, {"budget": contract["budget"]}, final_retest=args.final_retest)
-            timeout = remaining_seconds(record, {"budget": contract["budget"]})
+            timeout = stage_timeout(record, contract)
             started = time.monotonic_ns()
             payload = run_frozen_check(record, worktree, timeout)
             if contract.get("decision") == "correctness" and payload.get("correct") is True:
-                surrounding = run_surrounding_package_tests(worktree, contract, timeout)
+                try:
+                    surrounding = run_surrounding_package_tests(worktree, contract, stage_timeout(record, contract))
+                except subprocess.TimeoutExpired:
+                    raise SystemExit("surrounding package tests timed out") from None
+                payload["surrounding_exit"] = surrounding.get("exit")
                 payload["surrounding_ok"] = surrounding.get("surrounding_ok") is True
                 payload["surrounding_packages"] = surrounding.get("packages") or []
                 if surrounding.get("skipped") is True:
@@ -3319,7 +3340,7 @@ def cmd_evaluate(args):
                     )
             if payload.get("correct") is True and (contract.get("check") or {}).get("workload_oracle_path"):
                 workload = require_oracle_execution_evidence(
-                    contract, run_workload_oracle(record, worktree, timeout),
+                    contract, run_workload_oracle(record, worktree, stage_timeout(record, contract)),
                 )
                 payload = copy_surrounding_evidence(payload, workload)
                 if workload.get("correct") is not True:
@@ -3386,6 +3407,7 @@ def cmd_evaluate(args):
             if "network_ok" in payload:
                 report["network_ok"] = payload.get("network_ok") is True
             if "surrounding_ok" in payload:
+                report["surrounding_exit"] = payload.get("surrounding_exit")
                 report["surrounding_ok"] = payload.get("surrounding_ok") is True
             if payload.get("surrounding_packages"):
                 report["surrounding_packages"] = payload.get("surrounding_packages")
@@ -3412,7 +3434,9 @@ def cmd_evaluate(args):
             if "network_ok" in report:
                 stored["network_ok"] = report["network_ok"]
             if "surrounding_ok" in report:
-                stored["surrounding_ok"] = report.get("surrounding_ok") is True
+                for key in ("surrounding_ok", "surrounding_packages", "surrounding_exit", "surrounding_skipped"):
+                    if key in report:
+                        stored[key] = report[key]
             record.setdefault("evaluations", []).append(stored)
             record.setdefault("evaluation_reports", []).append(report)
             if args.side == "candidate":
@@ -3754,6 +3778,9 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
     contract = record.get("contract") or {}
     check = contract.get("check") or {}
     record["handoff"] = {
+        "total_true_evals": total_evals(record),
+        "round_budget": record.get("round_budget"),
+        "elapsed_seconds": int(time.time()) - int(record["started_at"]),
         "outcome": outcome,
         "reason": reason,
         "retry": retry,
@@ -5181,7 +5208,12 @@ def correctness_sibling_reader_files(contract, patch_text):
 
 
 def oracle_covers_sibling_readers(oracle_text, sibling_readers):
-    haystack = oracle_text or ""
+    # A call site is a review lead only. Execution needs a separate replay.
+    source = oracle_text or ""
+    source = re.sub(r"(?m)^\s*(?:'''|\"\"\")\s*$", "", source)
+    code = re.sub(r'(?m)//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|' + r"'(?:\\.|[^'\\\n])*'|[\x60][^\x60]*[\x60]", " ", source)
+    code = re.sub(r"\b(?:def|func)\s+(?:\([^)]*\)\s*)?\w+\s*\(", "", code)
+    calls = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", code))
     missing = []
     for row in sibling_readers:
         if isinstance(row, str):
@@ -5191,21 +5223,16 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
             functions = [str(name) for name in (row.get("functions") or []) if name]
         if not rel:
             continue
-        if rel in haystack or Path(rel).name in haystack:
+        symbols = [] if isinstance(row, str) else row.get("symbols") or []
+        if calls.intersection(functions + symbols):
             continue
-        if any(re.search(r"\b" + re.escape(name) + r"\b", haystack) for name in functions):
-            continue
-        symbols = [] if isinstance(row, str) else [str(name) for name in (row.get("symbols") or []) if name]
-        if any(re.search(r"\b" + re.escape(name) + r"\b", haystack) for name in symbols):
-            continue
-        if "activityNetworkBindingIssues" in symbols and (
-                "n3NetworkIssuesForBox" in haystack or "NETWORK_CREATE_LINEAGE_MISMATCH" in haystack):
+        if "activityNetworkBindingIssues" in symbols and "n3NetworkIssuesForBox" in calls:
             continue
         exported = []
         for name in symbols:
             if name and name[0].islower():
                 exported.append(name[0].upper() + name[1:])
-        if any(re.search(r"\b" + re.escape(name) + r"\b", haystack) for name in exported):
+        if calls.intersection(exported):
             continue
         wrappers = {
             "checkCreatePinRepairTx": ("CheckCreatePinRepair",),
@@ -5214,7 +5241,7 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
             "validateEnvironmentAdmissionTx": ("AdmitScoped",),
             "readScopedCreateOriginalTxAuthority": ("AdmitScoped",),
         }
-        if any(wrapper in haystack for name in list(functions) + symbols for wrapper in wrappers.get(name, ())):
+        if any(wrapper in calls for name in list(functions) + symbols for wrapper in wrappers.get(name, ())):
             continue
         missing.append(rel)
     return missing
@@ -5447,7 +5474,7 @@ def evaluate_self_review(record):
             })
         candidate_report = latest_report(record, "final-candidate") or latest_report(record, "candidate")
         if (record.get("confirmed_final") or record.get("candidate_success")) and (
-                not candidate_report or candidate_report.get("surrounding_ok") is not True):
+                not candidate_report or not surrounding_evidence_complete(contract, candidate_report)[0]):
             findings.append({
                 "id": "correctness_candidate_missed_surrounding_package_tests",
                 "kind": "evaluation_gap",
