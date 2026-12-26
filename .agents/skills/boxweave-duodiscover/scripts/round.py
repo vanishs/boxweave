@@ -2258,7 +2258,10 @@ def generic_report_complete(report, record):
 def emit_verdict(record, result):
     record["last_verdict"] = result
     save_record(record)
-    print(json.dumps(result, indent=2))
+    printed = dict(result)
+    printed["report"] = canonical_round_report(record)
+    printed["next_step"] = round_next_step(record)
+    print(json.dumps(printed, indent=2))
     return 0
 
 
@@ -4036,6 +4039,7 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
             "topic_closeout": record.get("topic_closeout"),
         }),
         "report": canonical_round_report(record),
+        "next_step": round_next_step(record),
     }
     if record.get("checked_blobs"):
         record["handoff"]["checked_blobs"] = record["checked_blobs"]
@@ -4055,7 +4059,10 @@ def cmd_closeout(args):
         payload = json.loads(Path(args.evidence).read_text(encoding="utf-8"))
         record["topic_closeout"] = require_topic_closeout(record, payload)
         save_record(record)
-        print(json.dumps(record, indent=2))
+        payload = dict(record)
+        payload["report"] = canonical_round_report(record)
+        payload["next_step"] = round_next_step(record)
+        print(json.dumps(payload, indent=2))
         return 0
 
 
@@ -4205,6 +4212,11 @@ def search_advice(record):
     seconds = max(0, remaining_seconds(record, contract))
     result.update(screen_slots=slots, reserve=reserve, seconds_left=seconds)
     if record.get("confirmed_final"):
+        closeout = record.get("topic_closeout") or {}
+        if closeout.get("status") == "remaining":
+            return dict(result, action="continue_closure")
+        if closeout.get("status") in {"closed", "blocked"}:
+            return dict(result, action="finish")
         return dict(result, action="closeout")
     if not seconds:
         return dict(result, action="stop")
@@ -4291,19 +4303,69 @@ def canonical_round_report(record):
         "local_patch_confirms_round": False,
         "public_fixture_confirms_round": False,
         "stop_reason": record.get("terminal_reason") or None,
+        "next_step": round_next_step(record),
     }
+
+
+def round_next_step(record):
+    """Machine-readable next action. Does not finish, publish or drop a patch."""
+    status = record.get("status")
+    closeout = record.get("topic_closeout") if isinstance(record.get("topic_closeout"), dict) else {}
+    nominated = record.get("nominated_diff")
+    preserve = {
+        "nominated_diff": nominated,
+        "preserve_nominated_diff": bool(nominated),
+        "do_not_discard_patch": True,
+        "do_not_invent_pr_evidence": True,
+    }
+    if status in TERMINAL:
+        return dict(preserve, state="finished", action="none",
+                    confirmed_gain=status == "COMPLETED" and bool(record.get("confirmed_final")))
+    if record.get("confirmed_final"):
+        if not closeout:
+            return dict(preserve, state="unresolved_closeout", action="closeout",
+                        reason="confirmed candidate needs topic closeout before finish")
+        if closeout.get("status") == "remaining":
+            return dict(preserve, state="unresolved_closeout", action="continue_closure",
+                        reason="continue remaining sibling readers of the chosen fact before finish")
+        return dict(
+            preserve,
+            state="ready_for_finish",
+            action="finish",
+            completed_requires_draft_pr=True,
+            if_draft_pr_unavailable={
+                "outcome": "NO_CHANGE",
+                "preserve_nominated_diff": True,
+                "nominated_diff": nominated,
+                "retry": "publish the nominated diff in a Draft PR when write access exists",
+                "do_not_discard_patch": True,
+                "confirmed_gain": False,
+            },
+        )
+    advice = search_advice(record)
+    return dict(preserve, state="in_progress", action=advice.get("action") or "inspect")
+
+
+def require_round_key(record, expected):
+    if not expected:
+        return
+    if record.get("round_key") != expected:
+        raise SystemExit("round key does not match the pinned round")
 
 
 def cmd_status(args):
     record = load_active_record(args.baseline)
+    require_round_key(record, getattr(args, "round_key", None))
     report = canonical_round_report(record)
+    next_step = round_next_step(record)
     if getattr(args, "brief", False):
         print(json.dumps({"baseline": record["baseline"], "round": record["round_key"],
                           "status": record["status"], "advice": search_advice(record),
-                          "report": report}))
+                          "report": report, "next_step": next_step}))
     else:
         payload = dict(record)
         payload["report"] = report
+        payload["next_step"] = next_step
         print(json.dumps(payload, indent=2))
     return 0
 
@@ -4345,21 +4407,26 @@ def last_handoff_payload():
 
 
 def cmd_handoff(args):
+    expected = getattr(args, "round_key", None)
     if args.current:
         record = load_active_record(args.baseline)
+        require_round_key(record, expected)
         payload = record.get("handoff")
         if (record.get("status") not in TERMINAL or not isinstance(payload, dict)
                 or not record.get("round_key") or payload.get("round_key") != record["round_key"]
                 or payload.get("baseline") != record.get("baseline")
                 or payload.get("outcome") != record.get("status")):
             raise SystemExit("no matching terminal handoff for current round")
-        print(json.dumps(dict(payload, report=canonical_round_report(record)), indent=2))
+        print(json.dumps(dict(payload, report=canonical_round_report(record),
+                              next_step=round_next_step(record)), indent=2))
         return 0
     if args.baseline:
         raise SystemExit("--baseline requires --current")
     payload = last_handoff_payload()
     if payload is None:
         raise SystemExit("no retrievable handoff")
+    if expected and payload.get("round_key") != expected:
+        raise SystemExit("round key does not match the pinned round")
     print(json.dumps(payload, indent=2))
     return 0
 
@@ -6801,6 +6868,7 @@ def main():
     p = sub.add_parser("status")
     p.add_argument("--baseline")
     p.add_argument("--brief", action="store_true", help="show remaining budget and search advice")
+    p.add_argument("--round-key", help="refuse if the latest round is not this key")
     p.set_defaults(func=cmd_status)
     p = sub.add_parser("inventory")
     p.add_argument("--focus", action="store_true", help="compact discovery without running the suite")
@@ -6809,6 +6877,7 @@ def main():
     p = sub.add_parser("handoff")
     p.add_argument("--current", action="store_true")
     p.add_argument("--baseline")
+    p.add_argument("--round-key", help="refuse if the retrieved handoff is not this key")
     p.set_defaults(func=cmd_handoff)
     p = sub.add_parser("debug-note")
     p.add_argument("--step", required=True)

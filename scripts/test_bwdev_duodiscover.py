@@ -5838,7 +5838,8 @@ sys.exit(runner.main())
         path.write_text(json.dumps(contract))
         return path
 
-    def drive_correctness_candidate(self, head, marker, *, final_retest=False, confirm=False):
+    def drive_correctness_candidate(self, head, marker, *, final_retest=False, confirm=False,
+                                    closeout=True):
         path = self.write_correctness_repair_contract(marker)
         self.record_opportunity(head, "controlled report " + marker)
         self.dry_run_contract(head, path)
@@ -5883,8 +5884,9 @@ sys.exit(runner.main())
             "verdict", "--baseline", head, "--baseline-json", str(base_path),
             "--candidate-json", str(cand_path)).stdout)
         self.assertTrue(verdict["success"], verdict)
-        self.record_closeout(head, fact="controlled report " + marker)
-        return diff
+        if closeout:
+            self.record_closeout(head, fact="controlled report " + marker)
+        return verdict
 
     def test_report_discovery_only_is_not_success(self):
         baseline = "report-discover-" + next(tempfile._get_candidate_names())
@@ -6008,6 +6010,115 @@ sys.exit(runner.main())
         self.assertIn("does not confirm a round", skill)
         self.assertIn("Claim success only when `report.confirmed_gain` is true.", skill)
         self.assertIn("report.disposition", (ROOT / ".agents/skills/boxweave-duodiscover/references/round-details.md").read_text())
+
+    def test_confirmed_closeout_before_finish_requires_finish(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        verdict = self.drive_correctness_candidate(
+            head, "DUODISCOVER_READY_FINISH_MARKER", confirm=True, closeout=False)
+        self.assertEqual(verdict["status"], "SUCCESS")
+        self.assertEqual(verdict["next_step"]["state"], "unresolved_closeout")
+        self.assertEqual(verdict["next_step"]["action"], "closeout")
+        closed = self.record_closeout(
+            head, fact="controlled report DUODISCOVER_READY_FINISH_MARKER")
+        self.assertEqual(closed["next_step"]["state"], "ready_for_finish")
+        self.assertEqual(closed["next_step"]["action"], "finish")
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(brief["report"]["disposition"], "pending_evidence")
+        self.assertTrue(brief["report"]["canonical_success"])
+        self.assertFalse(brief["report"]["confirmed_gain"])
+        self.assertEqual(brief["advice"]["action"], "finish")
+        self.assertEqual(brief["next_step"]["state"], "ready_for_finish")
+        self.assertEqual(brief["next_step"]["action"], "finish")
+        self.assertTrue(brief["next_step"]["completed_requires_draft_pr"])
+        unavailable = brief["next_step"]["if_draft_pr_unavailable"]
+        self.assertEqual(unavailable["outcome"], "NO_CHANGE")
+        self.assertTrue(unavailable["preserve_nominated_diff"])
+        self.assertTrue(unavailable["do_not_discard_patch"])
+        self.assertFalse(unavailable["confirmed_gain"])
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertNotEqual(current.returncode, 0)
+        self.assertIn("no matching terminal handoff", current.stderr)
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "local confirmation only",
+            "--evidence-tier", "source")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Draft PR", refused.stderr)
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "confirmed repair, Draft PR unavailable",
+            "--retry", unavailable["retry"]).stdout)
+        self.assertEqual(finished["handoff"]["nominated_diff"], brief["next_step"]["nominated_diff"])
+        self.assertEqual(finished["handoff"]["report"]["disposition"], "terminal_no_change")
+        self.assertEqual(finished["handoff"]["next_step"]["state"], "finished")
+        self.assertFalse(finished["handoff"]["report"]["confirmed_gain"])
+
+    def test_unresolved_sibling_next_step_is_continue_closure(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_REMAINING_SIBLING_MARKER", confirm=True, closeout=False)
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(brief["next_step"]["state"], "unresolved_closeout")
+        self.assertEqual(brief["next_step"]["action"], "closeout")
+        recorded = self.record_closeout(
+            head, status="remaining", remaining=["issuesRenameChainReaches"],
+            fact="controlled report DUODISCOVER_REMAINING_SIBLING_MARKER")
+        self.assertEqual(recorded["next_step"]["state"], "unresolved_closeout")
+        self.assertEqual(recorded["next_step"]["action"], "continue_closure")
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "sibling still open", "--retry", "continue closure")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("remaining sibling", refused.stderr)
+
+    def test_round_key_refuses_citing_a_newer_success(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        first = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        first_key = first["round"]
+        self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "first round inspected", "--retry", "start a new round")
+        historical = json.loads(self.run_round("handoff").stdout)
+        self.assertEqual(historical["round_key"], first_key)
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_NEWER_SUCCESS_MARKER", confirm=True)
+        self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "second round confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        latest = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertNotEqual(latest["round"], first_key)
+        self.assertEqual(latest["report"]["disposition"], "confirmed_success")
+        pinned = self.run_round(
+            "status", "--baseline", head, "--brief", "--round-key", first_key)
+        self.assertNotEqual(pinned.returncode, 0)
+        self.assertIn("round key does not match", pinned.stderr)
+        current = self.run_round(
+            "handoff", "--current", "--baseline", head, "--round-key", first_key)
+        self.assertNotEqual(current.returncode, 0)
+        self.assertIn("round key does not match", current.stderr)
+        retrieved = json.loads(self.run_round("handoff").stdout)
+        self.assertEqual(retrieved["round_key"], latest["round"])
+        matched = self.run_round(
+            "handoff", "--round-key", latest["round"])
+        self.assertEqual(matched.returncode, 0, matched.stderr)
+        skill = (ROOT / SKILL).read_text()
+        self.assertIn("--round-key", skill)
+        details = (ROOT / ".agents/skills/boxweave-duodiscover/references/round-details.md").read_text()
+        self.assertIn("--round-key", details)
+        self.assertIn("ready_for_finish", details)
 
 
 if __name__ == "__main__":
