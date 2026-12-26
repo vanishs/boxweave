@@ -28,6 +28,8 @@ For the next method change, cite the actual decision affected. Did a symptom rep
 
 ## Test what the method adds
 
+The [first comparison](first-comparison.md) and [two-session comparison](second-comparison.md) both tied on predefined outcomes. Use the plain workflow for routine bounded fixes unless the owner invokes DuoDiscover. In an explicit round, spend additional checks on a different failure mode. Do not use the number of generated cases as a success measure.
+
 In [#377](https://github.com/vanishs/boxweave/pull/377), checking creation alone left a rename path unresolved. Transfer the question to a new subject. Which other reader makes a decision from the same fact, and which small change of state would expose disagreement? For example, if a list and a lookup disagree, vary the scope, lifecycle state or page boundary one at a time. Compare the exact identities returned. Confirm whether the contract intentionally distinguishes the views. Revert the relevant part of the proposed fix and show that the independent assertion catches the omission.
 
 For latency, use a fixed workload and compare identical work. A four-page walk and 64 concurrent calls have different denominators. Separate queueing from service time. A faster empty response can pass a scope-only assertion. Check contents outside the timed section. Predict the end-to-end gain before paying for a proxy and abandon the proxy if its calibration would consume the remaining budget.
