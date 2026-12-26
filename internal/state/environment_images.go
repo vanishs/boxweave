@@ -494,3 +494,52 @@ func leftoverOwnedCreateName(ctx context.Context, q credentialRowQuery, project,
 	}
 	return createName != "" && !ok && currentName == createName, nil
 }
+
+type leftoverOccupancyQuery interface {
+	credentialRowQuery
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// leftoverRenameTargetOccupied reports a create or rename name that a later
+// successful rename already claimed while the owned Box still has the leftover
+// create-time name. Completed rename updates the owned name, so the historical
+// create-time name stays reusable.
+func leftoverRenameTargetOccupied(ctx context.Context, q leftoverOccupancyQuery, project, name string) (bool, error) {
+	if project == "" || name == "" {
+		return false, nil
+	}
+	rows, err := q.QueryContext(ctx, `SELECT box_uuid,incarnation,resource_key,safe_intent FROM operations WHERE layer=? AND action='box_rename' AND state='SUCCEEDED' AND box_uuid!='' AND incarnation!=''`, project)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uuid, incarnation, resource, intent string
+		if err = rows.Scan(&uuid, &incarnation, &resource, &intent); err != nil {
+			return false, err
+		}
+		_, to, ok := renameIntentNames(resource, intent, uuid)
+		if !ok || to != name {
+			continue
+		}
+		var currentName, state string
+		err = q.QueryRowContext(ctx, `SELECT name,state FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=?`, project, uuid, incarnation).Scan(&currentName, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if state != "OWNED" {
+			continue
+		}
+		leftover, leftoverErr := leftoverOwnedCreateName(ctx, q, project, uuid, incarnation, currentName)
+		if leftoverErr != nil {
+			return false, leftoverErr
+		}
+		if leftover {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}

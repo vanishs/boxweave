@@ -794,6 +794,13 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		if owned != 0 {
 			return Receipt{}, ErrOwnedName
 		}
+		occupied, occupiedErr := leftoverRenameTargetOccupied(ctx, tx, a.Layer, strings.TrimPrefix(a.ResourceKey, "box:"))
+		if occupiedErr != nil {
+			return Receipt{}, occupiedErr
+		}
+		if occupied {
+			return Receipt{}, ErrOwnedName
+		}
 	}
 	if a.Action == "box_rename" {
 		var in struct {
@@ -818,6 +825,13 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 			return Receipt{}, err
 		}
 		if owned != 0 {
+			return Receipt{}, ErrOwnedName
+		}
+		occupied, occupiedErr := leftoverRenameTargetOccupied(ctx, tx, a.Layer, in.Name)
+		if occupiedErr != nil {
+			return Receipt{}, occupiedErr
+		}
+		if occupied {
 			return Receipt{}, ErrOwnedName
 		}
 	}
