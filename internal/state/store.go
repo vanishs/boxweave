@@ -858,6 +858,16 @@ func (s *Store) admitScoped(ctx context.Context, a Admission, injection *unknown
 		if !errors.Is(e, sql.ErrNoRows) {
 			return Receipt{}, e
 		}
+		box, boxErr := readEnvironmentBox(ctx, tx, a.Layer, a.BoxUUID)
+		if boxErr == nil && box.State == "OWNED" && box.Incarnation == a.Incarnation {
+			leftover, leftoverErr := leftoverOwnedCreateName(ctx, tx, a.Layer, box.UUID, box.Incarnation, box.Name)
+			if leftoverErr != nil {
+				return Receipt{}, leftoverErr
+			}
+			if leftover {
+				return Receipt{}, ErrNotFound
+			}
+		}
 	}
 	id, err := newID()
 	if err != nil {

@@ -130,6 +130,10 @@ func readScopedCreateOriginalTxAuthority(ctx context.Context, tx *sql.Tx, id, pr
 		if e != nil || box.State != "OWNED" || box.Name != intent.CloneSourceName || box.Incarnation != box.UUID {
 			return zero, ErrResourceLocked
 		}
+		leftover, leftoverErr := leftoverOwnedCreateName(ctx, tx, project, box.UUID, box.Incarnation, box.Name)
+		if leftoverErr != nil || leftover {
+			return zero, ErrResourceLocked
+		}
 		image, e := readOwnedImage(ctx, tx, project, id)
 		if e != nil || image.SourceBoxID != box.UUID || image.SourceSnapshotID != intent.CloneSnapshotID {
 			return zero, ErrResourceLocked

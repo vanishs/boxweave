@@ -292,6 +292,13 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 		if box.State != "OWNED" || box.Incarnation != a.Incarnation || a.ResourceKey != "box:"+box.Name {
 			return ErrNotFound
 		}
+		leftover, leftoverErr := leftoverOwnedCreateName(ctx, tx, a.Layer, box.UUID, box.Incarnation, box.Name)
+		if leftoverErr != nil {
+			return leftoverErr
+		}
+		if leftover {
+			return ErrNotFound
+		}
 	}
 	if in.SnapshotID != "" {
 		if a.Action != "image_publish" {
@@ -337,6 +344,13 @@ func validateEnvironmentAdmissionTx(ctx context.Context, tx *sql.Tx, a Admission
 			return err
 		}
 		if box.State != "OWNED" || box.Name != in.CloneSourceName || box.Incarnation != box.UUID {
+			return ErrNotFound
+		}
+		leftover, leftoverErr := leftoverOwnedCreateName(ctx, tx, a.Layer, box.UUID, box.Incarnation, box.Name)
+		if leftoverErr != nil {
+			return leftoverErr
+		}
+		if leftover {
 			return ErrNotFound
 		}
 		if err = admissionBlock(ctx, tx, `SELECT o.id,o.state FROM operations o WHERE o.layer=? AND o.box_uuid=? AND o.incarnation=? AND o.state IN ('ADMITTED','DISPATCHING','RUNNING','VERIFYING','UNKNOWN') AND NOT (`+released+`)`, a.Layer, box.UUID, box.Incarnation); err != nil {
@@ -468,4 +482,15 @@ func (s *Store) RecordRebuildPreparation(ctx context.Context, id, fingerprint, p
 		return err
 	}
 	return tx.Commit()
+}
+
+// leftoverOwnedCreateName reports a current owned name that still equals the
+// create-time name after a later successful rename. A Box without a create
+// original is not leftover.
+func leftoverOwnedCreateName(ctx context.Context, q credentialRowQuery, project, uuid, incarnation, currentName string) (bool, error) {
+	ok, createName, err := createNameLineageOK(ctx, q, project, uuid, incarnation, currentName)
+	if err != nil {
+		return false, err
+	}
+	return createName != "" && !ok && currentName == createName, nil
 }
