@@ -116,4 +116,4 @@ If yield ties and guided costs more, inspect the most expensive step that change
 
 Keep method changes, experiments and product fixes separate. Link a new dated report here and update the [register](improvement.md) when evidence changes a recommendation. Preserve failed trials. Never optimize by weakening the ordinary prompt, leaking targets, changing a frozen rule or counting the same cause twice.
 
-Dated reports: [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md).
+Dated reports: [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md) · [2026-12-26 follow-up](d8-followup-2026-12-26.md).

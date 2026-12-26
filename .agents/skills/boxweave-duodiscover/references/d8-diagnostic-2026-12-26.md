@@ -58,3 +58,5 @@ These corrections use the recorded rows. No private fixture replay was available
 ## Decision
 
 Keep D8 unproven. Do not raise either historical score. Next formal step remains a three-pair rehearsal only after the missing capabilities exist. Until then, freeze sibling invalid-input checks of the same reader before dispatch, and give those checks to the reviewer. Do not let a passing visible test accept a partial fix.
+
+A later [follow-up](d8-followup-2026-12-26.md) recovered the original artifacts, left disputed public-contract inputs unresolved and did not rescore these fixtures.
