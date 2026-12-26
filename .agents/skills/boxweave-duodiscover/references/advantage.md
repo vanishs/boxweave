@@ -95,7 +95,7 @@ Example only: 5 versus 5 accepted roots and 80,000 guided versus 100,000 ordinar
 
 If authorized, test one mechanism on a fresh surface. Predict that checking one adjacent boundary and one valid compatibility case before claiming success reduces partial fixes within the same call cap. Compare the old and revised guidance in separate matched sessions. This isolates a guidance change and cannot measure D8 against ordinary agents. Keep the task and oracle independent of the published fixtures. Record which check changed the diff or stopped an unsupported claim. If both variants tie, report the extra cost. If both fail, inspect contract clarity and actual invocation before adding more instructions.
 
-For each anonymous submission retain the contract reference, patch digest, base and candidate probe results, raw timing blocks with units, tool limit and actual count, worker claim, reviewer judgment, independent replay, unresolved cases and final disposition. Record abstention separately from rejection. Keep unknown values explicit and never convert a diagnostic into a pilot row.
+For each anonymous submission retain the contract reference, patch digest, base and candidate probe results, raw timing blocks with units, tool limit and actual count, worker claim, runner disposition, reviewer judgment, independent replay, unresolved cases and final disposition. Reconcile the worker claim with the runner `status` or `handoff` report. A public-contract or local fixture pass is local patch behavior. It does not confirm a round. Record abstention separately from rejection. Keep unknown values explicit and never convert a diagnostic into a pilot row.
 
 ## Report and feed the next change
 

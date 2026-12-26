@@ -4035,6 +4035,7 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
             "opportunity": record.get("opportunity"),
             "topic_closeout": record.get("topic_closeout"),
         }),
+        "report": canonical_round_report(record),
     }
     if record.get("checked_blobs"):
         record["handoff"]["checked_blobs"] = record["checked_blobs"]
@@ -4253,13 +4254,57 @@ def add_cost(container, key, elapsed):
     cost["ns"] += int(elapsed)
 
 
+def canonical_round_report(record):
+    """Map runner state to a consumer disposition. Local checks never confirm."""
+    status = record.get("status")
+    phase = record.get("phase")
+    verdict = record.get("last_verdict") if isinstance(record.get("last_verdict"), dict) else {}
+    verdict_status = verdict.get("status")
+    confirmed = bool(record.get("confirmed_final"))
+    canonical_success = verdict.get("success") is True and verdict_status == "SUCCESS"
+    confirmed_gain = (
+        status == "COMPLETED" and confirmed and canonical_success
+    )
+    if confirmed_gain:
+        disposition = "confirmed_success"
+    elif status == "NO_CHANGE":
+        disposition = "terminal_no_change"
+    elif status == "UNAVAILABLE":
+        disposition = "unavailable"
+    elif status == "FAILED":
+        disposition = "failed"
+    elif phase == "FINAL_RETEST" and not (confirmed and canonical_success):
+        disposition = "unconfirmed_final_retest"
+    elif phase == "DISCOVER" and not record.get("contract") and total_evals(record) == 0:
+        disposition = "discovery_only"
+    else:
+        disposition = "pending_evidence"
+    return {
+        "disposition": disposition,
+        "outcome": status,
+        "phase": phase,
+        "true_evals_used": total_evals(record),
+        "canonical_verdict": verdict_status,
+        "canonical_success": canonical_success,
+        "confirmed_final": confirmed,
+        "confirmed_gain": confirmed_gain,
+        "local_patch_confirms_round": False,
+        "public_fixture_confirms_round": False,
+        "stop_reason": record.get("terminal_reason") or None,
+    }
+
+
 def cmd_status(args):
     record = load_active_record(args.baseline)
+    report = canonical_round_report(record)
     if getattr(args, "brief", False):
         print(json.dumps({"baseline": record["baseline"], "round": record["round_key"],
-                          "status": record["status"], "advice": search_advice(record)}))
+                          "status": record["status"], "advice": search_advice(record),
+                          "report": report}))
     else:
-        print(json.dumps(record, indent=2))
+        payload = dict(record)
+        payload["report"] = report
+        print(json.dumps(payload, indent=2))
     return 0
 
 
