@@ -13,6 +13,29 @@ For “improve DuoDiscover”, inspect the latest authorized evidence first. If 
 5. Replay the same checks on base and candidate. Challenge a sibling, clean input or shifted workload. Run applicable repository gates. Explain skipped or failed checks. Keep experimental product patches isolated from method edits. Report observed effects separately from predictions about future runs.
 6. Save a concise handoff using the template below. Stop when the bounded question has an answer, the evidence is insufficient or the authorized budget is exhausted. A promising follow-up is a new hypothesis. Never silently expand the experiment.
 
+## Recover from a blocking DuoDiscover defect
+
+Use only when a suspected method fault blocks authorized work. This applies across D1–D8 and to either invocation mode, even before start or when finish or self-review fails. Healthy rounds incur no extra probe, logging step or maintenance cycle. Read-only requests remain read-only. In a sealed comparison workers preserve the failure and notify the coordinator without changing the treatment or reading coordinator material.
+
+### Diagnose and preserve
+
+1. Pause the affected operation. Preserve the pinned SHA, round key if assigned, method revision, failing command and sanitized output, last valid phase, remaining budget, frozen checks, receipts and candidate diff including new files. Keep a retrievable copy outside the affected worktree before any reset. If status is broken, use existing logs and read-only evidence. Do not depend on a successful finish to begin repair.
+2. Check the documented contract and invocation. Distinguish an expected refusal, missing permission or dependency, exhausted budget, product failure and method fault. A missing Draft PR, unavailable token counter or failed product test alone does not establish a runner defect. Correct invocation mistakes directly. Continue unaffected authorized work while an external dependency is unavailable.
+3. Reproduce the suspected fault with the smallest discriminating case in an isolated fixture. For a failed write or timeout inspect persisted effects before retrying. For example, if finish wrote a terminal record but output failed, retrieve the matching handoff. Never replay a side effect solely because its response was lost.
+
+### Repair and resume the original task
+
+- Within the authorized edit scope, fix the narrowest responsible layer directly. Keep method changes and tests separate from product diffs. Show the original failure, the repaired behavior and a valid refusal or contrasting case. Run applicable regression checks. Preserve required evidence, thresholds and controls. Never edit round state by hand, bypass a refusal or weaken acceptance to unblock a run.
+- **Before a round exists**, correct the startup fault and retry the original request only after checking that no round was created. **For a live round**, verify identity and resume the first incomplete operation when its inputs and prior evidence remain valid. Resume the original optimization in this invocation after repair. A repair report alone leaves that work incomplete.
+- **For a defective frozen check or a justified harness repair requiring rebinding**, use the [round procedure](round-details.md) only on the matching nonterminal round with a frozen contract. Run `round.py restart-check --baseline SHA --reason 'specific reproduced defect'` with the pinned SHA and actual cause. This returns to discovery. Dry-run the corrected check on the original baseline, freeze again and repeat affected comparisons and final confirmation. Prior measurements are audit history. A reset of the current evaluation counter grants no extra allowance. Never use this command for an unfavorable result.
+- **At closeout**, verify the round key and baseline against the original identity. Use the current status and matching terminal handoff. Resume required self-review for doubled requests. Never reopen a terminal round. If identity, remaining budget or evidence integrity cannot be established, preserve a separate recovery note and report the blocked step without inventing a terminal result. Do not launch a replacement round automatically.
+
+### Account for the interruption
+
+Record the cause, repair revision, regression checks, discarded evidence, remaining budget and exact resumed step or retry condition in the existing handoff or maintenance report. Track repair time, evaluations, calls and available token costs separately and include them in overall costs. Keep unknowns explicit. A method repair earns no product gain.
+
+For D8 the coordinator preserves original rows and marks affected comparisons invalid. A changed treatment, oracle or budget requires a newly sealed cohort under the applicable authorization. Use fresh matched tasks for both arms and keep exposed cases for diagnostics only. Never pool pre-repair and post-repair outcomes. If a new cohort is outside scope, complete the local repair and validation and report the outstanding comparison separately.
+
 ## Dimension register
 
 Stable IDs allow a future guide to replace a row's brief procedure without renumbering other work. The numbers reproduce the early planning assessment around PR #357. Both columns are historical judgments. They are neither current measurements nor targets for agents to maximize. Do not average them. D8 is an external comparison and overlaps the other seven.

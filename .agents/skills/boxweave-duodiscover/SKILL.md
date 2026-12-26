@@ -7,6 +7,8 @@ description: "Use only when the owner explicitly requests DuoDiscover for this s
 
 Run **one** bounded round only on an explicit owner request. A bare `DuoDiscover` delegates target selection. `DuoDiscover DuoDiscover` adds process recording and self-review. Questions, quotations, lookup, negation, status and read-only requests stay read-only. BDH优化 is separate. No background service, automatic merge or second round.
 
+Only if a DuoDiscover defect blocks work, follow [recovery](references/improvement.md#recover-from-a-blocking-duodiscover-defect).
+
 ## Run one round
 
 Use [round details](references/round-details.md) for the relevant command or family only. The runner lives at `.agents/skills/boxweave-duodiscover/scripts/round.py`.
