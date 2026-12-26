@@ -19,6 +19,9 @@ Later 2026-12-26 labeled diagnostics also left advantage unproven. They were not
 
 ## Choose the next action
 
+- **Option 1 · [Independent paired evaluation](paired.md)** measures comparative advantage. Follow the coordinator steps below when authorized and equipped.
+- **Option 2 · [Matched replay](matched-replay.md)** improves a specific decision with one maintainer. Use it for authorized optimization when worker isolation or metering is unavailable. Keep formal scoring blocked until its prerequisites hold. For an evaluation-only request, report the limitation without changing the method.
+
 1. **Maintenance only.** Trace a documented cost or miss, implement one bounded change and validate its mechanism on a fresh example. Record D8 as unmeasured for the new revision. No automatic agent launch.
 2. **Comparison authorized.** Check delegation authority, independent workers, enforcement of common budgets, actual token accounting and independent replay before allocating the campaign. Run a fresh three-pair rehearsal if the process has not been demonstrated. A valid rehearsal is a logistics result. Review failures before committing to a separately authorized and sealed pilot.
 3. **Infrastructure missing.** Identify the exact missing capability. If authorized, run a clearly labeled diagnostic with available controls, retain real data and report unknowns. Shared writable directories, inherited answer context, missing cost data or manual simulation disqualify a formal claim. A same-user Task worker that can open sibling or coordinator files is missing isolation, even if its prompt forbids those reads. Never fill a required field with a placeholder to obtain a score.

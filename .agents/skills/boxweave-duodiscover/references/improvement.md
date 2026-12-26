@@ -36,6 +36,8 @@ Record the cause, repair revision, regression checks, discarded evidence, remain
 
 For D8 the coordinator preserves original rows and marks affected comparisons invalid. A changed treatment, oracle or budget requires a newly sealed cohort under the applicable authorization. Use fresh matched tasks for both arms and keep exposed cases for diagnostics only. Never pool pre-repair and post-repair outcomes. If a new cohort is outside scope, complete the local repair and validation and report the outstanding comparison separately.
 
+For D8, use [independent pairs](paired.md) to measure advantage or [option 2, matched replay](matched-replay.md) to improve a specific mechanism without independent workers. Only the first can support a comparative claim.
+
 ## Dimension register
 
 Stable IDs allow a future guide to replace a row's brief procedure without renumbering other work. The numbers reproduce the early planning assessment around PR #357. Both columns are historical judgments. They are neither current measurements nor targets for agents to maximize. Do not average them. D8 is an external comparison and overlaps the other seven.
