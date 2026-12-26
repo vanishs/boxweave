@@ -48,15 +48,15 @@ driver=.agents/skills/boxweave-duodiscover/scripts/matched_replay.py
 python3 "$driver" "$BASE_SHA" "$CANDIDATE_SHA"
 ~~~
 
-The driver extracts only the runner into separate temporary directories. Each revision runs in a fresh Python interpreter with its own state path. It executes Python from both commits. Use trusted code only. Temporary directories do not provide a security boundary. The two revisions must expose the reporting functions and their terminal fields. For older interfaces use an explicitly reviewed adapter or record unavailable evidence.
+The driver extracts only the runner into separate temporary directories. Each revision runs in a fresh Python interpreter with its own state path. It executes Python from both commits. Use trusted code only. Temporary directories do not provide a security boundary. The two revisions must expose the reporting functions and their terminal fields. For older interfaces use an explicitly reviewed adapter or record unavailable evidence. The candidate runner in Git must match the current checkout. The driver does not read or write live round state.
 
-The fixed question is whether three outputs agree with the expected boolean, in this order: the report, its nested next step and the standalone next step. A completed record with explicit final confirmation and a successful verdict is the positive control. Missing or contradictory evidence, malformed flags and other terminal outcomes must never earn a gain. Inputs are public synthetic records for testing the reader. They do not establish that a live writer produced inconsistent data.
+The fixed question is whether three outputs agree with the expected boolean, in this order: the report, its nested next step and the standalone next step. A completed record with explicit final confirmation and a successful verdict is the positive control. Missing or contradictory evidence, malformed flags and other terminal outcomes must never earn a gain. Inputs are public synthetic records for testing the reader. They do not establish that a live writer produced inconsistent data. Validate status, handoff, finish and self-review on actual supported transitions separately, including a held-back malformed record.
 
 - Exit 0 means every candidate case passed. Check for a `fixed` row before claiming an improvement. All `preserved` is a tie.
 - Exit 1 means at least one candidate case regressed or still fails. Inspect both arrays and the expected value.
 - Exit 2 means the comparison was incomplete. Repair the setup or driver and repeat both sides. Never interpret a crash as correct rejection.
 
-Retain commit, runner, input and driver identities from the output. Validate the self-review consumer and actual CLI transitions separately. This focused probe does not run finish, validate PR evidence, measure performance or prove agent behavior. Use the manual procedure above for other decision types. Keep raw output out of Git.
+Retain commit, runner, input and driver identities from the output, and confirm `candidate_matches_checkout`. Validate the self-review consumer and actual CLI transitions separately. This focused probe does not run finish, validate PR evidence, measure performance or prove agent behavior. Use the manual procedure above for other decision types. Keep raw output out of Git.
 
 ## Worked example · Prevent a stale success claim
 

@@ -1,7 +1,9 @@
 """DuoDiscover explicit trigger, catalog, fidelity and counterexample checks."""
 import argparse
+import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -4779,6 +4781,7 @@ sys.exit(runner.main())
     def test_leftover_rename_closeout_requires_sibling_readers(self):
         record = {
             "confirmed_final": True,
+            "last_verdict": {"status": "SUCCESS", "success": True},
             "opportunity": {
                 "chosen": "RecoveryBoxResourceMatches accepts leftover owned create-time name after a later rename",
                 "family": "correctness-reliability",
@@ -6132,6 +6135,268 @@ sys.exit(runner.main())
         details = (ROOT / ".agents/skills/boxweave-duodiscover/references/round-details.md").read_text()
         self.assertIn("--round-key", details)
         self.assertIn("ready_for_finish", details)
+
+    def gain_flags(self, payload):
+        report = payload["report"]
+        step = payload["next_step"]
+        flags = [report["confirmed_gain"], report["next_step"]["confirmed_gain"],
+                 step["confirmed_gain"]]
+        self.assertTrue(all(type(flag) is bool for flag in flags), flags)
+        self.assertEqual(flags[0], flags[1])
+        self.assertEqual(flags[1], flags[2])
+        return flags[0]
+
+    def test_terminal_gain_flags_require_strict_evidence(self):
+        success = {"status": "SUCCESS", "success": True}
+        cases = {
+            "missing_verdict": ({"status": "COMPLETED", "confirmed_final": True,
+                                 "last_verdict": None}, False),
+            "confirmed": ({"status": "COMPLETED", "confirmed_final": True,
+                           "last_verdict": success}, True),
+            "contradictory_verdict": ({"status": "COMPLETED", "confirmed_final": True,
+                                       "last_verdict": dict(success, success=False)}, False),
+            "wrong_status": ({"status": "COMPLETED", "confirmed_final": True,
+                              "last_verdict": dict(success, status="NO_CHANGE")}, False),
+            "malformed_flag": ({"status": "COMPLETED", "confirmed_final": "false",
+                                "last_verdict": success}, False),
+            "local_only": ({"status": "NO_CHANGE", "confirmed_final": True,
+                            "last_verdict": success}, False),
+            "failed": ({"status": "FAILED", "confirmed_final": False,
+                        "last_verdict": None}, False),
+        }
+        for name, (record, expected) in cases.items():
+            report = duodiscover_round.canonical_round_report(record)
+            step = duodiscover_round.round_next_step(record)
+            flags = [report["confirmed_gain"], report["next_step"]["confirmed_gain"],
+                     step["confirmed_gain"]]
+            self.assertEqual(flags, [expected] * 3, name)
+            self.assertTrue(all(type(flag) is bool for flag in flags), name)
+            scorecard = duodiscover_round.evaluate_method_scorecard(
+                dict(record, evaluations=[]), [])
+            row = next(item for item in scorecard["items"]
+                       if item["name"] == "confirmation_uses_true_evaluation")
+            if record["status"] != "COMPLETED":
+                self.assertEqual(row["status"], "not_applicable", name)
+            else:
+                self.assertEqual(row["status"], "met" if expected else "missing", name)
+
+    def test_live_malformed_confirmation_is_held_back(self):
+        success = {"status": "SUCCESS", "success": True}
+        live = {
+            "status": "STARTED",
+            "phase": "FINAL_RETEST",
+            "confirmed_final": "false",
+            "last_verdict": success,
+            "topic_closeout": {"status": "closed"},
+        }
+        report = duodiscover_round.canonical_round_report(live)
+        step = duodiscover_round.round_next_step(live)
+        self.assertFalse(report["confirmed_final"])
+        self.assertFalse(report["confirmed_gain"])
+        self.assertEqual(report["disposition"], "unconfirmed_final_retest")
+        self.assertNotEqual(step["state"], "ready_for_finish")
+        self.assertNotEqual(step.get("action"), "finish")
+        missing = dict(live, confirmed_final=True, last_verdict=None)
+        missing_step = duodiscover_round.round_next_step(missing)
+        self.assertNotEqual(missing_step["state"], "ready_for_finish")
+        confirmed = dict(live, confirmed_final=True)
+        self.assertEqual(duodiscover_round.round_next_step(confirmed)["state"],
+                         "ready_for_finish")
+
+    def test_status_handoff_finish_keep_three_gain_flags(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_GAIN_FLAGS_PENDING_MARKER", confirm=True, closeout=False)
+        pending = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(pending["report"]["disposition"], "pending_evidence")
+        self.assertTrue(pending["report"]["canonical_success"])
+        self.assertTrue(pending["report"]["confirmed_final"])
+        self.assertFalse(pending["report"]["confirmed_gain"])
+        self.assertEqual(pending["next_step"]["state"], "unresolved_closeout")
+        self.assertNotIn("confirmed_gain", pending["next_step"])
+        self.record_closeout(head, fact="controlled report DUODISCOVER_GAIN_FLAGS_PENDING_MARKER")
+        ready = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(ready["next_step"]["state"], "ready_for_finish")
+        self.assertFalse(ready["report"]["confirmed_gain"])
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0").stdout)
+        self.assertTrue(self.gain_flags(finished["handoff"]))
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertTrue(self.gain_flags(brief))
+        current = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertTrue(self.gain_flags(current))
+        stored = json.loads(self.run_round("handoff").stdout)
+        self.assertTrue(self.gain_flags(stored))
+        self.assertEqual(stored["report"], brief["report"])
+
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_GAIN_FLAGS_NO_CHANGE_MARKER", confirm=True)
+        no_change = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "confirmed repair, Draft PR unavailable",
+            "--retry", "open a Draft PR for the nominated diff").stdout)
+        self.assertFalse(self.gain_flags(no_change["handoff"]))
+        self.assertEqual(no_change["handoff"]["report"]["disposition"], "terminal_no_change")
+        current = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertFalse(self.gain_flags(current))
+
+    def test_old_completed_receipt_still_reports_gain(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_OLD_RECEIPT_MARKER", confirm=True)
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0").stdout)
+        receipt = finished["handoff"]
+        self.assertIs(receipt["confirmed_final"], True)
+        self.assertTrue(self.gain_flags(receipt))
+        path = self.state / "last-handoff.json"
+        stored = json.loads(path.read_text())
+        stored["next_step"]["confirmed_gain"] = False
+        stored["report"]["confirmed_gain"] = False
+        stored["report"]["next_step"]["confirmed_gain"] = False
+        path.write_text(json.dumps(stored, indent=2) + "\n")
+        historical = json.loads(self.run_round("handoff").stdout)
+        self.assertFalse(historical["report"]["confirmed_gain"])
+        current = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertTrue(self.gain_flags(current))
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertTrue(self.gain_flags(brief))
+
+    def test_self_review_scorecard_requires_strict_confirmation(self):
+        baseline = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
+        self.drive_correctness_candidate(
+            baseline, "DUODISCOVER_SELF_REVIEW_GAIN_MARKER", confirm=True)
+        finished = self.run_round(
+            "finish", "--baseline", baseline, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        review = json.loads(self.run_round("self-review").stdout)
+        statuses = {row["name"]: row["status"]
+                    for row in review["method_scorecard"]["items"]}
+        self.assertEqual(statuses["confirmation_uses_true_evaluation"], "met")
+        record_path = self.state / (started["round_key"] + ".json")
+        record = json.loads(record_path.read_text())
+        record["confirmed_final"] = "false"
+        record_path.write_text(json.dumps(record, indent=2) + "\n")
+        held = json.loads(self.run_round("self-review").stdout)
+        held_statuses = {row["name"]: row["status"]
+                         for row in held["method_scorecard"]["items"]}
+        self.assertEqual(held_statuses["confirmation_uses_true_evaluation"], "missing")
+        brief = json.loads(self.run_round(
+            "status", "--baseline", baseline, "--brief").stdout)
+        self.assertFalse(self.gain_flags(brief))
+
+    def _init_replay_repo(self, base_runner, candidate_runner):
+        folder = Path(tempfile.mkdtemp(prefix="duo-replay-repo-"))
+        self.addCleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
+        runner = folder / ".agents/skills/boxweave-duodiscover/scripts/round.py"
+        driver = folder / ".agents/skills/boxweave-duodiscover/scripts/matched_replay.py"
+        runner.parent.mkdir(parents=True)
+        env = dict(os.environ, GIT_AUTHOR_NAME="replay", GIT_AUTHOR_EMAIL="replay@example.test",
+                   GIT_COMMITTER_NAME="replay", GIT_COMMITTER_EMAIL="replay@example.test")
+        subprocess.check_call(["git", "init", "-b", "main"], cwd=folder,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.check_call(["git", "config", "user.name", "replay"], cwd=folder)
+        subprocess.check_call(["git", "config", "user.email", "replay@example.test"], cwd=folder)
+        runner.write_text(base_runner)
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(["git", "commit", "-m", "base"], cwd=folder, env=env,
+                              stdout=subprocess.DEVNULL)
+        base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        runner.write_text(candidate_runner)
+        driver.write_bytes((ROOT / ".agents/skills/boxweave-duodiscover/scripts/matched_replay.py").read_bytes())
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(["git", "commit", "-m", "candidate"], cwd=folder, env=env,
+                              stdout=subprocess.DEVNULL)
+        candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        return folder, driver, base, candidate
+
+    def _run_replay(self, folder, driver, base, candidate):
+        return subprocess.run(
+            [sys.executable, str(driver), base, candidate],
+            cwd=folder, capture_output=True, text=True)
+
+    def test_matched_replay_driver_fixed_tie_and_regression(self):
+        current = (ROOT / ".agents/skills/boxweave-duodiscover/scripts/round.py").read_text()
+        old = subprocess.check_output(
+            ["git", "-C", str(ROOT), "show",
+             "5284a1c441aa6a6a6608f710780d07f95ff5bdd9:"
+             ".agents/skills/boxweave-duodiscover/scripts/round.py"],
+            text=True)
+        live_state = ROOT / ".tmp" / "duodiscover"
+        before = live_state.exists() and hashlib.sha256(
+            b"".join(sorted(p.read_bytes() for p in live_state.rglob("*") if p.is_file()))
+        ).hexdigest()
+        folder, driver, base, candidate = self._init_replay_repo(old, current)
+        marker = folder / ".tmp" / "duodiscover"
+        marker.mkdir(parents=True)
+        (marker / "live.json").write_text("live-round-state\n")
+        fixed = self._run_replay(folder, driver, base, candidate)
+        self.assertEqual(fixed.returncode, 0, fixed.stdout + fixed.stderr)
+        payload = json.loads(fixed.stdout)
+        self.assertEqual(payload["outcomes"]["confirmed"], "preserved")
+        self.assertEqual(payload["outcomes"]["missing_verdict"], "fixed")
+        self.assertEqual(payload["outcomes"]["malformed_flag"], "fixed")
+        self.assertTrue(payload["candidate_matches_checkout"])
+        self.assertEqual(payload["candidate"]["commit"], candidate)
+        self.assertEqual(
+            payload["driver_sha256"],
+            hashlib.sha256(driver.read_bytes()).hexdigest())
+        self.assertEqual((marker / "live.json").read_text(), "live-round-state\n")
+        tie_folder, tie_driver, tie_base, tie_candidate = self._init_replay_repo(
+            current, current)
+        tied = self._run_replay(tie_folder, tie_driver, tie_base, tie_candidate)
+        self.assertEqual(tied.returncode, 0, tied.stdout + tied.stderr)
+        tied_payload = json.loads(tied.stdout)
+        self.assertTrue(all(value == "preserved" for value in tied_payload["outcomes"].values()))
+        mismatch = self._run_replay(folder, driver, candidate, base)
+        self.assertEqual(mismatch.returncode, 2, mismatch.stdout + mismatch.stderr)
+        folder, driver, base, candidate = self._init_replay_repo(current, old)
+        regressed = self._run_replay(folder, driver, base, candidate)
+        self.assertEqual(regressed.returncode, 1, regressed.stdout + regressed.stderr)
+        self.assertIn("regressed", json.loads(regressed.stdout)["outcomes"].values())
+        missing = self._run_replay(folder, driver, "missing-revision", candidate)
+        self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
+        identical = self._run_replay(folder, driver, candidate, candidate)
+        self.assertEqual(identical.returncode, 2, identical.stdout + identical.stderr)
+        broken = folder / ".agents/skills/boxweave-duodiscover/scripts/round.py"
+        broken.write_text("def canonical_round_report(record):\n    return {}\n")
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(
+            ["git", "-c", "user.name=replay", "-c", "user.email=replay@example.test",
+             "commit", "-m", "broken"],
+            cwd=folder, stdout=subprocess.DEVNULL)
+        broken_head = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        incompatible = self._run_replay(folder, driver, candidate, broken_head)
+        self.assertEqual(incompatible.returncode, 2, incompatible.stdout + incompatible.stderr)
+        after = live_state.exists() and hashlib.sha256(
+            b"".join(sorted(p.read_bytes() for p in live_state.rglob("*") if p.is_file()))
+        ).hexdigest()
+        self.assertEqual(before, after)
 
 
 if __name__ == "__main__":

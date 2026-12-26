@@ -1135,8 +1135,27 @@ def require_closure_opportunity(record, opportunity):
             "closure discovery must compare remaining sibling readers: " + ", ".join(missing))
 
 
+def final_verdict_flags(record):
+    """Share the same strict evidence checks across all reporting surfaces."""
+    verdict = record.get("last_verdict")
+    if not isinstance(verdict, dict):
+        verdict = {}
+    status = verdict.get("status")
+    return status, status == "SUCCESS" and verdict.get("success") is True, record.get("confirmed_final") is True
+
+
+def candidate_confirmed(record):
+    """A confirmed candidate needs boolean confirmation and a successful verdict."""
+    _, success, confirmed = final_verdict_flags(record)
+    return success and confirmed
+
+
+def round_gain_confirmed(record):
+    return record.get("status") == "COMPLETED" and candidate_confirmed(record)
+
+
 def require_topic_closeout(record, payload):
-    if not record.get("confirmed_final"):
+    if not candidate_confirmed(record):
         raise SystemExit("topic closeout requires a confirmed final candidate")
     if not isinstance(payload, dict):
         raise SystemExit("topic closeout needs a JSON object")
@@ -1217,7 +1236,7 @@ def require_topic_closeout(record, payload):
 
 
 def require_finish_closeout(record, outcome):
-    if not record.get("confirmed_final"):
+    if not candidate_confirmed(record):
         return
     closeout = record.get("topic_closeout") or {}
     if not closeout:
@@ -4006,6 +4025,7 @@ def require_completed_evidence(record, args):
 def write_handoff(record, outcome, reason, retry, evidence=None):
     contract = record.get("contract") or {}
     check = contract.get("check") or {}
+    report = canonical_round_report(record)
     record["handoff"] = {
         "total_true_evals": total_evals(record),
         "true_cost": record.get("true_cost"),
@@ -4020,7 +4040,7 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "rejected": ((record.get("opportunity") or {}).get("rejected")
                      or record.get("rejected")),
         "nominated_diff": record.get("nominated_diff"),
-        "confirmed_final": bool(record.get("confirmed_final")),
+        "confirmed_final": record.get("confirmed_final") is True,
         "search_mode": record.get("search_mode") or "direct",
         "cost_ratio": record.get("cost_ratio"),
         "target_share": record.get("target_share"),
@@ -4038,8 +4058,8 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
             "opportunity": record.get("opportunity"),
             "topic_closeout": record.get("topic_closeout"),
         }),
-        "report": canonical_round_report(record),
-        "next_step": round_next_step(record),
+        "report": report,
+        "next_step": report["next_step"],
     }
     if record.get("checked_blobs"):
         record["handoff"]["checked_blobs"] = record["checked_blobs"]
@@ -4061,7 +4081,7 @@ def cmd_closeout(args):
         save_record(record)
         payload = dict(record)
         payload["report"] = canonical_round_report(record)
-        payload["next_step"] = round_next_step(record)
+        payload["next_step"] = payload["report"]["next_step"]
         print(json.dumps(payload, indent=2))
         return 0
 
@@ -4117,7 +4137,7 @@ def cmd_continue_closure(args):
             "contract": record.get("contract"),
             "nominated_diff": record.get("nominated_diff"),
             "nominated_paths": nominated_product_paths(record),
-            "confirmed_final": bool(record.get("confirmed_final")),
+            "confirmed_final": record.get("confirmed_final") is True,
             "last_verdict": record.get("last_verdict"),
             "check_digest": record.get("check_digest"),
             "topic_closeout": closeout,
@@ -4180,12 +4200,12 @@ def cmd_finish(args):
         if args.outcome not in TERMINAL:
             raise SystemExit("unknown terminal outcome")
         evidence = None
-        if args.outcome == "UNAVAILABLE" and record.get("confirmed_final"):
+        if args.outcome == "UNAVAILABLE" and candidate_confirmed(record):
             raise SystemExit(
                 "UNAVAILABLE cannot finish a confirmed candidate; "
                 "finish NO_CHANGE if Draft PR evidence is unavailable")
         if args.outcome == "COMPLETED":
-            if not (record.get("candidate_success") and record.get("confirmed_final")):
+            if not (record.get("candidate_success") and candidate_confirmed(record)):
                 raise SystemExit("COMPLETED requires a confirmed final candidate")
             evidence = require_completed_evidence(record, args)
         require_finish_closeout(record, args.outcome)
@@ -4215,7 +4235,7 @@ def search_advice(record):
     slots = max(0, limit - result["used"] - reserve)
     seconds = max(0, remaining_seconds(record, contract))
     result.update(screen_slots=slots, reserve=reserve, seconds_left=seconds)
-    if record.get("confirmed_final"):
+    if candidate_confirmed(record):
         closeout = record.get("topic_closeout") or {}
         if closeout.get("status") == "remaining":
             return dict(result, action="continue_closure")
@@ -4270,20 +4290,6 @@ def add_cost(container, key, elapsed):
     cost["ns"] += int(elapsed)
 
 
-def final_verdict_flags(record):
-    """Share the same strict evidence checks across all reporting surfaces."""
-    verdict = record.get("last_verdict")
-    if not isinstance(verdict, dict):
-        verdict = {}
-    status = verdict.get("status")
-    return status, status == "SUCCESS" and verdict.get("success") is True, record.get("confirmed_final") is True
-
-
-def round_gain_confirmed(record):
-    _, success, confirmed = final_verdict_flags(record)
-    return record.get("status") == "COMPLETED" and success and confirmed
-
-
 def canonical_round_report(record):
     """Map runner state to a consumer disposition. Local checks never confirm."""
     status = record.get("status")
@@ -4334,7 +4340,7 @@ def round_next_step(record):
     if status in TERMINAL:
         return dict(preserve, state="finished", action="none",
                     confirmed_gain=round_gain_confirmed(record))
-    if record.get("confirmed_final"):
+    if candidate_confirmed(record):
         if not closeout:
             return dict(preserve, state="unresolved_closeout", action="closeout",
                         reason="confirmed candidate needs topic closeout before finish")
@@ -4430,8 +4436,9 @@ def cmd_handoff(args):
                 or payload.get("baseline") != record.get("baseline")
                 or payload.get("outcome") != record.get("status")):
             raise SystemExit("no matching terminal handoff for current round")
-        print(json.dumps(dict(payload, report=canonical_round_report(record),
-                              next_step=round_next_step(record)), indent=2))
+        report = canonical_round_report(record)
+        print(json.dumps(dict(payload, report=report,
+                              next_step=report["next_step"]), indent=2))
         return 0
     if args.baseline:
         raise SystemExit("--baseline requires --current")
@@ -4982,7 +4989,7 @@ def evaluate_debug_round(record):
     add("finish_recorded", "finish" in runner_steps, "the round must finish with a retrievable handoff")
     add("handoff_written", (STATE_DIR / "last-handoff.json").is_file(),
         "finish must write last-handoff.json")
-    if record.get("confirmed_final") or record.get("status") == "COMPLETED":
+    if candidate_confirmed(record) or record.get("status") == "COMPLETED":
         closeout = record.get("topic_closeout") or {}
         add("topic_closeout_recorded",
             closeout.get("status") in CLOSEOUT_STATUSES and bool(closeout.get("stop_reason")),
@@ -6069,7 +6076,7 @@ def evaluate_self_review(record):
                 "apply": True,
             })
         candidate_report = latest_report(record, "final-candidate") or latest_report(record, "candidate")
-        if (record.get("confirmed_final") or record.get("candidate_success")) and (
+        if (candidate_confirmed(record) or record.get("candidate_success")) and (
                 not candidate_report or candidate_report.get("correct") is not True
                 or not surrounding_evidence_complete(contract, candidate_report)[0]):
             findings.append({

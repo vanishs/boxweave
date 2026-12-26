@@ -70,6 +70,10 @@ def main():
                 for ref in (args.base, args.candidate)]
         if refs[0] == refs[1]:
             raise ValueError("choose two distinct committed revisions")
+        checkout = (ROOT / RUNNER).read_bytes()
+        candidate_source = git("show", refs[1] + ":" + RUNNER)
+        if candidate_source != checkout:
+            raise ValueError("candidate runner does not match the current checkout")
         inputs = json.dumps({
             name: {"status": status, "confirmed_final": flag, "last_verdict": verdict}
             for name, (status, flag, verdict, _) in CASES.items()
@@ -87,6 +91,7 @@ def main():
         "scope": "terminal_reporting_only", "base": base, "candidate": candidate,
         "driver_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "inputs_sha256": hashlib.sha256(inputs).hexdigest(),
+        "candidate_matches_checkout": True,
         "expected": {name: row[-1] for name, row in CASES.items()},
         "outcomes": outcomes,
     }, indent=2))
