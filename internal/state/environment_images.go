@@ -512,18 +512,32 @@ func leftoverRenameTargetOccupied(ctx context.Context, q leftoverOccupancyQuery,
 	if err != nil {
 		return false, err
 	}
-	defer rows.Close()
+	type leftoverRenameRow struct {
+		uuid, incarnation, resource, intent string
+	}
+	var matches []leftoverRenameRow
 	for rows.Next() {
-		var uuid, incarnation, resource, intent string
-		if err = rows.Scan(&uuid, &incarnation, &resource, &intent); err != nil {
+		var row leftoverRenameRow
+		if err = rows.Scan(&row.uuid, &row.incarnation, &row.resource, &row.intent); err != nil {
+			_ = rows.Close()
 			return false, err
 		}
-		_, to, ok := renameIntentNames(resource, intent, uuid)
+		_, to, ok := renameIntentNames(row.resource, row.intent, row.uuid)
 		if !ok || to != name {
 			continue
 		}
+		matches = append(matches, row)
+	}
+	if err = rows.Err(); err != nil {
+		_ = rows.Close()
+		return false, err
+	}
+	if err = rows.Close(); err != nil {
+		return false, err
+	}
+	for _, row := range matches {
 		var currentName, state string
-		err = q.QueryRowContext(ctx, `SELECT name,state FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=?`, project, uuid, incarnation).Scan(&currentName, &state)
+		err = q.QueryRowContext(ctx, `SELECT name,state FROM owned_boxes WHERE project=? AND uuid=? AND incarnation=?`, project, row.uuid, row.incarnation).Scan(&currentName, &state)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -533,7 +547,7 @@ func leftoverRenameTargetOccupied(ctx context.Context, q leftoverOccupancyQuery,
 		if state != "OWNED" {
 			continue
 		}
-		leftover, leftoverErr := leftoverOwnedCreateName(ctx, q, project, uuid, incarnation, currentName)
+		leftover, leftoverErr := leftoverOwnedCreateName(ctx, q, project, row.uuid, row.incarnation, currentName)
 		if leftoverErr != nil {
 			return false, leftoverErr
 		}
@@ -541,5 +555,5 @@ func leftoverRenameTargetOccupied(ctx context.Context, q leftoverOccupancyQuery,
 			return true, nil
 		}
 	}
-	return false, rows.Err()
+	return false, nil
 }

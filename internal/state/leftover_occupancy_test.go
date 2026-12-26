@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestLeftoverRenameTargetOccupancyRejectsCreateAndRename(t *testing.T) {
@@ -80,5 +81,16 @@ func TestLeftoverRenameTargetOccupancyRejectsCreateAndRename(t *testing.T) {
 	}
 	if _, err = sDoneRename.AdmitScoped(ctx, Admission{Layer: otherDone.Project, ActorID: tokenDoneRename, TokenID: tokenDoneRename, Key: "completed-rename-old-occupancy-01", RequestID: "completed-rename-old", Action: "box_rename", ResourceKey: "box:" + otherDone.Name, ResourceKeys: []string{"box:" + oldRename}, BoxUUID: otherDone.UUID, Incarnation: otherDone.Incarnation, SafeIntent: []byte(`{"box_id":"` + otherDone.UUID + `","name":"` + oldRename + `"}`)}); err != nil {
 		t.Fatal("completed rename sibling rename to historical create-time name lost", err, oldRename)
+	}
+}
+
+func TestLeftoverRenameTargetOccupiedReturnsOnStoreHandle(t *testing.T) {
+	ctx := context.Background()
+	s, leftover, _ := leftoverOwnedAdmissionFixture(t, "h8")
+	hangCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	occupied, err := leftoverRenameTargetOccupied(hangCtx, s.db, leftover.Project, "n3-history-1-renamed")
+	if err != nil || !occupied {
+		t.Fatal("leftoverRenameTargetOccupied hung or missed leftover rename-target occupancy on MaxOpenConns=1 store handle", occupied, err)
 	}
 }
