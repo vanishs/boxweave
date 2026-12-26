@@ -1643,20 +1643,37 @@ CHI2_005 = {
     11: 4.57481308, 12: 5.22602949, 13: 5.89186434, 14: 6.57063138, 15: 7.26094393,
     16: 7.96164557, 17: 8.67176020, 18: 9.39045508, 19: 10.11701306, 20: 10.85081139,
     21: 11.59130521, 22: 12.33801461, 23: 13.09051419, 24: 13.84842503, 25: 14.61140764,
-    26: 15.37915658, 27: 16.15139582, 28: 16.92787757, 29: 17.70836618, 30: 18.49266098,
+    26: 15.37915658, 27: 16.15139582, 28: 16.92787504, 29: 17.70836618, 30: 18.49266098,
 }
 
 
-CHI2_005_Z = -1.6448536269514722
+
 
 
 def chi2_005(df):
-    """Lower 5% chi-square quantile. Table values cover df 1..30."""
+    """Lower 5% quantile. Invert the lower gamma CDF beyond the table."""
     if df <= 0:
         return None
     if df in CHI2_005:
         return CHI2_005[df]
-    return df * (1.0 - 2.0 / (9.0 * df) + CHI2_005_Z * math.sqrt(2.0 / (9.0 * df))) ** 3
+    shape = df / 2
+    normalizer = math.lgamma(shape + 1)
+    lo, hi = 0.0, float(df)
+    for _ in range(52):
+        mid = (lo + hi) / 2
+        x = mid / 2
+        term = total = 1.0
+        k = 0
+        while term > total * 1e-15:
+            k += 1
+            term *= x / (shape + k)
+            total += term
+        cdf = math.exp(shape * math.log(x) - x - normalizer) * total
+        if cdf < 0.05:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
 
 
 def estimate_sigma(sample_groups):
@@ -2066,7 +2083,7 @@ REPORT_DIGEST_KEYS = (
     "role", "candidate_id", "samples_ns", "median_ns", "min_ns", "max_ns",
     "correct", "tests_ok", "tamper_ok", "semantic_digest", "workload",
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
-    "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
+    "guard_medians_ns", "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
     "history_ok", "network_ok", "surrounding_ok", "surrounding_packages",
     "surrounding_exit", "surrounding_skipped",
 )
@@ -2152,6 +2169,38 @@ def usable_samples(samples):
         isinstance(samples, list) and samples
         and all(isinstance(value, int) and value > 0 for value in samples)
     )
+
+
+def guard_medians(contract, workload):
+    limits = contract.get("guard_limits_pct", {})
+    if not isinstance(limits, dict):
+        raise SystemExit("guard_limits_pct must map workload names to percentages")
+    if not limits:
+        return {}
+    samples = workload.get("guard_samples_ns")
+    if not isinstance(samples, dict) or set(samples) != set(limits):
+        raise SystemExit("missing or unexpected workload guard samples")
+    medians = {}
+    for name, limit in limits.items():
+        if not name.strip() or not valid_score(limit):
+            raise SystemExit("invalid workload guard name or slowdown limit")
+        values = samples[name]
+        if (not usable_samples(values) or len(values) < max(3, int(contract["budget"]["noise_repeats"]))
+                or any(type(value) is not int for value in values)):
+            raise SystemExit("invalid or insufficient workload guard samples")
+        medians[name] = recompute_stats({"samples_ns": values})[0]
+    return medians
+
+
+def guard_failure(contract, baseline, candidate):
+    for name, limit in contract.get("guard_limits_pct", {}).items():
+        left = (baseline.get("guard_medians_ns") or {}).get(name)
+        right = (candidate.get("guard_medians_ns") or {}).get(name)
+        if not left or not right:
+            return "missing paired guard: " + name
+        if 100 * (right - left) > limit * left:
+            return "slowdown exceeds frozen limit: " + name
+    return None
 
 
 def generic_report_complete(report, record):
@@ -2300,6 +2349,11 @@ def cmd_verdict(args):
                 clear_success(record)
                 result.update({"status": "FAIL_RESOURCE", "reason": "allocation exceeded the catalog bound"})
                 return emit_verdict(record, result)
+        guard = guard_failure(contract, baseline, candidate)
+        if guard:
+            clear_success(record)
+            result.update({"status": "FAIL_RESOURCE", "reason": guard})
+            return emit_verdict(record, result)
         gain = (baseline["median_ns"] - candidate["median_ns"]) / baseline["median_ns"]
         result["gain_ratio"] = gain
         resolved = pair_resolved(baseline["median_ns"], candidate["median_ns"], sigma)
@@ -2502,16 +2556,24 @@ def metric_to_ns(value, unit):
 
 
 def parse_metric(text, key, unit, selector=None):
-    if selector:
-        matches = re.findall(selector, text)
-    else:
-        matches = re.findall(rf"(?:^|[^A-Z0-9_]){re.escape(key)}=([0-9]+)", text)
-    if len(matches) != 1:
+    """Reject ambiguous assignments and partial numeric tokens."""
+    try:
+        pattern = re.compile(selector if selector else rf"(?<!\w){re.escape(key)}=")
+        if selector and pattern.groups != 1:
+            return None
+        matches = pattern.finditer(text)
+        match = next(matches, None)
+        if not match or next(matches, None):
+            return None
+        start = match.start(1) if selector else match.end()
+        if start < 0:
+            return None
+        token = re.compile(r"[0-9]+(?=$|[\s;|)\]}]|[,:](?![0-9]))").match(text, start)
+        if not token or (selector and token.span() != match.span(1)):
+            return None
+        return metric_to_ns(token.group(), unit)
+    except (ValueError, re.error):
         return None
-    value = matches[0]
-    if isinstance(value, tuple):
-        value = value[0]
-    return metric_to_ns(value, unit)
 
 
 def named_go_test(run):
@@ -3135,6 +3197,8 @@ def require_baseline_dry_run(record, contract):
     if contract.get("decision") != "performance":
         return
     check = contract.get("check") or {}
+    if dry.get("guard_limits_pct", {}) != contract.get("guard_limits_pct", {}):
+        raise SystemExit("dry-run the frozen workload guard limits again")
     if dry.get("workload_ok") is not True:
         raise SystemExit("performance dry-run must pass the workload oracle on the baseline")
     if dry.get("workload_oracle_digest") != workload_oracle_digest(check.get("workload_oracle") or ""):
@@ -3344,6 +3408,9 @@ def cmd_dry_run(args):
                 record["baseline_dry_run"][key] = payload.get(key) is True
         if contract.get("decision") == "performance":
             record["baseline_dry_run"]["repeats"] = int(check.get("repeats") or 1)
+            if workload and workload.get("correct") is True:
+                guard_medians(contract, workload)
+                record["baseline_dry_run"]["guard_limits_pct"] = contract.get("guard_limits_pct", {})
             record["baseline_dry_run"]["workload_ok"] = bool(workload and workload.get("correct") is True)
             if workload and "query_only_ok" in workload:
                 record["baseline_dry_run"]["query_only_ok"] = workload.get("query_only_ok") is True
@@ -3460,6 +3527,7 @@ def cmd_evaluate(args):
                     )
                 else:
                     payload["workload_ok"] = True
+                    payload["guard_medians_ns"] = guard_medians(contract, workload)
             samples = payload.get("samples_ns")
             correct = payload.get("correct") is True
             if contract.get("decision") == "performance":
@@ -3501,6 +3569,8 @@ def cmd_evaluate(args):
                 "tests_ok": payload.get("correct") is True,
                 "authoritative": True,
             }
+            if payload.get("guard_medians_ns"):
+                report["guard_medians_ns"] = payload["guard_medians_ns"]
             if "workload_ok" in payload:
                 report["workload_ok"] = payload.get("workload_ok") is True
             if "query_only_ok" in payload:

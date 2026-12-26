@@ -136,3 +136,13 @@ Read `round.py status --brief` before investing in calibration. This read-only s
 
 
 Run `round.py fidelity` after scoring matched snapshots and again after new true measurements. It joins all recorded states with a valid current proxy score and a passing latest true timing, one row per candidate ID. A later failed replay removes that state from the join. See [§2.4](duodiscover.md#sec-2-4). Use `--pairs pairs.json` only to audit the same complete join. A subset or stale timing cannot validate a ranking. Treat a changed proxy score as a reason to recheck. Do not chase an unverified or drifting proxy. A successful diagnostic never nominates a patch. Compare the full cost of calibration and rechecks with the true evaluations avoided.
+
+## Workload guards
+
+In [the first slice comparison](first-comparison.md), both memoization patches improved repeated queries while slowing down unique inputs. Choose contrasting distributions from actual usage before editing. If a change could shift latency to cache misses, small batches or a different reader, select a defensible ceiling or defer a broad performance claim.
+
+For a performance `frozen-check`, optionally add a top-level contract field such as `"guard_limits_pct": {"unique": 10}`. This example allows a 10% increase in median latency for the unique workload. Choose a bound appropriate to the workload and its uncertainty. The frozen workload oracle must emit `"guard_samples_ns": {"unique": [101, 100, 102]}` alongside its usual correctness evidence. Supply exactly the declared keys with at least max(3, noise_repeats) positive integer timings each. Use independent inputs and include setup relevant to the user. Record raw samples locally for review.
+
+Dry-run binds the limits. Screening and final comparison use matched medians from the same named workload. Missing samples are invalid. A slowdown strictly above the cap blocks promotion even when the primary gain is large. The cap is a policy limit, not a statistical confidence interval. Repeated baseline noise and the normal primary verdict still apply. With no declared guard, the existing acceptance path is unchanged.
+
+For Go timings prefer a unique integer key. A selector must have exactly one capture group spanning the full integer. Reject duplicate assignments, partial decimals, thousands separators and attached units. Pin the unit separately.

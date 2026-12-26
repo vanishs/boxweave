@@ -1440,6 +1440,22 @@ sys.exit(runner.main())
         self.assertFalse(result["success"])
         self.assertNotEqual(result["status"], "SUCCESS")
 
+    def test_hot_gain_cannot_hide_a_cold_regression(self):
+        head, record = self.seed_frozen_performance_round()
+        record["contract"]["guard_limits_pct"] = {"cold": 10}
+        baseline = self.frozen_report(record, "final-baseline", "baseline", [1000, 1100],
+                                      guard_medians_ns={"cold": 100})
+        candidate = self.frozen_report(record, "final-candidate", "cand", [100, 110],
+                                       guard_medians_ns={"cold": 130})
+        self.record_reports(record, baseline, candidate)
+        left, right = self.write_pair(baseline, candidate, "shift")
+        verdict = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(left),
+            "--candidate-json", str(right)).stdout)
+        self.assertFalse(verdict["success"])
+        self.assertEqual(verdict["status"], "FAIL_RESOURCE")
+        self.assertIn("cold", verdict["reason"])
+
     def test_material_slowdown_is_not_within_noise(self):
         head, record = self.seed_frozen_performance_round()
         baseline = self.frozen_report(record, "final-baseline", "baseline", [1000, 1100])
@@ -2457,6 +2473,35 @@ sys.exit(runner.main())
         self.assertIsNotNone(sigma)
         self.assertFalse(duodiscover_round.pair_resolved(100, 100.5, 0.0))
         self.assertTrue(duodiscover_round.pair_resolved(100, 120, 0.0))
+
+    def test_metric_never_accepts_a_numeric_prefix(self):
+        parse = duodiscover_round.parse_metric
+        for text in ("M=1,000", "M=1.5", "M=5ms", "M=2 M=bad", "otherM=2"):
+            self.assertIsNone(parse(text, "M", "ns"), text)
+        self.assertIsNone(parse("M=2.1", "M", "ns", r"M=(\d+)"))
+        self.assertEqual(parse("M=42|OP=2", "M", "ns"), 42)
+
+    def test_gamma_quantile_matches_even_degree_cdf(self):
+        import math
+        for df in (28, 32, 40, 100, 200):
+            x = duodiscover_round.chi2_005(df) / 2
+            cdf = 1 - math.exp(-x) * sum(x**j / math.factorial(j) for j in range(df // 2))
+            self.assertAlmostEqual(cdf, 0.05, places=8)
+
+    def test_guard_slowdown_and_missing_pairs_block_fast_path(self):
+        runner = duodiscover_round
+        contract = {"guard_limits_pct": {"cold": 10}, "budget": {"noise_repeats": 3}}
+        def report(samples):
+            medians = runner.guard_medians(contract, {"guard_samples_ns": {"cold": samples}})
+            return {"guard_medians_ns": medians}
+        base = report([100, 100, 100])
+        self.assertIsNone(runner.guard_failure(contract, base, report([110, 110, 125])))
+        self.assertTrue(runner.guard_failure(contract, base, report([1, 111, 112])))
+        self.assertTrue(runner.guard_failure(contract, base, {}))
+        for samples in ([1, 2], [1, 2, True], [1, 2, 0]):
+            with self.assertRaises(SystemExit):
+                report(samples)
+        self.assertNotEqual(runner.report_digest(base), runner.report_digest(report([110] * 3)))
 
     def test_ambiguous_total_ms_matches_are_invalid_in_both_orders(self):
         issues = "P1_ISSUES_100K_COUNT=151 PAGES=4 TOTAL_MS=234"
