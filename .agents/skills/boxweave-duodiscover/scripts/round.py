@@ -4344,7 +4344,19 @@ def last_handoff_payload():
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def cmd_handoff(_args):
+def cmd_handoff(args):
+    if args.current:
+        record = load_active_record(args.baseline)
+        payload = record.get("handoff")
+        if (record.get("status") not in TERMINAL or not isinstance(payload, dict)
+                or not record.get("round_key") or payload.get("round_key") != record["round_key"]
+                or payload.get("baseline") != record.get("baseline")
+                or payload.get("outcome") != record.get("status")):
+            raise SystemExit("no matching terminal handoff for current round")
+        print(json.dumps(dict(payload, report=canonical_round_report(record)), indent=2))
+        return 0
+    if args.baseline:
+        raise SystemExit("--baseline requires --current")
     payload = last_handoff_payload()
     if payload is None:
         raise SystemExit("no retrievable handoff")
@@ -6795,6 +6807,8 @@ def main():
     p.add_argument("--signals", type=Path, help="local sanitized aggregate counts for this HEAD")
     p.set_defaults(func=cmd_inventory)
     p = sub.add_parser("handoff")
+    p.add_argument("--current", action="store_true")
+    p.add_argument("--baseline")
     p.set_defaults(func=cmd_handoff)
     p = sub.add_parser("debug-note")
     p.add_argument("--step", required=True)

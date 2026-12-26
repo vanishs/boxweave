@@ -5968,6 +5968,19 @@ sys.exit(runner.main())
                 "DUODISCOVER_CONFIRMED_NO_PR_MARKER"),
             0)
 
+    def test_current_handoff_does_not_reuse_history(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        started = self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        stale = {"baseline": head, "round_key": "older", "outcome": "COMPLETED",
+                 "report": {"confirmed_gain": True}}
+        (self.state / "last-handoff.json").write_text(json.dumps(stale))
+        self.assertEqual(json.loads(self.run_round("handoff").stdout), stale)
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertNotEqual(current.returncode, 0)
+        self.assertIn("no matching terminal handoff", current.stderr)
+
     def test_report_genuine_confirmed_success(self):
         head = subprocess.check_output(
             ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
@@ -5988,6 +6001,9 @@ sys.exit(runner.main())
         brief = self.brief_report(head)
         self.assertEqual(brief["disposition"], "confirmed_success")
         self.assertTrue(brief["confirmed_gain"])
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertEqual(current.returncode, 0, current.stderr)
+        self.assertEqual(json.loads(current.stdout)["report"], brief)
         skill = (ROOT / SKILL).read_text()
         self.assertIn("does not confirm a round", skill)
         self.assertIn("Claim success only when `report.confirmed_gain` is true.", skill)
