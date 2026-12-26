@@ -4,7 +4,7 @@ Optional BDH CLI reference; use the current checkout's command help and relevant
 
 ## Skill-native entry
 
-Select only relevant canonical skills: [Box development](../.agents/skills/boxweave-dev-environment/SKILL.md), [MCP development](../.agents/skills/boxweave-mcp-development/SKILL.md), [verification](../.agents/skills/boxweave-verification/SKILL.md), [CI optimization](../.agents/skills/boxweave-ci-optimization/SKILL.md) and [task resume](../.agents/skills/boxweave-task-resume/SKILL.md) for repository work. For ordinary product workloads and live runtime symptoms, see the [two independently portable product skills](../docs/getting-started/AGENT_SKILLS.md). The [explicit BDH optimization entry](../.agents/skills/boxweave-bdh-optimization/SKILL.md) is only for an owner request. Clients with repository skill discovery can select them when relevant; a GitHub/MCP-only agent can open the same links directly. Claude locators delegate to the canonical files. Real client activation depends on the client and permissions. The legacy skill bodies remain at their original paths for history, not as additional default instructions.
+Select only relevant canonical skills: [Box development](../.agents/skills/boxweave-dev-environment/SKILL.md), [MCP development](../.agents/skills/boxweave-mcp-development/SKILL.md), [verification](../.agents/skills/boxweave-verification/SKILL.md), [CI optimization](../.agents/skills/boxweave-ci-optimization/SKILL.md) and [task resume](../.agents/skills/boxweave-task-resume/SKILL.md) for repository work. For ordinary product workloads and live runtime symptoms, see the [two independently portable product skills](../docs/getting-started/AGENT_SKILLS.md). The [explicit BDH optimization entry](../.agents/skills/boxweave-bdh-optimization/SKILL.md) is only for an owner request. The [explicit DuoDiscover entry](../.agents/skills/boxweave-duodiscover/SKILL.md) is a separate owner request for one bounded optimization round. Clients with repository skill discovery can select them when relevant; a GitHub/MCP-only agent can open the same links directly. Claude locators delegate to the canonical files. Real client activation depends on the client and permissions. The legacy skill bodies remain at their original paths for history, not as additional default instructions.
 
 ## Universal entry
 
@@ -29,6 +29,10 @@ Ask the Agent for `BDH优化` or `BDH optimization` to make comparable work easi
 Narrow the request in ordinary language, for example `BDH优化，只针对BOB` (BOB only), `BDH优化，重点降低Token消耗` (prioritize token cost) or `BDH优化，只调查不修改` (findings only, no edits or PR). The Agent must respect the actual request even when the optional locator does not recognize a phrase.
 
 `python3 dev/bwdev --json context --query 'BDH optimization, BOB only, read-only' --compact` only locates the Skill and preserves recognized qualifiers in `optimization_hint`. It never reads a conversation or executes the workflow. Native client discovery varies; point the Agent to the canonical file if necessary. See [bounded review examples](../.agents/skills/boxweave-bdh-optimization/references/optimization.md) for optional scope checks with `--expect-head` and `--require-clean`.
+
+## Explicit DuoDiscover round
+
+Ask the Agent for `DuoDiscover` to run one bounded autonomous optimization round over the reviewed [objective families](../.agents/skills/boxweave-duodiscover/references/families.json). The agent discovers the workload and freezes a round contract before any candidate edit. Questions, quotations and status queries stay read-only. This instruction is independent of BDH优化. Lookup locates the Skill; it does not start a round, merge a PR or change ordinary development.
 
 ## Material feedback protocol (v0.6 candidate)
 

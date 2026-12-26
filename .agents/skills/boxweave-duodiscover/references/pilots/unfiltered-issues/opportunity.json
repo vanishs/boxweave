@@ -1,0 +1,94 @@
+{
+  "chosen": "unfiltered issues reads over retained history",
+  "family": "source-latency",
+  "surface": "state-reads",
+  "cost": "unfiltered issues query",
+  "reason": "Diagnostics on a 20k fixture showed 64 unfiltered issues reads at about 1.22 s for both 1 and 8 workers, while 64 overview reads stayed about 0.12 s. Mixed concurrent activity time is therefore issues-dominated, not an 8-worker connection-wait effect. Callers of box_activity_get issues recur on host attention. A query-only change is feasible inside activity_query.go. store.go MaxOpenConns(1) stays out of this allowlist because wait was not shown.",
+  "leads": [
+    {
+      "lead": "unfiltered issues reads over retained history",
+      "family": "source-latency",
+      "surface": "state-reads",
+      "cost": "unfiltered issues query",
+      "status": "candidate",
+      "why": "64 unfiltered issues reads stayed about 1.22 s while overview stayed about 0.12 s; compared readActivityIssues and activityIssueRank"
+    },
+    {
+      "lead": "installed native_network",
+      "family": "installed-native",
+      "surface": "network-connectivity",
+      "cost": "installed native_network",
+      "status": "skip",
+      "why": "controller e598e173 does not match 6fedd4db"
+    },
+    {
+      "lead": "UNKNOWN recovery or refusal defect",
+      "family": "correctness-reliability",
+      "surface": "recovery-unknown",
+      "cost": "UNKNOWN recovery or refusal",
+      "status": "skip",
+      "why": "compared readActivityIssues and activityIssueRank after reading internal/state/activity_query.go; this replay fixture found no remaining recovery split"
+    },
+    {
+      "lead": "drop UNKNOWN from issues",
+      "family": "correctness-reliability",
+      "surface": "correctness-refusal",
+      "cost": "issues UNKNOWN visibility",
+      "status": "skip",
+      "why": "compared readActivityIssues and activityIssueRank; previous handoff forbids retrying this known correctness failure as search"
+    }
+  ],
+  "surveyed_surfaces": ["state-reads", "ci-tests", "recovery-unknown", "network-connectivity"],
+  "rejected": [
+    {
+      "lead": "installed native_network",
+      "family": "installed-native",
+      "surface": "network-connectivity",
+      "cost": "installed native_network",
+      "why": "controller e598e173 does not match 6fedd4db"
+    },
+    {
+      "lead": "MCP tool-call friction",
+      "family": "mcp-usability",
+      "surface": "mcp-tools",
+      "why": "no reproduced contract failure on this baseline"
+    },
+    {
+      "lead": "#354 ledger batching",
+      "why": "independent open PR, not a dependency"
+    },
+    {
+      "lead": "issues walk with WorkRef",
+      "why": "about 233 ms for 4 filtered pages; different work from unfiltered issues"
+    },
+    {
+      "lead": "overview 2000-result walk",
+      "why": "about 21 ms"
+    },
+    {
+      "lead": "C8 ListOperations first page",
+      "why": "about 38 ms"
+    },
+    {
+      "lead": "drop UNKNOWN from issues",
+      "family": "correctness-reliability",
+      "surface": "correctness-refusal",
+      "why": "known correctness failure; previous handoff forbids retrying it as search"
+    },
+    {
+      "lead": "raise store MaxOpenConns",
+      "why": "1 vs 8 workers took the same issues time; wait cost is unproven"
+    }
+  ],
+  "defect_inspection": {
+    "checked": ["correctness-refusal", "recovery-unknown", "ci-tests", "recent_source"],
+    "outcome": "none_found",
+    "recent_source_files": [
+      "internal/state/activity_query.go",
+      "internal/state/activity_network_issues.go"
+    ],
+    "compared_readers": ["readActivityIssues", "activityIssueRank"],
+    "evidence": "read internal/state/activity_query.go and compared readActivityIssues with activityIssueRank on this replay baseline; remaining issues-read cost is still the chosen lead"
+  },
+  "feasibility": "source query change in activity_query.go; installed lab unmatched"
+}

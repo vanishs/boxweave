@@ -1,0 +1,31 @@
+{
+  "family": "source-latency",
+  "title": "Unfiltered issues reads over retained history",
+  "workload": "64 unfiltered ReadActivity issues calls after a 20k seed",
+  "primary_metric": "DD_UNFILTERED_ISSUES_64_MS",
+  "correctness": [
+    "Unfiltered issues keep stable IDs, order, UNKNOWN visibility, pagination and isolation.",
+    "Timing excludes the independent workload oracle."
+  ],
+  "allowed_paths": [
+    "internal/state/activity_query.go"
+  ],
+  "oracle_paths": [
+    "internal/state/activity_p1_stress_test.go"
+  ],
+  "evaluator": "frozen-check",
+  "decision": "performance",
+  "repaired_behavior": "Unfiltered issues reads stay correct on IDs, UNKNOWN visibility, pagination, isolation and order, and the timed 64-call path is the measured cost.",
+
+  "check": {
+    "kind": "python",
+    "source": ".agents/skills/boxweave-duodiscover/references/pilots/unfiltered-issues/check.py",
+    "workload_oracle": ".agents/skills/boxweave-duodiscover/references/pilots/unfiltered-issues/workload_oracle.py"
+  },
+  "budget": {
+    "noise_repeats": 2,
+    "true_evals": 8,
+    "reserve_final_retests": 2,
+    "wall_clock_seconds": 1800
+  }
+}

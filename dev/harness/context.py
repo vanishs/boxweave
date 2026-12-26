@@ -518,11 +518,28 @@ def optimization_lookup(query):
     return hint
 
 
+def duodiscover_lookup(query):
+    """Recognize the independent DuoDiscover lookup. Never infer a BDH request."""
+    text = unicodedata.normalize("NFKC", query).strip().casefold().rstrip("。.!").strip()
+    clauses = [part.strip() for part in re.split("[,;:]", text)]
+    if clauses[0] not in ("duodiscover", "duodiscover优化", "duodiscover 优化", "duodiscover optimization"):
+        return None
+    hint = {}
+    for clause in clauses[1:]:
+        if clause in ("只调查不修改", "只调查", "仅调查", "只读", "不修改", "investigate only",
+                      "read-only", "status", "状态"):
+            hint["constraint"] = "READ_ONLY"
+        else:
+            return None
+    return hint
+
+
 def route_scores(query):
     normalized = unicodedata.normalize("NFKC", query).casefold()
     # The optimizer has an independent explicit-only lookup below; its name
     # is not evidence of a CI optimization goal in an explanatory question.
     normalized = re.sub(r"\bbdh\s+optimization\b|bdh优化", "", normalized)
+    normalized = re.sub(r"\bduo\s*discover(?:\s+optimization)?\b|duodiscover优化", "", normalized)
     # Long/specific phrases win over shorter overlapping phrases.
     scores = {}
     for phrases, ids in ROUTES:
@@ -558,7 +575,7 @@ def route_scores(query):
     exact = unicodedata.normalize("NFKC", query).strip().casefold()
     if exact in SKILL_RENAMES or exact in SKILL_STABLE_IDS:
         asset_id = skill_asset_id(exact)
-        if asset_id != "skill.bdh-optimize":
+        if asset_id not in ("skill.bdh-optimize", "skill.boxweave-duodiscover"):
             scores[asset_id] = max(scores.get(asset_id, 0), 160)
     return scores
 
@@ -572,9 +589,10 @@ def run(args, root):
     findings = []
     items = assets(root, None if args.all else findings)
     optimization = optimization_lookup(args.query) if not args.all else None
+    duodiscover = duodiscover_lookup(args.query) if not args.all else None
     # Do not route a token-cost qualifier to credential tools, for example.
-    query = args.query if optimization is None else ""
-    words = tokens(query) - {"bdh", "optimization"}
+    query = args.query if optimization is None and duodiscover is None else ""
+    words = tokens(query) - {"bdh", "optimization", "duodiscover"}
     boosts = route_scores(query)
     # Generic planning and programming terms alone do not identify a product
     # task. Preserve deliberate single-term, path-scoped and explicit product
@@ -625,6 +643,8 @@ def run(args, root):
         if item["status"].lower() == "explicit":
             if optimization is not None and item["id"] == "skill.bdh-optimize":
                 ranked.append((100, dict(item, paths=active_paths)))
+            if duodiscover is not None and item["id"] == "skill.boxweave-duodiscover":
+                ranked.append((100, dict(item, paths=active_paths)))
             continue
         if routed and item["id"] not in boosts:
             continue
@@ -655,6 +675,7 @@ def run(args, root):
         "local_guides": sorted(local),
         "assets": selected,
         **({"optimization_hint": optimization} if optimization else {}),
+        **({"duodiscover_hint": duodiscover} if duodiscover else {}),
         **({"findings": findings} if findings else {}),
         "note": "Recommendations only; an optimization lookup locates a skill, not authorization to edit. Required identifies stable repository boundaries, not a mandatory read/startup sequence.",
     }, int(bool(findings))

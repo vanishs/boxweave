@@ -52,7 +52,7 @@ class SkillNativeTests(unittest.TestCase):
 
     def test_all_daily_skills_and_explicit_optimization(self):
         for name in ("boxweave-verification", "boxweave-dev-environment", "boxweave-task-resume",
-                     "boxweave-bdh-optimization"):
+                     "boxweave-bdh-optimization", "boxweave-duodiscover"):
             path = f".agents/skills/{name}/SKILL.md"
             row = next(item for item in context.assets(ROOT) if item["id"] == context.skill_asset_id(name))
             self.assertEqual(row["canonical_path"], path)

@@ -38,7 +38,7 @@ Client behavior and availability vary; these documentation links are not proof t
 
 ## Canonical names and stable identities
 
-All eight current client-facing Skill names use the boxweave- namespace. The folder name and YAML name match in both canonical and same-checkout Claude directories. The optional development registry continues to use its existing stable evidence IDs so original observations, PR references and frozen evaluations remain comparable.
+All nine current client-facing Skill names use the boxweave- namespace. The folder name and YAML name match in both canonical and same-checkout Claude directories. The optional development registry continues to use its existing stable evidence IDs so original observations, PR references and frozen evaluations remain comparable.
 
 | Previous client name | Current canonical name | Stable evidence ID |
 | --- | --- | --- |
@@ -50,7 +50,8 @@ All eight current client-facing Skill names use the boxweave- namespace. The fol
 | ci-optimization | boxweave-ci-optimization | skill.ci-optimization |
 | task-resume | boxweave-task-resume | skill.task-resume |
 | bdh-optimize | boxweave-bdh-optimization | skill.bdh-optimize |
+| boxweave-duodiscover | boxweave-duodiscover | skill.boxweave-duodiscover |
 
-Use the new names in client invocation and installation. The old developer Skill directories are not second discoverable entries; retained dev/skills history is unchanged. The optional locator accepts exact old/current non-optimizer names and renamed path hints, returning current canonical paths with stable IDs. The explicit owner trigger BDH优化 / BDH optimization is unchanged; a name, lookup or mention is not authority to optimize. If a previously installed or cached copy uses an old name, replace only that copy through the client's supported route and verify discovery; do not install both names or automatically upgrade a controller.
+Use the new names in client invocation and installation. The old developer Skill directories are not second discoverable entries; retained dev/skills history is unchanged. The optional locator accepts exact old/current non-optimizer names and renamed path hints, returning current canonical paths with stable IDs. The explicit owner trigger BDH优化 / BDH optimization is unchanged; a name, lookup or mention is not authority to optimize. The independent DuoDiscover trigger is likewise explicit; a lookup or mention does not start a round. If a previously installed or cached copy uses an old name, replace only that copy through the client's supported route and verify discovery; do not install both names or automatically upgrade a controller.
 
 Original paths in frozen reports and records describe their historical source. For the pre-rename candidate, see [exact original checkout](https://github.com/vanishs/boxweave/tree/f02e14bc2c97d345bba1258c197da22f2788f9bf/.agents/skills). Use the table above and the [current asset index](../../dev/INDEX.md) to locate current guidance. The two portable product packages keep their existing names and content.

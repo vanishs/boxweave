@@ -48,6 +48,7 @@ class CIOptimizationSkillTests(unittest.TestCase):
             "Reduce data pipeline latency",
             "BoxWeave MCP change response schema to reduce output bytes",
             "BDH优化",
+            "DuoDiscover",
         ):
             with self.subTest(query=query):
                 self.assertNotIn("skill.ci-optimization", discover(query, limit=8))
