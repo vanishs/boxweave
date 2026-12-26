@@ -6093,6 +6093,95 @@ sys.exit(runner.main())
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("remaining sibling", refused.stderr)
 
+    def test_blocked_closeout_recommends_no_change_and_refuses_completed(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_BLOCKED_CLOSEOUT_MARKER", confirm=True, closeout=False)
+        recorded = self.record_closeout(
+            head, status="blocked",
+            fact="controlled report DUODISCOVER_BLOCKED_CLOSEOUT_MARKER")
+        self.assertEqual(recorded["topic_closeout"]["status"], "blocked")
+        self.assertEqual(recorded["topic_closeout"]["stop_reason"],
+                         "remaining sibling repair is blocked")
+        self.assertEqual(recorded["next_step"]["state"], "blocked_closeout")
+        self.assertEqual(recorded["next_step"]["action"], "finish")
+        self.assertEqual(recorded["next_step"]["recommended_outcome"], "NO_CHANGE")
+        self.assertEqual(recorded["next_step"]["reason"],
+                         "remaining sibling repair is blocked")
+        self.assertTrue(recorded["next_step"]["preserve_nominated_diff"])
+        self.assertFalse(recorded["next_step"]["confirmed_gain"])
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        full = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(brief["next_step"], recorded["next_step"])
+        self.assertEqual(full["next_step"], recorded["next_step"])
+        self.assertEqual(brief["report"]["next_step"], brief["next_step"])
+        self.assertEqual(brief["report"]["disposition"], "pending_evidence")
+        self.assertFalse(brief["report"]["confirmed_gain"])
+        self.assertEqual(brief["next_step"]["nominated_diff"],
+                         recorded["nominated_diff"])
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertNotEqual(current.returncode, 0)
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "blocked topic with otherwise complete evidence",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("COMPLETED requires a closed topic closeout", refused.stderr)
+        still_open = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(still_open["next_step"]["state"], "blocked_closeout")
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "remaining sibling repair is blocked",
+            "--retry", recorded["next_step"]["retry"]).stdout)
+        self.assertEqual(finished["status"], "NO_CHANGE")
+        self.assertEqual(finished["handoff"]["nominated_diff"],
+                         recorded["nominated_diff"])
+        self.assertEqual(finished["handoff"]["retry"],
+                         recorded["next_step"]["retry"])
+        self.assertEqual(finished["handoff"]["topic_closeout"]["status"], "blocked")
+        self.assertFalse(finished["handoff"]["report"]["confirmed_gain"])
+        retrieved = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertEqual(retrieved["nominated_diff"], recorded["nominated_diff"])
+        self.assertEqual(retrieved["outcome"], "NO_CHANGE")
+
+    def test_malformed_closeout_cannot_suggest_completion(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_BLOCKED_MALFORMED_MARKER", confirm=True, closeout=False)
+        malformed = Path(self.tmp.name) / "malformed-closeout.json"
+        payload = self.closeout_payload(
+            "closed", fact="controlled report DUODISCOVER_BLOCKED_MALFORMED_MARKER")
+        payload["status"] = "unknown"
+        malformed.write_text(json.dumps(payload))
+        refused_closeout = self.run_round(
+            "closeout", "--baseline", head, "--evidence", str(malformed))
+        self.assertNotEqual(refused_closeout.returncode, 0)
+        self.assertIn("closed, remaining or blocked", refused_closeout.stderr)
+        live = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(live["next_step"]["state"], "unresolved_closeout")
+        self.assertNotEqual(live["next_step"]["state"], "ready_for_finish")
+        held = {
+            "status": "STARTED",
+            "phase": "FINAL_RETEST",
+            "confirmed_final": True,
+            "last_verdict": {"status": "SUCCESS", "success": True},
+            "nominated_diff": live["next_step"]["nominated_diff"],
+            "topic_closeout": {"status": "unknown", "stop_reason": "held-back malformed"},
+        }
+        held_step = duodiscover_round.round_next_step(held)
+        self.assertEqual(held_step["state"], "unresolved_closeout")
+        self.assertEqual(held_step["action"], "closeout")
+        self.assertNotEqual(held_step.get("recommended_outcome"), "COMPLETED")
+
     def test_round_key_refuses_citing_a_newer_success(self):
         head = subprocess.check_output(
             ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
@@ -6334,10 +6423,11 @@ sys.exit(runner.main())
         candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
         return folder, driver, base, candidate
 
-    def _run_replay(self, folder, driver, base, candidate):
-        return subprocess.run(
-            [sys.executable, str(driver), base, candidate],
-            cwd=folder, capture_output=True, text=True)
+    def _run_replay(self, folder, driver, base, candidate, suite=None):
+        command = [sys.executable, str(driver), base, candidate]
+        if suite:
+            command.extend(["--suite", suite])
+        return subprocess.run(command, cwd=folder, capture_output=True, text=True)
 
     def test_matched_replay_driver_fixed_tie_and_regression(self):
         current = (ROOT / ".agents/skills/boxweave-duodiscover/scripts/round.py").read_text()
@@ -6397,6 +6487,78 @@ def round_gain_confirmed(record):
             b"".join(sorted(p.read_bytes() for p in live_state.rglob("*") if p.is_file()))
         ).hexdigest()
         self.assertEqual(before, after)
+        default = self._run_replay(tie_folder, tie_driver, tie_base, tie_candidate)
+        explicit = self._run_replay(
+            tie_folder, tie_driver, tie_base, tie_candidate, suite="terminal")
+        self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
+        default_payload = json.loads(default.stdout)
+        explicit_payload = json.loads(explicit.stdout)
+        self.assertEqual(default_payload["suite"], "terminal")
+        self.assertEqual(default_payload["scope"], "terminal_reporting_only")
+        self.assertEqual(default_payload["candidate"]["rows"],
+                         explicit_payload["candidate"]["rows"])
+
+    def test_matched_replay_closeout_suite_and_shallow_history(self):
+        current = (ROOT / ".agents/skills/boxweave-duodiscover/scripts/round.py").read_text()
+        old = current.replace(
+            '        if closeout.get("status") == "blocked":\n'
+            '            return dict(preserve, state="blocked_closeout", action="finish",\n'
+            '                        recommended_outcome="NO_CHANGE", confirmed_gain=False,\n'
+            '                        reason=closeout.get("stop_reason") or "topic closeout is blocked",\n'
+            '                        retry="resolve the blocker and recheck the affected readers")\n'
+            '        if closeout.get("status") != "closed":\n'
+            '            return dict(preserve, state="unresolved_closeout", action="closeout",\n'
+            '                        reason="unrecognized closeout status requires valid evidence")\n',
+            "",
+        )
+        self.assertNotEqual(old, current)
+        folder, driver, base, candidate = self._init_replay_repo(old, current)
+        closeout = self._run_replay(folder, driver, base, candidate, suite="closeout")
+        self.assertEqual(closeout.returncode, 0, closeout.stdout + closeout.stderr)
+        payload = json.loads(closeout.stdout)
+        self.assertEqual(payload["suite"], "closeout")
+        self.assertEqual(payload["outcomes"]["blocked"], "fixed")
+        self.assertEqual(payload["outcomes"]["unknown_status"], "fixed")
+        self.assertEqual(payload["outcomes"]["closed"], "preserved")
+        self.assertEqual(payload["outcomes"]["open_sibling"], "preserved")
+        self.assertEqual(payload["candidate"]["rows"]["blocked"][0], "blocked_closeout")
+        self.assertEqual(payload["candidate"]["rows"]["blocked"][2], "NO_CHANGE")
+        self.assertEqual(payload["base"]["rows"]["blocked"][0], "ready_for_finish")
+        terminal = self._run_replay(folder, driver, base, candidate, suite="terminal")
+        self.assertEqual(terminal.returncode, 0, terminal.stdout + terminal.stderr)
+        self.assertTrue(all(value == "preserved"
+                            for value in json.loads(terminal.stdout)["outcomes"].values()))
+        reversed_folder, reversed_driver, reversed_base, reversed_candidate = (
+            self._init_replay_repo(current, old))
+        reversed_run = self._run_replay(
+            reversed_folder, reversed_driver, reversed_base, reversed_candidate,
+            suite="closeout")
+        self.assertEqual(reversed_run.returncode, 1, reversed_run.stdout + reversed_run.stderr)
+        self.assertIn("regressed", json.loads(reversed_run.stdout)["outcomes"].values())
+        shallow = Path(tempfile.mkdtemp(prefix="duo-replay-shallow-"))
+        self.addCleanup(lambda: shutil.rmtree(shallow, ignore_errors=True))
+        subprocess.check_call(
+            ["git", "clone", "--no-local", "--depth", "1", str(folder), str(shallow)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        shallow_driver = shallow / ".agents/skills/boxweave-duodiscover/scripts/matched_replay.py"
+        missing_history = subprocess.run(
+            [sys.executable, str(shallow_driver), base, candidate, "--suite", "closeout"],
+            cwd=shallow, capture_output=True, text=True)
+        self.assertEqual(missing_history.returncode, 2, missing_history.stdout + missing_history.stderr)
+        broken = folder / ".agents/skills/boxweave-duodiscover/scripts/round.py"
+        broken.write_text(
+            "def canonical_round_report(record):\n"
+            "    return {'confirmed_gain': False, 'next_step': {}}\n")
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(
+            ["git", "-c", "user.name=replay", "-c", "user.email=replay@example.test",
+             "commit", "-m", "missing-fields"],
+            cwd=folder, stdout=subprocess.DEVNULL)
+        broken_head = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        missing_fields = self._run_replay(
+            folder, driver, candidate, broken_head, suite="closeout")
+        self.assertEqual(missing_fields.returncode, 2, missing_fields.stdout + missing_fields.stderr)
 
 
 if __name__ == "__main__":
