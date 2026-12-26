@@ -1855,6 +1855,78 @@ sys.exit(runner.main())
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("inventory source tests failed", refused.stderr)
 
+    def test_debug_crash_is_diagnostic_and_never_a_product_claim(self):
+        started = json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                            "--baseline", "error-case").stdout)
+        key = started["round_key"]
+        failure = self.run_round("discover", "--baseline", "error-case",
+                                 "--opportunity", str(Path(self.tmp.name) / "private-missing.json"))
+        self.assertNotEqual(failure.returncode, 0)
+        triage = self.run_round("self-review", "--triage", "--round-key", key)
+        self.assertNotIn("private-missing", triage.stdout)
+        row = json.loads(triage.stdout)["recent_failures"][-1]
+        self.assertEqual(row["exception_type"], "FileNotFoundError")
+        self.assertFalse(row["later_same_command_succeeded"])
+        self.run_round("finish", "--baseline", "error-case", "--outcome", "NO_CHANGE",
+                       "--reason", "missing fixture", "--retry", "supply the fixture")
+        review = json.loads(self.run_round("self-review", "--round-key", key).stdout)
+        self.assertEqual(review["product_outcome"], "NO_CHANGE")
+        finding = next(x for x in review["findings"] if x["id"] == "trace_failure_review")
+        self.assertFalse(finding["apply"])
+
+    def test_double_resume_preserves_identity_and_triages_without_writes(self):
+        start = json.loads(self.run_round("start", "--baseline", "resume-one").stdout)
+        resumed = json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                            "--baseline", "resume-one").stdout)["record"]
+        key = start["round_key"]
+        for field in ("round_key", "started_at_ns", "true_evals_used", "phase"):
+            self.assertEqual(start[field], resumed[field])
+        self.assertTrue(resumed["debug"])
+        self.assertTrue(resumed["partial_trace"])
+        refused = self.run_round("debug-note", "--round-key", key, "--step", "not_valid")
+        self.assertNotEqual(refused.returncode, 0)
+
+        def snapshot():
+            return {p: p.read_bytes() for p in self.state.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        triage = json.loads(self.run_round("self-review", "--triage", "--round-key", key).stdout)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(triage["recent_failures"][-1]["step"], "debug-note")
+        self.assertEqual(triage["next_action"], "diagnose_then_resume")
+        self.assertNotIn("process_ok", triage)
+        self.assertNotEqual(self.run_round("self-review", "--round-key", key).returncode, 0)
+        self.run_round("finish", "--baseline", "resume-one", "--outcome", "NO_CHANGE",
+                       "--reason", "fixture", "--retry", "compare fresh measurements")
+        review = json.loads(self.run_round("self-review", "--round-key", key).stdout)
+        self.assertEqual(review["round_key"], key)
+        self.assertTrue(review["trace_diagnostics"]["partial_trace"])
+        self.assertFalse(review["process_ok"])
+
+    def test_debug_trace_ignores_foreign_finish_and_pins_review(self):
+        def start(baseline):
+            return json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                             "--baseline", baseline).stdout)["round_key"]
+
+        first = start("trace-first")
+        second = start("trace-second")
+        latest = self.state / second / "debug" / "events.jsonl"
+        before = latest.read_bytes()
+        self.run_round("start", "--baseline", "ordinary")
+        for baseline in ("ordinary", "trace-first"):
+            done = self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                                  "--reason", "test", "--retry", "later")
+            self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(before, latest.read_bytes())
+        report = json.loads(self.run_round("debug-report", "--round-key", first).stdout)
+        self.assertEqual(report["runner_steps"], ["start", "finish"])
+        review = json.loads(self.run_round("self-review", "--round-key", first).stdout)
+        self.assertEqual(review["round_key"], first)
+        for invalid in ("../bad", "0" * 64):
+            refused = self.run_round("self-review", "--round-key", invalid)
+            self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(before, latest.read_bytes())
+
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
         self.assertTrue(ordinary["start_round"])
@@ -1868,7 +1940,7 @@ sys.exit(runner.main())
         old = json.loads(self.run_round("classify", "--query", "DuoDiscover debug").stdout)
         self.assertFalse(old["start_round"])
         self.assertFalse(old["debug"])
-        baseline = "debug-" + next(tempfile._get_candidate_names())
+        baseline = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         started = json.loads(self.run_round(
             "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
         self.assertTrue(started["debug"])
@@ -1913,6 +1985,9 @@ sys.exit(runner.main())
             "freeze", "--baseline", baseline, "--contract", str(contract_path),
             "--reason", "debug fixture").stdout)
         self.assertEqual(frozen["status"], "UNAVAILABLE")
+        early_review = self.run_round("self-review", "--round-key", started["round_key"])
+        self.assertNotEqual(early_review.returncode, 0)
+        self.assertIn("finish the recorded round", early_review.stderr)
         finished = json.loads(self.run_round(
             "finish", "--baseline", baseline, "--outcome", "UNAVAILABLE",
             "--reason", "debug fixture", "--retry", "none").stdout)
@@ -2233,7 +2308,7 @@ sys.exit(runner.main())
         self.assertEqual(rewritten["gaps"], report["gaps"])
 
     def test_empty_inventory_product_survey_is_a_process_gap(self):
-        baseline = "debug-empty-survey-" + next(tempfile._get_candidate_names())
+        baseline = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         started = json.loads(self.run_round(
             "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
         self.run_round("inventory")

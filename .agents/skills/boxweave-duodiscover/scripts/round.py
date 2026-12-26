@@ -24,6 +24,7 @@ import tempfile
 import time
 import unicodedata
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -388,6 +389,14 @@ def save_record(record):
     tmp.replace(path)
 
 
+# A command may only append to the round it actually opened.
+COMMAND_TRACE = ContextVar("duodiscover_command_trace", default=None)
+
+
+def bind_trace(record):
+    COMMAND_TRACE.set(record if record.get("debug") else None)
+
+
 def load_active_record(baseline=None):
     catalog = load_catalog()
     digest = catalog_digest(catalog)
@@ -395,6 +404,7 @@ def load_active_record(baseline=None):
     record = latest_record(baseline, digest)
     if record is None:
         raise SystemExit("no started round for this baseline")
+    bind_trace(record)
     return record
 
 
@@ -496,6 +506,10 @@ def cmd_start(args):
         if previous and previous.get("status") not in TERMINAL:
             if args.fresh:
                 raise SystemExit("unfinished round cannot be replaced; resume or finish it first")
+            if decision.get("debug") and not previous.get("debug"):
+                previous["debug"] = True
+                previous["partial_trace"] = True
+            bind_trace(previous)
             previous["status"] = "RESUMED"
             save_record(previous)
             print(json.dumps({"status": "RESUMED", "round_key": previous["round_key"], "record": previous}, indent=2))
@@ -523,6 +537,7 @@ def cmd_start(args):
             "note": "A new explicit start after a finished round creates a new round identity.",
         }
         save_record(record)
+        bind_trace(record)
         if record["debug"]:
             debug_dir(record).mkdir(parents=True, exist_ok=True)
             attach_pending_inventory(record)
@@ -956,7 +971,7 @@ def current_inventory_surveys():
         survey = inventory_survey_from_file(path)
         if survey and survey.get("baseline") == head:
             surveys.append(survey)
-    record = latest_debug_record(live_only=True)
+    record = latest_debug_record(live_only=True, baseline=head)
     if isinstance(record, dict) and record.get("baseline") == head:
         for event in reversed(load_debug_events(record)):
             if event.get("kind") == "runner" and event.get("step") == "inventory":
@@ -4513,8 +4528,9 @@ def iter_records():
     return records
 
 
-def latest_debug_record(live_only=False):
-    matches = [record for record in iter_records() if record.get("debug")]
+def latest_debug_record(live_only=False, baseline=None):
+    matches = [record for record in iter_records() if record.get("debug")
+               and (baseline is None or record.get("baseline") == baseline)]
     if live_only:
         matches = [record for record in matches if record.get("status") not in TERMINAL]
     return matches[-1] if matches else None
@@ -4562,8 +4578,7 @@ def pending_inventory_path():
 
 
 def write_pending_inventory(payload):
-    live = latest_debug_record(live_only=True)
-    if live and live.get("debug"):
+    if COMMAND_TRACE.get() is not None:
         return
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     pending_inventory_path().write_text(json.dumps({
@@ -4601,26 +4616,28 @@ def attach_pending_inventory(record):
     })
 
 
-def recording_debug_record(cmd):
-    record = latest_debug_record(live_only=False)
-    if record is None:
-        return None
-    if not record.get("finished_at"):
-        return record
-    if cmd in {"finish", "status", "debug-report", "self-review"}:
-        return record
-    return None
+def review_record(args):
+    key = getattr(args, "round_key", None)
+    if key is None:
+        record = latest_debug_record()
+    else:
+        if not re.fullmatch("[0-9a-f]{64}", key):
+            raise SystemExit("invalid recorded round key")
+        path = state_path(key)
+        record = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    if (not isinstance(record, dict) or record.get("debug") is not True
+            or (key and record.get("round_key") != key)):
+        raise SystemExit("no DuoDiscover DuoDiscover round")
+    return record
 
 
 def record_command_event(args, output, code, error):
-    record = recording_debug_record(args.cmd)
-    if record is None and getattr(args, "cmd", "") == "start":
-        parsed = parse_debug_payload(output)
-        if isinstance(parsed, dict) and parsed.get("debug"):
-            record = parsed
-        elif isinstance(parsed, dict) and parsed.get("record", {}).get("debug"):
-            record = parsed["record"]
-    if record is None or not record.get("debug"):
+    record = COMMAND_TRACE.get()
+    if record is None:
+        return
+    if getattr(args, "round_key", None) not in (None, record["round_key"]):
+        return
+    if record.get("finished_at") and (args.cmd != "finish" or code != 0):
         return
     append_debug_event(record, {
         "at_ns": time.time_ns(),
@@ -4959,6 +4976,10 @@ def evaluate_debug_round(record):
     def add(name, ok, detail):
         checks.append({"name": name, "ok": bool(ok), "detail": detail})
 
+    if any(event.get("exception_type") for event in events):
+        add("runner_exceptions", False, "inspect recorded exceptions and distinguish bad input from a runner defect")
+    if record.get("partial_trace"):
+        add("trace_from_start", False, "recording started on resume; earlier actions are unobserved")
     add("debug_round_started", "start" in runner_steps, "start must create the debug round identity")
     add("inventory_recorded", "inventory" in runner_steps, "inventory is required discovery evidence")
     inventory_event = next((event for event in events
@@ -5326,9 +5347,10 @@ def debug_note_complete(step, output, payload_input=None):
 
 
 def cmd_debug_note(args):
-    record = recording_debug_record("debug-note")
-    if record is None:
+    record = review_record(args)
+    if record.get("finished_at"):
         raise SystemExit("no live DuoDiscover DuoDiscover round")
+    bind_trace(record)
     if (args.step not in DEBUG_AGENT_STEPS and args.step not in DEBUG_OPTIONAL_STEPS
             and not args.step.startswith("agent_")):
         raise SystemExit("unknown debug step")
@@ -5347,13 +5369,11 @@ def cmd_debug_note(args):
     return 0
 
 
-def cmd_debug_report(_args):
-    record = latest_debug_record(live_only=False)
-    if record is None:
-        raise SystemExit("no DuoDiscover DuoDiscover round")
-    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
-    report = write_debug_report(fresh)
-    save_record(fresh)
+def cmd_debug_report(args):
+    with state_lock():
+        record = review_record(args)
+        report = write_debug_report(record)
+        save_record(record)
     print(json.dumps(report, indent=2))
     return 0
 
@@ -5856,7 +5876,19 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
 def evaluate_self_review(record):
     report = evaluate_debug_round(record)
     events = load_debug_events(record)
-    findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []]
+    findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []
+                if gap["name"] not in {"trace_from_start", "runner_exceptions"}]
+    diagnostics = trace_diagnostics(record, events)
+    if diagnostics["failure_count"]:
+        findings.append({
+            "id": "trace_failure_review",
+            "kind": "diagnostic",
+            "apply": False,
+            "evidence": diagnostics["recent_failures"],
+            "proposal": "Check the first failure against the command contract. Reproduce suspected method defects "
+                        "with a passing control. A later invocation alone does not prove recovery.",
+            "paths": [".agents/skills/boxweave-duodiscover/references/round-details.md"],
+        })
     contract = record.get("contract") or {}
     oracle_text = frozen_oracle_text(record)
     patch_text = "\n".join(candidate_patch_texts(events))
@@ -6502,9 +6534,11 @@ def evaluate_self_review(record):
         "method_ok": scorecard.get("method_ok"),
         "method_scorecard": scorecard,
         "findings": findings,
+        "trace_diagnostics": diagnostics,
         "apply_count": len(apply_findings),
         "optimize_duodiscover": bool(apply_findings),
         "allowed_paths": [
+            ".agents/skills/boxweave-duodiscover/references/round-details.md",
             ".agents/skills/boxweave-duodiscover/SKILL.md",
             ".agents/skills/boxweave-duodiscover/scripts/round.py",
             ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
@@ -6525,6 +6559,8 @@ def write_self_review(record):
         f"- round_key: `{review['round_key']}`",
         f"- baseline: `{review['baseline']}`",
         f"- product_outcome: `{review['product_outcome']}`",
+        f"- partial_trace: {str(review['trace_diagnostics']['partial_trace']).lower()}",
+        f"- failed commands: {review['trace_diagnostics']['failure_count']}",
         f"- process_ok: {str(review['process_ok']).lower()}",
         f"- method_ok: {str(review.get('method_ok')).lower()}",
         f"- optimize_duodiscover: {str(review['optimize_duodiscover']).lower()}",
@@ -6538,7 +6574,7 @@ def write_self_review(record):
             lines.append(f"- {mark}: {row['id']} — {row['proposal']}")
             lines.append(f"  Evidence: {row['evidence']}")
     else:
-        lines.append("- No DuoDiscover repair is justified by this round.")
+        lines.append("- No automatic finding. Check trace coverage and inspect the actual candidate and oracle.")
     lines.extend([
         "",
         "process_ok is not evidence that DuoDiscover needs no change.",
@@ -6555,15 +6591,45 @@ def write_self_review(record):
     return review
 
 
-def cmd_self_review(_args):
-    record = latest_debug_record(live_only=False)
-    if record is None:
-        raise SystemExit("no DuoDiscover DuoDiscover round")
-    if record.get("status") not in TERMINAL:
-        raise SystemExit("finish the recorded round before self-review")
-    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
-    review = write_self_review(fresh)
-    save_record(fresh)
+def trace_diagnostics(record, events):
+    failures = []
+    last_success = {}
+    for index, event in enumerate(events):
+        if event.get("kind") != "runner":
+            continue
+        step = event.get("step")
+        if event.get("exit") == 0:
+            last_success[step] = index
+        elif event.get("exit") is not None:
+            failures.append((index, step, event))
+    return {
+        "partial_trace": bool(record.get("partial_trace")),
+        "failure_count": len(failures),
+        "recent_failures": [
+            {"step": step, "exit": event["exit"],
+             "exception_type": event.get("exception_type"),
+             "later_same_command_succeeded": last_success.get(step, -1) > index}
+            for index, step, event in failures[-8:]
+        ],
+    }
+
+
+def cmd_self_review(args):
+    if args.triage:
+        record = review_record(args)
+        review = dict(trace_diagnostics(record, load_debug_events(record)),
+                      mode="triage", round_key=record["round_key"], baseline=record["baseline"],
+                      status=record.get("status"), phase=record.get("phase"),
+                      true_evals_used=total_evals(record),
+                      next_action="self-review" if record.get("finished_at") else "diagnose_then_resume")
+    else:
+        with state_lock():
+            record = review_record(args)
+            if (record.get("status") not in TERMINAL
+                    or (record.get("status") == "UNAVAILABLE" and not record.get("finished_at"))):
+                raise SystemExit("finish the recorded round before self-review")
+            review = write_self_review(record)
+            save_record(record)
     print(json.dumps(review, indent=2))
     return 0
 
@@ -6723,6 +6789,7 @@ def focused_opportunities(ranked):
 def cmd_inventory(_args):
     focused = getattr(_args, "focus", False)
     head = git("rev-parse", "HEAD")
+    bind_trace(latest_debug_record(live_only=True, baseline=head) or {})
     tree = product_tree(head)
     survey = discovery_survey_payload(focused)
     if git("rev-parse", "HEAD") != head:
@@ -6942,18 +7009,23 @@ def main():
     p.add_argument("--round-key", help="refuse if the retrieved handoff is not this key")
     p.set_defaults(func=cmd_handoff)
     p = sub.add_parser("debug-note")
+    p.add_argument("--round-key")
     p.add_argument("--step", required=True)
     p.add_argument("--input", default="")
     p.add_argument("--output", default="")
     p.add_argument("--note", default="")
     p.set_defaults(func=cmd_debug_note)
     p = sub.add_parser("debug-report")
+    p.add_argument("--round-key")
     p.set_defaults(func=cmd_debug_report)
     p = sub.add_parser("self-review")
+    p.add_argument("--round-key")
+    p.add_argument("--triage", action="store_true")
     p.set_defaults(func=cmd_self_review)
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
     args = parser.parse_args()
+    COMMAND_TRACE.set(None)
     captured = io.StringIO()
     real_out = sys.stdout
     error = None
@@ -6971,6 +7043,16 @@ def main():
             else:
                 error = str(exc.code)
                 code = 1
+        except Exception as exc:
+            record = COMMAND_TRACE.get()
+            if record is not None:
+                try:
+                    append_debug_event(record, {"kind": "runner", "step": args.cmd,
+                                                "at_ns": time.time_ns(), "exit": 1,
+                                                "exception_type": type(exc).__name__})
+                except Exception:
+                    print("debug crash recording failed", file=sys.stderr)
+            raise
     finally:
         sys.stdout = real_out
     output = captured.getvalue()
@@ -6979,12 +7061,13 @@ def main():
     try:
         record_command_event(args, output, code, error)
         if args.cmd == "finish" and code == 0:
-            record = latest_debug_record(live_only=False)
-            if record and record.get("debug") and record.get("status") in TERMINAL:
-                fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
-                write_debug_report(fresh)
-                save_record(fresh)
-    except Exception as exc:
+            record = COMMAND_TRACE.get()
+            if record and record.get("status") in TERMINAL:
+                with state_lock():
+                    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
+                    write_debug_report(fresh)
+                    save_record(fresh)
+    except (Exception, SystemExit) as exc:
         print(f"debug recording failed: {exc}", file=sys.stderr)
     if error:
         print(error, file=sys.stderr)
