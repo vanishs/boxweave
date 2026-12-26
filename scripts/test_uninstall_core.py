@@ -54,8 +54,13 @@ class FakeHost(unittest.TestCase):
             patcher = mock.patch.object(u, name, p)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # Bind the fake service uid and restricted project to the current user.
+        # GitHub runners are often uid 1001; other developers are not.
+        self.uid = os.geteuid()
+        self.project = "user-" + str(self.uid)
         self.p = mock.patch.object(u.pwd, "getpwnam",
-                                   return_value=types.SimpleNamespace(pw_uid=1001, pw_gid=1001))
+                                   return_value=types.SimpleNamespace(
+                                       pw_uid=self.uid, pw_gid=os.getegid()))
         self.p.start()
         self.addCleanup(self.p.stop)
         # GitHub Actions runner is intentionally nonroot; tests use a fake
@@ -118,7 +123,7 @@ class FakeHost(unittest.TestCase):
         self.db.chmod(0o600)
         self.paths["STATE"].joinpath("install-manifest.json").write_text(json.dumps({
             "schema": 2,
-            "native_project": "user-1001",
+            "native_project": self.project,
             "service_user": "boxweave",
             "binary_path": str(u.BINARY),
             "state_dir": str(u.STATE),
@@ -335,12 +340,12 @@ class FakeHost(unittest.TestCase):
         u.SCOPED_JOURNAL.mkdir()
         with mock.patch.object(u.os, "geteuid", return_value=0):
             for argv in (
-                ["--plan", "--scope", "service", "--project", "user-1001"],
-                ["--plan", "--guided-full-plan", "--scope", "full", "--project", "user-1001"],
-                ["--apply", "--scope", "service", "--project", "user-1001"],
+                ["--plan", "--scope", "service", "--project", self.project],
+                ["--plan", "--guided-full-plan", "--scope", "full", "--project", self.project],
+                ["--apply", "--scope", "service", "--project", self.project],
                 ["--full"],
-                ["--resume-plan", "--project", "user-1001", "--retirement-archive", "/unused"],
-                ["--resume", "--project", "user-1001", "--retirement-archive", "/unused"],
+                ["--resume-plan", "--project", self.project, "--retirement-archive", "/unused"],
+                ["--resume", "--project", self.project, "--retirement-archive", "/unused"],
             ):
                 with self.subTest(argv=argv), self.assertRaisesRegex(u.UninstallError, "scoped v2 retirement"):
                     u.main(argv)
@@ -418,13 +423,13 @@ class FakeHost(unittest.TestCase):
         db.close()
 
     def plan(self, scope="service", boxes=(), digest=None):
-        return u.inspect(scope, "user-1001", list(boxes), digest)
+        return u.inspect(scope, self.project, list(boxes), digest)
 
     def install_retirement_fixture(self):
         self.insert("UPDATE schema_version SET version=6")
         self.insert("CREATE TABLE network_ipv4_compactions (project TEXT, delete_operation_id TEXT)")
         bridge, acl, digest = "incusbr-1001", "bw-test-1001", "a"*64
-        unit = u.retirement_unit_body("user-1001", bridge, acl)
+        unit = u.retirement_unit_body(self.project, bridge, acl)
         u.RETIREMENT_UNIT.write_bytes(unit)
         u.RETIREMENT_UNIT.chmod(0o644)
         manifest = u.STATE / "install-manifest.json"
@@ -433,7 +438,7 @@ class FakeHost(unittest.TestCase):
                     retirement_acl=acl, retirement_native_review_sha256=digest)
         manifest.write_text(json.dumps(data))
         u.NATIVE.write_text(json.dumps({"schema": 1, "status": "APPLIED", "plan": {
-            "target": {"project": "user-1001", "network": bridge, "acl": acl}, "review_sha256": digest}}))
+            "target": {"project": self.project, "network": bridge, "acl": acl}, "review_sha256": digest}}))
         u.NATIVE.chmod(0o600)
         p = mock.patch.object(u, "retirement_service_state", return_value="inactive")
         p.start()
@@ -455,7 +460,7 @@ class FakeHost(unittest.TestCase):
 
     def test_schema6_compaction_protects_all_uninstall_scopes(self):
         digest = self.install_retirement_fixture()
-        self.insert("INSERT INTO network_ipv4_compactions VALUES(?,?)", ("user-1001", "b"*32))
+        self.insert("INSERT INTO network_ipv4_compactions VALUES(?,?)", (self.project, "b"*32))
         for scope in ("service", "controller", "full"):
             p = self.plan(scope, digest=digest if scope=="full" else None)
             self.assertFalse(p["ready"])
@@ -478,7 +483,7 @@ class FakeHost(unittest.TestCase):
         self.native_check_reason = "NATIVE_CONFIG_DRIFT"
         self.service = "active"
         with self.assertRaisesRegex(u.UninstallError, "NATIVE_CONFIG_DRIFT"):
-            u.inspect("full", "user-1001", [], None, guided=True)
+            u.inspect("full", self.project, [], None, guided=True)
         self.assertEqual(self.cmds, [])
         self.assertFalse(u.AUDIT.exists())
         self.assertEqual(self.service, "active")
@@ -486,7 +491,7 @@ class FakeHost(unittest.TestCase):
     def test_native_witness_change_after_approval_blocks_before_stop(self):
         self.install_retirement_fixture()
         self.service = "active"
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.native_check_digest = "e" * 64
         with self.assertRaisesRegex(u.UninstallError, "NATIVE_CONFIG_DRIFT"):
             u.apply(plan)
@@ -497,7 +502,7 @@ class FakeHost(unittest.TestCase):
         self.install_retirement_fixture()
         self.native_check_reason = "NATIVE_RETIREMENT_CHECK_UNVERIFIED"
         with self.assertRaisesRegex(u.UninstallError, "NATIVE_RETIREMENT_CHECK_UNVERIFIED"):
-            u.inspect("full", "user-1001", [], None, guided=True)
+            u.inspect("full", self.project, [], None, guided=True)
         self.assertEqual(self.cmds, [])
 
 
@@ -505,8 +510,8 @@ class FakeHost(unittest.TestCase):
         u.audited_write({"status": "STARTED", "review_sha256": "a"*64})
         prior = u.AUDIT.read_bytes()
         u.BINARY.unlink()
-        for argv in (["--plan", "--scope", "full", "--project", "user-1001"],
-                     ["--full", "--project", "user-1001"],
+        for argv in (["--plan", "--scope", "full", "--project", self.project],
+                     ["--full", "--project", self.project],
                      ["--resume-plan", "--retirement-archive", "/unused"],
                      ["--resume", "--retirement-archive", "/unused"]):
             with self.subTest(argv=argv), self.assertRaisesRegex(
@@ -558,7 +563,7 @@ class FakeHost(unittest.TestCase):
         before = self.db.read_bytes()
         for plan in (earlier, changed):
             with self.assertRaisesRegex(u.UninstallError, "LEGACY_RETIREMENT_UNSUPPORTED"):
-                u.main(["--apply", "--scope", "service", "--project", "user-1001",
+                u.main(["--apply", "--scope", "service", "--project", self.project,
                         "--confirm-host-sha256", plan["host_machine_id_sha256"],
                         "--confirm-review-sha256", plan["review_sha256"]])
         self.assertFalse(u.AUDIT.exists())
@@ -569,7 +574,7 @@ class FakeHost(unittest.TestCase):
 
     def test_apply_wrong_hash_and_nonroot_refused_before_audit(self):
         p = self.plan()
-        args = ["--apply", "--scope", "service", "--project", "user-1001",
+        args = ["--apply", "--scope", "service", "--project", self.project,
                 "--confirm-host-sha256", p["host_machine_id_sha256"],
                 "--confirm-review-sha256", "f" * 64]
         with mock.patch.object(u.os, "geteuid", return_value=0):
@@ -593,7 +598,7 @@ class FakeHost(unittest.TestCase):
 
     def test_unknown_operation_fails_closed_all_scopes(self):
         self.insert("INSERT INTO operations(id,layer,box_uuid,state,native_operation_id) VALUES(?,?,?,?,?)",
-                    ("b" * 32, "user-1001", self.box, "UNKNOWN", "native1"))
+                    ("b" * 32, self.project, self.box, "UNKNOWN", "native1"))
         for scope in ("service", "controller", "full"):
             p = self.plan(scope)
             self.assertFalse(p["ready"])
@@ -608,7 +613,7 @@ class FakeHost(unittest.TestCase):
         original = "b" * 32
         recover = "c" * 32
         self.insert("INSERT INTO operations(id,layer,box_uuid,state,native_operation_id) VALUES(?,?,?,?,?)",
-                    (original, "user-1001", self.box, "UNKNOWN", "native1"))
+                    (original, self.project, self.box, "UNKNOWN", "native1"))
         old = u.inspect_sqlite(self.db, guided=True)
         self.assertEqual(old["unresolved_operations"], 1)
         self.assertTrue(any("UNKNOWN:" in e for e in old["blockers"]))
@@ -634,7 +639,7 @@ class FakeHost(unittest.TestCase):
         self.assertTrue(any(e.startswith("peer_grants_NOT_RELEASED:") for e in blocked["blockers"]))
         with sqlite3.connect(str(self.db)) as db:
             db.execute("INSERT INTO operations(id,layer,box_uuid,state,native_operation_id,action,resource_key) VALUES(?,?,?,?,?,?,?)",
-                       (recover, "user-1001", "", "SUCCEEDED", "", "operation_recover", "unlock:" + original))
+                       (recover, self.project, "", "SUCCEEDED", "", "operation_recover", "unlock:" + original))
             db.execute("INSERT INTO recovery_audit(operation_id,decision,at,evidence_digest) VALUES(?,?,?,?)",
                        (original, "UNKNOWN_UNLOCKED", 1, ""))
         released = u.inspect_sqlite(self.db, guided=True, scoped=True)
@@ -651,7 +656,7 @@ class FakeHost(unittest.TestCase):
         path.write_text(json.dumps(manifest))
         with self.assertRaisesRegex(u.UninstallError, "provenance"):
             self.plan()
-        path.write_text(json.dumps({**manifest, "native_project": "user-1001"}))
+        path.write_text(json.dumps({**manifest, "native_project": self.project}))
         u.UNIT.unlink()
         u.UNIT.symlink_to(self.db)
         with self.assertRaisesRegex(u.UninstallError, "unsafe path"):
@@ -668,7 +673,7 @@ class FakeHost(unittest.TestCase):
 
     def test_full_exact_box_uuid_allowlist_and_stopped_only(self):
         self.insert("INSERT INTO owned_boxes(uuid,project,name,state,deleted_at) VALUES(?,?,?,?,?)",
-                    (self.box, "user-1001", "bw-example", "Stopped", 0))
+                    (self.box, self.project, "bw-example", "Stopped", 0))
         self.native = [{"uuid": self.box, "name": "bw-example", "state": "Stopped"}]
         self.assertFalse(self.plan("full")["ready"])
         p = self.plan("full", [self.box])
@@ -681,7 +686,7 @@ class FakeHost(unittest.TestCase):
 
     def test_full_running_box_never_autostopped_or_forced(self):
         self.insert("INSERT INTO owned_boxes(uuid,project,name,state,deleted_at) VALUES(?,?,?,?,?)",
-                    (self.box, "user-1001", "bw-example", "Running", 0))
+                    (self.box, self.project, "bw-example", "Running", 0))
         self.native = [{"uuid": self.box, "name": "bw-example", "state": "Running"}]
         plan = self.plan("full", [self.box])
         self.assertIn("NATIVE_BOX_NOT_STOPPED", plan["blockers"])
@@ -850,9 +855,9 @@ class FakeHost(unittest.TestCase):
 
     def test_guided_retires_exact_running_box_and_archives(self):
         self.insert("INSERT INTO owned_boxes(uuid,project,name,state,deleted_at) VALUES(?,?,?,?,?)",
-                    (self.box, "user-1001", "bw-example", "OWNED", 0))
+                    (self.box, self.project, "bw-example", "OWNED", 0))
         self.native = [{"uuid": self.box, "name": "bw-example", "state": "Running"}]
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue(plan["ready"])
         self.assertEqual(plan["allowlist"], [self.box])
         result = u.apply(plan)
@@ -882,7 +887,7 @@ class FakeHost(unittest.TestCase):
         real_inspect = u.inspect_exec_archive
         with mock.patch.object(u, "inspect_exec_archive",
                                side_effect=lambda uid: real_inspect(directory.stat().st_uid)):
-            plan = u.inspect("full", "user-1001", [], None, guided=True)
+            plan = u.inspect("full", self.project, [], None, guided=True)
             self.assertTrue(plan["ready"])
             result = u.apply(plan)
         self.assertEqual((Path(result["retirement_archive"]) / ("exec-" + entry.name)).read_bytes(), b"original")
@@ -890,20 +895,20 @@ class FakeHost(unittest.TestCase):
 
     def test_guided_history_requires_exact_released_exec_and_successful_delete(self):
         self.insert("INSERT INTO operations VALUES(?,?,?,?,?,?,?)",
-                    ("e"*32, "user-1001", self.box, "UNKNOWN", "native1", "box_exec", self.box))
+                    ("e"*32, self.project, self.box, "UNKNOWN", "native1", "box_exec", self.box))
         self.insert("INSERT INTO operations VALUES(?,?,?,?,?,?,?)",
-                    ("d"*32, "user-1001", self.box, "SUCCEEDED", "native2", "box_delete", self.box))
+                    ("d"*32, self.project, self.box, "SUCCEEDED", "native2", "box_delete", self.box))
         self.insert("INSERT INTO owned_boxes VALUES(?,?,?,?,?,?,?)",
-                    (self.box, "user-1001", "old", "DELETED", 20, self.box, "d"*32))
-        self.assertFalse(u.inspect("full", "user-1001", [], None, guided=True)["ready"])
+                    (self.box, self.project, "old", "DELETED", 20, self.box, "d"*32))
+        self.assertFalse(u.inspect("full", self.project, [], None, guided=True)["ready"])
         self.insert("INSERT INTO recovery_audit VALUES(?,?,?,?,?)",
                     (1, "e"*32, "RELEASED", 10, "a"*64))
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue(plan["ready"])
         self.assertEqual(len(plan["sqlite"]["historical_released_exec"]), 1)
         self.assertFalse(self.plan("full")["ready"])
         self.insert("UPDATE operations SET state='FAILED' WHERE id=?", ("d"*32,))
-        self.assertFalse(u.inspect("full", "user-1001", [], None, guided=True)["ready"])
+        self.assertFalse(u.inspect("full", self.project, [], None, guided=True)["ready"])
 
     def test_guided_plan_reads_exec_archive_without_any_mutation(self):
         directory = u.STATE / u.EXEC_ARCHIVE_NAME
@@ -916,10 +921,10 @@ class FakeHost(unittest.TestCase):
         with mock.patch.object(u, "inspect_exec_archive",
                                side_effect=lambda uid: original(directory.stat().st_uid)), \
                 mock.patch.object(u.os, "geteuid", return_value=0):
-            data = u.inspect("full", "user-1001", [], None, guided=True)
+            data = u.inspect("full", self.project, [], None, guided=True)
             with self.assertRaisesRegex(u.UninstallError, "LEGACY_RETIREMENT_UNSUPPORTED"):
                 u.main(["--plan", "--guided-full-plan", "--scope", "full",
-                        "--project", "user-1001"])
+                        "--project", self.project])
         self.assertTrue(data["ready"])
         self.assertEqual(data["scope"], "full")
         self.assertTrue(data["guided"])
@@ -930,39 +935,39 @@ class FakeHost(unittest.TestCase):
 
     def test_guided_terminal_timeout_and_released_historical_start(self):
         self.insert("INSERT INTO operations VALUES(?,?,?,?,?,?,?)",
-                    ("s"*32, "user-1001", self.box, "UNKNOWN", "expired", "box_start", self.box))
+                    ("s"*32, self.project, self.box, "UNKNOWN", "expired", "box_start", self.box))
         self.insert("INSERT INTO operations VALUES(?,?,?,?,?,?,?)",
-                    ("w"*32, "user-1001", self.box, "TIMED_OUT", "", "box_wait_ready", self.box))
+                    ("w"*32, self.project, self.box, "TIMED_OUT", "", "box_wait_ready", self.box))
         self.insert("INSERT INTO operations VALUES(?,?,?,?,?,?,?)",
-                    ("d"*32, "user-1001", self.box, "SUCCEEDED", "native", "box_delete", self.box))
+                    ("d"*32, self.project, self.box, "SUCCEEDED", "native", "box_delete", self.box))
         self.insert("INSERT INTO owned_boxes VALUES(?,?,?,?,?,?,?)",
-                    (self.box, "user-1001", "retired", "DELETED", 20, self.box, "d"*32))
+                    (self.box, self.project, "retired", "DELETED", 20, self.box, "d"*32))
         # No RELEASED proof => fail closed even though native Box no longer exists.
-        self.assertFalse(u.inspect("full", "user-1001", [], None, guided=True)["ready"])
+        self.assertFalse(u.inspect("full", self.project, [], None, guided=True)["ready"])
         self.insert("INSERT INTO recovery_audit VALUES(?,?,?,?,?)",
                     (1, "s"*32, "RELEASED", 10, "a"*64))
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue(plan["ready"], plan["blockers"])
         self.assertEqual(plan["sqlite"]["unresolved_operations"], 0)
         self.assertEqual(len(plan["sqlite"]["historical_released_other"]), 1)
         self.assertFalse(self.plan("full")["ready"])
         self.insert("UPDATE operations SET state='FAILED' WHERE id=?", ("d"*32,))
-        self.assertFalse(u.inspect("full", "user-1001", [], None, guided=True)["ready"])
+        self.assertFalse(u.inspect("full", self.project, [], None, guided=True)["ready"])
 
     def test_guided_released_unknown_cannot_bypass_network_original(self):
         self.insert("INSERT INTO operations VALUES(?,?,?,?,?,?,?)",
-                    ("p"*32, "user-1001", self.box, "UNKNOWN", "expired", "box_peer_set", self.box))
+                    ("p"*32, self.project, self.box, "UNKNOWN", "expired", "box_peer_set", self.box))
         self.insert("INSERT INTO operations VALUES(?,?,?,?,?,?,?)",
-                    ("d"*32, "user-1001", self.box, "SUCCEEDED", "native", "box_delete", self.box))
+                    ("d"*32, self.project, self.box, "SUCCEEDED", "native", "box_delete", self.box))
         self.insert("INSERT INTO owned_boxes VALUES(?,?,?,?,?,?,?)",
-                    (self.box, "user-1001", "retired", "DELETED", 20, self.box, "d"*32))
+                    (self.box, self.project, "retired", "DELETED", 20, self.box, "d"*32))
         self.insert("INSERT INTO recovery_audit VALUES(?,?,?,?,?)",
                     (1, "p"*32, "RELEASED", 10, "a"*64))
-        self.assertFalse(u.inspect("full", "user-1001", [], None, guided=True)["ready"])
+        self.assertFalse(u.inspect("full", self.project, [], None, guided=True)["ready"])
 
     def test_guided_archives_verified_prior_installer_backup(self):
         u.BACKUP.mkdir(mode=0o700)
-        previous = {"schema": 2, "native_project": "user-1001",
+        previous = {"schema": 2, "native_project": self.project,
                     "native_socket": "/var/lib/incus/unix.socket.user",
                     "service_user": "boxweave", "binary_path": str(u.BINARY),
                     "state_dir": str(u.STATE),
@@ -978,7 +983,7 @@ class FakeHost(unittest.TestCase):
         (u.BACKUP / "receipt.json").write_text(json.dumps(receipt))
         (u.BACKUP / "receipt.json").chmod(0o600)
         self.assertFalse(self.plan("full")["ready"])
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue(plan["ready"], plan["blockers"])
         self.assertEqual(len(plan["installer_backup"]["files"]), 3)
         result = u.apply(plan)
@@ -992,12 +997,12 @@ class FakeHost(unittest.TestCase):
         u.BACKUP.mkdir(mode=0o700)
         (u.BACKUP / "unexpected").write_text("foreign")
         with self.assertRaises(u.UninstallError):
-            u.inspect("full", "user-1001", [], None, guided=True)
+            u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue((u.BACKUP / "unexpected").exists())
 
     def prepare_interrupted_native_retirement(self):
         self.install_retirement_fixture()
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue(plan["ready"], plan["blockers"])
         u.audited_write({"status": "STARTED", "scope": "full",
                          "host_sha256": plan["host_machine_id_sha256"],
@@ -1011,7 +1016,7 @@ class FakeHost(unittest.TestCase):
 
     def test_interrupted_retirement_exact_archive_resume_and_audit(self):
         plan, archive = self.prepare_interrupted_native_retirement()
-        receipt, old_plan = u.inspect_interrupted_retirement("user-1001", archive)
+        receipt, old_plan = u.inspect_interrupted_retirement(self.project, archive)
         self.assertTrue(receipt["ready"])
         self.assertEqual(receipt["phase"], "ARCHIVED_BEFORE_NATIVE_ROLLBACK")
         self.assertEqual(old_plan["review_sha256"], plan["review_sha256"])
@@ -1030,7 +1035,7 @@ class FakeHost(unittest.TestCase):
         plan, archive = self.prepare_interrupted_native_retirement()
         (Path(archive) / "boxweave.bin").write_bytes(b"drift")
         with self.assertRaisesRegex(u.UninstallError, "copy changed"):
-            u.inspect_interrupted_retirement("user-1001", archive)
+            u.inspect_interrupted_retirement(self.project, archive)
         self.assertEqual(self.cmds, [])
         self.assertEqual(u.audit_status()["status"], "STARTED")
         self.assertTrue(u.NATIVE.exists())
@@ -1041,7 +1046,7 @@ class FakeHost(unittest.TestCase):
         audit["review_sha256"] = "c" * 64
         u.AUDIT.write_text(json.dumps(audit))
         with self.assertRaisesRegex(u.UninstallError, "audit and archived plan disagree"):
-            u.inspect_interrupted_retirement("user-1001", archive)
+            u.inspect_interrupted_retirement(self.project, archive)
         self.assertEqual(self.cmds, [])
         self.assertTrue(u.BINARY.exists())
 
@@ -1051,7 +1056,7 @@ class FakeHost(unittest.TestCase):
         native["status"] = "ROLLBACK_IN_FLIGHT"
         u.NATIVE.write_text(json.dumps(native))
         with self.assertRaises(u.UninstallError):
-            u.inspect_interrupted_retirement("user-1001", archive)
+            u.inspect_interrupted_retirement(self.project, archive)
         self.assertEqual(self.cmds, [])
         self.assertEqual(u.audit_status()["status"], "STARTED")
 
@@ -1061,20 +1066,20 @@ class FakeHost(unittest.TestCase):
                  "expanded_devices": {"p": {"type": "proxy"}}}
         with mock.patch.object(u, "command", return_value=(json.dumps([entry]), 0)):
             with self.assertRaisesRegex(u.UninstallError, "native proxy"):
-                REAL_NATIVE_INSTANCES("user-1001", guided=True)
+                REAL_NATIVE_INSTANCES(self.project, guided=True)
         with mock.patch.object(u, "command", return_value=('[{"id":"active"}]', 0)):
             with self.assertRaisesRegex(u.UninstallError, "operation active or unverified"):
-                REAL_REQUIRE_QUIET("user-1001")
+                REAL_REQUIRE_QUIET(self.project)
 
     def test_guided_denial_and_drift_do_not_mutate(self):
         # Current full-only Scoped coordinator retains decline and stale
         # review refusal. No native or file effect is allowed.
         from contextlib import nullcontext
-        initial = {"ready": True, "mode": u.SCOPED_MODE, "project": "user-1001"}
+        initial = {"ready": True, "mode": u.SCOPED_MODE, "project": self.project}
         changed = {**initial, "ready": False}
         for answer, plans, reason in (
                 ("NO", [initial], "not approved"),
-                ("REMOVE SCOPED user-1001", [initial, changed], "evidence changed")):
+                ("REMOVE SCOPED " + self.project, [initial, changed], "evidence changed")):
             with self.subTest(answer=answer), \
                     mock.patch.object(u.os, "geteuid", return_value=0), \
                     mock.patch.object(u, "scoped_plan", side_effect=plans), \
@@ -1084,7 +1089,7 @@ class FakeHost(unittest.TestCase):
                     mock.patch("builtins.open", side_effect=[io.StringIO(answer+"\n"), io.StringIO()]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(u.UninstallError, reason):
-                    u.main(["--scoped", "--full", "--project", "user-1001"])
+                    u.main(["--scoped", "--full", "--project", self.project])
             self.assertFalse(u.AUDIT.exists())
             self.assertFalse(u.SCOPED_FENCE.exists())
             self.assertTrue(u.BINARY.exists())
@@ -1114,7 +1119,7 @@ class FakeHost(unittest.TestCase):
                 u.scoped_copy(str(link), str(target) + "-other")
 
     def test_scoped_denial_creates_no_fence_or_audit(self):
-        plan = {"ready": True, "mode": u.SCOPED_MODE, "project": "user-1001"}
+        plan = {"ready": True, "mode": u.SCOPED_MODE, "project": self.project}
         with mock.patch.object(u.os, "geteuid", return_value=0), \
                 mock.patch.object(u, "scoped_plan", return_value=plan), \
                 mock.patch.object(u, "scoped_incus_active", return_value="1234"), \
@@ -1122,7 +1127,7 @@ class FakeHost(unittest.TestCase):
                 mock.patch("builtins.open", side_effect=[io.StringIO("NO\n"), io.StringIO()]), \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(u.UninstallError, "not approved"):
-                u.main(["--scoped", "--full", "--project", "user-1001"])
+                u.main(["--scoped", "--full", "--project", self.project])
         self.assertFalse(u.AUDIT.exists())
         self.assertFalse(u.SCOPED_FENCE.exists())
 
@@ -1132,23 +1137,23 @@ class FakeHost(unittest.TestCase):
         for items in ([], [terminal], [{**terminal, "status": "Failure", "status_code": 400}],
                       [{**terminal, "status": "Cancelled", "status_code": 401}]):
             with mock.patch.object(u, "command", return_value=(json.dumps(items), 0)):
-                u.require_quiescent_scoped_native("user-1001")
+                u.require_quiescent_scoped_native(self.project)
         for items in ([{**terminal, "status": "Running", "status_code": 103}],
                       [{**terminal, "status": "Running"}], [{**terminal, "may_cancel": True}],
                       [{**terminal, "id": "unknown"}], [terminal, terminal], {"operations": []},
                       [{**terminal, "status_code": 999}], [{"id": terminal["id"]}]):
             with mock.patch.object(u, "command", return_value=(json.dumps(items), 0)):
                 with self.assertRaises(u.UninstallError):
-                    u.require_quiescent_scoped_native("user-1001")
+                    u.require_quiescent_scoped_native(self.project)
         with mock.patch.object(u, "command", return_value=(json.dumps([terminal]), 0)):
-            REAL_REQUIRE_QUIET("user-1001")
+            REAL_REQUIRE_QUIET(self.project)
 
     def test_offline_cli_uses_current_scoped_coordinator_only(self):
         for flag, attribute in (("--offline-plan", "plan"), ("--offline-full", "full"),
                                 ("--offline-resume-plan", "resume_plan"), ("--offline-resume", "resume")):
             with self.subTest(flag=flag), mock.patch.object(u, "scoped_main", return_value=0) as scoped, \
                     mock.patch.object(u, "offline_main") as legacy, mock.patch.object(u, "offline_resume_main") as old_resume:
-                self.assertEqual(u.main([flag, "--project", "user-1001"]), 0)
+                self.assertEqual(u.main([flag, "--project", self.project]), 0)
                 self.assertTrue(getattr(scoped.call_args.args[0], attribute))
                 self.assertEqual(scoped.call_args.kwargs, {"offline": True})
                 legacy.assert_not_called()
@@ -1160,7 +1165,7 @@ class FakeHost(unittest.TestCase):
         with mock.patch.object(u, "scoped_main") as scoped:
             for flag in ("--offline-plan", "--offline-full", "--offline-resume-plan", "--offline-resume"):
                 with self.subTest(flag=flag), self.assertRaisesRegex(u.UninstallError, "historical offline receipt"):
-                    u.main([flag, "--project", "user-1001"])
+                    u.main([flag, "--project", self.project])
             scoped.assert_not_called()
         self.assertEqual(u.OFFLINE_FENCE.read_bytes(), before)
         self.assertEqual(self.cmds, [])
@@ -1186,15 +1191,15 @@ class FakeHost(unittest.TestCase):
                 mock.patch.object(u, "scoped_incus_active"), \
                 mock.patch.object(u, "scoped_plan", return_value={"ready": True, "offline_entry": True}) as plan, \
                 mock.patch.object(u, "scoped_drain_plan") as drain, contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(u.main(["--offline-plan", "--project", "user-1001"]), 0)
-            plan.assert_called_once_with("user-1001", offline=True)
+            self.assertEqual(u.main(["--offline-plan", "--project", self.project]), 0)
+            plan.assert_called_once_with(self.project, offline=True)
             inactive.assert_called_once_with(u.UNIT.name)
             drain.assert_not_called()
         self.assertFalse(u.AUDIT.exists())
         self.assertFalse(u.SCOPED_FENCE.exists())
 
     def test_settled_retirement_reader_mode_is_explicit_for_every_phase(self):
-        report = {"project": "user-1001", "review_sha256": "a" * 64,
+        report = {"project": self.project, "review_sha256": "a" * 64,
                   "table": "bw_pg_" + "b" * 16, "phase": "INSTALLED", "retired": 0}
         for offline in (False, True):
             for action in ("plan", "resume-plan", "restore", "guard"):
@@ -1202,12 +1207,12 @@ class FakeHost(unittest.TestCase):
                         mock.patch.object(u, "file_fingerprint", return_value={"sha256": "c"}), \
                         mock.patch.object(u, "require_root_owned"), \
                         mock.patch.object(u, "command", return_value=(json.dumps(report), 0)) as call:
-                    plan = {"project": "user-1001", "binary": {"sha256": "c"},
+                    plan = {"project": self.project, "binary": {"sha256": "c"},
                             "scoped_native": report, "offline_entry": offline}
                     self.assertEqual(u.scoped_native(plan, action), report)
                     argv = call.call_args.args[0]
                     self.assertEqual(argv[:4], [str(u.BINARY), "native-scoped-retirement-" + action,
-                                               "-project", "user-1001"])
+                                               "-project", self.project])
                     self.assertEqual("-retirement-cold" in argv, offline)
                     self.assertEqual("-approve-local" in argv, action in ("restore", "guard"))
                     self.assertEqual(call.call_count, 1)
@@ -1221,8 +1226,8 @@ class FakeHost(unittest.TestCase):
                 mock.patch.object(u, "scoped_drain_approve") as drain, \
                 mock.patch.object(u, "scoped_plan", return_value={"ready": False}) as plan, \
                 contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(u.main(["--offline-plan", "--project", "user-1001"]), 2)
-            plan.assert_called_once_with("user-1001", offline=True, exceptional=True)
+            self.assertEqual(u.main(["--offline-plan", "--project", self.project]), 2)
+            plan.assert_called_once_with(self.project, offline=True, exceptional=True)
             drain.assert_not_called()
         self.assertFalse(u.AUDIT.exists())
 
@@ -1268,11 +1273,11 @@ class FakeHost(unittest.TestCase):
     def test_scoped_full_only_refuses_legacy_apply(self):
         with mock.patch.object(u.os, "geteuid", return_value=0):
             with self.assertRaisesRegex(u.UninstallError, "full-only"):
-                u.main(["--scoped", "--apply", "--scope", "full", "--project", "user-1001"])
+                u.main(["--scoped", "--apply", "--scope", "full", "--project", self.project])
         self.assertFalse(u.SCOPED_FENCE.exists())
 
     def purge_fixture(self):
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue(plan["ready"])
         u.audited_write({"status": "STARTED", "scope": "full", "host_sha256": "a" * 64,
                          "review_sha256": plan["review_sha256"]})
@@ -1288,16 +1293,16 @@ class FakeHost(unittest.TestCase):
             name = str(u.RETIRED / "retired-12345678" / ("exec-output-%08d-stdout" % i))
             files[name] = {"sha256": "b" * 64, "device": 123, "inode": i + 1,
                            "mode": 384, "size": 12}
-        plan = {"schema": 1, "project": "user-1001", "host_sha256": u.machine_sha(),
+        plan = {"schema": 1, "project": self.project, "host_sha256": u.machine_sha(),
                 "files": files, "directories": {}, "native_postflight_sha256": "e" * 64}
         with mock.patch.object(u, "purge_inventory", return_value=plan), \
                 mock.patch.object(u, "purge_remaining") as remaining, \
                 mock.patch.object(u, "purge_prefix") as prefix, \
                 mock.patch.object(u, "scoped_private_file", side_effect=lambda path, cap=None: u.file_fingerprint(path)):
-            receipt = u.purge_review("user-1001")
+            receipt = u.purge_review(self.project)
             self.assertGreater(len(u.canonical(receipt)), 1024 * 1024)
             u.scoped_write_json(u.PURGE_FENCE, receipt)
-            self.assertEqual(u.purge_review("user-1001"), receipt)
+            self.assertEqual(u.purge_review(self.project), receipt)
             remaining.assert_called_once_with(plan)
             prefix.assert_called_once_with(plan)
             with self.assertRaises(u.UninstallError):
@@ -1308,7 +1313,7 @@ class FakeHost(unittest.TestCase):
             self.assertEqual(u.read_json(u.PURGE_FENCE, u.PURGE_RECEIPT_CAP), receipt)
 
     def test_pr255_lifecycle_snapshot_freshness_not_approval(self):
-        project = "user-1001"
+        project = self.project
         snapshot = {"ready": True, "project": project, "review_sha256": "a" * 64,
                     "receipt_sha256": "b" * 64, "remaining": 3}
         with mock.patch.object(u, "machine_sha", return_value="c" * 64):
@@ -1338,7 +1343,7 @@ class FakeHost(unittest.TestCase):
         self.assertFalse(u.PURGE_FENCE.exists())
 
     def test_explicit_retirement_approval_requires_current_action_and_all_digests(self):
-        project = "user-1001"
+        project = self.project
         with mock.patch.object(u.os, "geteuid", return_value=0), \
                 mock.patch.object(u, "machine_sha", return_value="c" * 64), \
                 mock.patch.object(u, "lifecycle_terminal_approval") as terminal:
@@ -1371,7 +1376,7 @@ class FakeHost(unittest.TestCase):
             terminal.assert_called_once_with("original prompt", "to approve the exact scoped retirement")
 
     def test_explicit_retirement_cli_rejects_wrong_actions_and_incomplete_review(self):
-        base = ["--project", "user-1001", "--approve-local",
+        base = ["--project", self.project, "--approve-local",
                 "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64,
                 "--expect-snapshot-sha256", "c"*64]
         invalid = [base + action for action in (
@@ -1392,21 +1397,21 @@ class FakeHost(unittest.TestCase):
         self.assertFalse(u.SCOPED_FENCE.exists())
 
     def test_explicit_purge_and_drain_cancel_cli_accept_matching_digests(self):
-        purge = ["--purge", "--project", "user-1001", "--approve-local",
+        purge = ["--purge", "--project", self.project, "--approve-local",
                  "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64,
                  "--expect-snapshot-sha256", "c"*64]
         with mock.patch.object(u.os.path, "lexists", return_value=False), \
                 mock.patch.object(u, "purge_main", return_value=0) as purge_main:
             self.assertEqual(u.main(purge), 0)
             self.assertTrue(purge_main.call_args.args[0].approve_local)
-        drain = ["--scoped", "--cancel-drain", "--project", "user-1001", "--approve-local",
+        drain = ["--scoped", "--cancel-drain", "--project", self.project, "--approve-local",
                  "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64]
         with mock.patch.object(u, "scoped_drain_cancel_main", return_value=0) as drain_main:
             self.assertEqual(u.main(drain), 0)
             self.assertTrue(drain_main.call_args.args[0].approve_local)
 
     def test_explicit_retirement_cli_routes_all_four_actions(self):
-        base = ["--project", "user-1001", "--approve-local",
+        base = ["--project", self.project, "--approve-local",
                 "--confirm-host-sha256", "a"*64, "--confirm-review-sha256", "b"*64,
                 "--expect-snapshot-sha256", "c"*64]
         for action, offline, resume in ((["--scoped", "--full"], False, False),
@@ -1423,7 +1428,7 @@ class FakeHost(unittest.TestCase):
                 self.assertEqual(main.call_args.kwargs.get("offline", False), offline)
 
     def test_explicit_empty_retirement_and_resume_recheck_before_effect(self):
-        project = "user-1001"
+        project = self.project
         for action, offline, resume in ((["--scoped", "--full"], False, False),
                                         (["--scoped", "--resume"], False, True),
                                         (["--offline-full"], True, False),
@@ -1468,7 +1473,7 @@ class FakeHost(unittest.TestCase):
                 tty.assert_not_called()
 
     def test_pr255_purge_snapshot_binds_exact_remaining_paths(self):
-        project = "user-1001"
+        project = self.project
         paths = [str(u.RETIRED / name) for name in ("a", "b")]
         receipt = {"review_sha256": "a" * 64, "plan": {"files": {path: {"size": 1} for path in paths}, "directories": {}}}
         with mock.patch.object(u.os.path, "lexists", side_effect=lambda path: str(path) == paths[0]):
@@ -1481,16 +1486,16 @@ class FakeHost(unittest.TestCase):
 
     def test_pr255_snapshot_flag_rejects_other_actions(self):
         for argv in (["--apply", "--scoped"], ["--maintenance-plan", "--retention", "retain"],
-                     ["--cancel-drain", "--scoped"], ["--purge-plan", "--project", "user-1001", "--expect-snapshot-sha256", "bad"]):
+                     ["--cancel-drain", "--scoped"], ["--purge-plan", "--project", self.project, "--expect-snapshot-sha256", "bad"]):
             if "--expect-snapshot-sha256" not in argv:
-                argv += ["--project", "user-1001", "--expect-snapshot-sha256", "a" * 64]
+                argv += ["--project", self.project, "--expect-snapshot-sha256", "a" * 64]
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 u.main(argv)
         self.assertFalse(u.SCOPED_FENCE.exists())
         self.assertFalse(u.PURGE_FENCE.exists())
 
     def test_review_summary_preserves_blockers_and_full_redirected_details(self):
-        review = {"ready": False, "project": "user-1001", "review_sha256": "a" * 64,
+        review = {"ready": False, "project": self.project, "review_sha256": "a" * 64,
                   "blockers": ["original unavailable"], "files": ["file-%d" % i for i in range(6000)],
                   "directories": ["archive"], "retained": ["Incus"], "irreversible": True}
         args = types.SimpleNamespace(summary=True, details=False)
@@ -1512,26 +1517,26 @@ class FakeHost(unittest.TestCase):
         with mock.patch.object(u, "purge_absent"), mock.patch.object(u, "purge_native_empty", return_value="e"*64), \
                 mock.patch.object(u, "scoped_private_dir"), \
                 mock.patch.object(u, "scoped_private_file", side_effect=lambda path, cap=None: u.file_fingerprint(path)):
-            receipt = u.purge_review("user-1001")
+            receipt = u.purge_review(self.project)
             self.assertIn(str(archive / "state-ledger.sqlite"), receipt["plan"]["files"])
             self.assertTrue(u.AUDIT.exists())
             u.scoped_write_json(u.PURGE_FENCE, receipt)
             u.purge_order(receipt["plan"])[0].unlink()
-            self.assertEqual(u.purge_review("user-1001"), receipt)
+            self.assertEqual(u.purge_review(self.project), receipt)
             # A new or changed file is not part of the approved prefix.
             stray = archive / "unreviewed"
             stray.write_bytes(b"untouched")
             with self.assertRaisesRegex(u.UninstallError, "unreviewed entry"):
-                u.purge_review("user-1001")
+                u.purge_review(self.project)
             stray.unlink()
-            self.assertEqual(u.purge_review("user-1001"), receipt)
-            args = types.SimpleNamespace(project="user-1001", scoped=False, scope=None,
+            self.assertEqual(u.purge_review(self.project), receipt)
+            args = types.SimpleNamespace(project=self.project, scoped=False, scope=None,
                 retirement_archive=None, guided_full_plan=False, box_uuid=[], native_prepare_sha256=None,
                 confirm_host_sha256=None, confirm_review_sha256=None, purge_plan=False)
             from contextlib import nullcontext
             with mock.patch.object(u.os, "geteuid", return_value=0), \
                     mock.patch.object(u, "scoped_lock", side_effect=lambda path: nullcontext()), \
-                    mock.patch("builtins.open", side_effect=[io.StringIO("PURGE user-1001\n"), io.StringIO()]), \
+                    mock.patch("builtins.open", side_effect=[io.StringIO("PURGE " + self.project + "\n"), io.StringIO()]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(u.purge_main(args), 0)
             self.assertFalse(u.AUDIT.exists())
@@ -1547,14 +1552,14 @@ class FakeHost(unittest.TestCase):
             original = ledger.read_bytes()
             ledger.write_bytes(original + b"drift")
             with self.assertRaisesRegex(u.UninstallError, "content receipt mismatch"):
-                u.purge_review("user-1001")
+                u.purge_review(self.project)
             ledger.write_bytes(original)
-            receipt = u.purge_review("user-1001")
+            receipt = u.purge_review(self.project)
             self.assertEqual(receipt["schema"], 2)
             u.scoped_write_json(u.PURGE_FENCE, receipt)
             u.purge_order(receipt["plan"])[-1].unlink()
             with self.assertRaisesRegex(u.UninstallError, "NON_PREFIX"):
-                u.purge_review("user-1001")
+                u.purge_review(self.project)
             self.assertTrue(u.PURGE_FENCE.exists())
             self.assertTrue(archive.exists())
 
@@ -1563,14 +1568,14 @@ class FakeHost(unittest.TestCase):
         with mock.patch.object(u, "purge_absent"), mock.patch.object(u, "purge_native_empty", return_value="e"*64), \
                 mock.patch.object(u, "scoped_private_dir"), \
                 mock.patch.object(u, "scoped_private_file", side_effect=lambda path, cap=None: u.file_fingerprint(path)):
-            receipt = u.purge_review("user-1001")
+            receipt = u.purge_review(self.project)
             u.scoped_write_json(u.PURGE_FENCE, receipt)
             foreign = archive.parent.parent / "foreign"
             foreign.write_text("retain")
             order = u.purge_order(receipt["plan"])
             for index, path in enumerate(order):
-                self.assertEqual(u.purge_review("user-1001"), receipt)
-                self.assertEqual(u.purge_review("user-1001"), receipt)
+                self.assertEqual(u.purge_review(self.project), receipt)
+                self.assertEqual(u.purge_review(self.project), receipt)
                 self.assertEqual(u.purge_prefix(receipt["plan"]), index)
                 if str(path) in receipt["plan"]["directories"]:
                     path.rmdir()
@@ -1578,7 +1583,7 @@ class FakeHost(unittest.TestCase):
                     u.exact_unlink(path, receipt["plan"]["files"][str(path)])
                 u.scoped_sync_dir(path.parent)
                 self.assertTrue(u.PURGE_FENCE.exists())
-            self.assertEqual(u.purge_review("user-1001"), receipt)
+            self.assertEqual(u.purge_review(self.project), receipt)
             u.purge_execute(receipt)
             self.assertFalse(u.PURGE_FENCE.exists())
             self.assertEqual(foreign.read_text(), "retain")
@@ -1590,29 +1595,29 @@ class FakeHost(unittest.TestCase):
                 mock.patch.object(u, "scoped_private_file", side_effect=lambda path, cap=None: u.file_fingerprint(path)):
             with mock.patch.object(u, "maintenance_mounts", return_value=[str(archive / "state-ledger.sqlite")]):
                 with self.assertRaisesRegex(u.UninstallError, "PURGE_MOUNTED"):
-                    u.purge_review("user-1001")
-            receipt = u.purge_review("user-1001")
+                    u.purge_review(self.project)
+            receipt = u.purge_review(self.project)
             foreign = archive.parent.parent / "foreign"
             foreign.write_text("retain")
             receipt["plan"]["files"][str(foreign)] = u.file_fingerprint(foreign)
             receipt["review_sha256"] = u.sha(u.canonical(receipt["plan"]))
             u.scoped_write_json(u.PURGE_FENCE, receipt)
             with self.assertRaisesRegex(u.UninstallError, "foreign path"):
-                u.purge_review("user-1001")
+                u.purge_review(self.project)
             self.assertEqual(foreign.read_text(), "retain")
 
     def test_h2c_offline_postnative_cleanup_repeated_interruption(self):
         lock = u.STATE / u.SERVE_LOCK_NAME
         lock.write_bytes(b"")
         lock.chmod(0o600)
-        plan = u.inspect("full", "user-1001", [], None, guided=True)
+        plan = u.inspect("full", self.project, [], None, guided=True)
         self.assertTrue(plan["ready"])
         plan.update(mode=u.OFFLINE_MODE, offline_originals=[])
         plan["review_sha256"] = u.sha(u.canonical({k:v for k,v in plan.items()
                                                     if k not in ("review_sha256","ready","actions","retained")}))
         archive = Path(u.archive_controller(plan))
         content = u.legacy_archive_content(archive, plan, historical=True)
-        fence = {"schema":1,"project":"user-1001","review_sha256":plan["review_sha256"]}
+        fence = {"schema":1,"project":self.project,"review_sha256":plan["review_sha256"]}
         u.audited_write({"status":"STARTED","mode":u.OFFLINE_MODE,"scope":"full",
                          "phase":"NATIVE_RESTORED","host_sha256":plan["host_machine_id_sha256"],
                          "review_sha256":plan["review_sha256"],"offline_plan":plan,
@@ -1636,13 +1641,13 @@ class FakeHost(unittest.TestCase):
             record["phase"]="BOX_DELETED"
             u._replace_audit(record)
             with self.assertRaisesRegex(u.UninstallError,"NATIVE_PREFIX_UNPROVEN"):
-                u.offline_resume_preview("user-1001")
+                u.offline_resume_preview(self.project)
             record["phase"]="NATIVE_RESTORED"
             u._replace_audit(record)
             original_unlink = u.exact_unlink
             for _ in range(5):
-                preview = u.offline_resume_preview("user-1001")
-                self.assertEqual(preview, u.offline_resume_preview("user-1001"))
+                preview = u.offline_resume_preview(self.project)
+                self.assertEqual(preview, u.offline_resume_preview(self.project))
                 if not preview["remaining_files"]:
                     break
                 def interrupt(path,proof):
@@ -1655,8 +1660,8 @@ class FakeHost(unittest.TestCase):
             result=u.offline_cleanup_files(u.read_json(u.AUDIT))
             self.assertEqual(result["archive_content_sha256"],content)
             u.audited_complete(plan["review_sha256"],result)
-            self.assertEqual(u.offline_resume_preview("user-1001")["status"],"COMPLETE")
-            self.assertEqual(u.offline_resume_preview("user-1001")["remaining_files"],{})
+            self.assertEqual(u.offline_resume_preview(self.project)["status"],"COMPLETE")
+            self.assertEqual(u.offline_resume_preview(self.project)["remaining_files"],{})
             self.assertEqual(u.read_json(u.OFFLINE_FENCE),fence)
             self.assertTrue(archive.exists())
 
@@ -1668,13 +1673,13 @@ class FakeHost(unittest.TestCase):
             stray = archive.parent / "retired-orphan00"
             stray.mkdir()
             with self.assertRaisesRegex(u.UninstallError, "unreferenced"):
-                u.purge_review("user-1001")
+                u.purge_review(self.project)
             stray.rmdir()
             audit = u.read_json(u.AUDIT)
             audit["status"] = "STARTED"
             u._replace_audit(audit)
             with self.assertRaisesRegex(u.UninstallError, "COMPLETE"):
-                u.purge_review("user-1001")
+                u.purge_review(self.project)
             self.assertTrue(archive.exists())
             self.assertFalse(u.PURGE_FENCE.exists())
 
