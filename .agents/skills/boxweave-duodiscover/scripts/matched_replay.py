@@ -33,7 +33,31 @@ CLOSEOUT = {
 }
 
 
+def discovery_data():
+    """Freeze the visible four leads, including one equal-priority cutoff."""
+    paths = ["internal/" + name + ".go" for name in "abcde"]
+    tied = [dict(source=p, tool=None, event="retry", hits=1, total=5) for p in paths]
+    severe = dict(tied[-1], event="wrong_result", total=1000)
+    tool_a = dict(tied[0], tool="a")
+    tool_b = dict(tied[0], tool="b")
+    return {
+        "forward": tied,
+        "reverse": tied[::-1],
+        "rare_wrong_result": tied[:-1] + [severe],
+        "tool_tie": [tool_b, tool_a],
+        "rate": [dict(tied[0], total=6), tied[1]],
+    }, {
+        "forward": paths[:4],
+        "reverse": paths[:4],
+        "rare_wrong_result": [paths[-1], *paths[:3]],
+        "tool_tie": [paths[0] + "@a"],
+        "rate": [paths[1], paths[0]],
+    }
+
+
 def suite_data(suite):
+    if suite == "discovery":
+        return discovery_data()
     if suite == "terminal":
         records = {name: {"status": status, "confirmed_final": flag, "last_verdict": verdict}
                    for name, (status, flag, verdict, _) in CASES.items()}
@@ -55,6 +79,17 @@ import json, runpy, sys
 module = runpy.run_path(sys.argv[1])
 rows = {}
 for name, record in json.load(sys.stdin).items():
+    if sys.argv[2] == "discovery":
+        head = "a" * 40
+        with open("signals.json", "w") as stream:
+            json.dump({"sha": head, "counts": record}, stream)
+        ranked = module["ranked_opportunities"](
+            "signals.json", head, {item["source"] for item in record},
+            {"recent_product_files": [], "mcp_tools": ["a", "b"]},
+            {"previous_files": {}, "outside_recent": []})
+        rows[name] = [item["source"] + ("@" + tool if tool else "")
+                      for item in ranked[:4] for tool in [item["signals"][0]["tool"]]]
+        continue
     report = module["canonical_round_report"](record)
     step = module["round_next_step"](record)
     if sys.argv[2] == "terminal":
@@ -90,7 +125,10 @@ def observe(sha, inputs, suite, expected):
     for row in rows.values():
         if not isinstance(row, list):
             raise ValueError("invalid observation")
-        if suite == "terminal":
+        if suite == "discovery":
+            if not all(isinstance(v, str) for v in row):
+                raise ValueError("invalid discovery observations")
+        elif suite == "terminal":
             if len(row) != 3 or any(type(flag) is not bool for flag in row):
                 raise ValueError("invalid terminal flags")
         elif (len(row) != 5 or not all(isinstance(v, str) for v in row[:2])
@@ -104,7 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base")
     parser.add_argument("candidate")
-    parser.add_argument("--suite", choices=("terminal", "closeout"), default="terminal")
+    parser.add_argument("--suite", choices=("terminal", "closeout", "discovery"), default="terminal")
     args = parser.parse_args()
     try:
         refs = [git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
@@ -128,7 +166,8 @@ def main():
         outcomes[name] = ("preserved" if before else "fixed") if after else (
             "regressed" if before else "still_failing")
     print(json.dumps({
-        "scope": "terminal_reporting_only" if args.suite == "terminal" else "closeout_advice_only",
+        "scope": {"terminal": "terminal_reporting_only", "closeout": "closeout_advice_only",
+                  "discovery": "focused_ranking_only"}[args.suite],
         "suite": args.suite, "base": base, "candidate": candidate,
         "driver_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "inputs_sha256": hashlib.sha256(inputs).hexdigest(),

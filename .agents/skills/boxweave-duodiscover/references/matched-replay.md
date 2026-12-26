@@ -39,6 +39,12 @@ Prepare equivalent clean starting states in separate temporary directories. Use 
 4. Challenge attribution by removing the relevant change in a disposable copy or replaying the new check against the unchanged base. The check should expose the old defect for the expected reason. A missing new flag alone proves interface availability only. Exercise the original user-visible failure too.
 5. Run affected repository checks. Keep a change when the target improves, controls hold and costs remain within the declared bound. Narrow or revert only your own unsupported change. Preserve ties, regressions and unavailable evidence. Continue other authorized work if a formal comparison remains unavailable.
 
+## Discovery replay
+
+Use `python3 .agents/skills/boxweave-duodiscover/scripts/matched_replay.py "$BASE_SHA" "$CANDIDATE_SHA" --suite discovery` for changes to signal ranking. Use the same checkout and driver rules as below. This suite invokes the real ranking function on synthetic aggregates, then projects the first four paths and the leading tool per path. It does not run inventory or choose a product target.
+
+The forward and reversed lists contain five equally ranked sources. Both must expose the same four in the same order. A separate tool tie checks which signal survives truncation. A rare wrong result and a higher observed rate at equal hit count guard against replacing priority with alphabetical order. Review the displaced source as well as the new top result. A stable tie boundary can still exclude a valuable lead. Check the full list before inferring absence. Report reproducibility separately from discovery yield and D8.
+
 ## Built-in replay for terminal reporting
 
 For a disagreement about confirmed gain or the action before finish, use the [decision replay driver](../scripts/matched_replay.py). It compares the reporting functions in two trusted local commits. Use one reviewed driver from the candidate checkout for both sides. Save the original base SHA before editing. Commit the candidate on the topic branch or locally before comparison. Uncommitted edits are invisible.

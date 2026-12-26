@@ -6134,6 +6134,8 @@ sys.exit(runner.main())
         still_open = json.loads(self.run_round(
             "status", "--baseline", head, "--brief").stdout)
         self.assertEqual(still_open["next_step"]["state"], "blocked_closeout")
+        self.assertEqual(still_open["advice"]["recommended_outcome"], "NO_CHANGE")
+        self.assertEqual(still_open["advice"]["reason"], still_open["next_step"]["reason"])
         finished = json.loads(self.run_round(
             "finish", "--baseline", head, "--outcome", "NO_CHANGE",
             "--reason", "remaining sibling repair is blocked",
@@ -6498,20 +6500,42 @@ def round_gain_confirmed(record):
         self.assertEqual(default_payload["candidate"]["rows"],
                          explicit_payload["candidate"]["rows"])
 
+    def test_matched_replay_discovery_order_and_controls(self):
+        current = ROUND.read_text()
+        old = current + """
+_rank = ranked_opportunities
+
+
+def ranked_opportunities(*args):
+    rows = _rank(*args)
+    if len(rows) == 5 and all(row["signals"][0]["event"] == "retry" for row in rows):
+        return rows[::-1]
+    return rows
+"""
+        folder, driver, base, candidate = self._init_replay_repo(old, current)
+        replay = self._run_replay(folder, driver, base, candidate, suite="discovery")
+        self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+        payload = json.loads(replay.stdout)
+        self.assertEqual(payload["outcomes"]["reverse"], "fixed")
+        self.assertEqual(payload["outcomes"]["rare_wrong_result"], "preserved")
+        rows = payload["candidate"]["rows"]
+        self.assertEqual(rows["forward"], rows["reverse"])
+        self.assertEqual(rows["tool_tie"], ["internal/a.go@a"])
+        self.assertEqual(rows["rate"][0], "internal/b.go")
+
     def test_matched_replay_closeout_suite_and_shallow_history(self):
         current = (ROOT / ".agents/skills/boxweave-duodiscover/scripts/round.py").read_text()
-        old = current.replace(
-            '        if closeout.get("status") == "blocked":\n'
-            '            return dict(preserve, state="blocked_closeout", action="finish",\n'
-            '                        recommended_outcome="NO_CHANGE", confirmed_gain=False,\n'
-            '                        reason=closeout.get("stop_reason") or "topic closeout is blocked",\n'
-            '                        retry="resolve the blocker and recheck the affected readers")\n'
-            '        if closeout.get("status") != "closed":\n'
-            '            return dict(preserve, state="unresolved_closeout", action="closeout",\n'
-            '                        reason="unrecognized closeout status requires valid evidence")\n',
-            "",
-        )
-        self.assertNotEqual(old, current)
+        old = current + """
+_original_step = round_next_step
+
+
+def round_next_step(record):
+    step = _original_step(record)
+    if record.get("topic_closeout", {}).get("status") in {"blocked", "unknown"}:
+        step.update(state="ready_for_finish", action="finish")
+        step.pop("recommended_outcome", None)
+    return step
+"""
         folder, driver, base, candidate = self._init_replay_repo(old, current)
         closeout = self._run_replay(folder, driver, base, candidate, suite="closeout")
         self.assertEqual(closeout.returncode, 0, closeout.stdout + closeout.stderr)

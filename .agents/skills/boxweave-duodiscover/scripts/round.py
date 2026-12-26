@@ -4236,12 +4236,12 @@ def search_advice(record):
     seconds = max(0, remaining_seconds(record, contract))
     result.update(screen_slots=slots, reserve=reserve, seconds_left=seconds)
     if candidate_confirmed(record):
-        closeout = record.get("topic_closeout") or {}
-        if closeout.get("status") == "remaining":
-            return dict(result, action="continue_closure")
-        if closeout.get("status") in {"closed", "blocked"}:
-            return dict(result, action="finish")
-        return dict(result, action="closeout")
+        step = confirmed_next_step(record)
+        result["action"] = step["action"]
+        if step.get("recommended_outcome"):
+            result["recommended_outcome"] = step["recommended_outcome"]
+            result["reason"] = step["reason"]
+        return result
     if not seconds:
         return dict(result, action="stop")
     if record.get("phase") == "FINAL_RETEST" or record.get("nominated_diff"):
@@ -4326,51 +4326,58 @@ def canonical_round_report(record):
     }
 
 
+def patch_advice(record):
+    nominated = record.get("nominated_diff")
+    return dict(nominated_diff=nominated, preserve_nominated_diff=bool(nominated),
+                do_not_discard_patch=True, do_not_invent_pr_evidence=True)
+
+
 def round_next_step(record):
     """Machine-readable next action. Does not finish, publish or drop a patch."""
     status = record.get("status")
-    closeout = record.get("topic_closeout") if isinstance(record.get("topic_closeout"), dict) else {}
-    nominated = record.get("nominated_diff")
-    preserve = {
-        "nominated_diff": nominated,
-        "preserve_nominated_diff": bool(nominated),
-        "do_not_discard_patch": True,
-        "do_not_invent_pr_evidence": True,
-    }
     if status in TERMINAL:
-        return dict(preserve, state="finished", action="none",
+        return dict(patch_advice(record), state="finished", action="none",
                     confirmed_gain=round_gain_confirmed(record))
     if candidate_confirmed(record):
-        if not closeout:
-            return dict(preserve, state="unresolved_closeout", action="closeout",
-                        reason="confirmed candidate needs topic closeout before finish")
-        if closeout.get("status") == "remaining":
-            return dict(preserve, state="unresolved_closeout", action="continue_closure",
-                        reason="continue remaining sibling readers of the chosen fact before finish")
-        if closeout.get("status") == "blocked":
-            return dict(preserve, state="blocked_closeout", action="finish",
-                        recommended_outcome="NO_CHANGE", confirmed_gain=False,
-                        reason=closeout.get("stop_reason") or "topic closeout is blocked",
-                        retry="resolve the blocker and recheck the affected readers")
-        if closeout.get("status") != "closed":
-            return dict(preserve, state="unresolved_closeout", action="closeout",
-                        reason="unrecognized closeout status requires valid evidence")
-        return dict(
-            preserve,
-            state="ready_for_finish",
-            action="finish",
-            completed_requires_draft_pr=True,
-            if_draft_pr_unavailable={
-                "outcome": "NO_CHANGE",
-                "preserve_nominated_diff": True,
-                "nominated_diff": nominated,
-                "retry": "publish the nominated diff in a Draft PR when write access exists",
-                "do_not_discard_patch": True,
-                "confirmed_gain": False,
-            },
-        )
+        return confirmed_next_step(record)
     advice = search_advice(record)
-    return dict(preserve, state="in_progress", action=advice.get("action") or "inspect")
+    return dict(patch_advice(record), state="in_progress", action=advice.get("action") or "inspect")
+
+
+def confirmed_next_step(record):
+    """Shared live confirmation advice for search and reporting."""
+    closeout = record.get("topic_closeout")
+    closeout = closeout if isinstance(closeout, dict) else {}
+    preserve = patch_advice(record)
+    nominated = preserve["nominated_diff"]
+    if not closeout:
+        return dict(preserve, state="unresolved_closeout", action="closeout",
+                    reason="confirmed candidate needs topic closeout before finish")
+    if closeout.get("status") == "remaining":
+        return dict(preserve, state="unresolved_closeout", action="continue_closure",
+                    reason="continue remaining sibling readers of the chosen fact before finish")
+    if closeout.get("status") == "blocked":
+        return dict(preserve, state="blocked_closeout", action="finish",
+                    recommended_outcome="NO_CHANGE", confirmed_gain=False,
+                    reason=closeout.get("stop_reason") or "topic closeout is blocked",
+                    retry="resolve the blocker and recheck the affected readers")
+    if closeout.get("status") != "closed":
+        return dict(preserve, state="unresolved_closeout", action="closeout",
+                    reason="unrecognized closeout status requires valid evidence")
+    return dict(
+        preserve,
+        state="ready_for_finish",
+        action="finish",
+        completed_requires_draft_pr=True,
+        if_draft_pr_unavailable={
+            "outcome": "NO_CHANGE",
+            "preserve_nominated_diff": True,
+            "nominated_diff": nominated,
+            "retry": "publish the nominated diff in a Draft PR when write access exists",
+            "do_not_discard_patch": True,
+            "confirmed_gain": False,
+        },
+    )
 
 
 def require_round_key(record, expected):
@@ -6675,14 +6682,14 @@ def ranked_opportunities(source, head, tree, survey, hints):
     for path, row in rows.items():
         row["last_inspection"] = previous.get(path, "unrecorded")
         row["recent"] = path in recent
-        row["signals"].sort(key=lambda x: (severity[x["event"]], x["hits"],
-                                          x["hits"] / x["total"]), reverse=True)
+        row["signals"].sort(key=lambda x: (-severity[x["event"]], -x["hits"],
+                                          x["total"], x["tool"] or ""))
     def priority(row):
         top = next(iter(row["signals"]), {})
         return (-severity.get(top.get("event"), 0), -top.get("hits", 0),
                 -top.get("hits", 0) / top.get("total", 1),
                 row["last_inspection"] == "unchanged", row["last_inspection"] != "changed",
-                not row["recent"])
+                not row["recent"], row["source"] if top else "")
     return sorted(rows.values(), key=priority)
 
 
