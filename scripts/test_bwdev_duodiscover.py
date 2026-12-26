@@ -3546,6 +3546,26 @@ sys.exit(runner.main())
         self.assertTrue(review["optimize_duodiscover"], review)
         self.assertGreater(review["apply_count"], 0)
 
+        record["contract"]["allowed_paths"] = ["scripts/test_uninstall_core.py"]
+        record["nominated_paths"] = ["scripts/test_uninstall_core.py"]
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "exit": 0,
+            "input": {
+                "cmd": "inspect-patch",
+                "patch_contents": (
+                    "diff --git a/scripts/test_uninstall_core.py b/scripts/test_uninstall_core.py\n"
+                    "+        self.insert(\"INSERT INTO operations(id,layer) VALUES(?,?)\", (\"a\", self.project))\n"
+                ),
+            },
+            "output": {"status": "ACCEPTED"},
+        }) + "\n")
+        fixture_review = json.loads(self.run_round("self-review").stdout)
+        fixture_ids = [row["id"] for row in fixture_review["findings"]]
+        self.assertNotIn("candidate_write_without_query_only_oracle", fixture_ids)
+
     def test_performance_dry_run_refuses_oracle_without_executed_query_only_flag(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)

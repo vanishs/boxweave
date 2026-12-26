@@ -6155,7 +6155,8 @@ def evaluate_self_review(record):
                 ],
                 "apply": True,
             })
-    if patch_text and SQLITE_WRITE.search(patch_text) and not query_only_ok:
+    if (patch_text and SQLITE_WRITE.search(patch_text) and not query_only_ok
+            and contract_changes_state_reads(contract)):
         findings.append({
             "id": "candidate_write_without_query_only_oracle",
             "kind": "evaluation_gap",
