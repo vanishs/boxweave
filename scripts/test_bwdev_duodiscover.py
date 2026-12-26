@@ -87,8 +87,29 @@ runner.run_surrounding_package_tests = lambda _, contract, timeout: dict(
 sys.exit(runner.main())
 """
             command[1:1] = ["-c", fixture]
+        used = env or self.env
+        if args and args[0] == "discover" and used.get("DUODISCOVER_INVENTORY_SKIP_TESTS") == "1":
+            self.promote_fixture_skipped_suite()
         return subprocess.run(command, cwd=cwd or ROOT,
-                              capture_output=True, text=True, env=env or self.env)
+                              capture_output=True, text=True, env=used)
+
+    def promote_fixture_skipped_suite(self):
+        # Fixture rounds skip the broad suite for speed. Production focused
+        # discovery uses a different skip note and must not inherit this pass.
+        for name in ("last-inventory.json", "pending-inventory.json"):
+            path = self.state / name
+            if not path.is_file():
+                continue
+            payload = json.loads(path.read_text())
+            output = payload.get("output") if isinstance(payload.get("output"), dict) else payload
+            tests = ((output.get("defect_survey") or {}).get("source_tests")
+                     or ((output.get("survey") or {}).get("defect_survey") or {}).get("source_tests")
+                     or {})
+            note = str(tests.get("note") or "")
+            if tests.get("state") == "SKIPPED" and "skipped the source test run" in note:
+                tests["state"] = "PASSED"
+                tests["note"] = "Fixture suite promotion after an explicit test skip."
+                path.write_text(json.dumps(payload))
 
     def start_selected(self, baseline="cli-fixture"):
         started = json.loads(self.run_round("start", "--query", "DuoDiscover",
@@ -5475,6 +5496,103 @@ sys.exit(runner.main())
             "verdict", "--baseline", head, "--baseline-json", str(base_path),
             "--candidate-json", str(cand_path)).stdout)
         self.assertEqual(verdict["status"], "NOMINATED", verdict)
+
+    def test_stale_pending_inventory_cannot_mask_current_failure(self):
+        env = dict(self.env)
+        env.pop("DUODISCOVER_INVENTORY_SKIP_TESTS", None)
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        parent = subprocess.check_output(["git", "rev-parse", "HEAD~1"], cwd=ROOT, text=True).strip()
+        self.state.mkdir()
+        failed = {"baseline": head, "defect_survey": {"source_tests": {"state": "FAILED", "note": "current full failure"}}}
+        (self.state / "last-inventory.json").write_text(json.dumps(failed))
+        stale = {"baseline": parent, "output": {"baseline": parent, "defect_survey": {"source_tests": {"state": "PASSED"}}}}
+        (self.state / "pending-inventory.json").write_text(json.dumps(stale))
+        view = json.loads(self.run_round("inventory", "--focus", env=env).stdout)
+        self.assertEqual(view["source_tests"], "FAILED")
+        saved = json.loads(Path(view["details"]).read_text())["output"]
+        self.assertTrue(saved["defect_survey"]["source_tests"]["retained_failure"])
+
+    def test_focused_skip_cannot_support_none_found(self):
+        env = dict(self.env)
+        env.pop("DUODISCOVER_INVENTORY_SKIP_TESTS", None)
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head, env=env)
+        view = json.loads(self.run_round("inventory", "--focus", env=env).stdout)
+        self.assertEqual(view["source_tests"], "SKIPPED")
+        path = Path(self.tmp.name) / "focused-none-found.json"
+        path.write_text(json.dumps(self.opportunity_payload("focused skip none_found")))
+        refused = self.run_round("discover", "--baseline", head, "--opportunity", str(path), env=env)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("skipped", refused.stderr)
+
+    def test_yardstick_timeout_and_selective_failure_clear_validation(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "yardstick timeout fixture",
+                                family="source-latency", surface="state-reads")
+        check = Path(self.tmp.name) / "yard_timeout_check.py"
+        check.write_text("print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
+        contract = {
+            "family": "source-latency",
+            "title": "Yardstick timeout clears validation",
+            "workload": "timeout must not keep a validated proxy",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check stays authoritative."],
+            "allowed_paths": ["internal/state/network_native_inventory.go"],
+            "oracle_paths": ["internal/state/network_native_inventory_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "expensive_evaluation": True,
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "yard-timeout.json"
+        path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "freeze before timeout yardstick")
+        script = Path(self.tmp.name) / "yardstick-timeout.py"
+        script.write_text("import json\nprint(json.dumps({'correct': True, 'score': 3.0}))\n")
+        self.run_round("register-yardstick", "--baseline", head, "--script", str(script),
+                       "--target", "timeout fixture", "--kind", "cost-model")
+        scored = json.loads(self.run_round("yardstick", "--baseline", head, "--side", "baseline").stdout)
+        self.assertEqual(scored["score"], 3.0)
+        record_path = next(path for path in self.state.glob("*.json")
+                           if path.name not in {"pending-inventory.json", "last-inventory.json", "last-handoff.json"})
+        record = json.loads(record_path.read_text())
+        record["yardstick"]["status"] = "validated"
+        record_path.write_text(json.dumps(record))
+        script.write_text("import json\nprint(json.dumps({'correct': False, 'score': 3.0}))\n")
+        self.run_round("register-yardstick", "--baseline", head, "--script", str(script),
+                       "--target", "selective failure", "--kind", "cost-model")
+        record = json.loads(record_path.read_text())
+        record["yardstick"]["status"] = "validated"
+        record["yardstick"]["scores"] = {"baseline": 3.0}
+        record_path.write_text(json.dumps(record))
+        failed = self.run_round("yardstick", "--baseline", head, "--side", "baseline")
+        self.assertEqual(failed.returncode, 2)
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(status["yardstick"]["status"], "recheck")
+        self.assertEqual(status["yardstick"]["scores"], {})
+        script.write_text("import time, json\ntime.sleep(5)\nprint(json.dumps({'correct': True, 'score': 3.0}))\n")
+        self.run_round("register-yardstick", "--baseline", head, "--script", str(script),
+                       "--target", "timeout", "--kind", "cost-model")
+        record = json.loads(record_path.read_text())
+        record["yardstick"]["status"] = "validated"
+        record["yardstick"]["scores"] = {"baseline": 3.0}
+        record["started_at"] = int(__import__("time").time()) - 1799
+        record_path.write_text(json.dumps(record))
+        timed = self.run_round("yardstick", "--baseline", head, "--side", "baseline")
+        self.assertEqual(timed.returncode, 2, timed.stdout + timed.stderr)
+        self.assertIn("timed out", timed.stdout)
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(status["yardstick"]["status"], "recheck")
+        self.assertNotEqual(status["yardstick"]["status"], "validated")
 
 
 if __name__ == "__main__":

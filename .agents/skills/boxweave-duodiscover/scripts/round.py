@@ -918,22 +918,39 @@ def inventory_survey_from_file(path):
     return output if isinstance(output, dict) else {}
 
 
-def latest_inventory_survey():
-    pending = inventory_survey_from_file(pending_inventory_path())
-    if pending:
-        return pending
-    stored = inventory_survey_from_file(last_inventory_path())
-    if stored:
-        return stored
-    record = latest_debug_record(live_only=True)
-    if not isinstance(record, dict):
+def survey_source_tests(survey):
+    if not isinstance(survey, dict):
         return {}
-    for event in reversed(load_debug_events(record)):
-        if event.get("kind") == "runner" and event.get("step") == "inventory":
-            output = event.get("output")
-            if isinstance(output, dict):
-                return output
-    return {}
+    return ((survey.get("defect_survey") or {}).get("source_tests")
+            or ((survey.get("survey") or {}).get("defect_survey") or {}).get("source_tests")
+            or {})
+
+
+def current_inventory_surveys():
+    """Current-HEAD surveys only. A prior SHA cannot stand in for this checkout."""
+    head = git("rev-parse", "HEAD")
+    surveys = []
+    for path in (pending_inventory_path(), last_inventory_path()):
+        survey = inventory_survey_from_file(path)
+        if survey and survey.get("baseline") == head:
+            surveys.append(survey)
+    record = latest_debug_record(live_only=True)
+    if isinstance(record, dict) and record.get("baseline") == head:
+        for event in reversed(load_debug_events(record)):
+            if event.get("kind") == "runner" and event.get("step") == "inventory":
+                output = event.get("output")
+                if isinstance(output, dict) and output.get("baseline") == head:
+                    surveys.append(output)
+                    break
+    return surveys
+
+
+def latest_inventory_survey():
+    surveys = current_inventory_surveys()
+    for survey in surveys:
+        if survey_source_tests(survey).get("state") == "FAILED":
+            return survey
+    return surveys[0] if surveys else {}
 
 
 def named_strings(value):
@@ -1403,11 +1420,11 @@ def require_defect_inspection(payload, family, leads):
     if outcome == "unobserved":
         raise SystemExit("unobserved defect inspection is not none_found; inspect failing tests, CI and correctness or recovery symptoms before choosing")
     inventory = latest_inventory_survey()
-    source_tests = ((inventory.get("defect_survey") or {}).get("source_tests")
-                    or ((inventory.get("survey") or {}).get("defect_survey") or {}).get("source_tests")
-                    or {})
+    source_tests = survey_source_tests(inventory)
     if outcome == "none_found" and source_tests.get("state") == "FAILED":
         raise SystemExit("inventory source tests failed; none_found is not available while those tests fail")
+    if outcome == "none_found" and source_tests.get("state") == "SKIPPED":
+        raise SystemExit("inventory source tests were skipped; none_found is not available until the suite runs")
     if (outcome == "none_found" and last_remaining_defect()
             and payload.get("remeasured_remaining_cost") is not True):
         raise SystemExit(
@@ -1947,6 +1964,10 @@ def fidelity_locked(args):
         result["cost_ratio"] = record["cost_ratio"]
     if len(states) < 6:
         result["reason"] = "fewer than 6 distinguishable states"
+        yardstick = record.get("yardstick") or {}
+        if yardstick.get("status") == "validated":
+            yardstick["status"] = "recheck"
+            record["yardstick"] = yardstick
         record["last_fidelity"] = result
         save_record(record)
         print(json.dumps(result, indent=2))
@@ -3721,6 +3742,7 @@ def cmd_yardstick(args):
                     text=True, capture_output=True, timeout=max(remaining_seconds(record, {"budget": contract["budget"]}), 1),
                 )
             except subprocess.TimeoutExpired:
+                yardstick["last_elapsed_ns"] = time.monotonic_ns() - started
                 scores = dict(yardstick.get("scores") or {})
                 scores.pop(candidate_id, None)
                 yardstick["scores"] = scores
@@ -6232,6 +6254,15 @@ def cmd_inventory(_args):
     write_last_inventory(payload)
     if focused:
         # Keep full evidence on disk. Avoid sending duplicate surveys into model context.
+        note = "Check source and CI. Text matches are leads only. Compare an independent surface."
+        history = "FULL"
+        try:
+            if git("rev-parse", "--is-shallow-repository").strip() == "true":
+                history = "SHALLOW"
+                note = ("Shallow history can hide recent product changes. "
+                        "Inspect current source beyond this list, or fetch more history.")
+        except subprocess.CalledProcessError:
+            history = "UNOBSERVED"
         payload = {
             "baseline": payload["baseline"], "start_round": False,
             "source_tests": payload["defect_survey"]["source_tests"]["state"],
@@ -6240,8 +6271,9 @@ def cmd_inventory(_args):
             "inspect": [{"path": row["path"], "recent_symbols": row["recent_symbols"],
                          "possible_readers": row["sibling_readers"][:3]}
                         for row in survey["recent_product_file_reads"]],
+            "history": history,
             "details": str(last_inventory_path()),
-            "note": "Check source and CI. Text matches are leads only. Compare an independent surface.",
+            "note": note,
         }
     print(json.dumps(payload, indent=2))
     return 0
