@@ -4347,6 +4347,14 @@ def round_next_step(record):
         if closeout.get("status") == "remaining":
             return dict(preserve, state="unresolved_closeout", action="continue_closure",
                         reason="continue remaining sibling readers of the chosen fact before finish")
+        if closeout.get("status") == "blocked":
+            return dict(preserve, state="blocked_closeout", action="finish",
+                        recommended_outcome="NO_CHANGE", confirmed_gain=False,
+                        reason=closeout.get("stop_reason") or "topic closeout is blocked",
+                        retry="resolve the blocker and recheck the affected readers")
+        if closeout.get("status") != "closed":
+            return dict(preserve, state="unresolved_closeout", action="closeout",
+                        reason="unrecognized closeout status requires valid evidence")
         return dict(
             preserve,
             state="ready_for_finish",

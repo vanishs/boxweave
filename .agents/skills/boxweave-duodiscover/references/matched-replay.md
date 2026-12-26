@@ -41,16 +41,31 @@ Prepare equivalent clean starting states in separate temporary directories. Use 
 
 ## Built-in replay for terminal reporting
 
-For a disagreement about confirmed gain, use the [terminal replay driver](../scripts/matched_replay.py). It compares the reporting functions in two trusted local commits. Use one reviewed driver from the candidate checkout for both sides. Save the original base SHA before editing. Commit the candidate on the topic branch or locally before comparison. Uncommitted edits are invisible.
+For a disagreement about confirmed gain or the action before finish, use the [decision replay driver](../scripts/matched_replay.py). It compares the reporting functions in two trusted local commits. Use one reviewed driver from the candidate checkout for both sides. Save the original base SHA before editing. Commit the candidate on the topic branch or locally before comparison. Uncommitted edits are invisible.
 
 ~~~sh
 driver=.agents/skills/boxweave-duodiscover/scripts/matched_replay.py
-python3 "$driver" "$BASE_SHA" "$CANDIDATE_SHA"
+# Choose the relevant command before inspecting outcomes.
+python3 "$driver" "$BASE_SHA" "$CANDIDATE_SHA" --suite terminal
+python3 "$driver" "$BASE_SHA" "$CANDIDATE_SHA" --suite closeout
 ~~~
 
 The driver extracts only the runner into separate temporary directories. Each revision runs in a fresh Python interpreter with its own state path. It executes Python from both commits. Use trusted code only. Temporary directories do not provide a security boundary. The two revisions must expose the reporting functions and their terminal fields. For older interfaces use an explicitly reviewed adapter or record unavailable evidence. The candidate runner in Git must match the current checkout. The driver does not read or write live round state.
 
-The fixed question is whether three outputs agree with the expected boolean, in this order: the report, its nested next step and the standalone next step. A completed record with explicit final confirmation and a successful verdict is the positive control. Missing or contradictory evidence, malformed flags and other terminal outcomes must never earn a gain. Inputs are public synthetic records for testing the reader. They do not establish that a live writer produced inconsistent data. Validate status, handoff, finish and self-review on actual supported transitions separately, including a held-back malformed record.
+The default `terminal` suite checks whether three outputs agree with the expected boolean, in this order: the report, its nested next step and the standalone next step. A completed record with explicit final confirmation and a successful verdict is the positive control. Missing or contradictory evidence, malformed flags and other terminal outcomes must never earn a gain. Inputs are public synthetic records for testing the reader. They do not establish that a live writer produced inconsistent data. Validate status, handoff, finish and self-review on actual supported transitions separately, including a held-back malformed record.
+
+The `closeout` suite asks what a caller should do after local confirmation. Each array contains the state, action, recommended outcome (null when undecided), patch preservation flag and report gain flag. The nested and standalone advice must agree. A disagreement prevents a complete comparison. Investigate it separately.
+
+| Input | Required advice |
+| --- | --- |
+| No closeout or an unfamiliar status | Obtain valid closeout evidence |
+| Remaining sibling | Continue closure |
+| Blocked topic | Explain the blocker and recommend finishing NO_CHANGE with retry information |
+| Closed topic | Proceed to finish subject to the normal evidence checks |
+
+All five inputs must retain the nominated patch and withhold a gain. The synthetic records only exercise the decision functions. Independently check a real blocked topic with a valid stop reason, a remaining sibling, and a closed positive control through the CLI. A new label alone cannot demonstrate a better decision. Verify that the recommended path is permitted and that an inadmissible completion is still rejected.
+
+Choose the primary suite from the failing decision. Run the other as a guard when changing shared logic. Keep results separate by suite, commit pair and driver digest. Use the same driver for both sides. When the runner bytes match, a changed result needs investigation before attribution. For shallow checkouts acquire the two trusted revisions for a historical comparison. The disposable regression fixture simulates the defect locally and cannot substitute for a historical comparison.
 
 - Exit 0 means every candidate case passed. Check for a `fixed` row before claiming an improvement. All `preserved` is a tie.
 - Exit 1 means at least one candidate case regressed or still fails. Inspect both arrays and the expected value.

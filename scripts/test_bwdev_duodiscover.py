@@ -6341,11 +6341,11 @@ sys.exit(runner.main())
 
     def test_matched_replay_driver_fixed_tie_and_regression(self):
         current = (ROOT / ".agents/skills/boxweave-duodiscover/scripts/round.py").read_text()
-        old = subprocess.check_output(
-            ["git", "-C", str(ROOT), "show",
-             "5284a1c441aa6a6a6608f710780d07f95ff5bdd9:"
-             ".agents/skills/boxweave-duodiscover/scripts/round.py"],
-            text=True)
+        # Model the old truthiness bug without requiring PR history in a shallow checkout.
+        old = current + """
+def round_gain_confirmed(record):
+    return record.get("status") == "COMPLETED" and bool(record.get("confirmed_final"))
+"""
         live_state = ROOT / ".tmp" / "duodiscover"
         before = live_state.exists() and hashlib.sha256(
             b"".join(sorted(p.read_bytes() for p in live_state.rglob("*") if p.is_file()))
