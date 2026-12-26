@@ -70,7 +70,8 @@ class DuoDiscoverTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.state = Path(self.tmp.name) / "state"
         self.env = dict(os.environ, DUODISCOVER_STATE_DIR=str(self.state),
-                        DUODISCOVER_INVENTORY_SKIP_TESTS="1")
+                        DUODISCOVER_INVENTORY_SKIP_TESTS="1",
+                        DUODISCOVER_SKIP_SURROUNDING_TESTS="1")
 
     def run_round(self, *args, env=None, cwd=None):
         return subprocess.run([sys.executable, str(ROUND), *args], cwd=cwd or ROOT,
@@ -4567,6 +4568,61 @@ class DuoDiscoverTests(unittest.TestCase):
             ["./internal/state"],
         )
 
+    def test_correctness_evaluate_runs_surrounding_package_tests(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        marker = "DUODISCOVER_SURROUNDING_PACKAGE_MARKER"
+        check = Path(self.tmp.name) / "surrounding_check.py"
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'internal/state/credential_inventory.go').read_text()\n"
+            f"ok = {marker!r} in text\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle', 'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Surrounding package tests stay required",
+            "workload": "frozen reproducer plus existing package tests",
+            "primary_metric": "pass/fail of the frozen reproducer",
+            "correctness": ["The candidate must keep existing package tests."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "surrounding.json"
+        path.write_text(json.dumps(contract))
+        self.record_opportunity(head, "surrounding package tests")
+        self.dry_run_contract(head, path)
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "surrounding package tests")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        original = (ROOT / "internal/state/credential_inventory.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/credential_inventory.go",
+            original + f"\n// {marker}\n",
+            "surrounding.go",
+        )
+        env = dict(self.env)
+        env.pop("DUODISCOVER_SKIP_SURROUNDING_TESTS", None)
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate",
+            "--patch", str(diff), env=env).stdout)
+        self.assertTrue(candidate["correct"], candidate)
+        self.assertTrue(candidate.get("surrounding_ok"), candidate)
+        self.assertEqual(candidate.get("surrounding_packages"), ["./internal/state"])
+        self.assertIsNot(candidate.get("surrounding_skipped"), True)
+
     def test_related_skills_accepts_skills_named_in_input(self):
         baseline = "related-skills-input-" + next(tempfile._get_candidate_names())
         self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
@@ -4597,8 +4653,6 @@ class DuoDiscoverTests(unittest.TestCase):
         self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
         self.run_round("inventory")
         self.record_debug_notes()
-        thin = self.opportunity_payload("recover discover")
-        thin.pop("previously_chosen", None)
         path = Path(self.tmp.name) / "thin-discover.json"
         path.write_text(json.dumps({"chosen": "recover discover"}))
         refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
@@ -4709,6 +4763,7 @@ class DuoDiscoverTests(unittest.TestCase):
         review = json.loads(self.run_round("self-review").stdout)
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("leftover_admission_oracle_missed_sibling_readers", ids)
+
 
 
 if __name__ == "__main__":
