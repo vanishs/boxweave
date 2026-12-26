@@ -2273,6 +2273,83 @@ sys.exit(runner.main())
         status = json.loads(self.run_round("status", "--baseline", head).stdout)
         self.assertEqual(status["yardstick"]["scores"], {})
 
+    def test_failed_or_timed_out_yardstick_drops_stale_validation(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.record_opportunity(head, "yardstick stale validation",
+                                family="source-latency", surface="state-reads")
+        check = Path(self.tmp.name) / "yard_stale_check.py"
+        check.write_text(
+            "print('{\"correct\": false, \"failure_kind\": \"oracle\", \"exit\": 1}')\n")
+        contract = {
+            "family": "source-latency",
+            "title": "Yardstick stale validation",
+            "workload": "failed proxy rerun",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check stays authoritative."],
+            "allowed_paths": ["internal/state/network_native_inventory.go"],
+            "oracle_paths": ["internal/state/network_native_inventory_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "expensive_evaluation": True,
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "yard-stale.json"
+        path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
+        self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                       "--reason", "freeze before stale yardstick")
+        script = Path(self.tmp.name) / "yardstick_stale.py"
+        script.write_text(
+            "import json\n"
+            "print(json.dumps({'correct': True, 'score': 12.0}))\n"
+        )
+        self.run_round("register-yardstick", "--baseline", head, "--script", str(script),
+                       "--target", "local issues scan")
+        self.run_round("yardstick", "--baseline", head, "--side", "baseline")
+        record_path = next(item for item in self.state.glob("*.json")
+                           if item.name not in {"pending-inventory.json", "last-inventory.json",
+                                                "last-handoff.json"})
+        record = json.loads(record_path.read_text())
+        record["yardstick"]["status"] = "validated"
+        record_path.write_text(json.dumps(record, indent=2) + "\n")
+        script.write_text(
+            "import json, sys\n"
+            "print(json.dumps({'correct': True, 'score': 12.0}))\n"
+            "sys.exit(2)\n"
+        )
+        self.run_round("register-yardstick", "--baseline", head, "--script", str(script),
+                       "--target", "failed rerun")
+        record = json.loads(record_path.read_text())
+        record["yardstick"]["status"] = "validated"
+        record["yardstick"]["scores"] = {"baseline": 12.0}
+        record_path.write_text(json.dumps(record, indent=2) + "\n")
+        failed = self.run_round("yardstick", "--baseline", head, "--side", "baseline")
+        self.assertEqual(failed.returncode, 2)
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(status["yardstick"]["status"], "recheck")
+        self.assertEqual(status["yardstick"]["scores"], {})
+        script.write_text("import time\ntime.sleep(3)\n")
+        self.run_round("register-yardstick", "--baseline", head, "--script", str(script),
+                       "--target", "timeout rerun")
+        record = json.loads(record_path.read_text())
+        record["yardstick"]["status"] = "validated"
+        record["yardstick"]["scores"] = {"baseline": 12.0}
+        record["started_at"] = int(__import__("time").time()) - 1798
+        record_path.write_text(json.dumps(record, indent=2) + "\n")
+        timed = self.run_round("yardstick", "--baseline", head, "--side", "baseline")
+        self.assertEqual(timed.returncode, 2, timed.stdout + timed.stderr)
+        self.assertEqual(json.loads(timed.stdout)["reason"], "yardstick timed out")
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(status["yardstick"]["status"], "recheck")
+        self.assertEqual(status["yardstick"]["scores"], {})
+
     def test_register_yardstick_refuses_cheap_true_evaluation(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)

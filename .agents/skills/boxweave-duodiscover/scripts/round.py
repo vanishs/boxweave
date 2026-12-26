@@ -3714,11 +3714,23 @@ def cmd_yardstick(args):
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
             started = time.monotonic_ns()
-            proc = subprocess.run(
-                [sys.executable, str(frozen)], cwd=worktree,
-                env=dict(frozen_env(), DUODISCOVER_WORKTREE=str(worktree)),
-                text=True, capture_output=True, timeout=max(remaining_seconds(record, {"budget": contract["budget"]}), 1),
-            )
+            try:
+                proc = subprocess.run(
+                    [sys.executable, str(frozen)], cwd=worktree,
+                    env=dict(frozen_env(), DUODISCOVER_WORKTREE=str(worktree)),
+                    text=True, capture_output=True, timeout=max(remaining_seconds(record, {"budget": contract["budget"]}), 1),
+                )
+            except subprocess.TimeoutExpired:
+                scores = dict(yardstick.get("scores") or {})
+                scores.pop(candidate_id, None)
+                yardstick["scores"] = scores
+                if yardstick.get("status") in {"validated", "recheck"}:
+                    yardstick["status"] = "recheck"
+                record["yardstick"] = yardstick
+                save_record(record)
+                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick timed out",
+                                  "yardstick_status": yardstick.get("status")}, indent=2))
+                return 2
             yardstick["last_elapsed_ns"] = time.monotonic_ns() - started
             try:
                 payload = json.loads(proc.stdout)
@@ -3734,9 +3746,12 @@ def cmd_yardstick(args):
             if not valid:
                 scores.pop(candidate_id, None)
                 yardstick["scores"] = scores
+                if yardstick.get("status") in {"validated", "recheck"}:
+                    yardstick["status"] = "recheck"
+                record["yardstick"] = yardstick
                 save_record(record)
                 print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick needs a correct score",
-                                  "exit": proc.returncode}, indent=2))
+                                  "exit": proc.returncode, "yardstick_status": yardstick.get("status")}, indent=2))
                 return 2
             scores[candidate_id] = float(score)
             yardstick["scores"] = scores
