@@ -76,6 +76,10 @@ Evidence level / D8 status if applicable / contradictions:
 Next discriminating check and condition to reopen:
 ~~~
 
+## What belongs in Git
+
+Keep method rules, runner behavior, tests and durable decisions in Git. Put diagnostic process, probe logs, fixture results and round-by-round conclusions in the pull request comment thread. Do not commit packets, oracles, worker trees or disposable experiment notes. If a diagnostic changes a rule, update the rule in Git and leave the experiment record in the comment.
+
 ## Evolve these instructions
 
 Keep this index short enough to choose work without loading every guide. Add a sibling Markdown guide when a dimension has a recurring decision worth specifying. Link its row here and link back. Include scope, required inputs, a concrete failure, controls, procedure, cost limits, acceptance and rejection rules, and a reusable handoff. Prefer links to canonical commands over copies.
