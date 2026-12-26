@@ -2879,7 +2879,7 @@ def allowed_go_packages(contract):
 def run_surrounding_package_tests(worktree, contract, timeout):
     packages = allowed_go_packages(contract)
     if not packages:
-        return {"correct": True, "surrounding_ok": True, "packages": []}
+        return {"correct": True, "surrounding_ok": True, "packages": [], "exit": 0}
     proc = subprocess.run(
         ["go", "test", "-json", "-count=1", *packages, "-timeout", f"{STATE_TEST_TIMEOUT}s"],
         cwd=worktree, env=dict(os.environ, CGO_ENABLED="1", GOFLAGS=""),
@@ -3443,7 +3443,7 @@ def cmd_evaluate(args):
             if "surrounding_ok" in payload:
                 report["surrounding_exit"] = payload.get("surrounding_exit")
                 report["surrounding_ok"] = payload.get("surrounding_ok") is True
-            if payload.get("surrounding_packages"):
+            if "surrounding_packages" in payload:
                 report["surrounding_packages"] = payload.get("surrounding_packages")
             if payload.get("surrounding_skipped") is True:
                 report["surrounding_skipped"] = True

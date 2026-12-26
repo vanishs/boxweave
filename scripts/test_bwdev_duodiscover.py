@@ -5258,6 +5258,70 @@ sys.exit(runner.main())
         self.assertFalse(ok)
         self.assertIn("surrounding package tests", reason)
 
+    def test_non_go_correctness_receipt_keeps_empty_package_list(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        marker = "DUODISCOVER_NON_GO_RECEIPT_MARKER"
+        check = Path(self.tmp.name) / "non_go_receipt_check.py"
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'scripts/mcp_lab.py').read_text()\n"
+            f"ok = {marker!r} in text\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle', 'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "engineering-efficiency",
+            "title": "Non-Go correctness receipt",
+            "workload": "frozen marker in a non-Go allowed path",
+            "primary_metric": "pass/fail of the frozen reproducer",
+            "correctness": ["A passing non-Go candidate keeps a bound empty package receipt."],
+            "allowed_paths": ["scripts/mcp_lab.py"],
+            "oracle_paths": ["scripts/test_bwdev_discovery.py"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "non-go-receipt.json"
+        path.write_text(json.dumps(contract))
+        self.record_opportunity(head, "non-go receipt", family="engineering-efficiency", surface="mcp-tools")
+        self.dry_run_contract(head, path)
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "non-go receipt")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        env = dict(self.env)
+        env.pop("FIXTURE_MOCK_PACKAGES", None)
+        baseline = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "baseline", env=env).stdout)
+        original = (ROOT / "scripts/mcp_lab.py").read_text()
+        diff = self.write_repo_diff(
+            "scripts/mcp_lab.py",
+            original + f"\n# {marker}\n",
+            "non-go-receipt.py",
+        )
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate",
+            "--patch", str(diff), env=env).stdout)
+        self.assertTrue(candidate["correct"], candidate)
+        self.assertEqual(candidate.get("surrounding_packages"), [])
+        self.assertEqual(candidate.get("surrounding_exit"), 0)
+        self.assertTrue(candidate.get("surrounding_ok"), candidate)
+        base_path = Path(self.tmp.name) / "non-go-base.json"
+        cand_path = Path(self.tmp.name) / "non-go-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        verdict = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertEqual(verdict["status"], "NOMINATED", verdict)
 
 
 if __name__ == "__main__":
