@@ -6693,6 +6693,33 @@ def ranked_opportunities(source, head, tree, survey, hints):
     return sorted(rows.values(), key=priority)
 
 
+def focused_opportunities(ranked):
+    """Spend at most one duplicate directory slot on an independent signal."""
+    selected = ranked[:4]
+    if len(selected) == 4 and selected[-1]["signals"]:
+        cutoff = selected[-1]
+        seen = {Path(row["source"]).parent for row in selected[:3]}
+        if Path(cutoff["source"]).parent in seen:
+            for lead in ranked[4:]:
+                if not lead["signals"] or lead["signals"][0]["event"] != cutoff["signals"][0]["event"]:
+                    break
+                top, alternate = cutoff["signals"][0], lead["signals"][0]
+                # Keep a lead that dominates on both count and rate.
+                rate_delta = alternate["hits"] * top["total"] - top["hits"] * alternate["total"]
+                if rate_delta < 0 or (rate_delta == 0 and alternate["hits"] < top["hits"]):
+                    continue
+                if Path(lead["source"]).parent in seen:
+                    continue
+                if lead["last_inspection"] == "unchanged" and cutoff["last_inspection"] != "unchanged":
+                    continue
+                if cutoff["last_inspection"] == "changed" and lead["last_inspection"] != "changed":
+                    continue
+                selected[-1] = dict(lead, focus_reason="same_event_new_directory",
+                                    displaced_source=cutoff["source"])
+                break
+    return [dict(row, signals=row["signals"][:1]) for row in selected]
+
+
 def cmd_inventory(_args):
     focused = getattr(_args, "focus", False)
     head = git("rev-parse", "HEAD")
@@ -6757,7 +6784,7 @@ def cmd_inventory(_args):
             "previous_files": dict(list(hints["previous_files"].items())[:12]),
             "outside_recent": hints["outside_recent"],
             "removed": payload["removed"],
-            "ranked": [{**item, "signals": item["signals"][:1]} for item in payload["ranked"][:4]],
+            "ranked": focused_opportunities(payload["ranked"]),
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
                               for row in survey_source_tests(payload).get("runs", [])
                               if row.get("exit") != 0][:5],

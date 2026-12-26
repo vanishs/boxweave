@@ -6500,6 +6500,61 @@ def round_gain_confirmed(record):
         self.assertEqual(default_payload["candidate"]["rows"],
                          explicit_payload["candidate"]["rows"])
 
+    def test_focused_signals_preserve_full_evidence_and_reject_stale_input(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                       text=True).strip()
+        tree = duodiscover_round.product_tree(head)
+        paths = sorted(p for p in tree if p.startswith("internal/state/")
+                       and p.endswith(".go") and not p.endswith("_test.go"))[:4]
+        other = "internal/diagnostic/native.go"
+        counts = [dict(source=p, tool=None, event="failure", hits=10, total=100) for p in paths]
+        counts.append(dict(source=other, tool=None, event="failure", hits=5, total=10))
+        signals = Path(self.tmp.name) / "counts.json"
+        signals.write_text(json.dumps(dict(sha=head, counts=counts)))
+        result = self.run_round("inventory", "--focus", "--signals", str(signals))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        view = json.loads(result.stdout)
+        full = json.loads(Path(view["details"]).read_text())["output"]["ranked"]
+        self.assertEqual(view["ranked"][:3], full[:3])
+        self.assertEqual(view["ranked"][3]["source"], other)
+        self.assertEqual(view["ranked"][3]["displaced_source"], full[3]["source"])
+        self.assertEqual(full[4]["source"], other)
+        self.assertNotIn("focus_reason", full[4])
+        signals.write_text(json.dumps(dict(sha="0" * 40, counts=counts)))
+        stale = self.run_round("inventory", "--focus", "--signals", str(signals))
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn("invalid aggregate signals", stale.stderr)
+        self.assertEqual(json.loads(Path(view["details"]).read_text())["output"]["ranked"], full)
+
+    def test_focus_diversifies_without_mutating_rank_or_weakening_history(self):
+        def lead(path, previous="unrecorded", hits=10):
+            return dict(source=path, last_inspection=previous,
+                        signals=[dict(event="failure", hits=hits, total=20), dict(event="retry")])
+
+        cluster = [lead("internal/core/" + name + ".go") for name in "abcd"]
+        other = lead("internal/network/read.go", hits=8)
+        other["signals"][0]["total"] = 10
+        stale = lead("internal/old/read.go", "unchanged", 9)
+        stale["signals"][0]["total"] = 10
+        dominated = lead("internal/low/read.go", hits=9)
+        self.assertEqual(duodiscover_round.focused_opportunities(cluster + [dominated])[-1]["source"],
+                         cluster[-1]["source"])
+        ranked = cluster + [stale, other]
+        before = json.dumps(ranked)
+        focus = duodiscover_round.focused_opportunities
+        view = focus(ranked)
+        self.assertEqual([x["source"] for x in view],
+                         [x["source"] for x in cluster[:3] + [other]])
+        self.assertEqual(view[-1]["displaced_source"], cluster[-1]["source"])
+        self.assertEqual(len(view[-1]["signals"]), 1)
+        self.assertEqual(json.dumps(ranked), before)
+        cluster[-1]["last_inspection"] = "changed"
+        self.assertEqual(focus(ranked)[-1]["source"], cluster[-1]["source"])
+        for row in ranked:
+            row["signals"] = []
+        self.assertEqual(focus(ranked), cluster)
+        self.assertEqual(focus([]), [])
+
     def test_matched_replay_discovery_order_and_controls(self):
         current = ROUND.read_text()
         old = current + """

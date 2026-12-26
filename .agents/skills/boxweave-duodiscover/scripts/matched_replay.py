@@ -40,13 +40,30 @@ def discovery_data():
     severe = dict(tied[-1], event="wrong_result", total=1000)
     tool_a = dict(tied[0], tool="a")
     tool_b = dict(tied[0], tool="b")
+    cluster = [dict(item, source="internal/core/" + item["source"].split("/")[-1])
+               for item in tied[:4]]
+    other = dict(tied[-1], source="internal/network/read.go")
+    first = [item["source"] for item in cluster]
+    spread = first[:3] + [other["source"]]
     return {
+        "higher_rate": [dict(item, hits=2, total=10) for item in cluster] + [dict(other, total=2)],
+        "dominated": [dict(item, hits=2) for item in cluster] + [other],
+        "new_directory": cluster + [other],
+        "reversed_cluster": [other] + cluster[::-1],
+        "lower_severity": cluster + [dict(other, event="slow")],
+        "independent_fourth": cluster[:3] + [other, dict(other, source="internal/z/z.go")],
         "forward": tied,
         "reverse": tied[::-1],
         "rare_wrong_result": tied[:-1] + [severe],
         "tool_tie": [tool_b, tool_a],
         "rate": [dict(tied[0], total=6), tied[1]],
     }, {
+        "higher_rate": spread,
+        "dominated": first,
+        "new_directory": spread,
+        "reversed_cluster": spread,
+        "lower_severity": first,
+        "independent_fourth": spread,
         "forward": paths[:4],
         "reverse": paths[:4],
         "rare_wrong_result": [paths[-1], *paths[:3]],
@@ -87,8 +104,10 @@ for name, record in json.load(sys.stdin).items():
             "signals.json", head, {item["source"] for item in record},
             {"recent_product_files": [], "mcp_tools": ["a", "b"]},
             {"previous_files": {}, "outside_recent": []})
+        # Older revisions projected the first four inline in cmd_inventory.
+        visible = module["focused_opportunities"](ranked) if "focused_opportunities" in module else ranked[:4]
         rows[name] = [item["source"] + ("@" + tool if tool else "")
-                      for item in ranked[:4] for tool in [item["signals"][0]["tool"]]]
+                      for item in visible for tool in [item["signals"][0]["tool"]]]
         continue
     report = module["canonical_round_report"](record)
     step = module["round_next_step"](record)
