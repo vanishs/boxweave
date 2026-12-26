@@ -4240,8 +4240,16 @@ sys.exit(runner.main())
     def test_reader_mentions_are_not_calls(self):
         readers = [dict(path=ALLOWED, functions=["Reader"])]
         for source in (ALLOWED, "Reader", "# Reader()", "// Reader()", "/* Reader() */",
-                       "func Reader() {}", 'print("Reader()")'):
+                       "func Reader() {}", 'print("Reader()")',
+                       "if False:\n    Reader()\n",
+                       "if false {\n    Reader()\n}\n",
+                       "def Reader():\n    return True\nReader()\n",
+                       "func Reader() { return }\nReader()\n"):
             self.assertEqual(duodiscover_round.oracle_covers_sibling_readers(source, readers), [ALLOWED])
+        self.assertEqual(
+            duodiscover_round.oracle_covers_sibling_readers("s.Reader()\n", readers),
+            [],
+        )
 
     def test_pilot_thresholds_and_invalid_pairs(self):
         import paired
@@ -4679,6 +4687,12 @@ sys.exit(runner.main())
             {"decision": "correctness"},
             {"correct": True, "surrounding_ok": True},
         )
+        self.assertFalse(ok, reason)
+        ok, reason = duodiscover_round.surrounding_evidence_complete(
+            {"decision": "correctness", "allowed_paths": ["internal/state/store.go"]},
+            {"correct": True, "surrounding_ok": True, "surrounding_packages": ["./internal/state"],
+             "surrounding_exit": 0},
+        )
         self.assertTrue(ok, reason)
         self.assertEqual(
             duodiscover_round.allowed_go_packages({
@@ -4888,6 +4902,45 @@ sys.exit(runner.main())
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("leftover_admission_oracle_missed_sibling_readers", ids)
 
+    def freeze_leftover_occupancy_contract(self, baseline, check_body, title):
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.leftover_rename_opportunity(title)
+        path = Path(self.tmp.name) / (title.replace(" ", "_") + "-opportunity.json")
+        path.write_text(json.dumps(payload))
+        recorded = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        check = Path(self.tmp.name) / (title.replace(" ", "_") + ".py")
+        check.write_text(check_body)
+        contract = {
+            "family": "correctness-reliability",
+            "title": title,
+            "workload": "leftover rename-target occupancy after a later rename",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": [
+                "internal/state/store.go",
+                "internal/state/environment_images.go",
+            ],
+            "oracle_paths": ["internal/state/replay_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "repaired_behavior": "leftover rename-target occupancy refuses create and rename after a later rename.",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        contract_path = Path(self.tmp.name) / (title.replace(" ", "_") + ".json")
+        contract_path.write_text(json.dumps(contract))
+        dry = self.run_round("dry-run", "--baseline", baseline, "--contract", str(contract_path))
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        return self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(contract_path),
+            "--reason", title)
+
     def test_freeze_refuses_leftover_occupancy_oracle_missing_rename(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         failing = (
@@ -4895,14 +4948,216 @@ sys.exit(runner.main())
             "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
             "sys.exit(1)\n"
         )
-        missing = self.freeze_leftover_admission_contract(
+        missing = self.freeze_leftover_occupancy_contract(
             head,
+            "def occupancy_probe(store):\n"
+            "    return store.leftoverRenameTargetOccupied()\n"
             "# leftover owned never-renamed historical completed rename "
             "without a create original non-UUID AdmitFileTransfer AdmitScopedPeerSet "
-            "readLifecycleRecoveryPin box_create leftover rename-target occupancy\n" + failing,
+            "readLifecycleRecoveryPin box_create leftover rename-target occupancy\n"
+            + failing,
             "thin leftover occupancy missing rename")
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn("box_rename", missing.stderr)
+
+    def test_freeze_refuses_comment_only_leftover_occupancy_helper(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing = self.freeze_leftover_occupancy_contract(
+            head,
+            "# leftover owned never-renamed historical completed rename "
+            "without a create original non-UUID AdmitFileTransfer AdmitScopedPeerSet "
+            "readLifecycleRecoveryPin box_create box_rename leftover rename-target occupancy "
+            "leftoverRenameTargetOccupied()\n" + failing,
+            "comment only leftover occupancy helper")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("leftoverRenameTargetOccupied", missing.stderr)
+
+    def test_restart_and_closure_keep_the_original_eval_budget(self):
+        import time
+        record = dict(
+            started_at=int(time.time()),
+            true_evals_used=1,
+            check_restarts=[dict(true_evals_used=2), dict(true_evals_used=1)],
+            closure_history=[dict(true_evals_used=1)],
+            round_budget=dict(true_evals=6, reserve_final_retests=1, wall_clock_seconds=30),
+        )
+        task = dict(budget=dict(true_evals=50, reserve_final_retests=1, wall_clock_seconds=300))
+        self.assertEqual(duodiscover_round.total_evals(record), 5)
+        self.assertFalse(duodiscover_round.budget_remaining(record, task)[0])
+        record["phase"] = "FINAL_RETEST"
+        self.assertTrue(duodiscover_round.budget_remaining(record, task, True)[0])
+        record["true_evals_used"] = 2
+        self.assertFalse(duodiscover_round.budget_remaining(record, task, True)[0])
+
+    def test_legacy_correctness_receipt_without_package_exit_is_refused(self):
+        ok, reason = duodiscover_round.surrounding_evidence_complete(
+            {"decision": "correctness", "allowed_paths": ["internal/state/store.go"]},
+            {"correct": True, "surrounding_ok": True, "surrounding_packages": ["./internal/state"]},
+        )
+        self.assertFalse(ok)
+        self.assertIn("surrounding package tests", reason)
+
+    def test_paired_scorer_rejects_malformed_and_unfair_inputs(self):
+        import paired
+        plan = dict(model="m", tools="t", budget=100, tasks=[])
+        results = {}
+        for i in range(12):
+            key = str(i)
+            plan["tasks"].append(dict(id=key, kind="bug" if i < 6 else "optimization",
+                                      family=str(i % 3), sha="a"*40, clean=i >= 10,
+                                      held_out=i == 0, expensive=i == 1))
+            results[key] = {}
+            for arm in ("duo", "ordinary"):
+                win = i < (3 if arm == "duo" else 1)
+                results[key][arm] = dict(sha="a"*40, model="m", tools="t", budget=100,
+                                         replay=key+arm, claimed=win, accepted=win, severe=False,
+                                         changed=win, root=key, cost=100, review_seconds=1)
+        broken = json.loads(json.dumps(results))
+        broken["0"]["duo"]["cost"] = 101
+        with self.assertRaises(ValueError):
+            paired.score(plan, broken)
+        broken = json.loads(json.dumps(results))
+        broken["0"]["duo"]["sha"] = "b"*40
+        with self.assertRaises(ValueError):
+            paired.score(plan, broken)
+        broken = json.loads(json.dumps(results))
+        broken["0"]["duo"]["accepted"] = True
+        broken["0"]["duo"]["changed"] = False
+        with self.assertRaises(ValueError):
+            paired.score(plan, broken)
+        zero = json.loads(json.dumps(results))
+        for pair in zero.values():
+            for arm in pair.values():
+                arm.update(claimed=False, accepted=False, changed=False)
+        self.assertFalse(paired.score(plan, zero)["pilot_pass"])
+
+    def test_broken_sibling_fails_executed_occupancy_assertions(self):
+        worktree = Path(tempfile.mkdtemp(prefix="dd-occupancy-"))
+        self.addCleanup(lambda: subprocess.call(
+            ["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        subprocess.check_call(
+            ["git", "-C", str(ROOT), "worktree", "add", "--detach", str(worktree), "HEAD"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        target = worktree / "internal/state/environment_images.go"
+        original = target.read_text()
+        helper = "func leftoverRenameTargetOccupied("
+        self.assertIn(helper, original)
+        broken = original.replace(
+            "func leftoverRenameTargetOccupied(ctx context.Context, q leftoverOccupancyQuery, project, name string) (bool, error) {\n"
+            "	if project == \"\" || name == \"\" {\n"
+            "		return false, nil\n"
+            "	}",
+            "func leftoverRenameTargetOccupied(ctx context.Context, q leftoverOccupancyQuery, project, name string) (bool, error) {\n"
+            "	return false, nil\n"
+            "	if project == \"\" || name == \"\" {\n"
+            "		return false, nil\n"
+            "	}",
+            1)
+        self.assertNotEqual(broken, original)
+        target.write_text(broken)
+        failed = subprocess.run(
+            ["go", "test", "-count=1", "./internal/state", "-run",
+             "TestLeftoverRenameTargetOccupancyRejectsCreateAndRename|TestLeftoverRenameTargetOccupiedReturnsOnStoreHandle"],
+            cwd=worktree, env=dict(os.environ, CGO_ENABLED="1"),
+            text=True, capture_output=True)
+        self.assertNotEqual(failed.returncode, 0, failed.stdout + failed.stderr)
+        target.write_text(original)
+        restored = subprocess.run(
+            ["go", "test", "-count=1", "./internal/state", "-run",
+             "TestLeftoverRenameTargetOccupancyRejectsCreateAndRename|TestLeftoverRenameTargetOccupiedReturnsOnStoreHandle"],
+            cwd=worktree, env=dict(os.environ, CGO_ENABLED="1"),
+            text=True, capture_output=True)
+        self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
+
+    def test_verdict_and_self_review_refuse_skipped_or_legacy_surrounding_receipts(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", head)
+        marker = "DUODISCOVER_SKIPPED_RECEIPT_MARKER"
+        check = Path(self.tmp.name) / "skipped_receipt_check.py"
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'internal/state/credential_inventory.go').read_text()\n"
+            f"ok = {marker!r} in text\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle', 'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Skipped surrounding receipts stay refused",
+            "workload": "frozen reproducer plus surrounding package receipts",
+            "primary_metric": "pass/fail of the frozen reproducer",
+            "correctness": ["Skipped surrounding tests are not confirmation."],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / "skipped-receipt.json"
+        path.write_text(json.dumps(contract))
+        self.record_opportunity(head, "skipped surrounding receipts")
+        self.dry_run_contract(head, path)
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "skipped surrounding receipts")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        baseline = json.loads(self.run_round("evaluate", "--baseline", head, "--side", "baseline").stdout)
+        original = (ROOT / "internal/state/credential_inventory.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/credential_inventory.go",
+            original + f"\n// {marker}\n",
+            "skipped-receipt.go",
+        )
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate", "--patch", str(diff)).stdout)
+        self.assertTrue(candidate["correct"], candidate)
+        base_path = Path(self.tmp.name) / "skipped-base.json"
+        cand_path = Path(self.tmp.name) / "skipped-cand.json"
+        base_path.write_text(json.dumps(baseline))
+        tampered = dict(candidate, surrounding_skipped=True)
+        tampered["report_digest"] = duodiscover_round.report_digest(tampered)
+        cand_path.write_text(json.dumps(tampered))
+        refused = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertEqual(refused["status"], "INVALID_EVIDENCE")
+        record_path = next(item for item in self.state.glob("*.json")
+                           if item.name not in {"pending-inventory.json", "last-inventory.json",
+                                                "last-handoff.json"})
+        record = json.loads(record_path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["candidate_success"] = candidate["candidate_id"]
+        record["evaluation_reports"] = [baseline, tampered]
+        record_path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "input": {"patch_contents": diff.read_text()},
+        }) + "\n")
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("correctness_candidate_missed_surrounding_package_tests",
+                      [row["id"] for row in review["findings"]])
+        legacy = dict(candidate)
+        legacy.pop("surrounding_exit", None)
+        ok, reason = duodiscover_round.surrounding_evidence_complete(contract, legacy)
+        self.assertFalse(ok)
+        self.assertIn("surrounding package tests", reason)
 
 
 

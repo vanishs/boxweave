@@ -2804,6 +2804,13 @@ def require_leftover_occupancy_oracle(contract):
         raise SystemExit(
             "leftover occupancy correctness oracle must keep completed-rename historical create-time name reuse"
         )
+    if oracle_covers_sibling_readers(text, [{
+            "path": "internal/state/environment_images.go",
+            "functions": ["leftoverRenameTargetOccupied"],
+    }]):
+        raise SystemExit(
+            "leftover occupancy correctness oracle must call leftoverRenameTargetOccupied"
+        )
 
 
 def require_issues_surrounding_oracle(contract):
@@ -2907,9 +2914,9 @@ def surrounding_evidence_complete(contract, report):
         packages = allowed_go_packages(contract)
         if report.get("correct") is True and (
                 report.get("surrounding_ok") is not True or report.get("surrounding_skipped")
-                or (packages and (report.get("surrounding_packages") != packages
-                                  or type(report.get("surrounding_exit")) is not int
-                                  or report["surrounding_exit"] != 0))):
+                or report.get("surrounding_packages") != packages
+                or type(report.get("surrounding_exit")) is not int
+                or report["surrounding_exit"] != 0):
             return False, "correctness evidence requires surrounding package tests of the changed files"
         return True, ""
     if (contract or {}).get("decision") != "performance":
@@ -5222,13 +5229,26 @@ def correctness_sibling_reader_files(contract, patch_text):
     return [row["path"] for row in correctness_sibling_readers(contract, patch_text)]
 
 
+def _strip_dead_oracle_regions(source):
+    source = re.sub(r"(?ms)^([ \t]*)if\s+(?:False|0)\s*:\n(?:\1[ \t]+.*\n?)*", "\n", source)
+    source = re.sub(r"(?s)if\s+(?:false|0)\s*\{.*?\}", " ", source)
+    source = re.sub(r"(?s)\bif\s+false\s*\{.*?\}", " ", source)
+    return source
+
+
 def oracle_covers_sibling_readers(oracle_text, sibling_readers):
     # A call site is a review lead only. Execution needs a separate replay.
     source = oracle_text or ""
     source = re.sub(r"(?m)^\s*(?:'''|\"\"\")\s*$", "", source)
     code = re.sub(r'(?m)//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|' + r"'(?:\\.|[^'\\\n])*'|[\x60][^\x60]*[\x60]", " ", source)
+    code = _strip_dead_oracle_regions(code)
+    local_defs = set(re.findall(r"\b(?:def|func)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(", code))
     code = re.sub(r"\b(?:def|func)\s+(?:\([^)]*\)\s*)?\w+\s*\(", "", code)
-    calls = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", code))
+    calls = set()
+    for match in re.finditer(r"(?:(?P<qual>[A-Za-z_]\w*)\.)?(?P<name>[A-Za-z_]\w*)\s*\(", code):
+        name = match.group("name")
+        if match.group("qual") or name not in local_defs:
+            calls.add(name)
     missing = []
     for row in sibling_readers:
         if isinstance(row, str):
@@ -5435,7 +5455,11 @@ def evaluate_self_review(record):
             "leftoverRenameTargetOccupied" in (patch_text or ""))
         if occupancy_changed and (
                 "box_create" not in (oracle_text or "").lower()
-                or "box_rename" not in (oracle_text or "").lower()):
+                or "box_rename" not in (oracle_text or "").lower()
+                or oracle_covers_sibling_readers(oracle_text, [{
+                    "path": "internal/state/environment_images.go",
+                    "functions": ["leftoverRenameTargetOccupied"],
+                }])):
             findings.append({
                 "id": "leftover_occupancy_oracle_missed_sibling_readers",
                 "kind": "evaluation_gap",
