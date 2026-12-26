@@ -732,21 +732,6 @@ def recent_product_files(limit=8):
     return files
 
 
-def recent_product_file_identities(limit=8):
-    rows = []
-    for path in recent_product_files(limit):
-        target = ROOT / path
-        if not target.is_file():
-            continue
-        data = target.read_bytes()
-        rows.append({
-            "path": path,
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "bytes": len(data),
-        })
-    return rows
-
-
 GO_FUNC_DEF = re.compile(r"^func (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(", re.M)
 PY_FUNC_DEF = re.compile(r"^def ([A-Za-z_][A-Za-z0-9_]*)\(", re.M)
 INVENTORY_TEST_TIMEOUT = 600
@@ -776,10 +761,32 @@ def defined_symbols(path, text):
     return []
 
 
+def touched_symbols(path, text):
+    """Prioritize functions intersecting the last first-parent change, even late in a file."""
+    pattern = GO_FUNC_DEF if path.endswith(".go") else PY_FUNC_DEF if path.endswith(".py") else None
+    if pattern is None:
+        return []
+    try:
+        diff = git("log", "--first-parent", "-1", "--format=", "--no-ext-diff",
+                   "--no-textconv", "-p", "-U0", "--", path)
+    except subprocess.CalledProcessError:
+        return []
+    spans = [(int(start), max(1, int(count or 1))) for start, count in re.findall(
+        r"^@@ -[0-9,]+ \+(\d+)(?:,(\d+))? @@", diff, re.M)]
+    starts = [(i, match[1]) for i, line in enumerate(text.splitlines(), 1)
+              if (match := pattern.match(line))]
+    names = []
+    for index, (first, name) in enumerate(starts):
+        end = starts[index + 1][0] if index + 1 < len(starts) else math.inf
+        if any(start < end and start + size > first for start, size in spans):
+            names.append(name)
+    return list(dict.fromkeys(names))[:8]
+
+
 def sibling_reader_hits(symbol, origin):
     hits = []
     try:
-        raw = git("grep", "-l", "-F", symbol, "--", "internal", "cmd", "scripts")
+        raw = git("grep", "-l", "-w", "-F", symbol, "--", "internal", "cmd", "scripts")
     except subprocess.CalledProcessError:
         return hits
     for line in raw.splitlines():
@@ -802,7 +809,8 @@ def read_recent_product_files(limit=8):
             continue
         data = target.read_bytes()
         text = data.decode("utf-8", errors="replace")
-        symbols = defined_symbols(path, text)
+        touched = touched_symbols(path, text)
+        symbols = list(dict.fromkeys(touched + defined_symbols(path, text)))[:20]
         siblings = []
         for symbol in symbols[:8]:
             readers = sibling_reader_hits(symbol, path)
@@ -813,6 +821,7 @@ def read_recent_product_files(limit=8):
             "sha256": hashlib.sha256(data).hexdigest(),
             "bytes": len(data),
             "functions": symbols,
+            "recent_symbols": touched,
             "sibling_readers": siblings,
         })
     _INVENTORY_READS = rows
@@ -1180,10 +1189,17 @@ def require_finish_closeout(record, outcome):
         raise SystemExit("COMPLETED requires a closed topic closeout of sibling readers of the chosen fact")
 
 
-def defect_survey_payload():
-    files = recent_product_files()
+def defect_survey_payload(focused=False):
     reads = read_recent_product_files()
-    tests = run_inventory_source_tests(files)
+    files = [row["path"] for row in reads]
+    if focused:
+        tests = {"state": "SKIPPED", "note": "Focused discovery only. Check CI and run targeted tests."}
+        prior = latest_inventory_survey()
+        old = (prior.get("defect_survey") or {}).get("source_tests") or {}
+        if prior.get("baseline") == git("rev-parse", "HEAD") and old.get("state") == "FAILED":
+            tests = dict(old, retained_failure=True)
+    else:
+        tests = run_inventory_source_tests(files)
     return {
         "source_tests": tests,
         "recent_ci": {
@@ -1201,7 +1217,7 @@ def defect_survey_payload():
         "recent_source": {
             "state": "READ" if reads else "UNOBSERVED",
             "files": files,
-            "identities": recent_product_file_identities(),
+            "identities": [{k: row[k] for k in ("path", "bytes", "sha256")} for row in reads],
             "reads": reads,
             "note": "Inventory reads recently changed product files and names sibling readers of the defined symbols. Passing tests are not none found.",
             "look_for": [
@@ -1222,20 +1238,22 @@ def defect_survey_payload():
     }
 
 
-def discovery_survey_payload():
+def discovery_survey_payload(focused=False):
     handoff = last_handoff_payload()
     previous = last_chosen_topic(handoff)
+    defect = defect_survey_payload(focused)
+    recent = defect["recent_source"]
     return {
         "packages": product_packages(),
         "mcp_tools": mcp_tool_names(),
         "recent_commits": recent_commits(),
-        "recent_product_files": recent_product_files(),
-        "recent_product_file_identities": recent_product_file_identities(),
-        "recent_product_file_reads": read_recent_product_files(),
+        "recent_product_files": recent["files"],
+        "recent_product_file_identities": recent["identities"],
+        "recent_product_file_reads": recent["reads"],
         "previously_chosen": previous,
         "search_surfaces": [dict(row) for row in SEARCH_SURFACES],
         "search_method": list(SEARCH_METHOD),
-        "defect_survey": defect_survey_payload(),
+        "defect_survey": defect,
         "note": "This survey is discovery evidence, not a closed task list. Inspect several surfaces, including defects, before choosing.",
     }
 
@@ -1842,6 +1860,25 @@ def permutation_p(pairs, sigma, observed, trials=999, seed=1,
     return (hits + 1) / (trials + 1)
 
 
+def valid_score(value):
+    return type(value) in (int, float) and 0 <= value <= sys.float_info.max
+
+
+def recorded_pairs(record):
+    """Join every currently comparable state once, including later retests."""
+    scores = (record.get("yardstick") or {}).get("scores") or {}
+    latest = {row["candidate_id"]: row for row in record.get("evaluations", [])
+              if row.get("candidate_id") in scores}
+    pairs = []
+    for key, row in sorted(latest.items()):
+        median = row.get("median_ns")
+        if (row.get("correct") is True and valid_score(median) and median > 0
+                and valid_score(scores[key])):
+            pairs.append(dict(id=key, candidate_id=key, proxy=scores[key],
+                              true=median, correct=True))
+    return pairs
+
+
 def validate_pairs(pairs):
     if not isinstance(pairs, list) or not pairs:
         raise ValueError("pairs must be a non-empty list")
@@ -1857,12 +1894,11 @@ def validate_pairs(pairs):
         for key in ("id", "candidate_id", "proxy", "true"):
             if key not in item:
                 raise ValueError(f"missing {key}")
-        if not isinstance(item["proxy"], (int, float)) or not isinstance(item["true"], (int, float)):
-            raise ValueError("scores must be numeric")
-        if not math.isfinite(item["proxy"]) or not math.isfinite(item["true"]):
-            raise ValueError("scores must be finite")
-        if item["proxy"] < 0 or item["true"] < 0:
-            raise ValueError("scores must be nonnegative")
+        if not valid_score(item["proxy"]) or not valid_score(item["true"]) or not item["true"]:
+            raise ValueError("need finite nonnegative scores and a positive true timing")
+        for key in ("id", "candidate_id"):
+            if not isinstance(item[key], str) or not item[key].strip():
+                raise ValueError("need nonempty state identifiers")
         ids.append(item["id"])
         candidate_ids.append(item["candidate_id"])
     if len(set(ids)) != len(ids) or len(set(candidate_ids)) != len(candidate_ids):
@@ -1880,11 +1916,12 @@ def fidelity_locked(args):
     if record.get("noise_model") != "a1" or "sigma_hat" not in record:
         print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": "noise is not frozen"}, indent=2))
         return 0
-    payload = json.loads(Path(args.pairs).read_text(encoding="utf-8"))
-    pairs = payload["pairs"] if isinstance(payload, dict) else payload
+    joined = recorded_pairs(record)
     try:
-        pairs = validate_pairs(pairs)
-    except ValueError as exc:
+        payload = json.loads(Path(args.pairs).read_text(encoding="utf-8")) if args.pairs else joined
+        pairs = validate_pairs(payload.get("pairs") if isinstance(payload, dict) else payload)
+        pairs = sorted(pairs, key=lambda row: row["candidate_id"])
+    except (ValueError, OSError) as exc:
         print(json.dumps({"verified": False, "status": "UNVERIFIED", "reason": str(exc)}, indent=2))
         return 0
     sigma = float(record["sigma_hat"])
@@ -1927,33 +1964,19 @@ def fidelity_locked(args):
         "kendall_tau": tau, "compared_pairs": compared, "p_value": p_value,
         "p_negative": p_negative,
     })
-    recorded = {
-        item.get("candidate_id")
-        for item in record.get("evaluations", [])
-        if item.get("correct") is True and item.get("candidate_id")
-    }
-    missing = sorted({item["candidate_id"] for item in pairs} - recorded)
     yardstick = record.get("yardstick") or {}
-    proxy_scores = yardstick.get("scores") or {}
-    unbound = []
-    for item in pairs:
-        recorded_proxy = proxy_scores.get(item["candidate_id"])
-        if recorded_proxy is None or float(recorded_proxy) != float(item["proxy"]):
-            unbound.append(item["candidate_id"])
-        true_eval = next((
-            row for row in record.get("evaluations", [])
-            if row.get("candidate_id") == item["candidate_id"] and row.get("correct") is True
-        ), None)
-        if true_eval is None or true_eval.get("median_ns") is None or float(true_eval["median_ns"]) != float(item["true"]):
-            unbound.append(item["candidate_id"])
+    expected = {row["candidate_id"]: (row["proxy"], row["true"]) for row in joined}
+    submitted = {row["candidate_id"]: (row["proxy"], row["true"]) for row in pairs}
+    mismatch = sorted(key for key in expected.keys() | submitted.keys()
+                      if expected.get(key) != submitted.get(key))
     result.update({
         "authoritative": False,
         "promotes": False,
         "diagnostic": True,
     })
-    if missing or unbound or yardstick.get("status") in {None, "invalidated"}:
+    if mismatch or yardstick.get("status") in {None, "invalidated"}:
         result["reason"] = "pairs are not joined to recorded yardstick and true evaluations"
-        result["missing_candidate_ids"] = sorted(set(missing + unbound))
+        result["missing_candidate_ids"] = mismatch
         record["last_fidelity"] = result
         save_record(record)
         print(json.dumps(result, indent=2))
@@ -1983,7 +2006,7 @@ def fidelity_locked(args):
                     yardstick["invalidated_digest"] = yardstick.get("digest")
                 record["search_mode"] = "direct"
             else:
-                yardstick["status"] = yardstick.get("status", "untested")
+                yardstick["status"] = "untested"
             record["yardstick"] = yardstick
         record["last_fidelity"] = result
         save_record(record)
@@ -3618,14 +3641,17 @@ def cmd_register_yardstick(args):
         dest_dir = STATE_DIR / record["round_key"]
         dest_dir.mkdir(parents=True, exist_ok=True)
         frozen = dest_dir / "yardstick.py"
-        frozen.write_bytes(source.read_bytes())
-        digest = hashlib.sha256(frozen.read_bytes()).hexdigest()
+        script_bytes = source.read_bytes()
+        digest = hashlib.sha256(script_bytes).hexdigest()
         previous = record.get("yardstick") or {}
         if previous.get("switch_kind"):
             if digest == previous.get("invalidated_digest"):
                 raise SystemExit("significantly negative fidelity needs a different yardstick")
             if kind == previous.get("invalidated_kind"):
                 raise SystemExit("significantly negative fidelity needs a different yardstick kind")
+        frozen.write_bytes(script_bytes)
+        record.pop("last_fidelity", None)
+        record.pop("cost_ratio", None)
         record["yardstick"] = {
             "target": args.target,
             "kind": kind,
@@ -3698,11 +3724,21 @@ def cmd_yardstick(args):
                 payload = json.loads(proc.stdout)
             except json.JSONDecodeError:
                 payload = {"correct": False, "error": proc.stdout + proc.stderr}
-            if payload.get("correct") is not True or not isinstance(payload.get("score"), (int, float)):
-                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick needs a correct score", "payload": payload}, indent=2))
-                return 2
             scores = dict(yardstick.get("scores") or {})
-            scores[candidate_id] = float(payload["score"])
+            valid = (proc.returncode == 0 and isinstance(payload, dict)
+                     and payload.get("correct") is True and valid_score(payload.get("score")))
+            score = payload["score"] if valid else None
+            if (yardstick.get("status") == "validated" and scores.get(candidate_id) != score
+                    and any(row.get("candidate_id") == candidate_id for row in record.get("evaluations", []))):
+                yardstick["status"] = "recheck"
+            if not valid:
+                scores.pop(candidate_id, None)
+                yardstick["scores"] = scores
+                save_record(record)
+                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick needs a correct score",
+                                  "exit": proc.returncode}, indent=2))
+                return 2
+            scores[candidate_id] = float(score)
             yardstick["scores"] = scores
             record["yardstick"] = yardstick
             ratio = update_cost_ratio(record)
@@ -6119,7 +6155,32 @@ def cmd_self_review(_args):
     return 0
 
 
+def recent_lessons(limit=5):
+    """Bounded local recall across intervening rounds, never authoritative."""
+    paths = (path for path in STATE_DIR.glob("*.json") if re.fullmatch("[0-9a-f]{64}", path.stem))
+    lessons = []
+    for path in sorted(paths, key=lambda p: p.stat().st_mtime_ns, reverse=True)[:3 * limit]:
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        handoff = row.get("handoff") if isinstance(row, dict) else None
+        if not isinstance(handoff, dict):
+            continue
+        lessons.append({
+            "round": path.stem, "baseline": handoff.get("baseline"),
+            "topic": last_chosen_topic(handoff), "outcome": handoff.get("outcome"),
+            "reason": str(handoff.get("reason") or "")[:300],
+            "retry": str(handoff.get("retry") or "")[:300],
+        })
+        if len(lessons) >= limit:
+            break
+    return lessons
+
+
 def cmd_inventory(_args):
+    focused = getattr(_args, "focus", False)
+    survey = discovery_survey_payload(focused)
     families = load_families()
     payload = {
         "start_round": False,
@@ -6142,8 +6203,9 @@ def cmd_inventory(_args):
             "keep a reproduced defect as a candidate unless it is blocked or already covered",
             "mark covered or saturated leads instead of reselecting them without a remeasured remaining cost",
         ],
-        "survey": discovery_survey_payload(),
-        "defect_survey": defect_survey_payload(),
+        "survey": survey,
+        "defect_survey": survey["defect_survey"],
+        "recent_lessons": recent_lessons(),
         "optional_live_checks": [
             "host_status and installed commit match when MCP is connected",
             "attention and the first issues page as optional live checks, not the default topic",
@@ -6153,6 +6215,19 @@ def cmd_inventory(_args):
     }
     write_pending_inventory(payload)
     write_last_inventory(payload)
+    if focused:
+        # Keep full evidence on disk. Avoid sending duplicate surveys into model context.
+        payload = {
+            "baseline": payload["baseline"], "start_round": False,
+            "source_tests": payload["defect_survey"]["source_tests"]["state"],
+            "recent_lessons": payload["recent_lessons"],
+            "surfaces": [row["id"] for row in SEARCH_SURFACES],
+            "inspect": [{"path": row["path"], "recent_symbols": row["recent_symbols"],
+                         "possible_readers": row["sibling_readers"][:3]}
+                        for row in survey["recent_product_file_reads"]],
+            "details": str(last_inventory_path()),
+            "note": "Check source and CI. Text matches are leads only. Compare an independent surface.",
+        }
     print(json.dumps(payload, indent=2))
     return 0
 
@@ -6238,7 +6313,7 @@ def main():
     p.add_argument("--patch")
     p.set_defaults(func=cmd_yardstick)
     p = sub.add_parser("fidelity")
-    p.add_argument("--pairs", required=True)
+    p.add_argument("--pairs", help="optional audit against the complete recorded join")
     p.add_argument("--baseline")
     p.set_defaults(func=cmd_fidelity)
     p = sub.add_parser("verdict")
@@ -6286,6 +6361,7 @@ def main():
     p.add_argument("--baseline")
     p.set_defaults(func=cmd_status)
     p = sub.add_parser("inventory")
+    p.add_argument("--focus", action="store_true", help="compact discovery without running the suite")
     p.set_defaults(func=cmd_inventory)
     p = sub.add_parser("handoff")
     p.set_defaults(func=cmd_handoff)

@@ -12,6 +12,14 @@ The paper assumes an objective. A bare BoxWeave request delegates an earlier cho
 4. Measure the baseline. If a region accounts for 5% of end-to-end latency, even removing its cost entirely gives at most 1 / 0.95 ≈ 1.053× under the serial, fixed-work assumption. Check overlap and waiting before applying this bound to concurrent work. An optional `target_share` records that guess and the Amdahl bound.
 5. Keep cheap source checks on direct measurement. Register a yardstick only when the frozen true evaluation is expensive. Declare whether a higher yardstick score is better. Rank BoxWeave performance medians as lower-is-better. After each true evaluation, recheck a validated yardstick. Report the cost ratio when both the true evaluation and the yardstick have been timed. If fidelity is significantly negative, switch yardstick kind. If no yardstick validates, measure `f` directly.
 
+## Test what the method adds
+
+In [#377](https://github.com/vanishs/boxweave/pull/377), checking creation alone left a rename path unresolved. Transfer the question to a new subject. Which other reader makes a decision from the same fact, and which small change of state would expose disagreement? For example, if a list and a lookup disagree, vary the scope, lifecycle state or page boundary one at a time. Compare the exact identities returned. Confirm whether the contract intentionally distinguishes the views. Revert the relevant part of the proposed fix and show that the independent assertion catches the omission.
+
+For latency, use a fixed workload and compare identical work. A four-page walk and 64 concurrent calls have different denominators. Separate queueing from service time. A faster empty response can pass a scope-only assertion. Check contents outside the timed section. Predict the end-to-end gain before paying for a proxy and abandon the proxy if its calibration would consume the remaining budget.
+
+Keep a short decision trace. For each material experiment record the expected result, disproof, observation and next decision. A rejected unsafe idea is a useful guardrail. A new lead requires new evidence. If the first fix survives, try to falsify it through a different reader or workload rather than adding ceremony. Preserve the smallest reproducer and retry condition even on NO_CHANGE. Record discovery and review cost as well as test time. These observations can explain a paired result. Only [independent runs](paired.md) can estimate the advantage.
+
 ## Choose the least expensive credible experiment
 
 | Situation | Useful next action | What would disqualify the result? |

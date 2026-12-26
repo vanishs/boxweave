@@ -2264,6 +2264,14 @@ sys.exit(runner.main())
         self.assertFalse(fidelity["verified"])
         self.assertFalse(fidelity.get("promotes", False))
         self.assertGreater(scored.get("elapsed_ns") or 0, 0)
+        script.write_text(script.read_text() + "raise SystemExit(1)\n")
+        self.assertEqual(self.run_round("register-yardstick", "--baseline", head, "--script",
+                                        str(script), "--target", "failed scorer").returncode, 0)
+        bad = self.run_round("yardstick", "--baseline", head, "--side", "baseline")
+        self.assertEqual(bad.returncode, 2)
+        self.assertEqual(json.loads(bad.stdout)["status"], "INVALID_EVIDENCE")
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(status["yardstick"]["scores"], {})
 
     def test_register_yardstick_refuses_cheap_true_evaluation(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
@@ -4274,7 +4282,7 @@ sys.exit(runner.main())
 
     def test_pilot_thresholds_and_invalid_pairs(self):
         import paired
-        plan = dict(model="m", tools="t", budget=100, tasks=[])
+        plan = dict(model="m", tools="t", environment="pinned", budget=100, wall_limit=90, tasks=[])
         results = {}
         for i in range(12):
             key = str(i)
@@ -4285,6 +4293,7 @@ sys.exit(runner.main())
             for arm in ("duo", "ordinary"):
                 win = i < (3 if arm == "duo" else 1)
                 results[key][arm] = dict(sha="a"*40, model="m", tools="t", budget=100,
+                                         environment="pinned", wall_limit=90, wall_seconds=61, tool_calls=8,
                                          replay=key+arm, claimed=win, accepted=win, severe=False,
                                          changed=win, root=key, cost=100, review_seconds=1)
         def passed():
@@ -5101,9 +5110,62 @@ sys.exit(runner.main())
         self.assertFalse(ok)
         self.assertIn("surrounding package tests", reason)
 
+    def test_focus_inventory_preserves_failure_and_recalls_older_round(self):
+        env = dict(self.env)
+        env.pop("DUODISCOVER_INVENTORY_SKIP_TESTS", None)
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        self.state.mkdir()
+        for key in ("a", "b"):
+            handoff = dict(opportunity={"chosen": key}, outcome="NO_CHANGE", retry="recheck " + key)
+            (self.state / (key * 64 + ".json")).write_text(json.dumps({"handoff": handoff}))
+        old = {"baseline": head, "defect_survey": {"source_tests": {"state": "FAILED"}}}
+        (self.state / "last-inventory.json").write_text(json.dumps(old))
+        run = self.run_round("inventory", "--focus", env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        view = json.loads(run.stdout)
+        self.assertFalse(view["start_round"])
+        self.assertEqual(view["source_tests"], "FAILED")
+        self.assertEqual({item["topic"] for item in view["recent_lessons"]}, {"a", "b"})
+        self.assertTrue(view["inspect"])
+        self.assertNotIn("survey", view)
+        saved = json.loads(Path(view["details"]).read_text())["output"]
+        self.assertTrue(saved["defect_survey"]["source_tests"]["retained_failure"])
+
+    def test_focus_inventory_prioritizes_change_after_first_twenty_functions(self):
+        from unittest.mock import patch
+        src = "".join(f"func Reader{i}() {{}}\n" for i in range(40))
+        with patch.object(duodiscover_round, "git", return_value="@@ -35 +35 @@"):
+            self.assertEqual(duodiscover_round.touched_symbols("internal/x.go", src), ["Reader34"])
+
+    def test_fidelity_joins_all_current_scores_and_rejects_cherry_picking(self):
+        runner = duodiscover_round
+        baseline = "audit-join"
+        self.run_round("start", "--baseline", baseline)
+        record = self.seed_noise(baseline, 0.001)
+        record["yardstick"] = {"status": "untested", "scores": {str(i): i for i in range(7)}}
+        record["evaluations"] = [
+            dict(candidate_id=str(i), correct=True, median_ns=100 + 10 * i) for i in range(7)]
+        record["evaluations"].append(dict(candidate_id="6", correct=True, median_ns=200))
+        path = self.state / (record["round_key"] + ".json")
+        path.write_text(json.dumps(record))
+        joined = runner.recorded_pairs(record)
+        self.assertEqual(joined[-1]["true"], 200)
+        partial = self.write_patch(json.dumps(joined[:-1]), "partial.json")
+        result = json.loads(self.run_round("fidelity", "--baseline", baseline, "--pairs", str(partial)).stdout)
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["missing_candidate_ids"], ["6"])
+        result = json.loads(self.run_round("fidelity", "--baseline", baseline).stdout)
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["pairs"], 7)
+        self.assertFalse(result["promotes"])
+        record["evaluations"].append(dict(candidate_id="6", correct=False))
+        self.assertEqual(len(runner.recorded_pairs(record)), 6)
+        for value in (False, -1, float("nan"), float("inf"), None):
+            self.assertFalse(runner.valid_score(value))
+
     def test_paired_scorer_rejects_malformed_and_unfair_inputs(self):
         import paired
-        plan = dict(model="m", tools="t", budget=100, tasks=[])
+        plan = dict(model="m", tools="t", environment="pinned", budget=100, wall_limit=90, tasks=[])
         results = {}
         for i in range(12):
             key = str(i)
@@ -5114,8 +5176,22 @@ sys.exit(runner.main())
             for arm in ("duo", "ordinary"):
                 win = i < (3 if arm == "duo" else 1)
                 results[key][arm] = dict(sha="a"*40, model="m", tools="t", budget=100,
+                                         environment="pinned", wall_limit=90, wall_seconds=61, tool_calls=8,
                                          replay=key+arm, claimed=win, accepted=win, severe=False,
                                          changed=win, root=key, cost=100, review_seconds=1)
+        for key, value in (("wall_seconds", 91), ("environment", "other"),
+                           ("tool_calls", -1), ("replay", " 0ordinary ")):
+            broken = json.loads(json.dumps(results))
+            broken["0"]["duo"][key] = value
+            with self.assertRaises(ValueError):
+                paired.score(plan, broken)
+        plan_path = self.write_patch(json.dumps(plan), "plan.json")
+        output = subprocess.check_output([sys.executable, str(ROUND.with_name("paired.py")),
+                                          str(plan_path), "--preflight"], text=True)
+        estimate = json.loads(output)
+        self.assertEqual(estimate["max_tokens"], 2400)
+        self.assertEqual(estimate["max_serial_seconds"], 2160)
+        self.assertNotIn("pilot_pass", estimate)
         broken = json.loads(json.dumps(results))
         broken["0"]["duo"]["cost"] = 101
         with self.assertRaises(ValueError):
