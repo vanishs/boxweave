@@ -32,7 +32,24 @@ python3 "$runner" inventory --focus
 
 A resumed round keeps its original clock. Check its phase before repeating work. Focus shows a short list of touched functions, possible readers and up to five local handoffs. Line ranges and word matches can miss renamed, deleted, indirect or overloaded readers. Read implementations and search independently. An empty list can reflect a shallow clone or a fresh workspace. Inspect the saved survey at `details` for file hashes, related tools and the full last handoff. When moving workspaces, use a sanitized Git or PR handoff for unresolved evidence. Never transfer raw private traces.
 
-Focused discovery skips broad tests. A previous full failure at this HEAD stays visible. Inspect CI and execute relevant source probes before deciding. If a missing suite matters to the decision, run full inventory within budget or report the evidence gap. All frozen, surrounding, final and repository acceptance checks still apply. The doubled diagnostic run uses full inventory. The command list below shows alternatives, not a script to execute top to bottom.
+Focused discovery skips broad tests. A previous full failure at this HEAD stays visible. Inspect CI and execute relevant source probes before deciding. Run full inventory within budget before reporting `none_found`. If blocked, name the missing evidence and retain any outstanding failure. All frozen, surrounding, final and repository acceptance checks still apply. The doubled diagnostic run uses full inventory. The command list below shows alternatives, not a script to execute top to bottom.
+
+### Use the next round to learn something new
+
+- `inspect` lists recent source changes visible in first-parent history. A shallow boundary has no observed parent diff. A depth-one checkout can therefore have an empty list. Check the PR diff or a checkout with sufficient history. Never label a snapshot listing as recent edits.
+- `outside_recent` offers up to three tracked sources from different directories. It favors files without an unchanged inspection, then directories outside the recent set. A matching test filename is a place to read first. A null test means no matching filename, not missing coverage. Follow callers and identify one boundary the assertions may miss. Ignore weak suggestions when stronger evidence exists.
+- `previous_files` compares baseline Git blobs against the latest local inspection of each path. Changed content merits another look. Unchanged files can still behave differently when callers, dependencies, input or configuration change. Removed can mean renamed. The compact view shows up to twelve paths. The saved survey retains the full comparison and the last five local lessons when available.
+- `failed_checks` summarizes up to five failed inventory commands and their exit codes. Read the saved run tails to distinguish a setup problem from a reproducible product failure. A blocked broad check cannot establish a clean survey.
+
+A successful discover on the current full HEAD records tracked product files declared in `defect_inspection.recent_source_files`. If nothing warranted freezing, keep the inspection useful through the normal finish command. For example, after actually comparing two readers:
+
+```sh
+python3 "$runner" finish --outcome NO_CHANGE \
+  --checked "$reader_path" --checked "$other_reader_path" \
+  --reason "$observation_that_disproved_the_lead" --retry "$what_would_change_the_decision"
+```
+
+Use repository-relative baseline source paths. Do not list a file merely because the inventory suggested it. File identity is a memory aid. It never proves execution, excludes a hypothesis, or changes the verdict. If no local history is available, recheck the latest relevant Git or PR handoff.
 
 ## Tools
 

@@ -708,11 +708,16 @@ def is_recent_product_file(path):
     return True
 
 
+def history_options():
+    # At a shallow boundary Git presents a full tree as one root addition.
+    return ["--min-parents=1"] if git("rev-parse", "--is-shallow-repository") == "true" else []
+
+
 def recent_product_files(limit=8):
     # Skill-only commits can fill a short git-log window. Keep walking until
     # recently changed product files are found, including merge landings.
     try:
-        raw = git("log", "--name-only", "--pretty=format:", "-m", "--first-parent")
+        raw = git("log", *history_options(), "--name-only", "--pretty=format:", "-m", "--first-parent")
     except subprocess.CalledProcessError:
         return []
     files = []
@@ -767,7 +772,7 @@ def touched_symbols(path, text):
     if pattern is None:
         return []
     try:
-        diff = git("log", "--first-parent", "-1", "--format=", "--no-ext-diff",
+        diff = git("log", *history_options(), "--first-parent", "-1", "--format=", "--no-ext-diff",
                    "--no-textconv", "-p", "-U0", "--", path)
     except subprocess.CalledProcessError:
         return []
@@ -1212,7 +1217,7 @@ def defect_survey_payload(focused=False):
     if focused:
         tests = {"state": "SKIPPED", "note": "Focused discovery only. Check CI and run targeted tests."}
         prior = latest_inventory_survey()
-        old = (prior.get("defect_survey") or {}).get("source_tests") or {}
+        old = survey_source_tests(prior)
         if prior.get("baseline") == git("rev-parse", "HEAD") and old.get("state") == "FAILED":
             tests = dict(old, retained_failure=True)
     else:
@@ -1501,6 +1506,8 @@ def cmd_discover(args):
             record["original_fact"] = payload["chosen"]
             record["original_compared_readers"] = list(defect.get("compared_readers") or [])
         record["opportunity"] = opportunity
+        if record["baseline"] == git("rev-parse", "HEAD"):
+            remember_inspection(record, defect["recent_source_files"], explicit=False)
         record["closure_needs_discover"] = False
         record_target_share(record, payload)
         record["phase"] = "DISCOVER"
@@ -3921,6 +3928,8 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
             "topic_closeout": record.get("topic_closeout"),
         }),
     }
+    if record.get("checked_blobs"):
+        record["handoff"]["checked_blobs"] = record["checked_blobs"]
     if evidence:
         record["handoff"]["product_evidence"] = evidence
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -4010,9 +4019,38 @@ def cmd_continue_closure(args):
         return 0
 
 
+def product_tree(commit):
+    """Use tracked regular files only. Never read a path supplied by a handoff."""
+    raw = git("ls-tree", "-r", "-z", commit, "--", "internal", "cmd", "scripts")
+    entries = {}
+    for item in raw.split("\0"):
+        if not item:
+            continue
+        meta, path = item.split("\t", 1)
+        mode, kind, blob = meta.split()
+        if kind == "blob" and mode in {"100644", "100755"}:
+            entries[path] = blob
+    return entries
+
+
+def remember_inspection(record, paths, explicit=True):
+    if not paths:
+        return
+    tree = product_tree(resolve_commit(record["baseline"]))
+    checked = dict(record.get("checked_blobs") or {})
+    for path in paths:
+        if path not in tree or not is_recent_product_file(path):
+            if not explicit:
+                continue
+            raise SystemExit("--checked needs a tracked baseline product file: " + path)
+        checked[path] = tree[path]
+    record["checked_blobs"] = checked
+
+
 def cmd_finish(args):
     with state_lock():
         record = load_active_record(args.baseline)
+        remember_inspection(record, getattr(args, "checked", None))
         if record.get("status") in TERMINAL:
             if record.get("status") == "UNAVAILABLE" and args.outcome == "UNAVAILABLE" and not record.get("finished_at"):
                 reason = args.reason or record.get("unavailable_reason")
@@ -6207,12 +6245,53 @@ def recent_lessons(limit=5):
         lessons.append({
             "round": path.stem, "baseline": handoff.get("baseline"),
             "topic": last_chosen_topic(handoff), "outcome": handoff.get("outcome"),
+            "checked_blobs": handoff.get("checked_blobs") or {},
             "reason": str(handoff.get("reason") or "")[:300],
             "retry": str(handoff.get("retry") or "")[:300],
         })
         if len(lessons) >= limit:
             break
     return lessons
+
+
+def exploration_hints(tree, recent, lessons, limit=3):
+    """Diversify leads across packages without treating prior inspection as coverage."""
+    previous = {}
+    for lesson in lessons:
+        for path, blob in lesson.get("checked_blobs", {}).items():
+            previous.setdefault(path, blob)
+    changes = {path: ("removed" if path not in tree else
+                      "unchanged" if tree[path] == blob else "changed")
+               for path, blob in previous.items()}
+    recent_dirs = {Path(path).parent for path in recent}
+    candidates = []
+    for path in tree:
+        if path in recent or not is_recent_product_file(path):
+            continue
+        source = Path(path)
+        if path.endswith(".go"):
+            test = source.with_name(source.stem + "_test.go")
+        elif path.endswith(".py") and not source.name.startswith("__"):
+            test = source.with_name("test_" + source.name)
+        else:
+            continue
+        if str(test) not in tree:
+            test = None
+        # A test with a matching name is a cheap entry point, never proof of coverage.
+        priority = (changes.get(path) == "unchanged", source.parent in recent_dirs,
+                    changes.get(path) != "changed", test is None, path)
+        candidates.append((priority, source, test))
+    leads = []
+    used = set()
+    for _, source, test in sorted(candidates):
+        if source.parent in used:
+            continue
+        used.add(source.parent)
+        leads.append({"source": str(source), "test": str(test) if test else None,
+                      "last_inspection": changes.get(str(source), "unrecorded")})
+        if len(leads) >= limit:
+            break
+    return {"previous_files": changes, "outside_recent": leads}
 
 
 def cmd_inventory(_args):
@@ -6250,6 +6329,9 @@ def cmd_inventory(_args):
         "last_handoff": last_handoff_payload(),
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
+    hints = exploration_hints(product_tree(payload["baseline"]), survey["recent_product_files"],
+                              payload["recent_lessons"])
+    payload.update(hints)
     write_pending_inventory(payload)
     write_last_inventory(payload)
     if focused:
@@ -6266,7 +6348,13 @@ def cmd_inventory(_args):
         payload = {
             "baseline": payload["baseline"], "start_round": False,
             "source_tests": payload["defect_survey"]["source_tests"]["state"],
-            "recent_lessons": payload["recent_lessons"],
+            "recent_lessons": [{k: v for k, v in lesson.items() if k != "checked_blobs"}
+                               for lesson in payload["recent_lessons"]],
+            "previous_files": dict(list(hints["previous_files"].items())[:12]),
+            "outside_recent": hints["outside_recent"],
+            "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
+                              for row in survey_source_tests(payload).get("runs", [])
+                              if row.get("exit") != 0][:5],
             "surfaces": [row["id"] for row in SEARCH_SURFACES],
             "inspect": [{"path": row["path"], "recent_symbols": row["recent_symbols"],
                          "possible_readers": row["sibling_readers"][:3]}
@@ -6395,6 +6483,8 @@ def main():
     p.add_argument("--baseline")
     p.set_defaults(func=cmd_continue_closure)
     p = sub.add_parser("finish")
+    p.add_argument("--checked", action="append", metavar="PATH",
+                   help="baseline product file actually inspected, repeat for each file")
     p.add_argument("--baseline")
     p.add_argument("--outcome", required=True)
     p.add_argument("--reason", default="")

@@ -1686,10 +1686,15 @@ sys.exit(runner.main())
                       inventory["required_discovery"])
         self.assertEqual(inventory["defect_survey"]["source_tests"]["state"], "SKIPPED")
         self.assertEqual(inventory["survey"]["defect_survey"]["recent_ci"]["state"], "UNOBSERVED")
-        self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "READ")
+        shallow_gap = bool(duodiscover_round.history_options() and not inventory["survey"]["recent_product_files"])
+        self.assertEqual(inventory["defect_survey"]["recent_source"]["state"],
+                         "UNOBSERVED" if shallow_gap else "READ")
         self.assertEqual(inventory["survey"]["recent_product_files"],
                          duodiscover_round.recent_product_files())
-        self.assertTrue(inventory["survey"]["recent_product_files"])
+        if shallow_gap:
+            self.assertTrue(inventory["outside_recent"])
+        else:
+            self.assertTrue(inventory["survey"]["recent_product_files"])
         identities = inventory["survey"]["recent_product_file_identities"]
         self.assertEqual([row["path"] for row in identities],
                          inventory["survey"]["recent_product_files"])
@@ -1699,14 +1704,16 @@ sys.exit(runner.main())
                          inventory["survey"]["recent_product_files"])
         self.assertTrue(all(row.get("sha256") and row.get("bytes") and "functions" in row
                             for row in reads))
-        self.assertTrue(any(row.get("functions") for row in reads))
+        if not shallow_gap:
+            self.assertTrue(any(row.get("functions") for row in reads))
         self.assertTrue(duodiscover_round.is_recent_product_file("scripts/uninstall_core.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("scripts/test_maintenance_preview.py"))
         self.assertFalse(duodiscover_round.is_recent_product_file("internal/state/create_name_lineage_test.go"))
         walked = []
         seen = set()
         raw = subprocess.check_output(
-            ["git", "-C", str(ROOT), "log", "--name-only", "--pretty=format:",
+            ["git", "-C", str(ROOT), "log", *duodiscover_round.history_options(),
+             "--name-only", "--pretty=format:",
              "-m", "--first-parent"],
             text=True)
         for line in raw.splitlines():
@@ -1722,7 +1729,7 @@ sys.exit(runner.main())
             if len(walked) >= 8:
                 break
         self.assertEqual(duodiscover_round.recent_product_files(), walked)
-        self.assertTrue(walked)
+        self.assertEqual(bool(walked), not shallow_gap)
         self.assertIn("passing tests or CI are not none found",
                       inventory["required_discovery"])
         self.assertIn("state", inventory["survey"]["packages"])
@@ -1794,8 +1801,12 @@ sys.exit(runner.main())
         env.pop("DUODISCOVER_INVENTORY_SKIP_TESTS", None)
         inventory = json.loads(self.run_round("inventory", env=env).stdout)
         reads = inventory["survey"]["recent_product_file_reads"]
-        self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "READ")
-        self.assertTrue(reads)
+        if not reads and duodiscover_round.history_options():
+            self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "UNOBSERVED")
+            self.assertTrue(inventory["outside_recent"])
+        else:
+            self.assertEqual(inventory["defect_survey"]["recent_source"]["state"], "READ")
+            self.assertTrue(reads)
         self.assertTrue(all((ROOT / row["path"]).read_bytes() for row in reads))
         tests = inventory["defect_survey"]["source_tests"]
         self.assertIn(tests["state"], {"PASSED", "FAILED"})
@@ -5216,7 +5227,8 @@ sys.exit(runner.main())
         for key in ("a", "b"):
             handoff = dict(opportunity={"chosen": key}, outcome="NO_CHANGE", retry="recheck " + key)
             (self.state / (key * 64 + ".json")).write_text(json.dumps({"handoff": handoff}))
-        old = {"baseline": head, "defect_survey": {"source_tests": {"state": "FAILED"}}}
+        failure = {"command": ["go", "test", "./..."], "exit": 1}
+        old = {"baseline": head, "defect_survey": {"source_tests": {"state": "FAILED", "runs": [failure]}}}
         (self.state / "last-inventory.json").write_text(json.dumps(old))
         run = self.run_round("inventory", "--focus", env=env)
         self.assertEqual(run.returncode, 0, run.stderr)
@@ -5224,7 +5236,8 @@ sys.exit(runner.main())
         self.assertFalse(view["start_round"])
         self.assertEqual(view["source_tests"], "FAILED")
         self.assertEqual({item["topic"] for item in view["recent_lessons"]}, {"a", "b"})
-        self.assertTrue(view["inspect"])
+        self.assertEqual(view["failed_checks"], [failure])
+        self.assertTrue(view["inspect"] or (view["history"] == "SHALLOW" and view["outside_recent"]))
         self.assertNotIn("survey", view)
         saved = json.loads(Path(view["details"]).read_text())["output"]
         self.assertTrue(saved["defect_survey"]["source_tests"]["retained_failure"])
@@ -5497,11 +5510,72 @@ sys.exit(runner.main())
             "--candidate-json", str(cand_path)).stdout)
         self.assertEqual(verdict["status"], "NOMINATED", verdict)
 
+    def test_shallow_boundary_is_not_a_recent_change(self):
+        from unittest.mock import patch
+        root = Path(self.tmp.name) / "shallow"
+        subprocess.run(["git", "clone", "-q", "--depth=1", "--no-local",
+                        str(ROOT), str(root)], check=True)
+        runner = duodiscover_round
+        original = runner.git
+        def local(*args):
+            return original(*args, cwd=root)
+        with patch.object(runner, "ROOT", root), patch.object(runner, "git", local):
+            self.assertEqual(runner.recent_product_files(), [])
+            self.assertTrue(runner.exploration_hints(runner.product_tree("HEAD"), [], [])["outside_recent"])
+            with (root / ALLOWED).open("a") as stream:
+                stream.write("\n// changed after shallow boundary\n")
+            local("-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+                  "commit", "-qm", "one real change", "--", ALLOWED)
+            self.assertEqual(runner.recent_product_files(), [ALLOWED])
+
+    def test_discovery_remembers_only_declared_product_files(self):
+        head = duodiscover_round.git("rev-parse", "HEAD")
+        self.run_round("start", "--baseline", head)
+        self.record_opportunity(head, "inspection memory")
+        self.assertFalse((self.state / "last-handoff.json").exists())
+        done = self.run_round("finish", "--outcome", "NO_CHANGE", "--baseline", head)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        handoff = json.loads(done.stdout)["handoff"]
+        files = handoff["opportunity"]["defect_inspection"]["recent_source_files"]
+        self.assertEqual(handoff["checked_blobs"], {
+            path: duodiscover_round.git("rev-parse", "HEAD:" + path) for path in files})
+
+    def test_no_change_inspection_survives_without_a_nomination(self):
+        self.run_round("start")
+        args = ["finish", "--outcome", "NO_CHANGE", "--reason", "both readers agreed"]
+        for invalid in ("../external", "scripts/test_bwdev_duodiscover.py", "internal/absent.go"):
+            self.assertNotEqual(self.run_round(*args, "--checked", invalid).returncode, 0)
+        done = self.run_round(*args, "--checked", ALLOWED)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        saved = json.loads(done.stdout)["handoff"]
+        self.assertEqual(saved["checked_blobs"][ALLOWED], duodiscover_round.git("rev-parse", "HEAD:" + ALLOWED))
+        self.assertFalse(saved["confirmed_final"])
+        view = json.loads(self.run_round("inventory", "--focus").stdout)
+        self.assertEqual(view["previous_files"][ALLOWED], "unchanged")
+        self.assertEqual(view["source_tests"], "SKIPPED")
+
+    def test_exploration_hints_rotate_packages_and_compare_latest_blob(self):
+        runner = duodiscover_round
+        tree = {"internal/a/a.go": "a", "internal/a/a_test.go": "t",
+                "internal/b/b.go": "b", "internal/b/b_test.go": "t",
+                "internal/c/c.go": "c", "internal/c/d.go": "d"}
+        lessons = [{"checked_blobs": {"internal/a/a.go": "a", "internal/b/b.go": "old",
+                                      "internal/z/gone.go": "z"}},
+                   {"checked_blobs": {"internal/a/a.go": "older"}}]
+        hints = runner.exploration_hints(tree, [], lessons)
+        self.assertEqual(list(hints["previous_files"].values()), ["unchanged", "changed", "removed"])
+        self.assertEqual([row["source"] for row in hints["outside_recent"]],
+                         ["internal/b/b.go", "internal/c/c.go", "internal/a/a.go"])
+        self.assertEqual(hints["outside_recent"][0]["test"], "internal/b/b_test.go")
+        self.assertIsNone(hints["outside_recent"][1]["test"])
+        self.assertEqual(runner.exploration_hints(tree, ["internal/b/b.go"], lessons)
+                         ["outside_recent"][0]["source"], "internal/c/c.go")
+
     def test_stale_pending_inventory_cannot_mask_current_failure(self):
         env = dict(self.env)
         env.pop("DUODISCOVER_INVENTORY_SKIP_TESTS", None)
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        parent = subprocess.check_output(["git", "rev-parse", "HEAD~1"], cwd=ROOT, text=True).strip()
+        parent = "0" * 40  # Stale survey also works in a depth-one checkout.
         self.state.mkdir()
         failed = {"baseline": head, "defect_survey": {"source_tests": {"state": "FAILED", "note": "current full failure"}}}
         (self.state / "last-inventory.json").write_text(json.dumps(failed))
