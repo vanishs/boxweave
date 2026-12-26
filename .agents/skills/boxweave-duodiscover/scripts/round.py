@@ -713,28 +713,42 @@ def history_options():
     return ["--min-parents=1"] if git("rev-parse", "--is-shallow-repository") == "true" else []
 
 
-def recent_product_files(limit=8):
+def recent_product_walk(limit=8):
     # Skill-only commits can fill a short git-log window. Keep walking until
     # recently changed product files are found, including merge landings.
+    # Deleted or renamed-away paths stay visible even though they cannot be read.
     try:
-        raw = git("log", *history_options(), "--name-only", "--pretty=format:", "-m", "--first-parent")
+        raw = git("log", *history_options(), "--name-only", "--no-renames", "--pretty=format:",
+                  "-m", "--first-parent")
     except subprocess.CalledProcessError:
-        return []
-    files = []
-    seen = set()
-    for line in raw.splitlines():
+        return [], []
+    present, removed = [], []
+    seen_present, seen_removed = set(), set()
+    for line in list(raw.splitlines()) + [""]:
         path = line.strip()
-        if not path or path in seen:
+        if not path:
+            if len(present) >= limit:
+                break
             continue
         if not is_recent_product_file(path):
             continue
-        if not (ROOT / path).is_file():
+        if (ROOT / path).is_file():
+            if path not in seen_present and len(present) < limit:
+                seen_present.add(path)
+                present.append(path)
             continue
-        seen.add(path)
-        files.append(path)
-        if len(files) >= limit:
-            break
-    return files
+        if path not in seen_removed and path not in seen_present and len(removed) < limit:
+            seen_removed.add(path)
+            removed.append(path)
+    return present, removed
+
+
+def recent_product_files(limit=8):
+    return recent_product_walk(limit)[0]
+
+
+def recent_removed_product_files(limit=8):
+    return recent_product_walk(limit)[1]
 
 
 GO_FUNC_DEF = re.compile(r"^func (?:\([^)]+\) )?([A-Za-z_][A-Za-z0-9_]*)\(", re.M)
@@ -6335,6 +6349,7 @@ def cmd_inventory(_args):
     hints = exploration_hints(product_tree(payload["baseline"]), survey["recent_product_files"],
                               payload["recent_lessons"])
     payload.update(hints)
+    payload["removed"] = recent_removed_product_files()
     write_pending_inventory(payload)
     write_last_inventory(payload)
     if focused:
@@ -6355,6 +6370,7 @@ def cmd_inventory(_args):
                                for lesson in payload["recent_lessons"]],
             "previous_files": dict(list(hints["previous_files"].items())[:12]),
             "outside_recent": hints["outside_recent"],
+            "removed": recent_removed_product_files(),
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
                               for row in survey_source_tests(payload).get("runs", [])
                               if row.get("exit") != 0][:5],

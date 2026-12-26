@@ -1713,7 +1713,7 @@ sys.exit(runner.main())
         seen = set()
         raw = subprocess.check_output(
             ["git", "-C", str(ROOT), "log", *duodiscover_round.history_options(),
-             "--name-only", "--pretty=format:",
+             "--name-only", "--no-renames", "--pretty=format:",
              "-m", "--first-parent"],
             text=True)
         for line in raw.splitlines():
@@ -5589,6 +5589,57 @@ sys.exit(runner.main())
         self.assertIsNone(hints["outside_recent"][0]["test"])
         self.assertEqual(hints["previous_files"]["internal/a/a.go"], "unchanged")
         self.assertEqual(hints["previous_files"]["internal/d/changed.go"], "changed")
+
+    def test_deleted_product_file_stays_visible_in_focused_inventory(self):
+        root = Path(self.tmp.name) / "deleted"
+        subprocess.run(["git", "clone", "-q", "--no-local", str(ROOT), str(root)], check=True)
+        for relative in (
+            ".agents/skills/boxweave-duodiscover/scripts/round.py",
+            ".agents/skills/boxweave-duodiscover/references/families.json",
+        ):
+            target = root / relative
+            target.write_bytes((ROOT / relative).read_bytes())
+        subprocess.check_call(["git", "-C", str(root), "config", "user.name", "Fixture"])
+        subprocess.check_call(["git", "-C", str(root), "config", "user.email", "fixture@example.org"])
+        victim = "internal/diagnostic/native.go"
+        self.assertTrue((root / victim).is_file())
+        subprocess.check_call(["git", "-C", str(root), "rm", "-q", victim])
+        subprocess.check_call(["git", "-C", str(root), "commit", "-qm", "delete native diagnostic source"])
+        env = dict(self.env, DUODISCOVER_STATE_DIR=str(Path(self.tmp.name) / "deleted-state"))
+        run = subprocess.run(
+            [sys.executable, str(root / ".agents/skills/boxweave-duodiscover/scripts/round.py"),
+             "inventory", "--focus"],
+            cwd=root, capture_output=True, text=True, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        view = json.loads(run.stdout)
+        self.assertIn(victim, view["removed"])
+        self.assertNotIn(victim, [row["path"] for row in view["inspect"]])
+
+    def test_renamed_product_file_keeps_the_old_path_visible(self):
+        root = Path(self.tmp.name) / "renamed"
+        subprocess.run(["git", "clone", "-q", "--no-local", str(ROOT), str(root)], check=True)
+        for relative in (
+            ".agents/skills/boxweave-duodiscover/scripts/round.py",
+            ".agents/skills/boxweave-duodiscover/references/families.json",
+        ):
+            target = root / relative
+            target.write_bytes((ROOT / relative).read_bytes())
+        subprocess.check_call(["git", "-C", str(root), "config", "user.name", "Fixture"])
+        subprocess.check_call(["git", "-C", str(root), "config", "user.email", "fixture@example.org"])
+        old = "internal/diagnostic/native.go"
+        new = "internal/diagnostic/native_moved.go"
+        subprocess.check_call(["git", "-C", str(root), "mv", old, new])
+        subprocess.check_call(["git", "-C", str(root), "commit", "-qm", "rename native diagnostic source"])
+        env = dict(self.env, DUODISCOVER_STATE_DIR=str(Path(self.tmp.name) / "renamed-state"))
+        run = subprocess.run(
+            [sys.executable, str(root / ".agents/skills/boxweave-duodiscover/scripts/round.py"),
+             "inventory", "--focus"],
+            cwd=root, capture_output=True, text=True, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        view = json.loads(run.stdout)
+        self.assertIn(old, view["removed"])
+        self.assertIn(new, [row["path"] for row in view["inspect"]])
+        self.assertNotIn(old, [row["path"] for row in view["inspect"]])
 
     def test_stale_pending_inventory_cannot_mask_current_failure(self):
         env = dict(self.env)
