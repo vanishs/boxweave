@@ -18,3 +18,5 @@ Use [round details](references/round-details.md) for the relevant command or fam
 5. **Finish honestly.** Separate confirmed gain, NO_CHANGE and unavailable evidence. Preserve disproof and retry conditions, using `finish --checked PATH` for inspections outside discovery. Report full costs and what changed the decision. Keep product changes in a separate Draft PR. For doubled requests run self-review and separate process from method gaps.
 
 Read [BoxWeave practice](references/boxweave-practice.md) for examples and the [paper](references/duodiscover.md) for method details. A round does not edit the paper transcription. Use the [paired protocol](references/paired.md) only for an explicitly requested comparison. Neither a single fix nor a rehearsal proves superiority.
+
+For requests to improve DuoDiscover itself, use the [dimension register](references/improvement.md). Keep the [comparison runbook](references/advantage.md) in the coordinator context, outside worker prompts.
