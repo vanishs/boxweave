@@ -4278,6 +4278,25 @@ sys.exit(runner.main())
         with self.assertRaises(ValueError):
             passed()
 
+    def test_empty_package_suite_cannot_pass(self):
+        from unittest.mock import patch
+        import subprocess
+        contract = dict(allowed_paths=[ALLOWED])
+        package = json.dumps(dict(Package="pkg", Action="pass"))
+        skipped = json.dumps(dict(Package="pkg", Test="TestA", Action="skip"))
+        for summary in (package, skipped + "\n" + package, ""):
+            with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
+                    [], 0, stdout=summary, stderr="")) as run:
+                receipt = duodiscover_round.run_surrounding_package_tests(".", contract, 1)
+                self.assertFalse(receipt["correct"])
+                self.assertEqual(receipt["failure_kind"], "harness")
+                self.assertEqual(run.call_args.kwargs["env"]["GOFLAGS"], "")
+
+        passed = skipped.replace("skip", "pass") + "\n" + package
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, stdout=passed, stderr="")):
+            self.assertTrue(duodiscover_round.run_surrounding_package_tests(".", contract, 1)["correct"])
+
     def test_oracle_covers_exported_recovery_target_wrapper(self):
         covered = duodiscover_round.oracle_covers_sibling_readers(
             "got, err := s.ReadRecoveryTarget(ctx, a.Layer, stopID)\n"
@@ -4718,11 +4737,13 @@ sys.exit(runner.main())
         )
         env = dict(self.env)
         env.pop("FIXTURE_MOCK_PACKAGES", None)
+        env["DUODISCOVER_SKIP_SURROUNDING_TESTS"] = "1"
         candidate = json.loads(self.run_round(
             "evaluate", "--baseline", head, "--side", "candidate",
             "--patch", str(diff), env=env).stdout)
         self.assertTrue(candidate["correct"], candidate)
         self.assertTrue(candidate.get("surrounding_ok"), candidate)
+        self.assertEqual(candidate["surrounding_exit"], 0)
         self.assertEqual(candidate.get("surrounding_packages"), ["./internal/state"])
         self.assertIsNot(candidate.get("surrounding_skipped"), True)
 

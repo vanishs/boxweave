@@ -51,6 +51,6 @@ In an actual handoff add the baseline SHA, evaluator and patch identities, exact
 
 The first freeze caps screening and elapsed time across check repairs and sibling follow-ups. Read total_true_evals in the handoff for cumulative charged evaluations. A refunded harness failure still costs time. Record failed attempts, setup and review in comparative costs. When the allowance ends, preserve the unresolved fact for a separately authorized round.
 
-A successful Go correctness check needs a fresh receipt for every allowed package. Older positive reports without package exits need replay. Never reconstruct a receipt from the diff. A sibling call site can live in dead code. Prove the assertion fails when the relevant behavior is deliberately broken in an isolated evaluation copy, and passes after restoring the candidate. Keep those changes out of the candidate.
+A successful Go correctness check needs a fresh receipt for every allowed package. Require both a passing package event and at least one passing named test per package from go test -json. Older positive reports without package exits need replay. Never reconstruct a receipt from the diff. A sibling call site can live in dead code. Prove the assertion fails when the relevant behavior is deliberately broken in an isolated evaluation copy, and passes after restoring the candidate. Keep those changes out of the candidate.
 
 See the [paired pilot](paired.md) for measuring the method itself. Keep the paper transcription unchanged.

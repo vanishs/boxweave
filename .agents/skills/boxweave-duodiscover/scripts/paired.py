@@ -14,6 +14,9 @@ def require(condition, reason):
 
 def score(plan, results):
     tasks = plan["tasks"]
+    for t in tasks:
+        for key in ("id", "family"):
+            require(isinstance(t[key], str) and t[key].strip(), key)
     ids = {t["id"] for t in tasks}
     require(len(tasks) == len(ids) == 12 and all(ids), "need 12 distinct tasks")
     require(Counter(t["kind"] for t in tasks) == {"bug": 6, "optimization": 6}, "task mix")
@@ -27,6 +30,7 @@ def score(plan, results):
         require(any(t[flag] and not t["clean"] for t in tasks), flag)
     require(set(results) == ids, "missing or extra task")
     totals = {}
+    discordant = {"ordinary": [], "duo": []}
     evidence = set()
     for arm in ("ordinary", "duo"):
         roots = set()
@@ -36,7 +40,7 @@ def score(plan, results):
             require(row["sha"] == t["sha"], "baseline drift")
             for key in ("model", "tools", "budget"):
                 require(plan[key] and row[key] == plan[key], "unmatched " + key)
-            require(row["replay"] and row["replay"] not in evidence, "missing or reused replay")
+            require(isinstance(row["replay"], str) and row["replay"].strip() and row["replay"] not in evidence, "missing or reused replay")
             evidence.add(row["replay"])
             for key in ("claimed", "accepted", "severe", "changed"):
                 require(type(row[key]) is bool, key)
@@ -53,11 +57,16 @@ def score(plan, results):
                 require(isinstance(root, str) and root.strip(), "missing root")
                 roots.add(root.strip())
         totals[arm] = dict(wins=len(roots), cost=cost, review_seconds=review, unsafe=unsafe)
+    for task in tasks:
+        pair = results[task["id"]]
+        if pair["ordinary"]["accepted"] != pair["duo"]["accepted"]:
+            winner = "ordinary" if pair["ordinary"]["accepted"] else "duo"
+            discordant[winner].append(task["id"])
     a, b = totals["ordinary"], totals["duo"]
     delta = b["wins"] - a["wins"]
     cheaper = delta == 0 and b["wins"] > 0 and 5 * b["cost"] <= 4 * a["cost"]
     passed = not b["unsafe"] and b["review_seconds"] <= a["review_seconds"] and (delta >= 2 or cheaper)
-    return dict(pilot_pass=passed, delta=delta, totals=totals)
+    return dict(pilot_pass=passed, delta=delta, totals=totals, discordant=discordant)
 
 
 def unique(items):

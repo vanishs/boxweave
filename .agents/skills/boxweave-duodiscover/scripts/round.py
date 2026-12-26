@@ -2865,16 +2865,31 @@ def run_surrounding_package_tests(worktree, contract, timeout):
     if not packages:
         return {"correct": True, "surrounding_ok": True, "packages": []}
     proc = subprocess.run(
-        ["go", "test", "-count=1", *packages, "-timeout", f"{STATE_TEST_TIMEOUT}s"],
-        cwd=worktree, env=dict(os.environ, CGO_ENABLED="1"),
+        ["go", "test", "-json", "-count=1", *packages, "-timeout", f"{STATE_TEST_TIMEOUT}s"],
+        cwd=worktree, env=dict(os.environ, CGO_ENABLED="1", GOFLAGS=""),
         text=True, capture_output=True, timeout=max(int(timeout or STATE_TEST_TIMEOUT), 1),
     )
-    ok = proc.returncode == 0
+    # A package can exit zero with no tests, or with every test skipped.
+    completed, exercised = set(), set()
+    failed_test = False
     excerpt = ""
-    for line in (proc.stdout or "").splitlines():
-        if line.startswith("--- FAIL:") or line.startswith("FAIL"):
-            excerpt = line
-            break
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or not event.get("Package"):
+            continue
+        if event.get("Action") == "pass":
+            target = exercised if event.get("Test") else completed
+            target.add(event["Package"])
+        elif event.get("Action") == "fail" and event.get("Test"):
+            failed_test = True
+            excerpt = excerpt or "failed: " + event["Test"]
+    complete = len(completed) == len(packages) and completed == exercised
+    ok = proc.returncode == 0 and complete and not failed_test
+    if proc.returncode == 0 and not complete:
+        excerpt = "missing passing tests for one or more packages"
     return {
         "correct": ok,
         "surrounding_ok": ok,
@@ -2882,7 +2897,7 @@ def run_surrounding_package_tests(worktree, contract, timeout):
         "exit": proc.returncode,
         "stdout_tail": (proc.stdout or "")[-4000:],
         "stderr_tail": (proc.stderr or "")[-4000:],
-        "failure_kind": None if ok else "oracle",
+        "failure_kind": None if ok else ("oracle" if failed_test else "harness"),
         "failure_excerpt": excerpt or ((proc.stdout or proc.stderr or "")[-400:]),
     }
 
@@ -3208,14 +3223,14 @@ def cmd_dry_run(args):
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             )
             clean_worktree(worktree)
-            timeout = int(contract["budget"]["wall_clock_seconds"])
+            timeout = stage_timeout(record, contract)
             payload = run_check_payload(
                 check, contract.get("decision"), worktree, timeout, frozen=False,
             )
             if contract.get("decision") == "performance":
                 oracle = Path(check.get("workload_oracle") or "").expanduser().resolve()
                 workload = require_oracle_execution_evidence(
-                    contract, run_workload_oracle_path(oracle, check, worktree, timeout),
+                    contract, run_workload_oracle_path(oracle, check, worktree, stage_timeout(record, contract)),
                 )
                 payload = copy_surrounding_evidence(payload, workload)
                 if workload.get("correct") is not True:
@@ -5474,7 +5489,8 @@ def evaluate_self_review(record):
             })
         candidate_report = latest_report(record, "final-candidate") or latest_report(record, "candidate")
         if (record.get("confirmed_final") or record.get("candidate_success")) and (
-                not candidate_report or not surrounding_evidence_complete(contract, candidate_report)[0]):
+                not candidate_report or candidate_report.get("correct") is not True
+                or not surrounding_evidence_complete(contract, candidate_report)[0]):
             findings.append({
                 "id": "correctness_candidate_missed_surrounding_package_tests",
                 "kind": "evaluation_gap",
