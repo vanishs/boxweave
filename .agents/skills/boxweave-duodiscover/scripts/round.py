@@ -3832,7 +3832,17 @@ def cmd_yardstick(args):
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
             if remaining_seconds(record, contract) <= 0:
-                raise SystemExit("wall clock budget exhausted")
+                record.pop("last_fidelity", None)
+                scores = dict(yardstick.get("scores") or {})
+                scores.pop(candidate_id, None)
+                yardstick["scores"] = scores
+                if yardstick.get("status") in {"validated", "recheck"}:
+                    yardstick["status"] = "recheck"
+                record["yardstick"] = yardstick
+                save_record(record)
+                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "wall clock budget exhausted",
+                                  "yardstick_status": yardstick.get("status")}, indent=2))
+                return 2
             started = time.monotonic_ns()
             try:
                 proc = subprocess.run(

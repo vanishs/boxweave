@@ -5778,10 +5778,22 @@ sys.exit(runner.main())
         record_path.write_text(json.dumps(record))
         timed = self.run_round("yardstick", "--baseline", head, "--side", "baseline")
         self.assertEqual(timed.returncode, 2, timed.stdout + timed.stderr)
-        self.assertIn("timed out", timed.stdout)
+        self.assertTrue("timed out" in timed.stdout or "wall clock budget exhausted" in timed.stdout,
+                        timed.stdout + timed.stderr)
         status = json.loads(self.run_round("status", "--baseline", head).stdout)
         self.assertEqual(status["yardstick"]["status"], "recheck")
         self.assertNotEqual(status["yardstick"]["status"], "validated")
+        record = json.loads(record_path.read_text())
+        record["yardstick"]["status"] = "validated"
+        record["yardstick"]["scores"] = {"baseline": 3.0}
+        record["started_at"] = int(__import__("time").time()) - 1801
+        record_path.write_text(json.dumps(record))
+        exhausted = self.run_round("yardstick", "--baseline", head, "--side", "baseline")
+        self.assertEqual(exhausted.returncode, 2, exhausted.stdout + exhausted.stderr)
+        self.assertIn("wall clock budget exhausted", exhausted.stdout)
+        status = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(status["yardstick"]["status"], "recheck")
+        self.assertEqual(status["yardstick"]["scores"], {})
 
 
 if __name__ == "__main__":
