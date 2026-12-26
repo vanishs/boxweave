@@ -4427,6 +4427,9 @@ class DuoDiscoverTests(unittest.TestCase):
             "CreateLineageCurrent leftover native path",
             "historical completed rename path",
             "never-renamed recovery path",
+            "AdmitScoped leftover admission path",
+            "AdmitFileTransfer leftover admission path",
+            "AdmitScopedPeerSet leftover admission path",
         ]
 
     def leftover_rename_opportunity(self, chosen, readers=None):
@@ -4457,6 +4460,7 @@ class DuoDiscoverTests(unittest.TestCase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("leftover rename compared_readers", refused.stderr)
         self.assertIn("CreatePinRepairStatus", refused.stderr)
+        self.assertIn("AdmitFileTransfer", refused.stderr)
 
     def test_leftover_rename_closeout_requires_sibling_readers(self):
         record = {
@@ -4492,6 +4496,7 @@ class DuoDiscoverTests(unittest.TestCase):
             duodiscover_round.require_topic_closeout(record, payload)
         self.assertIn("leftover rename closeout must remeasure sibling readers", str(raised.exception))
         self.assertIn("CreatePinRepairStatus", str(raised.exception))
+        self.assertIn("AdmitFileTransfer", str(raised.exception))
         payload["readers"].extend({
             "reader": reader,
             "agrees": True,
@@ -4561,6 +4566,149 @@ class DuoDiscoverTests(unittest.TestCase):
             }),
             ["./internal/state"],
         )
+
+    def test_related_skills_accepts_skills_named_in_input(self):
+        baseline = "related-skills-input-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        noted = self.run_round(
+            "debug-note", "--step", "related_skills",
+            "--input", '{"skills":["boxweave-verification","boxweave-diagnostics"]}',
+            "--output", '{"used":["boxweave-verification"],"evidence":"verification inspected"}')
+        self.assertEqual(noted.returncode, 0, noted.stdout + noted.stderr)
+
+    def test_debug_report_recovers_debug_note_after_a_later_same_step_success(self):
+        baseline = "debug-note-recover-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        self.run_round("inventory")
+        refused = self.run_round(
+            "debug-note", "--step", "related_skills",
+            "--input", '{"ok":true}', "--output", '{"used":["boxweave-verification"]}')
+        self.assertNotEqual(refused.returncode, 0)
+        self.record_debug_notes()
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered debug-note", "--retry", "name related skills")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("recovered_debug_note", [row["id"] for row in review["findings"]])
+
+    def test_debug_report_recovers_discover_after_a_later_success(self):
+        baseline = "discover-recover-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        thin = self.opportunity_payload("recover discover")
+        thin.pop("previously_chosen", None)
+        path = Path(self.tmp.name) / "thin-discover.json"
+        path.write_text(json.dumps({"chosen": "recover discover"}))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertNotEqual(refused.returncode, 0)
+        opportunity = self.opportunity_payload("recover discover")
+        good = Path(self.tmp.name) / "good-discover.json"
+        good.write_text(json.dumps(opportunity))
+        accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(good))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered discover", "--retry", "include last handoff topic")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("recovered_discover", [row["id"] for row in review["findings"]])
+
+    def freeze_leftover_admission_contract(self, baseline, check_body, title):
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
+        payload = self.leftover_rename_opportunity(title)
+        path = Path(self.tmp.name) / (title.replace(" ", "_") + "-opportunity.json")
+        path.write_text(json.dumps(payload))
+        recorded = self.run_round("discover", "--baseline", baseline, "--opportunity", str(path))
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        check = Path(self.tmp.name) / (title.replace(" ", "_") + ".py")
+        check.write_text(check_body)
+        contract = {
+            "family": "correctness-reliability",
+            "title": title,
+            "workload": "leftover admission after a later rename",
+            "primary_metric": "pass/fail",
+            "correctness": ["The frozen check is the true evaluation."],
+            "allowed_paths": [
+                "internal/state/store.go",
+                "internal/state/environment_images.go",
+                "internal/state/network_scoped_create.go",
+            ],
+            "oracle_paths": ["internal/state/replay_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "repaired_behavior": "AdmitScoped refuses leftover owned create-time names after a later rename.",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 4,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        contract_path = Path(self.tmp.name) / (title.replace(" ", "_") + ".json")
+        contract_path.write_text(json.dumps(contract))
+        dry = self.run_round("dry-run", "--baseline", baseline, "--contract", str(contract_path))
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        return self.run_round(
+            "freeze", "--baseline", baseline, "--contract", str(contract_path),
+            "--reason", title)
+
+    def test_freeze_refuses_leftover_admission_oracle_missing_file_transfer(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing = self.freeze_leftover_admission_contract(
+            head,
+            "# leftover owned never-renamed historical completed rename "
+            "without a create original non-UUID AdmitScopedPeerSet "
+            "readLifecycleRecoveryPin\n" + failing,
+            "thin leftover admission missing file transfer")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("AdmitFileTransfer", missing.stderr)
+
+    def test_self_review_flags_leftover_admission_oracle_missing_peer_set(self):
+        head, record = self.seed_frozen_performance_round()
+        path = self.state / (record["round_key"] + ".json")
+        record = json.loads(path.read_text())
+        record["debug"] = True
+        record["status"] = "COMPLETED"
+        record["contract"]["decision"] = "correctness"
+        record["contract"]["title"] = "AdmitScoped leftover admission after a later rename"
+        record["contract"]["workload"] = "leftover admission"
+        record["contract"]["repaired_behavior"] = "leftover admission refused"
+        record["contract"]["allowed_paths"] = ["internal/state/store.go"]
+        record["contract"]["oracle_paths"] = ["internal/state/replay_test.go"]
+        check = Path(self.tmp.name) / "leftover_admission_thin_check.py"
+        check.write_text(
+            "AdmitScoped leftover owned never-renamed historical "
+            "without a create original non-UUID AdmitFileTransfer "
+            "readLifecycleRecoveryPin\n"
+        )
+        record["contract"]["check"] = {"kind": "python", "frozen_path": str(check)}
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        debug_dir = self.state / record["round_key"] / "debug"
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        patch = (
+            "diff --git a/internal/state/store.go b/internal/state/store.go\n"
+            "--- a/internal/state/store.go\n"
+            "+++ b/internal/state/store.go\n"
+            "@@ -1,1 +1,2 @@\n"
+            " package state\n"
+            "+// leftover admission fixture\n"
+        )
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "input": {"patch_contents": patch},
+        }) + "\n")
+        review = json.loads(self.run_round("self-review").stdout)
+        ids = [row["id"] for row in review["findings"]]
+        self.assertIn("leftover_admission_oracle_missed_sibling_readers", ids)
 
 
 if __name__ == "__main__":

@@ -995,6 +995,9 @@ LEFTOVER_RENAME_SIBLINGS = (
     ("CreateLineageCurrent", "ReadNativeNetworkLedger", "createNameLineageFromProject"),
     ("historical",),
     ("never-renamed", "never renamed"),
+    ("AdmitScoped", "snapshot_create leftover", "AdmitScoped leftover"),
+    ("AdmitFileTransfer",),
+    ("AdmitScopedPeerSet", "box_peer_set"),
 )
 
 
@@ -1002,6 +1005,14 @@ def leftover_rename_fact(*parts):
     blob = " ".join(str(part or "") for part in parts).lower()
     return "leftover" in blob and (
         "rename" in blob or "create-time" in blob or "create time" in blob
+    )
+
+
+def leftover_admission_fact(*parts):
+    blob = " ".join(str(part or "") for part in parts).lower()
+    return leftover_rename_fact(*parts) and (
+        "admission" in blob or "admitscoped" in blob or "admitfiletransfer" in blob
+        or "admitscopedpeerset" in blob or "snapshot_create leftover" in blob
     )
 
 
@@ -2663,6 +2674,67 @@ def require_create_pin_repair_oracle(contract):
         )
 
 
+def require_leftover_admission_oracle(contract):
+    if (contract or {}).get("evaluator") != "frozen-check":
+        return
+    if contract.get("decision") != "correctness":
+        return
+    paths = [str(path) for path in contract.get("allowed_paths") or []]
+    text = contract_check_source_text(contract)
+    blob = " ".join([
+        str(contract.get("title") or ""),
+        str(contract.get("workload") or ""),
+        str(contract.get("repaired_behavior") or ""),
+        " ".join(str(item) for item in contract.get("correctness") or []),
+        text,
+    ])
+    admission_paths = any(path.endswith((
+        "store.go",
+        "environment_images.go",
+        "network_scoped_create.go",
+        "file_transfer_admission.go",
+        "network_peer_scoped_admission.go",
+    )) for path in paths)
+    if not leftover_admission_fact(blob) and not (
+            leftover_rename_fact(blob) and admission_paths):
+        return
+    if "AdmitFileTransfer" not in text:
+        raise SystemExit(
+            "leftover admission correctness oracle must call AdmitFileTransfer"
+        )
+    if "AdmitScopedPeerSet" not in text and "box_peer_set" not in text:
+        raise SystemExit(
+            "leftover admission correctness oracle must call AdmitScopedPeerSet"
+        )
+    lowered = text.lower()
+    if "leftover" not in lowered or "owned" not in lowered:
+        raise SystemExit(
+            "leftover admission correctness oracle must cover leftover owned create-time names"
+        )
+    if "never-renamed" not in lowered and "never renamed" not in lowered:
+        raise SystemExit(
+            "leftover admission correctness oracle must keep never-renamed admission"
+        )
+    if "historical" not in lowered and "completed rename" not in lowered:
+        raise SystemExit(
+            "leftover admission correctness oracle must keep completed-rename admission of the current name"
+        )
+    if ("without a create original" not in lowered
+            and "no create original" not in lowered
+            and "RegisterOwnedBox" not in text):
+        raise SystemExit(
+            "leftover admission correctness oracle must keep legacy admission without a create original"
+        )
+    if "non-UUID" not in text and "non-uuid" not in lowered and "fixed-box-uuid" not in text:
+        raise SystemExit(
+            "leftover admission correctness oracle must keep existing non-UUID Admit fixtures"
+        )
+    if "readLifecycleRecoveryPin" not in text:
+        raise SystemExit(
+            "leftover admission correctness oracle must call readLifecycleRecoveryPin"
+        )
+
+
 def require_issues_surrounding_oracle(contract):
     if (contract or {}).get("evaluator") != "frozen-check":
         return
@@ -2879,6 +2951,7 @@ def require_baseline_dry_run(record, contract):
         require_lineage_correctness_oracle(contract)
         require_recovery_ownership_oracle(contract)
         require_create_pin_repair_oracle(contract)
+        require_leftover_admission_oracle(contract)
         return
     if contract.get("decision") != "performance":
         return
@@ -4323,10 +4396,12 @@ def evaluate_debug_round(record):
     for step in DEBUG_AGENT_STEPS:
         add("agent_" + step, step in agent_steps,
             "debug rounds record this off-runner discovery step")
-        noted = next((event.get("output") for event in reversed(events)
-                      if event.get("kind") == "agent" and event.get("step") == step), None)
+        noted_event = next((event for event in reversed(events)
+                            if event.get("kind") == "agent" and event.get("step") == step), None)
+        noted = None if noted_event is None else noted_event.get("output")
+        noted_input = None if noted_event is None else noted_event.get("input")
         if step in agent_steps:
-            add("agent_" + step + "_evidence", debug_note_complete(step, noted),
+            add("agent_" + step + "_evidence", debug_note_complete(step, noted, noted_input),
                 "required discovery notes must record the inspection evidence, not an empty acknowledgement")
     freeze_at = next((event.get("at_ns") for event in events
                       if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
@@ -4451,6 +4526,8 @@ def evaluate_debug_round(record):
     unexpected = []
     pending_inspect = False
     pending_dry_run = False
+    pending_discover = False
+    pending_debug_notes = {}
     for event in events:
         if event.get("kind") != "runner":
             continue
@@ -4468,6 +4545,19 @@ def evaluate_debug_round(record):
             else:
                 pending_dry_run = False
             continue
+        if step == "discover":
+            if exit_code not in (0, None):
+                pending_discover = True
+            else:
+                pending_discover = False
+            continue
+        if step == "debug-note":
+            note_step = str((event.get("input") or {}).get("step") or "debug-note")
+            if exit_code not in (0, None):
+                pending_debug_notes[note_step] = True
+            else:
+                pending_debug_notes[note_step] = False
+            continue
         if exit_code in (0, None):
             continue
         if step in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
@@ -4477,6 +4567,10 @@ def evaluate_debug_round(record):
         unexpected.append("inspect-patch")
     if pending_dry_run:
         unexpected.append("dry-run")
+    if pending_discover:
+        unexpected.append("discover")
+    unexpected.extend(
+        "debug-note" for pending in pending_debug_notes.values() if pending)
     add("runner_commands_succeeded", not unexpected,
         "debug rounds must not hide a refused runner command such as an unknown debug-note")
     gaps = [row for row in checks if not row["ok"]]
@@ -4555,8 +4649,9 @@ def debug_note_mapping(payload):
     return payload if isinstance(payload, dict) else {}
 
 
-def require_debug_note(step, output):
+def require_debug_note(step, output, payload_input=None):
     data = debug_note_mapping(output)
+    data_in = debug_note_mapping(payload_input)
     if step == "source_ci_inspection":
         checked = {str(item) for item in (data.get("checked") or []) if item}
         if not (checked & {"ci-tests", "source_tests", "recent_ci"}):
@@ -4574,7 +4669,9 @@ def require_debug_note(step, output):
             raise SystemExit("recent_source_inspection compared_readers must be named as readers of the same fact")
         return
     if step == "related_skills":
-        skills = named_strings(data.get("skills") or data.get("related_skills"))
+        skills = named_strings(
+            data.get("skills") or data.get("related_skills")
+            or data_in.get("skills") or data_in.get("related_skills"))
         if not skills:
             raise SystemExit("related_skills needs the skills considered for this round")
         return
@@ -4589,9 +4686,9 @@ def require_debug_note(step, output):
             raise SystemExit("lead_catalog needs at least three leads")
 
 
-def debug_note_complete(step, output):
+def debug_note_complete(step, output, payload_input=None):
     try:
-        require_debug_note(step, output)
+        require_debug_note(step, output, payload_input)
     except SystemExit:
         return False
     return True
@@ -4606,7 +4703,7 @@ def cmd_debug_note(args):
         raise SystemExit("unknown debug step")
     output = parse_debug_payload(args.output)
     if args.step in DEBUG_AGENT_STEPS:
-        require_debug_note(args.step, output)
+        require_debug_note(args.step, output, parse_debug_payload(args.input))
     append_debug_event(record, {
         "at_ns": time.time_ns(),
         "kind": "agent",
@@ -4641,6 +4738,35 @@ def recovered_dry_runs(events):
         elif pending:
             recovered.append({"later_status": "DRY_RUN"})
             pending = False
+    return recovered
+
+
+def recovered_discovers(events):
+    recovered = []
+    pending = False
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") != "discover":
+            continue
+        if event.get("exit") not in (0, None):
+            pending = True
+        elif pending:
+            recovered.append({"later_status": "DISCOVERED"})
+            pending = False
+    return recovered
+
+
+def recovered_debug_notes(events):
+    recovered = []
+    pending = {}
+    for event in events:
+        if event.get("kind") != "runner" or event.get("step") != "debug-note":
+            continue
+        note_step = str((event.get("input") or {}).get("step") or "debug-note")
+        if event.get("exit") not in (0, None):
+            pending[note_step] = True
+        elif pending.get(note_step):
+            recovered.append({"step": note_step, "later_status": "RECORDED"})
+            pending[note_step] = False
     return recovered
 
 
@@ -5133,6 +5259,36 @@ def evaluate_self_review(record):
             or "createPinRepairStatusTx" in patch_changed_symbols(patch_text)
             or "CreatePinRepairStatus" in patch_changed_symbols(patch_text)
         )
+        admission_changed = leftover_admission_fact(
+            contract.get("title"), contract.get("workload"),
+            contract.get("repaired_behavior"), oracle_text, patch_text) or (
+            leftover_rename_fact(
+                contract.get("title"), contract.get("workload"),
+                contract.get("repaired_behavior"), oracle_text)
+            and any(path in (patch_text or "") for path in (
+                "internal/state/store.go",
+                "internal/state/environment_images.go",
+                "internal/state/network_scoped_create.go",
+                "internal/state/file_transfer_admission.go",
+                "internal/state/network_peer_scoped_admission.go",
+            )))
+        if admission_changed and (
+                "AdmitFileTransfer" not in (oracle_text or "")
+                or ("AdmitScopedPeerSet" not in (oracle_text or "")
+                    and "box_peer_set" not in (oracle_text or ""))):
+            findings.append({
+                "id": "leftover_admission_oracle_missed_sibling_readers",
+                "kind": "evaluation_gap",
+                "evidence": "The confirmed leftover admission candidate can change AdmitScoped leftover name matching, and the frozen check does not cover AdmitFileTransfer or AdmitScopedPeerSet leftover admission.",
+                "proposal": "A leftover admission correctness oracle must refuse leftover owned create-time names after a later successful rename for AdmitScoped, AdmitFileTransfer and AdmitScopedPeerSet, keep never-renamed admission, keep completed-rename admission of the current name, keep legacy admission without a create original, keep existing non-UUID Admit fixtures, and call readLifecycleRecoveryPin.",
+                "paths": [
+                    ".agents/skills/boxweave-duodiscover/SKILL.md",
+                    ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                    ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
+                    "scripts/test_bwdev_duodiscover.py",
+                ],
+                "apply": True,
+            })
         if pin_repair_changed and (
                 "CreatePinRepairStatus" not in (oracle_text or "")
                 or "CheckCreatePinRepair" not in (oracle_text or "")
@@ -5226,6 +5382,32 @@ def evaluate_self_review(record):
             "kind": "recovered_refusal",
             "evidence": "A dry-run command was refused and a later dry-run succeeded.",
             "proposal": "Keep allowed paths out of oracle_paths. Treat a later successful dry-run as recovery of an earlier dry-run refusal.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    if recovered_discovers(events):
+        findings.append({
+            "id": "recovered_discover",
+            "kind": "recovered_refusal",
+            "evidence": "A discover command was refused and a later discover succeeded.",
+            "proposal": "Include the last handoff topic in the catalog as covered or skip unless remaining cost was remeasured. Treat a later successful discover as recovery of an earlier discover refusal.",
+            "paths": [
+                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/scripts/round.py",
+                "scripts/test_bwdev_duodiscover.py",
+            ],
+            "apply": True,
+        })
+    if recovered_debug_notes(events):
+        findings.append({
+            "id": "recovered_debug_note",
+            "kind": "recovered_refusal",
+            "evidence": "A debug-note command was refused and a later debug-note of the same step succeeded.",
+            "proposal": "Name compared_readers in recent_source_inspection fact or evidence, and name related skills in the note input or output. Treat a later successful debug-note of the same step as recovery of an earlier debug-note refusal.",
             "paths": [
                 ".agents/skills/boxweave-duodiscover/SKILL.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
@@ -5467,7 +5649,7 @@ def evaluate_self_review(record):
                     "kind": "evaluation_gap",
                     "evidence": "The leftover rename closeout omitted sibling readers: "
                     + ", ".join(missing_siblings) + ".",
-                    "proposal": "A leftover create-time name closeout must remeasure createNameLineageOK, recovery pin, recovery ownership, create-pin repair, reviewed recovery postcheck, issues diagnosis, native inventory, historical completed rename, and never-renamed behavior. Closing after one repaired reader leaves the next round to rediscover the same leftover rename fact.",
+                    "proposal": "A leftover create-time name closeout must remeasure createNameLineageOK, recovery pin, recovery ownership, create-pin repair, reviewed recovery postcheck, issues diagnosis, native inventory, historical completed rename, never-renamed behavior, leftover AdmitScoped admission, AdmitFileTransfer and AdmitScopedPeerSet. Closing after one repaired reader leaves the next round to rediscover the same leftover rename fact.",
                     "paths": [
                         ".agents/skills/boxweave-duodiscover/SKILL.md",
                         ".agents/skills/boxweave-duodiscover/scripts/round.py",
