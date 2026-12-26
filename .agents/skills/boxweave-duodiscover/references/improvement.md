@@ -26,7 +26,7 @@ Stable IDs allow a future guide to replace a row's brief procedure without renum
 | D5 Execution cost | 6 → 7.5 | Time setup, search, retries, screening, confirmation and review separately. Remove one redundant check experimentally. | Tokens, elapsed time, tool calls and reviewer seconds at matched accepted yield. Watch tail latency and untested risks. |
 | D6 Real user problems | 3 → 7 | Compare inventory with and without sanitized, revision-matched signals. Validate a frequent complaint against behavior and expected rejection. | Reproduced user-impacting causes promoted into the budget. Check duplicates, missing data and displacement of rare high-impact failures. |
 | D7 Dual-loop optimization | 5.5 → 7 | Inspect one inner attempt that missed. Identify the outer decision to change hypothesis, proof or search direction. Replay with that decision removed. | Recoveries attributable to adaptation under the same total budget. Detect proxy reversals, reset budgets and changed acceptance rules. |
-| [D8 Demonstrated advantage over an ordinary agent](advantage.md) | 3 → 3 | Compare fresh independent agents under identical constraints and blind replay. | Unique accepted causes, discordant pairs, false claims, regressions, time, tokens and review effort. Use the existing paired gate. |
+| [D8 Demonstrated advantage over an ordinary agent](advantage.md) | 3 → 3 | Compare fresh independent agents under identical constraints and blind replay. Give the reviewer the frozen sibling checks of the same reader. | Unique accepted causes, discordant pairs, false claims, regressions, time, tokens and review effort. Use the existing paired gate. A visible smoke test is not that comparison. |
 
 ## How to choose between competing changes
 

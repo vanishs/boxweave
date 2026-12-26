@@ -15,6 +15,8 @@ Use when asked to improve or evaluate comparative value. Start with the decision
 
 These exercises used Python subsets, manual guidance, shared-host directory separation, reported times and no token counters. The second included synthetic changes. Its six correlated checks cannot become six task pairs. Both exercises missed their historical 6/10 screen (two additional wins, no severe regression, clean controls preserved where present, at most 25% extra time). Keep that screen historical. The formal gate below uses measured tokens and review effort. Never reconstruct missing token totals from seconds or calls.
 
+A later [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md) also left advantage unproven. It was not a rehearsal or a pilot. Hidden replay and a README-only blind review inverted the bug pair: a partial fix that still accepted boolean and zero limits was accepted by the reviewer and rejected by the frozen sibling checks. Do not raise either historical score for that diagnostic.
+
 ## Choose the next action
 
 1. **Maintenance only.** Trace a documented cost or miss, implement one bounded change and validate its mechanism on a fresh example. Record D8 as unmeasured for the new revision. No automatic agent launch.
@@ -67,7 +69,7 @@ Randomize order using opaque packets. Isolate filesystem, credentials, history v
 
 Archive exact diffs including new files, base SHAs, replay instructions, raw output and cost receipts. Strip identifying text and method logs from review copies without changing executable behavior. Give the reviewer opaque IDs, neutral scope, clean bases, frozen acceptance and anonymous submissions. Keep the assignment key with the coordinator.
 
-> Replay each submission independently on its pinned base. Check the claimed outcome, required controls and one plausible omission. Distinguish a genuine defect from an intentional refusal. Record reproduced failures, accepted gains, regressions, missed behavior and review seconds. Assign the same canonical root to repeated causes. Flag oracle defects and novel findings separately. Lock judgments before learning assignments.
+> Replay each submission independently on its pinned base. Check the claimed outcome, required controls and one plausible omission. Include the frozen sibling invalid inputs of the same reader. A passing visible test or a README-only reading is not acceptance. Tightening that a frozen sibling check requires is not a regression. Distinguish a genuine defect from an intentional refusal. Record reproduced failures, accepted gains, regressions, missed behavior and review seconds. Assign the same canonical root to repeated causes. Flag oracle defects and novel findings separately. Lock judgments before learning assignments.
 
 For no change, replay the original and record whether abstention was justified. Keep every packet including failures. Count a valid fix once per cause per arm. Extra assertions, alternate symptoms and multiple retries earn no additional wins. Assess unexpected findings against the same frozen standard. Preserve post-hoc observations as secondary findings. If a clean control proves defective, disclose the broken assumption and withhold the affected comparison.
 
@@ -100,3 +102,5 @@ One decision worth changing / disconfirming check / next fresh validation:
 If yield ties and guided costs more, inspect the most expensive step that changed no decision. Test removing or batching it while preserving the contrasting case and required gates. If ordinary wins on compatibility, trace the missing caller or reader. If guided wins only on synthetic defects, seek fresh real cases before generalizing. If both saturate, improve task discrimination without selecting tasks after observing winners.
 
 Keep method changes, experiments and product fixes separate. Link a new dated report here and update the [register](improvement.md) when evidence changes a recommendation. Preserve failed trials. Never optimize by weakening the ordinary prompt, leaking targets, changing a frozen rule or counting the same cause twice.
+
+Dated reports: [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md).
