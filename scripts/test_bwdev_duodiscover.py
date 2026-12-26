@@ -5990,6 +5990,7 @@ sys.exit(runner.main())
         self.assertTrue(brief["confirmed_gain"])
         skill = (ROOT / SKILL).read_text()
         self.assertIn("does not confirm a round", skill)
+        self.assertIn("Claim success only when `report.confirmed_gain` is true.", skill)
         self.assertIn("report.disposition", (ROOT / ".agents/skills/boxweave-duodiscover/references/round-details.md").read_text())
 
 

@@ -15,7 +15,7 @@ Use when asked to improve or evaluate comparative value. Start with the decision
 
 These exercises used Python subsets, manual guidance, shared-host directory separation, reported times and no token counters. The second included synthetic changes. Its six correlated checks cannot become six task pairs. Both exercises missed their historical 6/10 screen (two additional wins, no severe regression, clean controls preserved where present, at most 25% extra time). Keep that screen historical. The formal gate below uses measured tokens and review effort. Never reconstruct missing token totals from seconds or calls.
 
-A later [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md) also left advantage unproven. It was not a rehearsal or a pilot. Hidden replay and a README-only blind review inverted the bug pair: a partial fix that still accepted boolean and zero limits was accepted by the reviewer and rejected by the frozen sibling checks. Do not raise either historical score for that diagnostic.
+A later [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md) also left advantage unproven. It was not a rehearsal or a pilot. Hidden replay and a README-only blind review inverted the bug pair: a partial fix that still accepted boolean and zero limits was accepted by the reviewer and rejected by the frozen sibling checks. Do not raise either historical score for that diagnostic. A later [round-3 diagnostic](d8-diagnostic-2026-12-26-r3.md) also left advantage unproven: both arms repaired a fresh bug and kept a clean control, while guided workers still claimed success with `pending_evidence`.
 
 ## Choose the next action
 
@@ -116,4 +116,4 @@ If yield ties and guided costs more, inspect the most expensive step that change
 
 Keep method changes, experiments and product fixes separate. Link a new dated report here and update the [register](improvement.md) when evidence changes a recommendation. Preserve failed trials. Never optimize by weakening the ordinary prompt, leaking targets, changing a frozen rule or counting the same cause twice.
 
-Dated reports: [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md) · [2026-12-26 follow-up](d8-followup-2026-12-26.md).
+Dated reports: [2026-12-26 diagnostic](d8-diagnostic-2026-12-26.md) · [2026-12-26 follow-up](d8-followup-2026-12-26.md) · [2026-12-26 round 3](d8-diagnostic-2026-12-26-r3.md).
