@@ -4250,6 +4250,27 @@ sys.exit(runner.main())
             duodiscover_round.oracle_covers_sibling_readers("s.Reader()\n", readers),
             [],
         )
+        self.assertEqual(
+            duodiscover_round.oracle_covers_sibling_readers(
+                "def helper():\n    s.Reader()\nhelper()\n", readers),
+            [],
+        )
+
+    def test_uncalled_nested_function_is_not_coverage(self):
+        readers = [dict(path=ALLOWED, functions=["Reader"])]
+        self.assertEqual(
+            duodiscover_round.oracle_covers_sibling_readers(
+                "def unused():\n    s.Reader()\n", readers),
+            [ALLOWED],
+        )
+
+    def test_call_after_sys_exit_is_not_coverage(self):
+        readers = [dict(path=ALLOWED, functions=["Reader"])]
+        self.assertEqual(
+            duodiscover_round.oracle_covers_sibling_readers(
+                "import sys\nsys.exit(1)\ns.Reader()\n", readers),
+            [ALLOWED],
+        )
 
     def test_pilot_thresholds_and_invalid_pairs(self):
         import paired
@@ -4863,6 +4884,29 @@ sys.exit(runner.main())
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn("AdmitFileTransfer", missing.stderr)
 
+    def test_freeze_refuses_comment_only_leftover_admission_file_transfer(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        failing = (
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n"
+        )
+        missing = self.freeze_leftover_admission_contract(
+            head,
+            "class Store:\n"
+            "    def AdmitScopedPeerSet(self):\n"
+            "        return False\n"
+            "    def readLifecycleRecoveryPin(self):\n"
+            "        return False\n"
+            "store = Store()\n"
+            "store.AdmitScopedPeerSet()\n"
+            "store.readLifecycleRecoveryPin()\n"
+            "# leftover owned never-renamed historical completed rename "
+            "without a create original non-UUID AdmitFileTransfer()\n" + failing,
+            "comment only leftover admission file transfer")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("AdmitFileTransfer", missing.stderr)
+
     def test_self_review_flags_leftover_admission_oracle_missing_peer_set(self):
         head, record = self.seed_frozen_performance_round()
         path = self.state / (record["round_key"] + ".json")
@@ -4950,15 +4994,60 @@ sys.exit(runner.main())
         )
         missing = self.freeze_leftover_occupancy_contract(
             head,
-            "def occupancy_probe(store):\n"
-            "    return store.leftoverRenameTargetOccupied()\n"
+            "class Store:\n"
+            "    def leftoverRenameTargetOccupied(self):\n"
+            "        return False\n"
+            "    def AdmitFileTransfer(self):\n"
+            "        return False\n"
+            "    def AdmitScopedPeerSet(self):\n"
+            "        return False\n"
+            "    def readLifecycleRecoveryPin(self):\n"
+            "        return False\n"
+            "store = Store()\n"
+            "store.leftoverRenameTargetOccupied()\n"
+            "store.AdmitFileTransfer()\n"
+            "store.AdmitScopedPeerSet()\n"
+            "store.readLifecycleRecoveryPin()\n"
             "# leftover owned never-renamed historical completed rename "
-            "without a create original non-UUID AdmitFileTransfer AdmitScopedPeerSet "
-            "readLifecycleRecoveryPin box_create leftover rename-target occupancy\n"
-            + failing,
+            "without a create original non-UUID\n"
+            "import json, sys\n"
+            "print(json.dumps({"
+            "'correct': False, 'failure_kind': 'oracle', 'exit': 1, "
+            "'create_occupancy_executed': True, "
+            "'never_renamed_occupancy_executed': True, "
+            "'historical_occupancy_executed': True}))\n"
+            "sys.exit(1)\n",
             "thin leftover occupancy missing rename")
         self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("box_rename", missing.stderr)
+        self.assertIn("execute create, rename, never-renamed and historical occupancy", missing.stderr)
+
+    def test_freeze_refuses_vocabulary_only_leftover_occupancy(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        missing = self.freeze_leftover_occupancy_contract(
+            head,
+            "class Store:\n"
+            "    def leftoverRenameTargetOccupied(self):\n"
+            "        return False\n"
+            "    def AdmitFileTransfer(self):\n"
+            "        return False\n"
+            "    def AdmitScopedPeerSet(self):\n"
+            "        return False\n"
+            "    def readLifecycleRecoveryPin(self):\n"
+            "        return False\n"
+            "store = Store()\n"
+            "store.leftoverRenameTargetOccupied()\n"
+            "store.AdmitFileTransfer()\n"
+            "store.AdmitScopedPeerSet()\n"
+            "store.readLifecycleRecoveryPin()\n"
+            "# leftover owned never-renamed historical completed rename "
+            "without a create original non-UUID "
+            "box_create box_rename leftover rename-target occupancy\n"
+            "import json, sys\n"
+            "print(json.dumps({'correct': False, 'failure_kind': 'oracle', 'exit': 1}))\n"
+            "sys.exit(1)\n",
+            "vocabulary only leftover occupancy")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("execute create, rename, never-renamed and historical occupancy", missing.stderr)
 
     def test_freeze_refuses_comment_only_leftover_occupancy_helper(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
@@ -4969,9 +5058,19 @@ sys.exit(runner.main())
         )
         missing = self.freeze_leftover_occupancy_contract(
             head,
+            "class Store:\n"
+            "    def AdmitFileTransfer(self):\n"
+            "        return False\n"
+            "    def AdmitScopedPeerSet(self):\n"
+            "        return False\n"
+            "    def readLifecycleRecoveryPin(self):\n"
+            "        return False\n"
+            "store = Store()\n"
+            "store.AdmitFileTransfer()\n"
+            "store.AdmitScopedPeerSet()\n"
+            "store.readLifecycleRecoveryPin()\n"
             "# leftover owned never-renamed historical completed rename "
-            "without a create original non-UUID AdmitFileTransfer AdmitScopedPeerSet "
-            "readLifecycleRecoveryPin box_create box_rename leftover rename-target occupancy "
+            "without a create original non-UUID box_create box_rename leftover rename-target occupancy "
             "leftoverRenameTargetOccupied()\n" + failing,
             "comment only leftover occupancy helper")
         self.assertNotEqual(missing.returncode, 0)

@@ -2720,11 +2720,17 @@ def require_leftover_admission_oracle(contract):
     if not leftover_admission_fact(blob) and not (
             leftover_rename_fact(blob) and admission_paths):
         return
-    if "AdmitFileTransfer" not in text:
+    if oracle_covers_sibling_readers(text, [{
+            "path": "internal/state/file_transfer_admission.go",
+            "functions": ["AdmitFileTransfer"],
+    }]):
         raise SystemExit(
             "leftover admission correctness oracle must call AdmitFileTransfer"
         )
-    if "AdmitScopedPeerSet" not in text and "box_peer_set" not in text:
+    if oracle_covers_sibling_readers(text, [{
+            "path": "internal/state/network_peer_scoped_admission.go",
+            "functions": ["AdmitScopedPeerSet"],
+    }]):
         raise SystemExit(
             "leftover admission correctness oracle must call AdmitScopedPeerSet"
         )
@@ -2751,7 +2757,10 @@ def require_leftover_admission_oracle(contract):
         raise SystemExit(
             "leftover admission correctness oracle must keep existing non-UUID Admit fixtures"
         )
-    if "readLifecycleRecoveryPin" not in text:
+    if oracle_covers_sibling_readers(text, [{
+            "path": "internal/state/lifecycle_recovery_pin.go",
+            "functions": ["readLifecycleRecoveryPin"],
+    }]):
         raise SystemExit(
             "leftover admission correctness oracle must call readLifecycleRecoveryPin"
         )
@@ -2765,7 +2774,20 @@ def leftover_occupancy_fact(*parts):
     )
 
 
-def require_leftover_occupancy_oracle(contract):
+OCCUPANCY_EXECUTED_KEYS = (
+    "create_occupancy_executed",
+    "rename_occupancy_executed",
+    "never_renamed_occupancy_executed",
+    "historical_occupancy_executed",
+)
+
+
+def occupancy_execution_complete(payload):
+    payload = payload or {}
+    return all(payload.get(key) is True for key in OCCUPANCY_EXECUTED_KEYS)
+
+
+def require_leftover_occupancy_oracle(contract, dry=None):
     if (contract or {}).get("evaluator") != "frozen-check":
         return
     if contract.get("decision") != "correctness":
@@ -2787,29 +2809,16 @@ def require_leftover_occupancy_oracle(contract):
             leftover_rename_fact(blob) and occupancy_paths
             and "leftoverRenameTargetOccupied" in blob):
         return
-    lowered = text.lower()
-    if "box_create" not in lowered and "box_create leftover" not in blob.lower():
-        raise SystemExit(
-            "leftover occupancy correctness oracle must refuse leftover rename-target box_create"
-        )
-    if "box_rename" not in lowered:
-        raise SystemExit(
-            "leftover occupancy correctness oracle must refuse leftover rename-target box_rename"
-        )
-    if "never-renamed" not in lowered and "never renamed" not in lowered:
-        raise SystemExit(
-            "leftover occupancy correctness oracle must keep never-renamed unused-name create or rename"
-        )
-    if "historical" not in lowered and "completed rename" not in lowered:
-        raise SystemExit(
-            "leftover occupancy correctness oracle must keep completed-rename historical create-time name reuse"
-        )
     if oracle_covers_sibling_readers(text, [{
             "path": "internal/state/environment_images.go",
             "functions": ["leftoverRenameTargetOccupied"],
     }]):
         raise SystemExit(
             "leftover occupancy correctness oracle must call leftoverRenameTargetOccupied"
+        )
+    if not occupancy_execution_complete(dry):
+        raise SystemExit(
+            "leftover occupancy correctness oracle must execute create, rename, never-renamed and historical occupancy checks"
         )
 
 
@@ -3050,7 +3059,7 @@ def require_baseline_dry_run(record, contract):
         require_recovery_ownership_oracle(contract)
         require_create_pin_repair_oracle(contract)
         require_leftover_admission_oracle(contract)
-        require_leftover_occupancy_oracle(contract)
+        require_leftover_occupancy_oracle(contract, dry)
         return
     if contract.get("decision") != "performance":
         return
@@ -3259,6 +3268,9 @@ def cmd_dry_run(args):
             "failure_excerpt": payload.get("failure_excerpt") or payload.get("reason") or payload.get("error"),
             "exit": payload.get("exit"),
         }
+        for key in OCCUPANCY_EXECUTED_KEYS:
+            if key in payload:
+                record["baseline_dry_run"][key] = payload.get(key) is True
         if contract.get("decision") == "performance":
             record["baseline_dry_run"]["repeats"] = int(check.get("repeats") or 1)
             record["baseline_dry_run"]["workload_ok"] = bool(workload and workload.get("correct") is True)
@@ -3435,6 +3447,9 @@ def cmd_evaluate(args):
                 report["surrounding_packages"] = payload.get("surrounding_packages")
             if payload.get("surrounding_skipped") is True:
                 report["surrounding_skipped"] = True
+            for key in OCCUPANCY_EXECUTED_KEYS:
+                if key in payload:
+                    report[key] = payload.get(key) is True
             for key in ("stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"):
                 if payload.get(key):
                     report[key] = payload[key]
@@ -3459,6 +3474,9 @@ def cmd_evaluate(args):
                 for key in ("surrounding_ok", "surrounding_packages", "surrounding_exit", "surrounding_skipped"):
                     if key in report:
                         stored[key] = report[key]
+            for key in OCCUPANCY_EXECUTED_KEYS:
+                if key in report:
+                    stored[key] = report[key]
             record.setdefault("evaluations", []).append(stored)
             record.setdefault("evaluation_reports", []).append(report)
             if args.side == "candidate":
@@ -5236,6 +5254,109 @@ def _strip_dead_oracle_regions(source):
     return source
 
 
+_EXIT_CALL = re.compile(
+    r"(?m)^([ \t]*)(?:sys\.exit|os\._exit|os\.Exit|raise\s+SystemExit)\s*\("
+)
+
+
+def _truncate_after_exit(block):
+    match = _EXIT_CALL.search(block or "")
+    if not match:
+        return block or ""
+    return (block or "")[:match.start()]
+
+
+def _indent_width(line):
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _split_local_functions(code):
+    lines = (code or "").splitlines(True)
+    n = len(lines)
+    spans = []
+    i = 0
+    while i < n:
+        line = lines[i]
+        py = re.match(r"^([ \t]*)def\s+([A-Za-z_]\w*)\s*\(", line)
+        go = re.match(r"^([ \t]*)func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(", line)
+        if py:
+            indent = _indent_width(line)
+            start = i
+            end = i + 1
+            while end < n and (not lines[end].strip() or _indent_width(lines[end]) > indent):
+                end += 1
+            spans.append((start, end, py.group(2), "py", indent))
+            i += 1
+            continue
+        if go:
+            start = i
+            depth = line.count("{") - line.count("}")
+            end = i + 1
+            while end < n and depth > 0:
+                depth += lines[end].count("{") - lines[end].count("}")
+                end += 1
+            spans.append((start, end, go.group(2), "go", 0))
+            i += 1
+            continue
+        i += 1
+    occupied = [False] * n
+    functions = {}
+    for start, end, name, kind, indent in spans:
+        for idx in range(start, end):
+            occupied[idx] = True
+        body = [lines[start]]
+        j = start + 1
+        while j < end:
+            nested_py = re.match(r"^([ \t]*)def\s+[A-Za-z_]\w*\s*\(", lines[j])
+            nested_go = re.match(r"^([ \t]*)func\s+(?:\([^)]*\)\s*)?[A-Za-z_]\w*\s*\(", lines[j])
+            if kind == "py" and nested_py and _indent_width(lines[j]) > indent:
+                nested_indent = _indent_width(lines[j])
+                j += 1
+                while j < end and (not lines[j].strip() or _indent_width(lines[j]) > nested_indent):
+                    j += 1
+                continue
+            if kind == "go" and nested_go:
+                depth = lines[j].count("{") - lines[j].count("}")
+                j += 1
+                while j < end and depth > 0:
+                    depth += lines[j].count("{") - lines[j].count("}")
+                    j += 1
+                continue
+            body.append(lines[j])
+            j += 1
+        functions[name] = _truncate_after_exit("".join(body))
+    module = "".join(line for idx, line in enumerate(lines) if not occupied[idx])
+    return _truncate_after_exit(module), functions
+
+
+def _reachable_oracle_code(code):
+    module, functions = _split_local_functions(code)
+    reachable = [module]
+    pending = []
+    seen = set()
+
+    def collect_calls(text):
+        names = []
+        for match in re.finditer(r"(?:(?P<qual>[A-Za-z_]\w*)\.)?(?P<name>[A-Za-z_]\w*)\s*\(", text or ""):
+            names.append(match.group("name"))
+        return names
+
+    for name in collect_calls(module):
+        if name in functions and name not in seen:
+            pending.append(name)
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        body = functions.get(name) or ""
+        reachable.append(body)
+        for called in collect_calls(body):
+            if called in functions and called not in seen:
+                pending.append(called)
+    return "\n".join(reachable)
+
+
 def oracle_covers_sibling_readers(oracle_text, sibling_readers):
     # A call site is a review lead only. Execution needs a separate replay.
     source = oracle_text or ""
@@ -5243,6 +5364,7 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
     code = re.sub(r'(?m)//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|' + r"'(?:\\.|[^'\\\n])*'|[\x60][^\x60]*[\x60]", " ", source)
     code = _strip_dead_oracle_regions(code)
     local_defs = set(re.findall(r"\b(?:def|func)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(", code))
+    code = _reachable_oracle_code(code)
     code = re.sub(r"\b(?:def|func)\s+(?:\([^)]*\)\s*)?\w+\s*\(", "", code)
     calls = set()
     for match in re.finditer(r"(?:(?P<qual>[A-Za-z_]\w*)\.)?(?P<name>[A-Za-z_]\w*)\s*\(", code):
@@ -5453,9 +5575,12 @@ def evaluate_self_review(record):
             contract.get("title"), contract.get("workload"),
             contract.get("repaired_behavior"), oracle_text, patch_text) or (
             "leftoverRenameTargetOccupied" in (patch_text or ""))
+        executed_occupancy = any(
+            occupancy_execution_complete(item)
+            for item in (record.get("evaluation_reports") or [])
+        ) or occupancy_execution_complete(record.get("baseline_dry_run"))
         if occupancy_changed and (
-                "box_create" not in (oracle_text or "").lower()
-                or "box_rename" not in (oracle_text or "").lower()
+                not executed_occupancy
                 or oracle_covers_sibling_readers(oracle_text, [{
                     "path": "internal/state/environment_images.go",
                     "functions": ["leftoverRenameTargetOccupied"],
@@ -5463,8 +5588,8 @@ def evaluate_self_review(record):
             findings.append({
                 "id": "leftover_occupancy_oracle_missed_sibling_readers",
                 "kind": "evaluation_gap",
-                "evidence": "The confirmed leftover occupancy candidate can change leftover rename-target occupancy, and the frozen check does not cover both box_create and box_rename leftover rename-target occupancy.",
-                "proposal": "A leftover occupancy correctness oracle must refuse leftover rename-target box_create and box_rename after a later successful rename, keep never-renamed unused-name create or rename, and keep completed-rename historical create-time name reuse.",
+                "evidence": "The confirmed leftover occupancy candidate can change leftover rename-target occupancy, and the frozen check did not execute create, rename, never-renamed and historical occupancy checks.",
+                "proposal": "A leftover occupancy correctness oracle must execute leftover rename-target create and rename occupancy checks, keep never-renamed unused-name create or rename, keep completed-rename historical create-time name reuse, and call leftoverRenameTargetOccupied.",
                 "paths": [
                     ".agents/skills/boxweave-duodiscover/SKILL.md",
                     ".agents/skills/boxweave-duodiscover/scripts/round.py",
@@ -5474,9 +5599,14 @@ def evaluate_self_review(record):
                 "apply": True,
             })
         if admission_changed and (
-                "AdmitFileTransfer" not in (oracle_text or "")
-                or ("AdmitScopedPeerSet" not in (oracle_text or "")
-                    and "box_peer_set" not in (oracle_text or ""))):
+                oracle_covers_sibling_readers(oracle_text, [{
+                    "path": "internal/state/file_transfer_admission.go",
+                    "functions": ["AdmitFileTransfer"],
+                }])
+                or oracle_covers_sibling_readers(oracle_text, [{
+                    "path": "internal/state/network_peer_scoped_admission.go",
+                    "functions": ["AdmitScopedPeerSet"],
+                }])):
             findings.append({
                 "id": "leftover_admission_oracle_missed_sibling_readers",
                 "kind": "evaluation_gap",
