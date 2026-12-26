@@ -133,6 +133,9 @@ CLOSURE_RESET_KEYS = (
     "frozen_noise_ratio",
     "search_mode",
     "cost_ratio",
+    "last_true_eval_ns",
+    "last_fidelity",
+    "true_cost",
     "rejected",
 )
 REPAIR_FAMILIES = {"correctness-reliability", "mcp-usability", "installed-native"}
@@ -1755,7 +1758,10 @@ def update_cost_ratio(record):
 def note_true_evaluation(record, elapsed_ns):
     if elapsed_ns and elapsed_ns > 0:
         record["last_true_eval_ns"] = int(elapsed_ns)
+        add_cost(record, "true_cost", elapsed_ns)
     yardstick = record.get("yardstick")
+    if yardstick:
+        record.pop("last_fidelity", None)
     if yardstick and yardstick.get("status") == "validated":
         yardstick["status"] = "recheck"
         record["yardstick"] = yardstick
@@ -3755,6 +3761,8 @@ def cmd_yardstick(args):
             if not oracle_ok:
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
+            if remaining_seconds(record, contract) <= 0:
+                raise SystemExit("wall clock budget exhausted")
             started = time.monotonic_ns()
             try:
                 proc = subprocess.run(
@@ -3764,6 +3772,8 @@ def cmd_yardstick(args):
                 )
             except subprocess.TimeoutExpired:
                 yardstick["last_elapsed_ns"] = time.monotonic_ns() - started
+                add_cost(yardstick, "cost", yardstick["last_elapsed_ns"])
+                record.pop("last_fidelity", None)
                 scores = dict(yardstick.get("scores") or {})
                 scores.pop(candidate_id, None)
                 yardstick["scores"] = scores
@@ -3775,6 +3785,8 @@ def cmd_yardstick(args):
                                   "yardstick_status": yardstick.get("status")}, indent=2))
                 return 2
             yardstick["last_elapsed_ns"] = time.monotonic_ns() - started
+            add_cost(yardstick, "cost", yardstick["last_elapsed_ns"])
+            record.pop("last_fidelity", None)
             try:
                 payload = json.loads(proc.stdout)
             except json.JSONDecodeError:
@@ -3913,6 +3925,8 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
     check = contract.get("check") or {}
     record["handoff"] = {
         "total_true_evals": total_evals(record),
+        "true_cost": record.get("true_cost"),
+        "proxy_cost": (record.get("yardstick") or {}).get("cost"),
         "round_budget": record.get("round_budget"),
         "elapsed_seconds": int(time.time()) - int(record["started_at"]),
         "outcome": outcome,
@@ -4092,9 +4106,80 @@ def cmd_finish(args):
         return 0
 
 
+def search_advice(record):
+    """Conservative feasibility estimate. Only a real verdict can nominate."""
+    contract = record.get("contract") or {}
+    budget = contract.get("budget") or {}
+    original = record.get("round_budget") or budget
+    yard = record.get("yardstick") or {}
+    result = {"phase": record.get("phase"), "used": total_evals(record),
+              "proxy": yard.get("status"), "action": "inspect"}
+    if record.get("status") in TERMINAL:
+        return dict(result, action="finished")
+    if not budget:
+        return result
+    limit = min(int(b["true_evals"]) for b in (budget, original))
+    reserve = max(int(b["reserve_final_retests"]) for b in (budget, original))
+    slots = max(0, limit - result["used"] - reserve)
+    seconds = max(0, remaining_seconds(record, contract))
+    result.update(screen_slots=slots, reserve=reserve, seconds_left=seconds)
+    if record.get("confirmed_final"):
+        return dict(result, action="closeout")
+    if not seconds:
+        return dict(result, action="stop")
+    if record.get("phase") == "FINAL_RETEST" or record.get("nominated_diff"):
+        return dict(result, action="confirm")
+    if not slots:
+        return dict(result, action="stop_screening")
+    if not contract.get("expensive_evaluation") or contract.get("decision") == "correctness":
+        return dict(result, action="direct")
+    true_cost = record.get("true_cost") or {}
+    proxy_cost = yard.get("cost") or {}
+    matched = len(recorded_pairs(record))
+    latest = {row["candidate_id"]: row for row in record.get("evaluations", [])
+              if row.get("candidate_id")}
+    reusable = sum(row.get("correct") is True and valid_score(row.get("median_ns"))
+                   and row["median_ns"] > 0 for row in latest.values())
+    missing = max(0, 6 - reusable)
+    result.update(matched=matched, minimum_new_states=missing,
+                  true_cost=true_cost, proxy_cost=proxy_cost)
+    if record.get("noise_model") != "a1":
+        return dict(result, action="measure_baseline")
+    if yard.get("status") == "invalidated":
+        return dict(result, action="direct_or_rebuild")
+    if (matched >= 6 and yard.get("status") in {"recheck", "untested"}
+            and (record.get("last_fidelity") or {}).get("pairs") != matched):
+        return dict(result, action="check_fidelity")
+    if (record.get("last_fidelity") or {}).get("status") == "UNVERIFIED" and matched >= 6:
+        return dict(result, action="direct", reason="unresolved fidelity")
+    if missing >= slots:
+        return dict(result, action="direct", reason="insufficient calibration and screening slots")
+    if not true_cost or not proxy_cost:
+        return dict(result, action="measure_costs")
+    full = true_cost["ns"] / true_cost["calls"]
+    fast = proxy_cost["ns"] / proxy_cost["calls"]
+    floor_ns = (reserve + missing + 1) * full + max(0, 6 - matched) * fast
+    result.update(minimum_seconds=math.ceil(floor_ns / 1e9),
+                  mean_cost_ratio=round(full / max(fast, 1), 2),
+                  proxy_break_even_skips=math.ceil(proxy_cost["ns"] / max(full, 1)))
+    if fast >= full or floor_ns > seconds * 1e9:
+        return dict(result, action="direct", reason="cost or remaining time")
+    return dict(result, action="proxy_screen" if yard.get("status") == "validated" and matched >= 6 else "calibrate")
+
+
+def add_cost(container, key, elapsed):
+    cost = container.setdefault(key, {"calls": 0, "ns": 0})
+    cost["calls"] += 1
+    cost["ns"] += int(elapsed)
+
+
 def cmd_status(args):
     record = load_active_record(args.baseline)
-    print(json.dumps(record, indent=2))
+    if getattr(args, "brief", False):
+        print(json.dumps({"baseline": record["baseline"], "round": record["round_key"],
+                          "status": record["status"], "advice": search_advice(record)}))
+    else:
+        print(json.dumps(record, indent=2))
     return 0
 
 
@@ -4218,7 +4303,7 @@ def load_debug_events(record):
 def command_inputs(args):
     payload = {}
     for key, value in vars(args).items():
-        if key == "func" or value in (None, False, ""):
+        if key in {"func", "signals"} or value in (None, False, ""):
             continue
         if isinstance(value, str) and value[:1] in "{[":
             payload[key] = parse_debug_payload(value)
@@ -6311,13 +6396,75 @@ def exploration_hints(tree, recent, lessons, limit=3):
     return {"previous_files": changes, "outside_recent": leads}
 
 
+def ranked_opportunities(source, head, tree, survey, hints):
+    """Rank inspection leads, never issue verdicts or infer a defect from frequency."""
+    def unique_fields(items):
+        fields = dict(items)
+        if len(fields) != len(items):
+            raise ValueError
+        return fields
+
+    recent = survey["recent_product_files"]
+    previous = hints["previous_files"]
+    rows = {}
+    for path in recent + [x["source"] for x in hints["outside_recent"]]:
+        rows[path] = {"source": path, "signals": []}
+    if source:
+        try:
+            if not Path(source).is_file():
+                raise ValueError
+            with Path(source).open("rb") as stream:
+                raw = stream.read(65537)
+            if len(raw) > 65536:
+                raise ValueError
+            data = json.loads(raw, object_pairs_hook=unique_fields)
+            if (not isinstance(data, dict) or set(data) != {"sha", "counts"}
+                    or data["sha"] != head or not isinstance(data["counts"], list)):
+                raise ValueError
+            seen = set()
+            for item in data["counts"]:
+                if not isinstance(item, dict) or set(item) != {"source", "tool", "event", "hits", "total"}:
+                    raise ValueError
+                path, tool, event = (item[k] for k in ("source", "tool", "event"))
+                hits, total = item["hits"], item["total"]
+                key = (path, tool, event)
+                if (path not in tree or not is_recent_product_file(path)
+                        or not path.endswith((".go", ".py"))
+                        or tool not in [None, *survey["mcp_tools"]]
+                        or event not in ("wrong_result", "failure", "retry", "slow")
+                        or type(hits) is not int or type(total) is not int
+                        or not 0 < hits <= total <= 10**9 or key in seen):
+                    raise ValueError
+                seen.add(key)
+                rows.setdefault(path, {"source": path, "signals": []})["signals"].append(item)
+        except (OSError, TypeError, ValueError, RecursionError):
+            raise SystemExit("invalid aggregate signals: check HEAD, schema, unique counts and tracked sources") from None
+    severity = {"wrong_result": 4, "failure": 3, "retry": 2, "slow": 1}
+    for path, row in rows.items():
+        row["last_inspection"] = previous.get(path, "unrecorded")
+        row["recent"] = path in recent
+        row["signals"].sort(key=lambda x: (severity[x["event"]], x["hits"],
+                                          x["hits"] / x["total"]), reverse=True)
+    def priority(row):
+        top = next(iter(row["signals"]), {})
+        return (-severity.get(top.get("event"), 0), -top.get("hits", 0),
+                -top.get("hits", 0) / top.get("total", 1),
+                row["last_inspection"] == "unchanged", row["last_inspection"] != "changed",
+                not row["recent"])
+    return sorted(rows.values(), key=priority)
+
+
 def cmd_inventory(_args):
     focused = getattr(_args, "focus", False)
+    head = git("rev-parse", "HEAD")
+    tree = product_tree(head)
     survey = discovery_survey_payload(focused)
+    if git("rev-parse", "HEAD") != head:
+        raise SystemExit("HEAD changed during inventory")
     families = load_families()
     payload = {
         "start_round": False,
-        "baseline": git("rev-parse", "HEAD"),
+        "baseline": head,
         "families": [family["id"] for family in families["families"]],
         "helpers": [helper["id"] for helper in families.get("helpers", [])],
         "related_skills": list(RELATED_SKILLS),
@@ -6346,8 +6493,8 @@ def cmd_inventory(_args):
         "last_handoff": last_handoff_payload(),
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
-    hints = exploration_hints(product_tree(payload["baseline"]), survey["recent_product_files"],
-                              payload["recent_lessons"])
+    hints = exploration_hints(tree, survey["recent_product_files"], payload["recent_lessons"])
+    payload["ranked"] = ranked_opportunities(getattr(_args, "signals", None), head, tree, survey, hints)
     payload.update(hints)
     payload["removed"] = recent_removed_product_files()
     write_pending_inventory(payload)
@@ -6370,7 +6517,8 @@ def cmd_inventory(_args):
                                for lesson in payload["recent_lessons"]],
             "previous_files": dict(list(hints["previous_files"].items())[:12]),
             "outside_recent": hints["outside_recent"],
-            "removed": recent_removed_product_files(),
+            "removed": payload["removed"],
+            "ranked": [{**item, "signals": item["signals"][:1]} for item in payload["ranked"][:4]],
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
                               for row in survey_source_tests(payload).get("runs", [])
                               if row.get("exit") != 0][:5],
@@ -6515,9 +6663,11 @@ def main():
     p.set_defaults(func=cmd_finish)
     p = sub.add_parser("status")
     p.add_argument("--baseline")
+    p.add_argument("--brief", action="store_true", help="show remaining budget and search advice")
     p.set_defaults(func=cmd_status)
     p = sub.add_parser("inventory")
     p.add_argument("--focus", action="store_true", help="compact discovery without running the suite")
+    p.add_argument("--signals", type=Path, help="local sanitized aggregate counts for this HEAD")
     p.set_defaults(func=cmd_inventory)
     p = sub.add_parser("handoff")
     p.set_defaults(func=cmd_handoff)

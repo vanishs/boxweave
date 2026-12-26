@@ -18,6 +18,14 @@ Two consecutive searches can find the same passing tests because they share the 
 
 An environment failure belongs in the handoff with its exact prerequisite. It does not explain an unrelated product symptom. Keep investigating feasible leads within the budget. Return NO_CHANGE when no safe change is justified. Name what was actually inspected and the evidence that would justify another attempt.
 
+## Separate release readiness from comparative claims
+
+Keep the skill opt-in. For a maintenance release of the skill, inspect the current branch against its base, resolve or explicitly account for failing required checks, and verify that ordinary requests remain untouched. Record which paths were actually exercised, including missing inputs and a justified NO_CHANGE. A CI failure on unchanged product files remains a failure until investigated. Keep product repairs separate.
+
+For a claim of better results, use [paired evaluation](paired.md). Compare unique accepted fixes, unsafe outcomes, wall time, tokens and reviewer time. First use three rehearsal pairs to find practical failures. Keep those out of the sealed pilot. If independent sessions are unavailable, publish the limitation and avoid further changes solely to improve a projected score. A measured advantage is a separate decision from shipping an optional tool.
+
+For the next method change, cite the actual decision affected. Did a symptom report lead to a reproducible defect, did file history avoid repeating a disproved hypothesis, or did cost estimates prevent a wasteful calibration? Retain adverse examples. Remove steps that repeatedly consume budget without changing decisions.
+
 ## Test what the method adds
 
 In [#377](https://github.com/vanishs/boxweave/pull/377), checking creation alone left a rename path unresolved. Transfer the question to a new subject. Which other reader makes a decision from the same fact, and which small change of state would expose disagreement? For example, if a list and a lookup disagree, vary the scope, lifecycle state or page boundary one at a time. Compare the exact identities returned. Confirm whether the contract intentionally distinguishes the views. Revert the relevant part of the proposed fix and show that the independent assertion catches the omission.

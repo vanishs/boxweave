@@ -6,9 +6,30 @@ Use 12 task IDs, six bugs and six optimizations across at least three families. 
 
 ## Run a rehearsal before spending 24 runs
 
-First use a fresh out-of-sample checkout excluded from the pilot. Give two isolated sessions the same permissions, model, background and ceilings. A useful ordinary prompt is “Find and fix a consequential bug or improve a meaningful performance bottleneck in this checkout. Choose the target yourself. Verify behavior and regressions, report costs and uncertainties, and leave the tree unchanged if the evidence is weak.” Give the other session exactly that request with an explicit DuoDiscover invocation. Start it with the bare trigger and deliver the common goal as context. Allow the ordinary agent normal tools, history and testing. Hide prior solutions from both. Measure from first inspection through handoff, including skill reading, retries and setup. Preserve timeouts as losses or abstentions. Do not count a rehearsal toward the pilot.
+Use three fresh task pairs excluded from the pilot. Give two isolated sessions the same permissions, model, background and ceilings. A useful ordinary prompt is “Find and fix a consequential bug or improve a meaningful performance bottleneck in this checkout. Choose the target yourself. Verify behavior and regressions, report costs and uncertainties, and leave the tree unchanged if the evidence is weak.” Give the other session exactly that request with an explicit DuoDiscover invocation. Start it with the bare trigger and deliver the common goal as context. Allow the ordinary agent normal tools, history and testing. Hide prior solutions from both. Measure from first inspection through handoff, including skill reading, retries and setup. Preserve timeouts as losses or abstentions. Do not count a rehearsal toward the pilot.
 
 Before unblinding, ask a reviewer to replay anonymous patches in fresh worktrees and try one behavior that the author's own check misses. Use a separately prepared acceptance manifest. A new finding outside the expected solution deserves the same independent review. For open search, use clean controls only within a well-defined reviewable scope. Do not label an entire live repository defect-free. Record which reader, counterexample or measurement actually changed the decision. If isolation is unavailable, report what is missing and keep the comparison unscored.
+
+## Private dispatch and blinded scoring
+
+Use one live bug, one live optimization and one clean control spanning at least two families for the three-pair rehearsal. Set the same fields as for the full plan below. For dispatch also include:
+
+- A private top-level `nonce` of 32 random bytes encoded as 64 lowercase hex digits. Generate once before sealing. Set `acceptance_sha256` to the SHA-256 of the separate hidden acceptance manifest.
+- A neutral `goal` per task. Keep the task ID, defect, labels, hidden cases, expected solution and role out of the goal. In an open search specify the same user outcome and scope without naming a target.
+- Verify the manifest digest independently before review. Preflight checks workload shape and ceilings. Dispatch checks the packet fields and creates a new private directory. Keep the plan, reviewer material, key and packets outside both worktrees.
+
+```sh
+scorer=.agents/skills/boxweave-duodiscover/scripts/paired.py
+python3 "$scorer" plan.json --rehearsal --preflight
+# After the coordinator publishes the digest and secures the independent sessions:
+python3 "$scorer" plan.json --rehearsal --plan-sha256 "$PUBLISHED_DIGEST" --dispatch private-packets
+# Only after the blind reviewer locks all six rows:
+python3 "$scorer" plan.json blind.json --rehearsal --plan-sha256 "$PUBLISHED_DIGEST" --anonymous
+```
+
+The coordinator alone keeps `coordinator.json`. Assign opaque packet filenames in sorted order. The private nonce randomizes their ordering. Deliver one packet per isolated session. Give its context first and its request as the user instruction. Each arm gets identical goals and limits. Keep ordinary tools available to both. The coordinator must actually enforce resource ceilings and session separation. The script launches no agents.
+
+The reviewer gets anonymized artifacts keyed by packet stem, without prompts, branch names, method logs or the key. Store the arm object described below under each stem in `blind.json`. Include timeouts and abstentions. Anonymous scoring recomputes the assignment from the sealed plan and requires every stem exactly once. Rehearsal exit 0 means valid reporting only, with `pilot_pass: null`. Review every loss, cost and false claim. For a fresh 12-pair plan omit `--rehearsal` throughout. Never pool the two stages.
 
 ## Input
 

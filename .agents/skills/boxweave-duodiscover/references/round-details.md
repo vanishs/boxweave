@@ -34,6 +34,23 @@ A resumed round keeps its original clock. Check its phase before repeating work.
 
 Focused discovery skips broad tests. A previous full failure at this HEAD stays visible. Inspect CI and execute relevant source probes before deciding. Run full inventory within budget before reporting `none_found`. If blocked, name the missing evidence and retain any outstanding failure. All frozen, surrounding, final and repository acceptance checks still apply. The doubled diagnostic run uses full inventory. The command list below shows alternatives, not a script to execute top to bottom.
 
+### Rank real symptoms without collecting traces
+
+Use `inventory --focus --signals /private/aggregate.json` with an authorized local aggregate only. No background collection, host calls or raw trace ingestion. Omit the option entirely if unavailable. The file must be at most 64 KiB and use this exact shape, with illustrative placeholders:
+
+```json
+{
+  "sha": "<full current HEAD>",
+  "counts": [
+    {"source": "internal/state/activity_query.go", "tool": null, "event": "slow", "hits": 4, "total": 120}
+  ]
+}
+```
+
+Group comparable observations in one agreed time window per source, tool and event. Supply positive integer affected and total counts. Use a tracked product Go or Python path and a current schema tool name, or null for a non-MCP observation. Exclude arguments, identities, logs, addresses and credentials. The local inventory may contain these aggregates. Do not publish them automatically. If data came from a different revision, keep it separate and reproduce first.
+
+The queue favors reported wrong results, failures, retries and slow operations in that order. Within each class compare affected count then rate. Prefer changed or previously unexamined files over identical ones when evidence ties. Focus returns four leads with their strongest signal. The saved inventory retains all rows. Recency, inspected files and cross-directory suggestions also work offline without signals. Check the source attribution, denominator, severity, proof cost and competing explanations. A frequent expected refusal can be correct. A rare severe defect may outrank a frequent delay. Override the order with a reason. No count is a correctness verdict.
+
 ### Use the next round to learn something new
 
 - `inspect` lists recent source changes visible in first-parent history. A shallow boundary has no observed parent diff. A depth-one checkout can therefore have an empty list. Check the PR diff or a checkout with sufficient history. Never label a snapshot listing as recent edits.
@@ -109,5 +126,13 @@ No ordinary development step, timer, background job or automatic promotion.
 
 
 ## Auditing the fast loop
+
+Read `round.py status --brief` before investing in calibration. This read-only summary gives remaining wall time, screening slots, reserve and a suggested action. The full status remains available for diagnosis. Cheap and binary checks use direct confirmation. For an expensive metric:
+
+1. Measure repeatable baseline noise. Estimate the target's recoverable share and check the setup cost. If six states plus useful screening cannot fit, prefer direct measurement. Existing valid true states can be rescored cheaply when their exact patches are still available.
+2. Register and time a disposable proxy. Compare `mean_cost_ratio` (true over proxy) with setup and calibration costs. `minimum_seconds` estimates new states, missing proxy scores, one further true screen and reserved retests. Ties, unavailable patches, worktree setup and model time may require more. `proxy_break_even_skips` estimates how many true calls would offset recorded proxy runtime alone. These projections do not measure savings.
+3. Use `calibrate` to gather matched states, `check_fidelity` to audit them, and `proxy_screen` only for a validated ranking. Compare against a direct route under the same ceiling. If ranking drifts or the proxy becomes expensive, measure directly or rebuild within budget. Final confirmation always uses the true evaluation.
+4. The handoff includes measured call counts and nanoseconds for the active comparison and current yardstick, including timed proxy failures. Restarting clears comparison statistics. The original round clock and cumulative evaluation allowance still apply. Record total setup, model and review costs separately for paired evaluation.
+
 
 Run `round.py fidelity` after scoring matched snapshots and again after new true measurements. It joins all recorded states with a valid current proxy score and a passing latest true timing, one row per candidate ID. A later failed replay removes that state from the join. See [§2.4](duodiscover.md#sec-2-4). Use `--pairs pairs.json` only to audit the same complete join. A subset or stale timing cannot validate a ranking. Treat a changed proxy score as a reason to recheck. Do not chase an unverified or drifting proxy. A successful diagnostic never nominates a patch. Compare the full cost of calibration and rechecks with the true evaluations avoided.
