@@ -5571,6 +5571,25 @@ sys.exit(runner.main())
         self.assertEqual(runner.exploration_hints(tree, ["internal/b/b.go"], lessons)
                          ["outside_recent"][0]["source"], "internal/c/c.go")
 
+    def test_successive_inventory_does_not_stick_to_inspected_directories(self):
+        runner = duodiscover_round
+        tree = {
+            "internal/a/a.go": "a", "internal/a/a_test.go": "t",
+            "internal/a/a2.go": "a2", "internal/a/a2_test.go": "t",
+            "internal/b/b.go": "b", "internal/b/b_test.go": "t",
+            "internal/c/c.go": "c",
+            "internal/d/changed.go": "new",
+        }
+        lessons = [{"checked_blobs": {"internal/a/a.go": "a", "internal/d/changed.go": "old"}}]
+        hints = runner.exploration_hints(tree, [], lessons)
+        sources = [row["source"] for row in hints["outside_recent"]]
+        self.assertEqual(sources[0], "internal/d/changed.go")
+        self.assertNotIn("internal/a/a2.go", sources)
+        self.assertEqual(sources[1:], ["internal/b/b.go", "internal/c/c.go"])
+        self.assertIsNone(hints["outside_recent"][0]["test"])
+        self.assertEqual(hints["previous_files"]["internal/a/a.go"], "unchanged")
+        self.assertEqual(hints["previous_files"]["internal/d/changed.go"], "changed")
+
     def test_stale_pending_inventory_cannot_mask_current_failure(self):
         env = dict(self.env)
         env.pop("DUODISCOVER_INVENTORY_SKIP_TESTS", None)

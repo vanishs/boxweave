@@ -6264,6 +6264,7 @@ def exploration_hints(tree, recent, lessons, limit=3):
                       "unchanged" if tree[path] == blob else "changed")
                for path, blob in previous.items()}
     recent_dirs = {Path(path).parent for path in recent}
+    inspected_dirs = {Path(path).parent for path in previous}
     candidates = []
     for path in tree:
         if path in recent or not is_recent_product_file(path):
@@ -6278,7 +6279,9 @@ def exploration_hints(tree, recent, lessons, limit=3):
         if str(test) not in tree:
             test = None
         # A test with a matching name is a cheap entry point, never proof of coverage.
-        priority = (changes.get(path) == "unchanged", source.parent in recent_dirs,
+        # After a directory was inspected, prefer a new directory unless this file changed.
+        stuck_dir = source.parent in inspected_dirs and changes.get(path) != "changed"
+        priority = (changes.get(path) == "unchanged", stuck_dir, source.parent in recent_dirs,
                     changes.get(path) != "changed", test is None, path)
         candidates.append((priority, source, test))
     leads = []
