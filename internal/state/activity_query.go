@@ -124,7 +124,8 @@ func (q ActivityQuery) normalize() (ActivityQuery, error) {
 	if (q.BlockersOnly && q.View != "issues") || (q.View != "overview" && q.View != "issues" && q.View != "evidence") {
 		return q, ErrInvalid
 	}
-	if (q.View == "evidence") != (q.OperationID != "") {
+	// Evidence is a bounded snapshot without a continuation cursor.
+	if (q.View == "evidence") != (q.OperationID != "") || (q.View == "evidence" && q.Cursor != "") {
 		return q, ErrInvalid
 	}
 	if q.Limit == 0 {

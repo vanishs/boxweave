@@ -220,3 +220,38 @@ func TestActivityRevokedTokenNeverReceivesReadback(t *testing.T) {
 		}
 	}
 }
+
+func TestActivityEvidenceRejectsPagination(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	tok := activityTestToken(t, s)
+	for _, name := range []string{"a", "b"} {
+		activityAdmit(t, s, tok, "user-1001", "activity-evidence-page-"+name, "box_exec",
+			strings.Repeat(name, 32), "box:"+name)
+	}
+	q := ActivityQuery{Layer: "user-1001", Requester: tok.ID, View: "overview", Limit: 1}
+	page, err := s.ReadActivity(ctx, q)
+	if err != nil || page.NextCursor == "" || len(page.Operations) != 1 {
+		t.Fatalf("missing overview page: %v", err)
+	}
+	q.Cursor = page.NextCursor
+	next, err := s.ReadActivity(ctx, q)
+	if err != nil || len(next.Operations) != 1 || next.Operations[0].ID == page.Operations[0].ID {
+		t.Fatalf("valid continuation failed: %v", err)
+	}
+	q.View = "issues"
+	if _, err := s.ReadActivity(ctx, q); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("issues accepted overview cursor: %v", err)
+	}
+	q.View, q.OperationID, q.Cursor = "evidence", page.Operations[0].ID, ""
+	result, err := s.ReadActivity(ctx, q)
+	if err != nil || result.Evidence == nil {
+		t.Fatalf("ordinary evidence failed: %v", err)
+	}
+	for _, cursor := range []string{page.NextCursor, "not-a-page"} {
+		q.Cursor = cursor
+		if _, err := s.ReadActivity(ctx, q); !errors.Is(err, ErrInvalid) {
+			t.Errorf("evidence accepted unsupported pagination: %v", err)
+		}
+	}
+}
