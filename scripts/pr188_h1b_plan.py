@@ -32,7 +32,30 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def preview_changes(first, second, rc, again_rc):
+    """Return only fixed labels. Never log arbitrary keys, names or plan values."""
+    changes = [] if rc == again_rc else ["exit"]
+    sections = {"local_inventory", "status", "route", "blockers", "proposed_effects",
+                "preview_sha256", "planner_sha256", "host_machine_id_sha256"}
+    observations = {"ledger", "native", "database", "installation", "maintenance_readiness",
+                    "coverage", "root_ledger_comparison", "ledger_observation_sha256"}
+    missing = object()
+    for key in sorted(first.keys() | second.keys()):
+        left, right = first.get(key, missing), second.get(key, missing)
+        if left == right:
+            continue
+        if key == "observation" and isinstance(left, dict) and isinstance(right, dict):
+            for name in sorted(left.keys() | right.keys()):
+                if left.get(name, missing) != right.get(name, missing):
+                    changes.append("observation." + (name if name in observations else "other"))
+        else:
+            changes.append(key if key in sections or key == "observation" else "other")
+    return ", ".join(sorted(set(changes)))
+
+
 def main():
+    if not __debug__:
+        raise SystemExit("H1B requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser()
     parser.add_argument("project")
     parser.add_argument("phase", choices=("active-empty", "offline-empty", "live"))
@@ -49,7 +72,8 @@ def main():
     cold_db = digest("/var/lib/boxweave/state/ledger.sqlite") if args.phase == "offline-empty" else None
     p, rc = read_plan(base, "--maintenance-plan", "retain")
     again, again_rc = read_plan(base, "--maintenance-plan", "retain")
-    assert p == again and rc == again_rc, "stable preview changed"
+    if p != again or rc != again_rc:
+        raise AssertionError("stable preview changed: " + preview_changes(p, again, rc, again_rc))
     assert p["observation"].get("coverage") == "BOUNDED_SOURCES_OBSERVED", (p["blockers"], p["local_inventory"])
     expected = "OFFLINE_RETIREMENT_REVIEW" if args.phase == "offline-empty" else "NORMAL_CLEANUP_REVIEW"
     assert p["route"] == expected, p["route"]
