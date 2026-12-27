@@ -1057,10 +1057,50 @@ def sibling_reader_hits(symbol, origin):
     return hits
 
 
+def changed_decision_probe(origin, touched, siblings, cache):
+    """Bounded Go hint: a changed package function gates an immediate return elsewhere."""
+    if not origin.endswith(".go") or not origin.startswith("internal/"):
+        return None
+    package = Path(origin).parent
+    imported = '"github.com/vanishs/boxweave/' + package.as_posix() + '"'
+    for hit in siblings:
+        name = hit["name"]
+        if name not in touched or not name[0].isupper():
+            continue
+        call = re.compile(r"(?m)^[ \t]*if[ \t]+!?" + re.escape(package.name + "." + name)
+                          + r"\([^\n]*\)[ \t]*\{[ \t]*\n[ \t]*return\b")
+        for path in hit["paths"]:
+            if not path.endswith(".go") or Path(path).parent == package:
+                continue
+            if path not in cache:
+                if len(cache) >= 16:
+                    continue
+                cache[path] = ""
+                source = ROOT / path
+                try:
+                    if source.is_symlink() or source.stat().st_size > 262144:
+                        continue
+                    text = source.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    continue
+                # Preserve line numbers. Do not rank a commented example or a raw string.
+                cache[path] = re.sub(r'//[^\n]*|/\*.*?\*/|`[^`]*`|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'',
+                                     lambda m: m[0] if m[0].startswith('"') else "\n" * m[0].count("\n"),
+                                     text, flags=re.S)
+            code = cache[path]
+            if not re.search(r"(?m)^[ \t]*(?:import[ \t]+)?" + re.escape(imported) + r"[ \t]*$", code):
+                continue
+            match = call.search(code)
+            if match:
+                return {"symbol": name, "caller": path, "line": code.count("\n", 0, match.start()) + 1}
+    return None
+
+
 def read_recent_product_files(limit=8, *, paths=None):
     if paths is None:
         paths = recent_product_files(limit)
     rows = []
+    caller_cache = {}
     for path in paths:
         target = ROOT / path
         if not target.is_file():
@@ -1074,7 +1114,9 @@ def read_recent_product_files(limit=8, *, paths=None):
             readers = sibling_reader_hits(symbol, path)
             if readers:
                 siblings.append({"name": symbol, "paths": readers})
+        probe = changed_decision_probe(path, touched, siblings, caller_cache)
         rows.append({
+            **({"decision_probe": probe} if probe else {}),
             "path": path,
             "sha256": hashlib.sha256(data).hexdigest(),
             "bytes": len(data),
@@ -7312,6 +7354,9 @@ def rank_signal_counts(counts, survey, hints):
     for item in counts:
         path = item["source"]
         rows.setdefault(path, {"source": path, "signals": []})["signals"].append(item)
+    for read in survey.get("recent_product_file_reads", []):
+        if read.get("decision_probe") and read["path"] in rows:
+            rows[read["path"]]["decision_probe"] = read["decision_probe"]
     severity = {"wrong_result": 4, "failure": 3, "retry": 2, "slow": 1}
     for path, row in rows.items():
         row["last_inspection"] = previous.get(path, "unrecorded")
@@ -7324,7 +7369,15 @@ def rank_signal_counts(counts, survey, hints):
                 -top.get("hits", 0) / top.get("total", 1),
                 row["last_inspection"] == "unchanged", row["last_inspection"] != "changed",
                 not row["recent"], row["source"] if top else "")
-    return sorted(rows.values(), key=priority)
+    ordered = sorted(rows.values(), key=priority)
+    # Resolve one tie only. Never jump over an observation or a fresher inspection.
+    for index, row in enumerate(ordered):
+        if row["signals"] or row["last_inspection"] == "unchanged" or not row.get("decision_probe"):
+            continue
+        start = next(i for i, other in enumerate(ordered) if priority(other) == priority(row))
+        ordered.insert(start, ordered.pop(index))
+        break
+    return ordered
 
 
 def focused_opportunities(ranked):

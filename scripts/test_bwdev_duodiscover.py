@@ -5571,6 +5571,44 @@ sys.exit(runner.main())
         saved = json.loads(Path(view["details"]).read_text())["output"]
         self.assertTrue(saved["defect_survey"]["source_tests"]["retained_failure"])
 
+    def test_decision_probe_follows_a_changed_guard_not_a_text_hit(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        origin = "internal/model/value.go"
+        path = "internal/api/read.go"
+        hits = [{"name": "Allowed", "paths": [path]}]
+        header = 'package api\nimport "github.com/vanishs/boxweave/internal/model"\n'
+        call = "if !model.Allowed(v) {\n return false\n}"
+        with patch.object(runner, "ROOT", Path(self.tmp.name)):
+            target = runner.ROOT / path
+            target.parent.mkdir(parents=True)
+            for text in (header + "/*\n" + call + "\n*/", header + "var msg = `\n" + call + "\n`",
+                         header.replace("internal/model", "internal/other") + call,
+                         header + call.replace("return", "log")):
+                target.write_text(text)
+                self.assertIsNone(runner.changed_decision_probe(origin, ["Allowed"], hits, {}))
+            target.write_text(header + "func Read() bool {\n" + call + "\n}")
+            self.assertIsNone(runner.changed_decision_probe(origin, ["Other"], hits, {}))
+            self.assertEqual(runner.changed_decision_probe(origin, ["Allowed"], hits, {}),
+                             {"symbol": "Allowed", "caller": path, "line": 4})
+
+    def test_decision_probe_breaks_one_tie_not_signal_or_freshness_priority(self):
+        runner = duodiscover_round
+        paths = [f"internal/store/{n}.go" for n in range(6)]
+        probe = dict(symbol="Read", caller="internal/api/use.go", line=10)
+        survey = dict(recent_product_files=paths, recent_product_file_reads=[
+            dict(path=p, decision_probe=probe) for p in paths[4:]])
+        hints = dict(previous_files={}, outside_recent=[])
+        def order(counts):
+            return [x["source"] for x in runner.rank_signal_counts(counts, survey, hints)]
+        self.assertEqual(order([]), [paths[4], *paths[:4], paths[5]])
+        counts = [dict(source=paths[2], event="wrong_result", hits=1, total=100, tool=None)]
+        hints["previous_files"] = {paths[3]: "changed", paths[4]: "unchanged"}
+        self.assertEqual(order(counts), [paths[i] for i in (2, 3, 5, 0, 1, 4)])
+        survey["recent_product_file_reads"] = []
+        hints["previous_files"] = {}
+        self.assertEqual(order([]), paths)
+
     def test_focus_inventory_prioritizes_change_after_first_twenty_functions(self):
         from unittest.mock import patch
         src = "".join(f"func Reader{i}() {{}}\n" for i in range(40))

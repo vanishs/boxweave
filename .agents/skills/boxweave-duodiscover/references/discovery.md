@@ -13,6 +13,12 @@ For recurring reference edits, start with a caller decision and establish harm b
 3. Compare at least three leads across at least two families and two surfaces. Include correctness or recovery and an independent challenger from [D2](exploration.md). Use [D6](signals.md) for observed impact and [D3](memory.md) for past disproofs. Favor a reproduced feasible defect. Among comparable leads prefer greater harm avoided, then cheaper decisive evidence. Record a specific rejection reason for each alternative.
 4. Before freezing, apply the same rule to adjacent cases. If a repeated documentation omission suggests a family, enumerate the bounded population, mark examined, exempt and unknown cases, and compare the implementation too. State the exact population the claim covers. Never claim all remaining omissions are fixed on the strength of a sample.
 
+## Verify the changed decision
+
+Start with the changed symbol, even when the file name suggests another feature. If a ranked row has a `decision_probe`, inspect its caller at the reported line and read both branches. Identify the input that should change the decision and one neighboring input that must not. Trace the result to a visible refusal, returned state, persisted effect or retry. Check authority in the contract and compare another reader. Record the actual symbol, caller and observations in the existing lead reason. If the hint points to an unrelated name, a deliberate refusal or a covered branch, say why and move on.
+
+For example, a change in a resource identity predicate can change whether recovery accepts a legitimate rename. Compare the original and current names against an unrelated name. A successful existing regression test shows only that its particular cases pass. A deliberately broken variant caught by that test validates the probe alone. Never report that variant as a product defect.
+
 ## After a disproof
 
 Before freeze, distinguish a passed counterexample from a blocked observation. A skipped test, unavailable service or different revision cannot clear a lead. Preserve the observed result and the condition that would reopen it.
