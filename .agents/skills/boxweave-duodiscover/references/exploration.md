@@ -1,0 +1,22 @@
+# D2 · Find an independent challenger
+
+[Dimension register](improvement.md) · [Discovery replay](matched-replay.md#discovery-replay)
+
+Use when different searches keep reaching the same implementation, directory or wording. Gather full `ranked`, the four visible leads, `outside_recent`, recent reader hits and the latest disproof. A directory is a search aid. Establish independence by following the actual data flow.
+
+## Search within the existing allowance
+
+1. Compare the leader with a second path that can contradict it. For example, follow a value from creation to persisted state and from there to recovery or the public response. Two wrappers over the same helper are weak independent evidence. Include an alternate input or state transition.
+2. Compare the full inventory's `shortlist` with `ranked` or inspect focused `ranked` and its saved details. The first three positions stay fixed. For a replacement read the displaced row, inspection freshness, and any signal counts. Without observations, only a four-entry cluster in one directory can yield its fourth slot to a fresh outside path. A changed fourth path stays visible.
+3. Treat missing history as unknown. For a shallow checkout use a tracked current source and a caller. Use [D3](memory.md) to decide whether earlier evidence travels. When real reports are present, check [D6](signals.md) before spending a slot on frequency alone.
+4. Run the cheapest discriminating probe on the strongest challenger. If it fails, trace the same rule across the bounded population before freeze. If it passes, note the exact boundary tested. Return to [D1](discovery.md) with the cost of both probes. Retain a stronger original lead.
+
+## Validate a search change
+
+Keep the same candidate pool, width and time ceiling. Run the discovery suite in both directions when changing ranking. Challenge a directory cluster with no observations, then a stale alternate, a changed cutoff and an already diverse set. Also preserve rare wrong results against common low-impact retries. Inspect both the newly visible and displaced path. Test a mixed signal set separately.
+
+Measure newly visible sources at fixed width first, then independent reproduced roots per marginal minute when replayable evidence exists. Reject a change that mutates the full queue, suppresses stronger evidence or merely renames an existing cause. Stop after a decisive contrast or at the original search limit. Reserve the final pair.
+
+## Handoff
+
+Record leader, challenger, displaced path, common dependency, disproof, accepted fact and marginal cost. Use `finish --checked PATH` for additional product files actually examined. Send new evidence to D1 and an unresolved search bias to [D7](adaptation.md).

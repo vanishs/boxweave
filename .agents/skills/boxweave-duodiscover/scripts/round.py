@@ -852,8 +852,6 @@ INVENTORY_PYTHON_COMMANDS = (
     [sys.executable, "scripts/test_pr191_s2_witness_map.py"],
     [sys.executable, "scripts/test_pr191_ci_apt_sources.py"],
 )
-_INVENTORY_READS = None
-_INVENTORY_TESTS = None
 
 
 def defined_symbols(path, text):
@@ -901,12 +899,11 @@ def sibling_reader_hits(symbol, origin):
     return hits
 
 
-def read_recent_product_files(limit=8):
-    global _INVENTORY_READS
-    if _INVENTORY_READS is not None:
-        return _INVENTORY_READS
+def read_recent_product_files(limit=8, *, paths=None):
+    if paths is None:
+        paths = recent_product_files(limit)
     rows = []
-    for path in recent_product_files(limit):
+    for path in paths:
         target = ROOT / path
         if not target.is_file():
             continue
@@ -927,7 +924,6 @@ def read_recent_product_files(limit=8):
             "recent_symbols": touched,
             "sibling_readers": siblings,
         })
-    _INVENTORY_READS = rows
     return rows
 
 
@@ -968,15 +964,11 @@ def run_inventory_command(command, timeout):
 
 
 def run_inventory_source_tests(files=None):
-    global _INVENTORY_TESTS
-    if _INVENTORY_TESTS is not None:
-        return _INVENTORY_TESTS
     if os.environ.get("DUODISCOVER_INVENTORY_SKIP_TESTS") == "1":
-        _INVENTORY_TESTS = {
+        return {
             "state": "SKIPPED",
             "note": "This inventory skipped the source test run. A skipped suite is not a clean baseline.",
         }
-        return _INVENTORY_TESTS
     python_commands = inventory_python_commands()
     runs = [
         run_inventory_command(
@@ -987,14 +979,13 @@ def run_inventory_source_tests(files=None):
     for command in python_commands:
         runs.append(run_inventory_command(command, INVENTORY_TEST_TIMEOUT))
     failed = any(row.get("exit") != 0 for row in runs)
-    _INVENTORY_TESTS = {
+    return {
         "state": "FAILED" if failed else "PASSED",
         "go": "go test -count=1 ./...",
         "python_tests": [" ".join(command) for command in python_commands],
         "runs": runs,
         "note": "Passing tests are not none_found. Failed tests are defect evidence.",
     }
-    return _INVENTORY_TESTS
 
 
 def last_inventory_path():
@@ -1328,8 +1319,8 @@ def require_finish_closeout(record, outcome):
         raise SystemExit("COMPLETED requires a closed topic closeout of sibling readers of the chosen fact")
 
 
-def defect_survey_payload(focused=False):
-    reads = read_recent_product_files()
+def defect_survey_payload(focused=False, *, paths=None):
+    reads = read_recent_product_files(paths=paths)
     files = [row["path"] for row in reads]
     if focused:
         tests = {"state": "SKIPPED", "note": "Focused discovery only. Check CI and run targeted tests."}
@@ -1377,14 +1368,14 @@ def defect_survey_payload(focused=False):
     }
 
 
-def discovery_survey_payload(focused=False):
+def discovery_survey_payload(focused=False, *, paths=None, tools=None):
     handoff = last_handoff_payload()
     previous = last_chosen_topic(handoff)
-    defect = defect_survey_payload(focused)
+    defect = defect_survey_payload(focused, paths=paths)
     recent = defect["recent_source"]
     return {
         "packages": product_packages(),
-        "mcp_tools": mcp_tool_names(),
+        "mcp_tools": tools if tools is not None else mcp_tool_names(),
         "recent_commits": recent_commits(),
         "recent_product_files": recent["files"],
         "recent_product_file_identities": recent["identities"],
@@ -6023,6 +6014,49 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
     return missing
 
 
+# Guidance is read-only. It does not extend the repair scope or score a product.
+DIMENSION_GUIDES = {
+    "D1": "discovery.md", "D2": "exploration.md", "D3": "memory.md",
+    "D4": "acceptance.md", "D5": "cost.md", "D6": "signals.md", "D7": "adaptation.md",
+}
+
+
+def maintenance_guides(findings):
+    """Route named observations, keeping notes distinct from proposed repairs."""
+    grouped = {}
+    for row in findings:
+        name = row["id"]
+        if name in {"reconfirmed_patch", "reselected_last_handoff_topic", "handoff_written"}:
+            dimension = "D3"
+        elif name in {"method_cost_ratio", "method_true_evaluation_cost"}:
+            dimension = "D5"
+        elif name.startswith("agent_source_ci_inspection") or name == "inventory_recorded":
+            dimension = "D6"
+        elif name.startswith(("agent_recent_source_inspection", "agent_lead_catalog")) or name in {
+                      "narrow_lead_catalog", "opportunity_has_lead_catalog", "rejected_leads_recorded",
+                      "missing_recent_source_inspection", "method_discovery_recent_source",
+                      "opportunity_has_recent_source_inspection", "compared_readers_not_chosen_fact"}:
+            dimension = "D2"
+        elif name.startswith("agent_family_or_cost_comparison") or name in {
+                      "missing_defect_inspection", "blocked_inspection_chose_latency",
+                      "skipped_reproduced_defect", "skipped_unexcluded_defect", "tests_only_none_found",
+                      "opportunity_has_defect_inspection", "method_discovery_defect_inspection"}:
+            dimension = "D1"
+        elif name.startswith(("method_fidelity", "method_dual_loop", "method_yardstick", "method_fallback",
+                              "recovered_", "runner_commands", "trace_failure")):
+            dimension = "D7"
+        elif ("oracle" in name or name.startswith(("baseline_", "completed_", "topic_closeout",
+              "performance_", "correctness_", "verdict_", "noise_", "method_noise", "method_confirmation",
+              "freeze_", "method_freeze", "failed_evaluation"))):
+            dimension = "D4"
+        else:
+            continue
+        bucket = grouped.setdefault(dimension, {"guide": "references/" + DIMENSION_GUIDES[dimension],
+                                                "proposals": [], "notes": []})
+        bucket["proposals" if row.get("apply") else "notes"].append(name)
+    return grouped
+
+
 def evaluate_self_review(record):
     report = evaluate_debug_round(record)
     events = load_debug_events(record)
@@ -6692,6 +6726,7 @@ def evaluate_self_review(record):
         "method_ok": scorecard.get("method_ok"),
         "method_scorecard": scorecard,
         "findings": findings,
+        "maintenance_guides": maintenance_guides(findings),
         "trace_diagnostics": diagnostics,
         "prior_confirmation": record.get("prior_confirmation"),
         "apply_count": len(apply_findings),
@@ -6727,6 +6762,9 @@ def write_self_review(record):
         "## Findings",
         "",
     ]
+    for dimension, route in review["maintenance_guides"].items():
+        lines.append(f"- {dimension} · {route['guide']} ({len(route['proposals'])} proposals, "
+                     f"{len(route['notes'])} notes)")
     if review["findings"]:
         for row in review["findings"]:
             mark = "APPLY" if row.get("apply") else "NOTE"
@@ -6863,8 +6901,11 @@ def exploration_hints(tree, recent, lessons, limit=3):
     """Diversify leads across packages without treating prior inspection as coverage."""
     previous = {}
     for lesson in lessons:
-        for path, blob in lesson.get("checked_blobs", {}).items():
-            previous.setdefault(path, blob)
+        checked = lesson.get("checked_blobs")
+        if isinstance(checked, dict):
+            for path, blob in checked.items():
+                if isinstance(path, str) and path and isinstance(blob, str) and blob:
+                    previous.setdefault(path, blob)
     changes = {path: ("removed" if path not in tree else
                       "unchanged" if tree[path] == blob else "changed")
                for path, blob in previous.items()}
@@ -6902,49 +6943,64 @@ def exploration_hints(tree, recent, lessons, limit=3):
     return {"previous_files": changes, "outside_recent": leads}
 
 
-def ranked_opportunities(source, head, tree, survey, hints):
-    """Rank inspection leads, never issue verdicts or infer a defect from frequency."""
+def read_signal_counts(source, head, tree, tools):
+    """Validate once, before source tests or writing any inventory state."""
     def unique_fields(items):
         fields = dict(items)
         if len(fields) != len(items):
             raise ValueError
         return fields
 
+    if source is None:
+        return []
+    if not source:
+        raise SystemExit("invalid aggregate signals: empty path")
+    try:
+        if not Path(source).is_file():
+            raise ValueError
+        with Path(source).open("rb") as stream:
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            raise ValueError
+        data = json.loads(raw, object_pairs_hook=unique_fields)
+        if (not isinstance(data, dict) or set(data) != {"sha", "counts"}
+                or data["sha"] != head or not isinstance(data["counts"], list)):
+            raise ValueError
+        seen = set()
+        for item in data["counts"]:
+            if not isinstance(item, dict) or set(item) != {"source", "tool", "event", "hits", "total"}:
+                raise ValueError
+            path, tool, event = (item[k] for k in ("source", "tool", "event"))
+            hits, total = item["hits"], item["total"]
+            key = (path, tool, event)
+            if (path not in tree or not is_recent_product_file(path)
+                    or not path.endswith((".go", ".py"))
+                    or tool not in [None, *tools]
+                    or event not in ("wrong_result", "failure", "retry", "slow")
+                    or type(hits) is not int or type(total) is not int
+                    or not 0 < hits <= total <= 10**9 or key in seen):
+                raise ValueError
+            seen.add(key)
+        return data["counts"]
+    except (OSError, TypeError, ValueError, RecursionError):
+        raise SystemExit("invalid aggregate signals: check HEAD, schema, unique counts and tracked sources") from None
+
+
+def ranked_opportunities(source, head, tree, survey, hints):
+    counts = read_signal_counts(source, head, tree, survey["mcp_tools"])
+    return rank_signal_counts(counts, survey, hints)
+
+
+def rank_signal_counts(counts, survey, hints):
+    """Rank inspection leads, never infer a defect from frequency."""
     recent = survey["recent_product_files"]
     previous = hints["previous_files"]
     rows = {}
     for path in recent + [x["source"] for x in hints["outside_recent"]]:
         rows[path] = {"source": path, "signals": []}
-    if source:
-        try:
-            if not Path(source).is_file():
-                raise ValueError
-            with Path(source).open("rb") as stream:
-                raw = stream.read(65537)
-            if len(raw) > 65536:
-                raise ValueError
-            data = json.loads(raw, object_pairs_hook=unique_fields)
-            if (not isinstance(data, dict) or set(data) != {"sha", "counts"}
-                    or data["sha"] != head or not isinstance(data["counts"], list)):
-                raise ValueError
-            seen = set()
-            for item in data["counts"]:
-                if not isinstance(item, dict) or set(item) != {"source", "tool", "event", "hits", "total"}:
-                    raise ValueError
-                path, tool, event = (item[k] for k in ("source", "tool", "event"))
-                hits, total = item["hits"], item["total"]
-                key = (path, tool, event)
-                if (path not in tree or not is_recent_product_file(path)
-                        or not path.endswith((".go", ".py"))
-                        or tool not in [None, *survey["mcp_tools"]]
-                        or event not in ("wrong_result", "failure", "retry", "slow")
-                        or type(hits) is not int or type(total) is not int
-                        or not 0 < hits <= total <= 10**9 or key in seen):
-                    raise ValueError
-                seen.add(key)
-                rows.setdefault(path, {"source": path, "signals": []})["signals"].append(item)
-        except (OSError, TypeError, ValueError, RecursionError):
-            raise SystemExit("invalid aggregate signals: check HEAD, schema, unique counts and tracked sources") from None
+    for item in counts:
+        path = item["source"]
+        rows.setdefault(path, {"source": path, "signals": []})["signals"].append(item)
     severity = {"wrong_result": 4, "failure": 3, "retry": 2, "slow": 1}
     for path, row in rows.items():
         row["last_inspection"] = previous.get(path, "unrecorded")
@@ -6963,6 +7019,18 @@ def ranked_opportunities(source, head, tree, survey, hints):
 def focused_opportunities(ranked):
     """Spend at most one duplicate directory slot on an independent signal."""
     selected = ranked[:4]
+    if (len(selected) == 4 and not any(row["signals"] for row in selected)
+            and len({Path(row["source"]).parent for row in selected}) == 1
+            and selected[-1]["last_inspection"] != "changed"):
+        # With no observations, break a single-directory cluster only for fresh evidence.
+        cutoff = selected[-1]
+        for lead in ranked[4:]:
+            if (not lead["signals"] and lead.get("recent") is False
+                    and lead["last_inspection"] in {"changed", "unrecorded"}
+                    and Path(lead["source"]).parent != Path(cutoff["source"]).parent):
+                selected[-1] = dict(lead, focus_reason="independent_unobserved_directory",
+                                    displaced_source=cutoff["source"])
+                break
     if len(selected) == 4 and selected[-1]["signals"]:
         cutoff = selected[-1]
         seen = {Path(row["source"]).parent for row in selected[:3]}
@@ -6992,7 +7060,10 @@ def cmd_inventory(_args):
     head = git("rev-parse", "HEAD")
     bind_trace(latest_debug_record(live_only=True, baseline=head) or {})
     tree = product_tree(head)
-    survey = discovery_survey_payload(focused)
+    tools = mcp_tool_names()
+    counts = read_signal_counts(getattr(_args, "signals", None), head, tree, tools)
+    paths, removed = recent_product_walk()
+    survey = discovery_survey_payload(focused, paths=paths, tools=tools)
     if git("rev-parse", "HEAD") != head:
         raise SystemExit("HEAD changed during inventory")
     families = load_families()
@@ -7028,7 +7099,9 @@ def cmd_inventory(_args):
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
     hints = exploration_hints(tree, survey["recent_product_files"], payload["recent_lessons"])
-    payload["ranked"] = ranked_opportunities(getattr(_args, "signals", None), head, tree, survey, hints)
+    payload["ranked"] = rank_signal_counts(counts, survey, hints)
+    shortlist = focused_opportunities(payload["ranked"])
+    payload["shortlist"] = shortlist
     payload.update(hints)
     deliveries = [lesson["delivery"] for lesson in payload["recent_lessons"] if "delivery" in lesson]
     if deliveries:
@@ -7044,7 +7117,7 @@ def cmd_inventory(_args):
             "action": "Inspect adjacent and cross-file variants before freeze. Group only one rule with "
                       "independent failures and a passing control. Recurrence alone proves no defect.",
         }
-    payload["removed"] = recent_removed_product_files()
+    payload["removed"] = removed
     write_pending_inventory(payload)
     write_last_inventory(payload)
     if focused:
@@ -7068,7 +7141,7 @@ def cmd_inventory(_args):
             **({"delivery_review": payload["delivery_review"]} if deliveries else {}),
             **({"variant_scan": payload["variant_scan"]} if recurring else {}),
             "removed": payload["removed"],
-            "ranked": focused_opportunities(payload["ranked"]),
+            "ranked": shortlist,
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
                               for row in survey_source_tests(payload).get("runs", [])
                               if row.get("exit") != 0][:5],

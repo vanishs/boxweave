@@ -18,6 +18,8 @@ Two consecutive searches can find the same passing tests because they share the 
 
 An environment failure belongs in the handoff with its exact prerequisite. It does not explain an unrelated product symptom. Keep investigating feasible leads within the budget. Return NO_CHANGE when no safe change is justified. Name what was actually inspected and the evidence that would justify another attempt.
 
+A series of small fixes in one reference is a reason to inspect the underlying rule. Trace a producer and a distinct consumer before assuming the documentation is wrong. Bound the population by contract and evidence tier. Record how many entries were checked, excluded or left unknown. If another lead exposes a consequential runtime failure, compare impact and proof cost before repeating familiar prose work. Do not suppress a reproduced defect just to change directories. For method maintenance see [dimension routing](improvement.md#route-work-across-dimensions).
+
 ## Separate release readiness from comparative claims
 
 Keep the skill opt-in. For a maintenance release of the skill, inspect the current branch against its base, resolve or explicitly account for failing required checks, and verify that ordinary requests remain untouched. Record which paths were actually exercised, including missing inputs and a justified NO_CHANGE. A CI failure on unchanged product files remains a failure until investigated. Keep product repairs separate.

@@ -29,7 +29,7 @@ Later 2026-12-26 labeled diagnostics also left advantage unproven. They were not
 
 ## A + B + C investigation
 
-Use these as complementary questions within a design. They do not award three points for one repair. Choose one intervention per maintenance iteration. Track whether it changed selection, confirmation or cost.
+Use these as complementary questions within a design. They do not award three points for one repair. Isolate one intervention per comparison. For a combined revision also report the bundle separately. Track whether it changed selection, confirmation or cost.
 
 ### A. Does open search find something useful that would otherwise be missed?
 
@@ -48,6 +48,22 @@ Replay the base, exact submitted patch and a minimal reversal of the relevant fi
 For a separate diagnostic, give each arm a fresh second context, its own previous tree and handoff, the same unseen change and equal remaining resources. Freeze restart and handoff rules up front. Keep prior answers from the other arm inaccessible. Check whether a disproof saves work and whether a changed precondition reopens a stale conclusion. Compare cumulative costs across both sessions.
 
 To isolate memory, separately compare the same method with and without its handoff on matched fresh cases, holding source state constant. Do not credit a method-specific memory effect when both arms received handoffs. Keep extra sessions and ablations outside the single-round pilot. Within the pilot observe adaptation only inside the allocated round. Inspect D3 and D7 when restarts repeat disproved work.
+
+## Trace a comparative outcome back to the method
+
+Use the following after judgments are locked or in a separate maintenance diagnostic. Do not send this table to workers. Keep every exposed case out of future cohorts.
+
+| Observed difference | First test | Disconfirming control |
+| --- | --- | --- |
+| Both miss the issue | [D6](signals.md) input validity, [D2](exploration.md) exposure, then [D1](discovery.md) choice | Remove the extra signal. Preserve rare severe failures and check the displaced lead |
+| Both choose it but only one fixes it | [D4](acceptance.md) compare actual behavior and independent controls | Revert the necessary hunk and replay an unaffected caller |
+| A repeat looks like an extra win | [D3](memory.md) compare causes, inputs and prior delivery | Change a caller while keeping the producer unchanged |
+| A failed attempt recovers | [D7](adaptation.md) remove the pivot at fixed allowance | Retain failures, restarts and time spent rebuilding checks |
+| Yield ties at higher cost | [D5](cost.md) isolate the largest step that changed no decision | Restore it and check displaced work, review effort and missing evidence |
+
+For each pair distinguish **exposed**, **selected**, **reproduced**, **submitted**, **independently accepted** and **first accepted occurrence of a root**. Preserve unknown stages. Record the first observed divergence after unblinding. These are analysis labels outside the scorer. Do not change its schema, thresholds or eligible population. Report ties, ordinary-only and guided-only results even when a later task repeats a cause.
+
+Use option 2 to test a specific link. Keep other inputs fixed and record losses under the same limits. If simultaneous changes cannot be separated, attribute the observation to the bundle. A fresh independent option 1 campaign remains necessary to measure advantage. Never promote diagnostics to pilot rows or coach the ordinary arm with these procedures.
 
 ## Coordinator runbook
 

@@ -46,6 +46,12 @@ def discovery_data():
     first = [item["source"] for item in cluster]
     spread = first[:3] + [other["source"]]
     return {
+        "no_signals": {"recent": first, "outside": other["source"], "previous": {}},
+        "stale_outside": {"recent": first, "outside": other["source"],
+                          "previous": {other["source"]: "unchanged"}},
+        "changed_cutoff": {"recent": first, "outside": other["source"],
+                           "previous": {path: "changed" for path in first}},
+        "already_diverse": {"recent": spread, "outside": "internal/third/c.go", "previous": {}},
         "higher_rate": [dict(item, hits=2, total=10) for item in cluster] + [dict(other, total=2)],
         "dominated": [dict(item, hits=2) for item in cluster] + [other],
         "new_directory": cluster + [other],
@@ -58,6 +64,10 @@ def discovery_data():
         "tool_tie": [tool_b, tool_a],
         "rate": [dict(tied[0], total=6), tied[1]],
     }, {
+        "no_signals": spread,
+        "stale_outside": first,
+        "changed_cutoff": first,
+        "already_diverse": spread,
         "higher_rate": spread,
         "dominated": first,
         "new_directory": spread,
@@ -98,6 +108,14 @@ rows = {}
 for name, record in json.load(sys.stdin).items():
     if sys.argv[2] == "discovery":
         head = "a" * 40
+        if isinstance(record, dict):
+            ranked = module["ranked_opportunities"](
+                None, head, set(record["recent"]) | {record["outside"]},
+                {"recent_product_files": record["recent"], "mcp_tools": []},
+                {"previous_files": record["previous"], "outside_recent": [{"source": record["outside"]}]})
+            visible = module["focused_opportunities"](ranked) if "focused_opportunities" in module else ranked[:4]
+            rows[name] = [item["source"] for item in visible]
+            continue
         with open("signals.json", "w") as stream:
             json.dump({"sha": head, "counts": record}, stream)
         ranked = module["ranked_opportunities"](

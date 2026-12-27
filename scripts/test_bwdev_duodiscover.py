@@ -3918,6 +3918,7 @@ sys.exit(runner.main())
         review = json.loads(self.run_round("self-review").stdout)
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("missing_defect_inspection", ids)
+        self.assertIn("missing_defect_inspection", review["maintenance_guides"]["D1"]["proposals"])
         self.assertTrue(review["optimize_duodiscover"], review)
         self.assertIn(".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                       review["allowed_paths"])
@@ -6239,6 +6240,7 @@ sys.exit(runner.main())
         self.assertEqual(report["prior_confirmation"]["round_key"], key)
         review = json.loads(self.run_round("self-review", "--round-key", started["round_key"]).stdout)
         self.assertIn("reconfirmed_patch", [row["id"] for row in review["findings"]])
+        self.assertIn("reconfirmed_patch", review["maintenance_guides"]["D3"]["notes"])
         view = json.loads(self.run_round("inventory", "--focus").stdout)
         self.assertEqual(view["delivery_review"]["distinct_patches"], 1)
         self.assertEqual(view["delivery_review"]["confirmations"], 2)
@@ -6787,6 +6789,73 @@ def round_gain_confirmed(record):
         self.assertEqual(default_payload["candidate"]["rows"],
                          explicit_payload["candidate"]["rows"])
 
+    def test_inventory_rechecks_current_suite_and_walks_history_once(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        from io import StringIO
+        runner = duodiscover_round
+        with patch.object(runner, "STATE_DIR", self.state), patch.object(runner, "recent_product_walk",
+                return_value=([], ["internal/gone.go"])) as walk, patch.object(
+                runner, "inventory_python_commands", return_value=[]), patch.object(
+                runner, "run_inventory_command", side_effect=[{"exit": 0}, {"exit": 1}]) as run, patch.dict(
+                os.environ, {"DUODISCOVER_INVENTORY_SKIP_TESTS": "0"}):
+            for expected in ("PASSED", "FAILED"):
+                stream = StringIO()
+                with redirect_stdout(stream):
+                    runner.cmd_inventory(argparse.Namespace(focus=False, signals=None))
+                result = json.loads(stream.getvalue())
+                self.assertEqual(result["removed"], ["internal/gone.go"])
+                self.assertEqual(result["defect_survey"]["source_tests"]["state"], expected)
+            self.assertEqual(walk.call_count, 2)
+            self.assertEqual(run.call_count, 2)
+
+    def test_inventory_rejects_bad_signals_before_suite_and_keeps_previous_evidence(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        self.state.mkdir(exist_ok=True)
+        receipt = self.state / "last-inventory.json"
+        receipt.write_text("previous")
+        signals = self.state / "signals.json"
+        signals.write_text('{"sha":"stale","counts":[]}')
+        with patch.object(runner, "STATE_DIR", self.state), patch.object(runner, "run_inventory_source_tests") as run:
+            with self.assertRaisesRegex(SystemExit, "invalid aggregate"):
+                runner.cmd_inventory(argparse.Namespace(focus=False, signals=str(signals)))
+            run.assert_not_called()
+        self.assertEqual(receipt.read_text(), "previous")
+
+    def test_inventory_rotates_only_an_unobserved_cluster(self):
+        runner = duodiscover_round
+        recent = [f"internal/api/{i}.go" for i in range(4)]
+        alternate = "internal/queue/item.go"
+        tree = dict.fromkeys(recent + [alternate], "new")
+        history = [{"checked_blobs": ["bad"]}, {"checked_blobs": {alternate: "new"}}]
+        survey = {"recent_product_files": recent, "mcp_tools": []}
+        for lessons, expected in (([], alternate), (history, recent[-1])):
+            hints = runner.exploration_hints(tree, recent, lessons)
+            ranked = runner.ranked_opportunities(None, "fixture", tree, survey, hints)
+            view = runner.focused_opportunities(ranked)
+            self.assertEqual([row["source"] for row in view], recent[:3] + [expected])
+            self.assertEqual([row["source"] for row in ranked], recent + [alternate])
+            if not lessons:
+                self.assertEqual(view[-1]["displaced_source"], recent[-1])
+            ranked[0]["signals"] = [{"event": "wrong_result"}]
+            self.assertEqual(runner.focused_opportunities(ranked), ranked[:4])
+
+    def test_maintenance_guides_distinguish_notes_and_keep_calibration_private(self):
+        runner = duodiscover_round
+        keys = ["tests_only_none_found", "agent_lead_catalog", "reconfirmed_patch", "verdict_evidence_complete",
+                "method_cost_ratio", "agent_source_ci_inspection_evidence", "method_fidelity_thresholds"]
+        findings = [{"id": key, "apply": i != 2} for i, key in enumerate(keys)]
+        routes = runner.maintenance_guides(findings)
+        self.assertEqual(set(routes), {f"D{i}" for i in range(1, 8)})
+        self.assertEqual(routes["D3"]["proposals"], [])
+        self.assertEqual(routes["D3"]["notes"], ["reconfirmed_patch"])
+        self.assertEqual(runner.maintenance_guides([]), {})
+        for dim, row in routes.items():
+            guide = (ROOT / SKILL).parent / row["guide"]
+            self.assertTrue(guide.read_text().startswith("# " + dim + " "))
+            self.assertIn("(" + guide.name + ")", (guide.parent / "improvement.md").read_text())
+
     def test_focused_signals_preserve_full_evidence_and_reject_stale_input(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
                                        text=True).strip()
@@ -6807,6 +6876,10 @@ def round_gain_confirmed(record):
         self.assertEqual(view["ranked"][3]["displaced_source"], full[3]["source"])
         self.assertEqual(full[4]["source"], other)
         self.assertNotIn("focus_reason", full[4])
+        self.assertEqual(json.loads(Path(view["details"]).read_text())["output"]["shortlist"], view["ranked"])
+        wide = json.loads(self.run_round("inventory", "--signals", str(signals)).stdout)
+        self.assertEqual(wide["shortlist"], view["ranked"])
+        self.assertEqual(wide["ranked"], full)
         signals.write_text(json.dumps(dict(sha="0" * 40, counts=counts)))
         stale = self.run_round("inventory", "--focus", "--signals", str(signals))
         self.assertNotEqual(stale.returncode, 0)
@@ -6850,7 +6923,7 @@ _rank = ranked_opportunities
 
 def ranked_opportunities(*args):
     rows = _rank(*args)
-    if len(rows) == 5 and all(row["signals"][0]["event"] == "retry" for row in rows):
+    if len(rows) == 5 and all(row["signals"] and row["signals"][0]["event"] == "retry" for row in rows):
         return rows[::-1]
     return rows
 """
