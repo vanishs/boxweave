@@ -223,6 +223,160 @@ CONTRACT_REQUIRED = (
 )
 
 
+MCP_PROSE = "docs/design/MCP_TOOL_CONTRACTS.md"
+MCP_SCHEMA = "docs/design/MCP_SCHEMA.json"
+
+
+def scope_hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def required_result_members(schema):
+    """Enumerate required properties at their own schema location, including array and union branches."""
+    members = set()
+
+    def visit(node, prefix):
+        if not isinstance(node, dict):
+            return
+        if any(key in node for key in ("$ref", "$dynamicRef")):
+            raise SystemExit("resolve schema references before claiming coverage")
+        for key in node.get("required", []):
+            members.add(prefix + "/" + key.replace("~", "~0").replace("/", "~1"))
+        for name, child in node.get("properties", {}).items():
+            visit(child, prefix + "/" + name.replace("~", "~0").replace("/", "~1"))
+        for key in ("items", "additionalProperties", "contains", "if", "then", "else"):
+            visit(node.get(key), prefix + "/@" + key)
+        for key in ("oneOf", "allOf", "anyOf", "prefixItems"):
+            for index, child in enumerate(node.get(key, [])):
+                visit(child, prefix + f"/@{key}/{index}")
+
+    for tool in schema["tools"]:
+        visit(tool.get("outputSchema"), tool["name"])
+    return sorted(members)
+
+
+def scope_population(baseline, selector):
+    commit = resolve_commit(baseline)
+    if selector == "mcp-results":
+        members = required_result_members(json.loads(git("show", commit + ":" + MCP_SCHEMA)))
+    elif isinstance(selector, str) and re.fullmatch(r"literal:[A-Za-z_][A-Za-z_0-9.]{1,127}", selector):
+        # Fixed paths and literal search. Membership stays pinned to the baseline after edits.
+        proc = subprocess.run(["git", "-C", str(ROOT), "grep", "-n", "-I", "-F", "-e",
+                               selector.split(":", 1)[1], commit, "--", *PRODUCT_SOURCE_PREFIXES],
+                              text=True, capture_output=True)
+        if proc.returncode not in (0, 1):
+            raise SystemExit("cannot enumerate tracked scope")
+        members = []
+        for line in proc.stdout.splitlines():
+            _, path, number, _ = line.split(":", 3)
+            if is_recent_product_file(path) and path.endswith((".go", ".py")):
+                members.append(path + ":" + number)
+    else:
+        raise SystemExit("scope selector must be mcp-results or literal:Symbol")
+    if not members:
+        raise SystemExit("empty repair population")
+    return sorted(members)
+
+
+def cmd_scope(args):
+    baseline = resolve_commit(args.baseline)
+    members = scope_population(baseline, args.selector)
+    digest = scope_hash(members)
+    result = {"baseline": baseline, "selector": args.selector, "total": len(members),
+              "population_digest": digest}
+    if args.expect_digest is not None:
+        result["population_changed"] = digest != args.expect_digest
+    else:
+        result["members"] = members
+    print(json.dumps(result))
+    return int(result.get("population_changed", False))
+
+
+def validate_scope(contract):
+    scope = contract.get("repair_scope")
+    paths = contract.get("allowed_paths")
+    if not isinstance(paths, list):
+        raise SystemExit("allowed_paths must be a list")
+    prose = MCP_PROSE in paths
+    if "repair_scope" not in contract and not prose and "repair_group" not in contract:
+        return
+    if not isinstance(scope, dict) or not isinstance(scope.get("selector"), str) or not scope["selector"]:
+        raise SystemExit("grouped or MCP contract repairs require repair_scope before dry-run")
+    if (contract.get("decision") != "correctness" or contract.get("evaluator") != "frozen-check"
+            or not isinstance(contract.get("check"), dict) or contract["check"].get("kind") != "python"):
+        raise SystemExit("repair_scope requires a frozen Python correctness check")
+    for key in ("impact", "prevention"):
+        if not isinstance(scope.get(key), str) or not scope[key].strip():
+            raise SystemExit("repair_scope needs user impact and a prevention decision")
+    if scope["selector"] == "mcp-results" and not prose:
+        raise SystemExit("mcp-results requires the MCP contract prose path")
+    if prose:
+        if scope["selector"] != "mcp-results" or MCP_SCHEMA in contract["allowed_paths"]:
+            raise SystemExit("MCP prose needs mcp-results with an independent unchanged schema")
+        if (scope.get("harm") not in ("wrong_action", "misread_state", "unsafe_retry")
+                or not isinstance(scope.get("witness"), str) or not scope["witness"].strip()):
+            raise SystemExit("field absence alone is insufficient: document caller harm and witness")
+    deferred = scope.get("deferred", {})
+    if not isinstance(deferred, dict) or any(not isinstance(v, str) or not v.strip() for v in deferred.values()):
+        raise SystemExit("deferred members require a reason per member")
+
+
+def scope_baseline(contract, baseline, payload):
+    scope = contract["repair_scope"]
+    members = scope_population(baseline, scope["selector"])
+    values = payload.get("scope_results")
+    if not isinstance(values, dict) or set(values) != set(members):
+        raise SystemExit("scope_results must cover the exact baseline population from scope")
+    failed, unknown, exempt = [], {}, {}
+    for name in members:
+        value = values[name]
+        if value is False:
+            failed.append(name)
+        elif value is not True:
+            kind, _, reason = str(value).partition(":")
+            if kind not in ("unknown", "exempt") or not reason.strip():
+                raise SystemExit("each scope result needs a boolean or an explained unknown/exempt")
+            (unknown if kind == "unknown" else exempt)[name] = reason
+    deferred = scope.get("deferred", {})
+    if not set(deferred) <= set(failed):
+        raise SystemExit("only observed failures may be deferred")
+    targets = sorted(set(failed) - set(deferred))
+    if not targets or not any(value is True for value in values.values()):
+        raise SystemExit("scope needs a reproduced target and a passing member")
+    if "repair_group" in contract and len(targets) < len(contract["repair_group"]["failures"]):
+        raise SystemExit("a grouped repair needs a distinct targeted member for every failing case")
+    if MCP_PROSE in contract.get("allowed_paths", []) and scope.get("witness") not in targets:
+        raise SystemExit("MCP impact witness must name a targeted failing schema member")
+    expected = {**values, **dict.fromkeys(targets, True)}
+    return {"selector": scope["selector"], "population_digest": scope_hash(members),
+            "scope_digest": scope_hash(scope), "baseline_digest": scope_hash(values),
+            "candidate_digest": scope_hash(expected), "total": len(members),
+            "checked": len(members) - len(exempt) - len(unknown), "targeted": len(targets),
+            "excluded": len(exempt), "unknown": len(unknown), "deferred": len(deferred),
+            "open": bool(unknown or deferred)}
+
+
+def scope_receipt(record):
+    return (record.get("baseline_dry_run") or {}).get("coverage")
+
+
+def check_scope_results(record, payload, side):
+    receipt = scope_receipt(record)
+    if not receipt:
+        if (record.get("contract") or {}).get("repair_scope"):
+            raise SystemExit("missing frozen repair scope receipt")
+        return
+    digest = scope_hash(payload.get("scope_results"))
+    if digest != receipt[side + "_digest"]:
+        payload.update(correct=False, failure_kind="harness" if side == "baseline" else "oracle",
+                       reason="scope_results drift: check missing, changed or still failing members")
+    return digest
+
+
+def open_scope(record):
+    return bool((scope_receipt(record) or {}).get("open"))
+
+
 def validate_repair_group(contract):
     """One rule, independently observed failures and an unaffected control."""
     if "repair_group" not in contract:
@@ -270,11 +424,10 @@ def validate_contract(contract, families=None):
     if missing:
         raise SystemExit(f"contract missing fields: {missing}")
     validate_repair_group(contract)
+    validate_scope(contract)
     family = family_by_id(contract["family"], families)
     if not isinstance(contract["correctness"], list) or not contract["correctness"]:
         raise SystemExit("contract needs correctness oracles")
-    if not isinstance(contract["allowed_paths"], list):
-        raise SystemExit("allowed_paths must be a list")
     budget = contract["budget"]
     for key in ("noise_repeats", "true_evals", "reserve_final_retests", "wall_clock_seconds"):
         if int(budget.get(key, 0)) <= 0:
@@ -672,6 +825,11 @@ def apply_contract(record, contract, reason, rejected=""):
     opportunity = require_discover_complete(record)
     require_matching_family(opportunity, contract)
     family = validate_contract(contract)
+    scope = contract.get("repair_scope") or {}
+    if record.get("scope_selector") and scope.get("selector") != record["scope_selector"]:
+        raise SystemExit("cannot drop or change the repair population across a restart or closure")
+    if scope:
+        record["scope_selector"] = scope["selector"]
     freeze_check(record, contract)
     record.setdefault("round_budget", dict(contract["budget"]))
     record["contract"] = contract
@@ -1223,7 +1381,7 @@ def candidate_confirmed(record):
 
 
 def round_gain_confirmed(record):
-    return record.get("status") == "COMPLETED" and candidate_confirmed(record)
+    return record.get("status") == "COMPLETED" and candidate_confirmed(record) and not open_scope(record)
 
 
 def require_topic_closeout(record, payload):
@@ -1256,6 +1414,8 @@ def require_topic_closeout(record, payload):
             raise SystemExit("each closeout reader needs reader, agrees and evidence")
         if not isinstance(item.get("agrees"), bool):
             raise SystemExit("each closeout reader needs agrees true or false")
+        if str(item["reader"]) in seen and seen[str(item["reader"])] != item:
+            raise SystemExit("duplicate closeout reader could mask a disagreement")
         seen[str(item["reader"])] = item
     missing = [reader for reader in compared if reader not in seen]
     if missing:
@@ -1276,6 +1436,8 @@ def require_topic_closeout(record, payload):
     stop_reason = str(payload.get("stop_reason") or "").strip()
     if not stop_reason:
         raise SystemExit("topic closeout needs the stop reason")
+    if open_scope(record) and status != "blocked":
+        raise SystemExit("unresolved repair scope requires blocked closeout and NO_CHANGE with retry")
     if status == "closed" and remaining:
         raise SystemExit("closed topic closeout cannot leave a remaining sibling disagreement")
     if status == "remaining" and not remaining:
@@ -1315,6 +1477,8 @@ def require_finish_closeout(record, outcome):
         raise SystemExit("confirmed candidate needs topic closeout before finish")
     if closeout.get("status") == "remaining":
         raise SystemExit("continue remaining sibling readers of the chosen fact before finish")
+    if outcome == "COMPLETED" and open_scope(record):
+        raise SystemExit("cannot complete a partial repair scope")
     if outcome == "COMPLETED" and closeout.get("status") != "closed":
         raise SystemExit("COMPLETED requires a closed topic closeout of sibling readers of the chosen fact")
 
@@ -2187,13 +2351,13 @@ REPORT_DIGEST_KEYS = (
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
     "guard_medians_ns", "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
     "history_ok", "network_ok", "surrounding_ok", "surrounding_packages",
-    "surrounding_exit", "surrounding_skipped", "case_results",
+    "surrounding_exit", "surrounding_skipped", "case_results", "scope_result_digest",
 )
 
 
 def report_digest(report):
     payload = {key: report.get(key) for key in REPORT_DIGEST_KEYS if key in report}
-    if "case_results" in payload:
+    if "case_results" in payload or "scope_result_digest" in payload:
         payload["failure_kind"] = report.get("failure_kind")
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
@@ -3286,6 +3450,15 @@ def contract_check_digest(contract):
 
 def require_baseline_dry_run(record, contract):
     validate_repair_group(contract)
+    validate_scope(contract)
+    scope = contract.get("repair_scope")
+    receipt = scope_receipt(record)
+    if scope or receipt:
+        if not scope or not receipt or receipt["scope_digest"] != scope_hash(scope):
+            raise SystemExit("repair_scope changed since dry-run")
+        population = scope_population(record["baseline"], scope["selector"])
+        if scope_hash(population) != receipt["population_digest"]:
+            raise SystemExit("repair population changed since dry-run")
     if (record.get("baseline_dry_run") or {}).get("repair_group") != contract.get("repair_group"):
         raise SystemExit("repair_group changed since dry-run; repeat the baseline check")
     if contract.get("evaluator") != "frozen-check":
@@ -3506,8 +3679,23 @@ def cmd_dry_run(args):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             shutil.rmtree(worktree, ignore_errors=True)
         check_repair_cases(contract, payload, "baseline")
+        coverage = None
+        if contract.get("repair_scope"):
+            coverage = scope_baseline(contract, baseline, payload)
+            prior = [item["round"] for item in recent_lessons()
+                     if item.get("scope_selector") == coverage["selector"]]
+            if coverage["selector"] == "mcp-results":
+                # A new worker may have no access to local handoffs.
+                changes = git("log", "-2", "--first-parent", "--format=%H", baseline, "--", MCP_PROSE)
+                coverage["recent_prose_commits"] = changes.splitlines()
+            if prior or len(coverage.get("recent_prose_commits", [])) >= 2:
+                coverage["related_rounds"] = prior
+                revisit = contract["repair_scope"].get("revisit_reason")
+                if not isinstance(revisit, str) or not revisit.strip():
+                    raise SystemExit("related repair scope already seen: give repair_scope.revisit_reason")
         digest = contract_check_digest(contract)
         record["baseline_dry_run"] = {
+            **({"coverage": coverage} if coverage else {}),
             **({"repair_group": contract["repair_group"], "case_results": payload.get("case_results"),
                 "case_reason": payload.get("reason")} if contract.get("repair_group") else {}),
             "digest": digest,
@@ -3535,8 +3723,11 @@ def cmd_dry_run(args):
                 record["baseline_dry_run"]["network_ok"] = workload.get("network_ok") is True
             record["baseline_dry_run"]["workload_oracle_digest"] = workload_oracle_digest(
                 check.get("workload_oracle") or "")
+        if coverage:
+            record["baseline_dry_run"]["scope_results"] = payload["scope_results"]
         save_record(record)
         result = dict(record["baseline_dry_run"])
+        result.pop("scope_results", None)
         result["status"] = "DRY_RUN"
         print(json.dumps(result, indent=2))
         return 0
@@ -3605,6 +3796,7 @@ def cmd_evaluate(args):
             started = time.monotonic_ns()
             payload = run_frozen_check(record, worktree, timeout)
             check_repair_cases(contract, payload, args.side)
+            scope_result = check_scope_results(record, payload, args.side)
             if contract.get("decision") == "correctness" and payload.get("correct") is True:
                 try:
                     surrounding = run_surrounding_package_tests(worktree, contract, stage_timeout(record, contract))
@@ -3683,6 +3875,8 @@ def cmd_evaluate(args):
                 "tests_ok": payload.get("correct") is True,
                 "authoritative": True,
             }
+            if scope_result:
+                report["scope_result_digest"] = scope_result
             if contract.get("repair_group"):
                 report["case_results"] = payload.get("case_results")
             if payload.get("guard_medians_ns"):
@@ -4071,6 +4265,12 @@ def require_completed_evidence(record, args):
     candidate = latest_report(record, "final-candidate", nominated)
     if not baseline or not candidate:
         raise SystemExit("COMPLETED requires complete final baseline and candidate evaluate JSON")
+    if contract.get("repair_scope"):
+        receipt = scope_receipt(record)
+        for side, report in (("baseline", baseline), ("candidate", candidate)):
+            if (not receipt or receipt.get(side + "_digest") != report.get("scope_result_digest")
+                    or recorded_evaluation(record, report) is None):
+                raise SystemExit("COMPLETED requires the exact final scope receipts")
     if contract.get("decision") == "correctness":
         for report in (baseline, candidate):
             ok, reason = surrounding_evidence_complete(contract, report)
@@ -4108,6 +4308,7 @@ def require_completed_evidence(record, args):
         "evidence_tier": args.evidence_tier,
         "product_pr": args.product_pr,
         **({"repair_group": contract["repair_group"]} if contract.get("repair_group") else {}),
+        **({"repair_scope": contract["repair_scope"]} if contract.get("repair_scope") else {}),
         "nominated_paths": nominated_paths,
         "product_paths": product_paths,
         "product_extra_paths": extra_paths,
@@ -4122,6 +4323,12 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
     check = contract.get("check") or {}
     report = canonical_round_report(record)
     record["handoff"] = {
+        **({"scope_remaining": {key: contract["repair_scope"].get("deferred", {}).get(key, value)
+                                for key, value in
+                                record["baseline_dry_run"]["scope_results"].items()
+                                if str(value).startswith("unknown:") or key in
+                                contract["repair_scope"].get("deferred", {})}}
+           if open_scope(record) and contract.get("repair_scope") else {}),
         "total_true_evals": total_evals(record),
         "true_cost": record.get("true_cost"),
         "proxy_cost": (record.get("yardstick") or {}).get("cost"),
@@ -4196,6 +4403,7 @@ def cmd_restart_check(args):
             "reason": reason,
             "check_digest": record.get("check_digest"),
             "previous_harness_digest": record.get("harness_digest"),
+            **({"coverage": scope_receipt(record)} if scope_receipt(record) else {}),
             "true_evals_used": record.get("true_evals_used"),
             "evaluations": [
                 {
@@ -4304,6 +4512,8 @@ def cmd_finish(args):
                 raise SystemExit("COMPLETED requires a confirmed final candidate")
             evidence = require_completed_evidence(record, args)
         require_finish_closeout(record, args.outcome)
+        if open_scope(record) and not str(args.retry or "").strip():
+            raise SystemExit("partial repair needs an explicit retry condition")
         if args.outcome == "COMPLETED":
             prior = prior_patch(record)
             if prior:
@@ -4410,6 +4620,11 @@ def canonical_round_report(record):
     else:
         disposition = "pending_evidence"
     return {
+        **({"coverage": scope_receipt(record),
+            "repair_result": ("scope_closed" if confirmed_gain else
+                              "partial" if candidate_confirmed(record) and open_scope(record) else
+                              "local_confirmation" if candidate_confirmed(record) else "unconfirmed"),
+            "prevention_verified": False} if scope_receipt(record) else {}),
         "disposition": disposition,
         "outcome": status,
         "phase": phase,
@@ -4451,6 +4666,9 @@ def confirmed_next_step(record):
     closeout = closeout if isinstance(closeout, dict) else {}
     preserve = patch_advice(record)
     nominated = preserve["nominated_diff"]
+    if open_scope(record) and closeout.get("status") != "blocked":
+        return dict(preserve, state="unresolved_closeout", action="closeout",
+                    reason="unresolved scope: record blocked closeout, preserve the patch and retry")
     if not closeout:
         return dict(preserve, state="unresolved_closeout", action="closeout",
                     reason="confirmed candidate needs topic closeout before finish")
@@ -6030,7 +6248,7 @@ def maintenance_guides(findings):
     grouped = {}
     for row in findings:
         name = row["id"]
-        if name in {"reconfirmed_patch", "reselected_last_handoff_topic", "handoff_written"}:
+        if name in {"repair_population_review", "reconfirmed_patch", "reselected_last_handoff_topic", "handoff_written"}:
             dimension = "D3"
         elif name in {"method_cost_ratio", "method_true_evaluation_cost"}:
             dimension = "D5"
@@ -6604,6 +6822,15 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    coverage = scope_receipt(record) or {}
+    if coverage and (coverage.get("open") or "related_rounds" in coverage
+                     or coverage.get("excluded") or coverage.get("selector") == "mcp-results"):
+        findings.append({
+            "id": "repair_population_review", "kind": "discovery_review", "apply": False,
+            "evidence": coverage,
+            "proposal": "Audit recurring scope, exclusions and unfinished members. Verify caller impact "
+                        "and compare a reusable regression check before counting a distinct repair.",
+        })
     if round_gain_confirmed(record) and record.get("prior_confirmation"):
         findings.append({
             "id": "reconfirmed_patch", "kind": "discovery_review", "apply": False,
@@ -6888,7 +7115,20 @@ def recent_lessons(limit=5):
         if not isinstance(handoff, dict):
             continue
         delivery = delivered_patch(row, handoff, path.stem)
+        selector = None
+        if (row.get("round_key") == handoff.get("round_key") == path.stem
+                and row.get("baseline") == handoff.get("baseline")):
+            selector = row.get("scope_selector")
+            if not selector and delivery and MCP_PROSE in delivery.get("paths", []):
+                selector = "mcp-results"
+        remaining = handoff.get("scope_remaining")
+        sample = {}
+        if isinstance(selector, str) and isinstance(remaining, dict):
+            sample = {key: reason[:160] for key, reason in sorted(remaining.items())[:3]
+                      if isinstance(reason, str)}
         lessons.append({
+            **({"scope_remaining_sample": sample, "scope_remaining_count": len(remaining)} if sample else {}),
+            **({"scope_selector": selector} if isinstance(selector, str) else {}),
             **({"delivery": delivery} if delivery else {}),
             "round": path.stem, "baseline": handoff.get("baseline"),
             "topic": last_chosen_topic(handoff), "outcome": handoff.get("outcome"),
@@ -7293,6 +7533,11 @@ def main():
     p.add_argument("--brief", action="store_true", help="show remaining budget and search advice")
     p.add_argument("--round-key", help="refuse if the latest round is not this key")
     p.set_defaults(func=cmd_status)
+    p = sub.add_parser("scope")
+    p.add_argument("--selector", required=True)
+    p.add_argument("--baseline", default="HEAD")
+    p.add_argument("--expect-digest", help="return 1 when the population changed")
+    p.set_defaults(func=cmd_scope)
     p = sub.add_parser("inventory")
     p.add_argument("--focus", action="store_true", help="compact discovery without running the suite")
     p.add_argument("--signals", type=Path, help="local sanitized aggregate counts for this HEAD")

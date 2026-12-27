@@ -6,6 +6,8 @@ Use when the agent can explain what it edited but cannot explain why that proble
 
 ## Decide what is wrong
 
+For recurring reference edits, start with a caller decision and establish harm before counting omissions. A generated field reference can already satisfy the need. If a shared explanation is sufficient, prefer it. If no incorrect action or interpretation reproduces, move to another lead.
+
 1. Describe the affected caller, input, expected result, observed result and consequence. Distinguish a misleading description from a wrong implementation. A documented optional field may legitimately be absent. A refused operation may protect ownership. Identify the authority for the expectation before proposing a change.
 2. Inspect source tests, available CI and recent changes. Compare two readers of the same fact, such as the value written at completion and the value returned by a later read. State which differences the contract permits. Check whether the failing revision matches the checkout.
 3. Compare at least three leads across at least two families and two surfaces. Include correctness or recovery and an independent challenger from [D2](exploration.md). Use [D6](signals.md) for observed impact and [D3](memory.md) for past disproofs. Favor a reproduced feasible defect. Among comparable leads prefer greater harm avoided, then cheaper decisive evidence. Record a specific rejection reason for each alternative.

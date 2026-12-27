@@ -35,36 +35,66 @@ Inventory may show `variant_scan.recurring_paths` across up to 16 first-parent c
 
 - **One shared repair.** State one observable rule in the chosen lead. Name the readers of that rule in `compared_readers`, describe each reproduced variant in inspection evidence, and identify an unaffected control. A shared helper fix can cover multiple callers. The same evaluator must distinguish each failure and protect the control. Keep scope, budget, evidence tier, rollback and final verdict common. Use one candidate, one PR and one confirmed gain.
 - **Separate work.** If the symptoms merely look alike, document the other lead and its evidence in the catalog or finish retry. Give a concrete trigger for revisiting it. Do not expand the patch after freeze. An unresolved reader of the chosen fact still requires the existing remaining or blocked closeout. Do not defer it as unrelated.
-- **Single case.** If only one defect reproduces, use the normal contract. An existing Go test or installed check keeps its normal evidence requirements. Never replace stronger acceptance with a text match just to group changes.
+- **Single case.** Use the normal contract when only one defect reproduces, except for the MCP prose guard below. Keep stronger Go or installed acceptance. Never downgrade it to a text check. For a repeated pattern, do not split related occurrences into single-case rounds to evade the population check.
+
+### Freeze the repair population
+
+Applies to every `repair_group` and any contract allowing `docs/design/MCP_TOOL_CONTRACTS.md`, even a single prose change. Use a Python correctness `frozen-check`. Before dry-run run the read-only command against the original baseline. Keep the full list outside the product checkout and model context.
+
+```sh
+runner=.agents/skills/boxweave-duodiscover/scripts/round.py
+python3 "$runner" scope --baseline "$SHA" --selector mcp-results > "$PRIVATE/population.json"
+```
+
+Choose one stable selector for the rule. Changing the opportunity title does not change the population.
+
+- `mcp-results` enumerates required output properties by tool and containing schema location, including array items and union alternatives. The same property on two tools has two IDs. A nested requirement applies when its parent and branch apply. The list describes schema membership only. The generated schema is the exact field reference. Check what a caller would **do wrong** using the prose. If the only difference is an unmentioned name, reject the lead and compare an independent product behavior. Prefer a shared reference or a generator over copying a list of fields. The scope check protects the baseline schema from edits.
+- `literal:Symbol` enumerates matching baseline lines as `path:line` across tracked product Go and Python sources under internal, cmd and scripts. Use a shared symbol or predicate, including consumers outside the proposed diff. Inspect synonyms and indirect callers separately. Check for matches in comments and unrelated names. The selector is a search boundary, never proof of a common root. If the rule cannot be bounded by these selectors, document the gap, keep the existing stronger checks and avoid claiming grouped completion. Extend the enumerator with a disconfirming test before relying on a new selector.
+
+Use a stable mapping from baseline IDs to the current behavior. Moving lines after a fix must not shrink the list. Generate the oracle against the frozen list and embed its IDs or derive them independently from a protected source. Never copy a blanket pass into unexamined rows. Check at least one untouched member and one missed variant by removing a necessary hunk. A reviewer should challenge the choice of selector and at least one exclusion.
 
 ### Grouped correctness checks
 
-For multiple reproduced variants tested together by a Python `frozen-check`, include this top-level contract field before dry-run. Example for a documented result contract that requires explicit public field names:
+Example top-level contract fragment for a hypothetical shared reader. The case names describe behavioral checks. The separate population is derived by the runner.
 
 ```json
 {
+  "repair_scope": {
+    "selector": "literal:ReadResult",
+    "impact": "A caller can mistake an incomplete result for a finished operation.",
+    "prevention": "Compare both consumers in a regression test and check for new call sites."
+  },
   "repair_group": {
-    "rule": "Each affected tool entry names the public result fields required by its contract.",
-    "failures": ["recovery_fields", "artifact_limits", "output_fields"],
-    "controls": ["existing_stream_offsets"]
+    "rule": "Each consumer propagates incomplete state.",
+    "failures": ["list_consumer", "detail_consumer"],
+    "controls": ["complete_result"]
   }
 }
 ```
 
-The frozen script must independently compute every named boolean on each tree, including passing controls, even when the first case fails. Scope checks to their own entry and compare with authoritative schema and implementation. Preserve the original aggregate `correct`, exit code and `failure_kind` requirements. Example baseline output fragment:
+For MCP contract prose set `selector` to `mcp-results`. Also set `harm` to `wrong_action`, `misread_state` or `unsafe_retry`, and `witness` to a targeted failing member ID from the command. In `impact` give the actual misleading guidance, caller action and counterexample. Inspect the applicable schema branch and handler. One missing literal or a count of fields cannot establish harm. In a repeated scope include `repair_scope.revisit_reason` explaining what changed or why earlier work missed it. This applies across the recent local handoffs and on an MCP checkout with at least two prior prose commits. The normal last-topic remeasurement rule also applies.
+
+Return all named `case_results` booleans for a group and one `scope_results` entry for **every** enumerated ID on each run. Example baseline fragment for a three-member fixture:
 
 ```json
 {
   "correct": false,
   "failure_kind": "oracle",
-  "case_results": {
-    "recovery_fields": false, "artifact_limits": false,
-    "output_fields": false, "existing_stream_offsets": true
-  }
+  "case_results": {"list_consumer": false, "detail_consumer": false, "complete_result": true},
+  "scope_results": {"internal/query/read.go:12": false, "internal/api/detail.go:21": false, "internal/query/read.go:43": true}
 }
 ```
 
-Use unique names for at least two failing cases and one passing control. Each baseline must reproduce exactly that split. Every candidate needs all cases true to pass. Missing, additional or non-boolean results invalidate the check. Changing the group requires a new dry-run before freeze. Keep the same checks for screening and fresh final replay. A partial repair cannot earn a grouped win. Inspect each case in final evidence and report the rule, cases, control, exclusions and elapsed cost. The runner verifies declared outcomes. Review the oracle for independence, actual execution and whether the rule really applies to all members.
+Each group needs two or more independent failing cases and at least one passing control. Keep the aggregate exit and verdict rules. Each baseline must reproduce the frozen split. Each candidate must pass all named cases. For scope members use true for a checked pass, false for a reproduced failure, `exempt:reason` for evidence that the rule is inapplicable, or `unknown:reason` for missing evidence. Use a member-specific reason. Unexamined work is unknown. Grouped failures need at least as many targeted members as failing cases. A single defect with multiple symptoms belongs in one case.
+
+Every failing member is targeted unless explicitly listed in `repair_scope.deferred`, a map from failing ID to concrete blocker. Freeze the split before editing. Candidate results must turn every target true, preserve controls and leave blocked and exempt classifications unchanged. Missing or additional IDs, altered exclusions and later failing controls invalidate the comparison. Screening and final verdicts bind the result digests. Keep full evidence locally. Never edit receipts to enlarge or shrink the population.
+
+### Report the boundary honestly
+
+- Use `report.coverage` for total, checked, targeted, deferred, unknown and excluded. Deferred cases are already counted in checked. Read the saved baseline dry-run for exact per-member evidence.
+- Any deferred or unknown member prevents a closed scope. For a confirmed local slice use blocked closeout, preserve the nominated patch, and finish `NO_CHANGE` with a concrete retry. The handoff carries `scope_remaining`. Do not count the slice as a delivered root. If no feasible target or control exists, stop before freezing.
+- Distinguish `unconfirmed`, `local_confirmation`, `partial` and `scope_closed`. Only a completed, confirmed and closed scope can contribute a gain. This is bounded by the selector and the frozen oracle. It never establishes that other classes of defects are absent.
+- Prevention is a separate review decision. `prevention_verified` stays false in a round. To test drift use `scope --baseline NEW_SHA --selector SELECTOR --expect-digest OLD_POPULATION_DIGEST`. Exit 1 signals changed membership and requires reinspection. Exit 0 says membership matched. A literal line move may trigger a review. A semantic change may leave membership unchanged. Also run the enduring behavioral check on the original, fixed and deliberately regressed variants before crediting prevention. Document the guard and its coverage in the product review.
 
 ## Families, not a closed catalog
 

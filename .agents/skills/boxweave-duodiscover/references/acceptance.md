@@ -6,6 +6,8 @@ Use before crediting a gain or changing the evaluator. Obtain the pinned baselin
 
 ## Build a discriminating check
 
+For a [scoped repair](round-details.md#freeze-the-repair-population), challenge the denominator first. Drop one adjacent member, reverse a previously passing control and try to close an explicitly deferred case. Each must fail at its own boundary. Recalculate membership separately from the oracle. An exhaustive key set does not certify that every check actually executed.
+
 1. Ask what an incorrect shortcut would look like. A result reader might pass by returning an empty list. A speedup might skip a workload. A documentation check might find a field in another tool. Verify identities, scope, cardinality and semantics before measuring speed.
 2. For correctness, reproduce the intended failure on the baseline and keep a valid control passing. Distinguish a build failure, skipped test and harness error from an oracle failure. For grouped checks verify every declared failure separately and preserve all controls. Dry-run before freezing. Protect the evaluator from the candidate.
 3. Test the real fix, a no-op and a minimal reversal of a necessary hunk in disposable copies. For a group remove one repair while keeping the others. An aggregate success must fail if one member fails. For performance freeze the same work, contrasting inputs, noise and slowdown limit. Compare like units and preserve surrounding checks.

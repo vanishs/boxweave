@@ -72,6 +72,8 @@ Stable IDs identify the decision guides across revisions. The numbers reproduce 
 
 ## How to choose between competing changes
 
+When a series of green repairs keeps revealing the same defect, audit [population and exclusions](round-details.md#freeze-the-repair-population) before tuning search. Use D1 to confirm user harm, D2 to enumerate variants, D3 to join prior scopes, D4 to reject partial closure and D7 to compare the durable guard. Charge the sweep to D5. Keep D8 attribution independent.
+
 - **Unsafe or unreliable evidence first.** A green result on an empty workload invalidates a speed claim. Repair D4 before tuning D5 or counting D8 wins. Preserve the failed example.
 - **Discovery versus execution.** If neither arm reaches a reproduced defect, inspect ranking and signal quality. If both find it but only one preserves a sibling contract, inspect confirmation. If both succeed, compare the cost of steps that changed no decision.
 - **Memory versus adaptation.** A prior rejection should name its scope, revision and retry condition. Try changing the contract or reader. A useful retry on new evidence is different from repeating the same failed candidate. Evaluate a within-round pivot separately from a restart.

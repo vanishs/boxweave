@@ -6022,7 +6022,78 @@ sys.exit(runner.main())
             self.assertFalse(payload["correct"], cases)
             self.assertIn(payload["failure_kind"], {"harness", "oracle"})
 
+    def test_scope_requires_independent_population_and_user_impact(self):
+        runner = duodiscover_round
+        base = dict(allowed_paths=[runner.MCP_PROSE], decision="correctness", evaluator="frozen-check",
+                    check={"kind": "python"})
+        with self.assertRaisesRegex(SystemExit, "repair_scope"):
+            runner.validate_scope(base)
+        scope = dict(selector="mcp-results", impact="caller reads a stale result", prevention="schema comparison")
+        with self.assertRaisesRegex(SystemExit, "field absence"):
+            runner.validate_scope(dict(base, repair_scope=scope))
+        scope.update(harm="misread_state", witness="box_get/attention/next_tool")
+        contract = dict(base, repair_scope=scope)
+        runner.validate_scope(contract)
+        with self.assertRaisesRegex(SystemExit, "independent"):
+            runner.validate_scope(dict(contract, allowed_paths=[runner.MCP_PROSE, runner.MCP_SCHEMA]))
+        result = self.run_round("scope", "--selector", "mcp-results")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        members = json.loads(result.stdout)["members"]
+        digest = json.loads(result.stdout)["population_digest"]
+        for expected, code in ((digest, 0), ("0" * 64, 1)):
+            guard = self.run_round("scope", "--selector", "mcp-results", "--expect-digest", expected)
+            self.assertEqual(guard.returncode, code, guard.stderr)
+            self.assertEqual(json.loads(guard.stdout)["population_changed"], bool(code))
+        for key in ("box_get/attention/next_tool", "host_status/attention/next_tool",
+                    "box_list/boxes/@items/name", "box_log_read/log/consistency"):
+            self.assertIn(key, members)
+        values = dict.fromkeys(members, True)
+        values["box_get/attention/next_tool"] = False
+        values["host_status/attention/next_tool"] = "unknown:unavailable reader"
+        values["box_list/boxes/@items/name"] = "exempt:unrelated identity"
+        receipt = runner.scope_baseline(contract, "HEAD", {"scope_results": values})
+        self.assertTrue(receipt["open"])
+        with self.assertRaisesRegex(SystemExit, "witness"):
+            runner.scope_baseline(dict(contract, repair_scope=dict(scope, witness="box_get/box/name")),
+                                  "HEAD", {"scope_results": values})
+        self.assertEqual(receipt["unknown"], 1)
+        self.assertEqual(receipt["checked"], len(members) - 2)
+        for key in ("box_list/boxes/@items/name", "host_status/attention/next_tool"):
+            incomplete = dict(values)
+            del incomplete[key]
+            with self.assertRaisesRegex(SystemExit, "exact baseline"):
+                runner.scope_baseline(contract, "HEAD", {"scope_results": incomplete})
+        record = {"baseline_dry_run": {"coverage": receipt}}
+        for side in ("baseline", "candidate"):
+            attempt = {"correct": True, "scope_results": incomplete}
+            runner.check_scope_results(record, attempt, side)
+            self.assertFalse(attempt["correct"])
+        self.assertFalse(runner.round_gain_confirmed(dict(record, status="COMPLETED", confirmed_final=True,
+                          last_verdict={"status": "SUCCESS", "success": True})))
+
+    def test_scope_keeps_union_branches_and_refuses_unresolved_references(self):
+        runner = duodiscover_round
+        branch = {"required": ["same"]}
+        schema = {"tools": [{"name": "sample", "outputSchema": {"oneOf": [branch, branch]}}]}
+        self.assertEqual(runner.required_result_members(schema), ["sample/@oneOf/0/same", "sample/@oneOf/1/same"])
+        branch["$ref"] = "#/schema"
+        with self.assertRaisesRegex(SystemExit, "references"):
+            runner.required_result_members(schema)
+
+    def test_scope_duplicate_reader_cannot_overwrite_a_disagreement(self):
+        payload = self.closeout_payload()
+        payload["readers"].insert(0, dict(payload["readers"][0], agrees=False))
+        record = dict(confirmed_final=True, last_verdict={"status": "SUCCESS", "success": True})
+        with self.assertRaisesRegex(SystemExit, "duplicate closeout"):
+            duodiscover_round.require_topic_closeout(record, payload)
+
+    def test_scope_partial_repair_cannot_claim_completion(self):
+        self.run_scope_candidate(staged=True)
+
     def test_repair_group_requires_every_case_through_final_retest(self):
+        self.run_scope_candidate(staged=False)
+
+    def run_scope_candidate(self, staged):
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         self.run_round("start", "--query", "duodiscover duodiscover", "--baseline", head)
         self.record_opportunity(head)
@@ -6030,13 +6101,25 @@ sys.exit(runner.main())
         contract = json.loads(path.read_text())
         group = {"rule": "each output has a marker", "failures": ["first", "second"], "controls": ["existing"]}
         contract["repair_group"] = group
+        selector = "literal:OAuthClientInventory"
+        population = json.loads(self.run_round("scope", "--selector", selector).stdout)["members"]
+        contract["repair_scope"] = dict(selector=selector, impact="caller needs both outputs",
+                                        prevention="preserve both marker assertions")
+        if staged:
+            contract["repair_scope"]["deferred"] = {population[2]: "independent prerequisite unavailable"}
         source = "internal/state/credential_inventory.go"
         Path(contract["check"]["source"]).write_text(
             "import json, pathlib, sys\n"
             f"text = pathlib.Path({source!r}).read_text()\n"
             "cases = {'first': 'DD_ONE' in text, 'second': 'DD_TWO' in text, 'existing': 'package ' in text}\n"
             "ok = cases['first']  # deliberately optimistic aggregate\n"
-            "print(json.dumps(dict(correct=ok, case_results=cases, failure_kind=None if ok else 'oracle')))\n"
+            f"members = {population!r}\n"
+            "scope = dict.fromkeys(members, cases['existing'])\n"
+            "scope[members[0]] = cases['first']\n"
+            "scope[members[1]] = cases['second']\n"
+            f"scope[members[2]] = {not staged!r}\n"
+            "print(json.dumps(dict(correct=ok, scope_results=scope, case_results=cases, "
+            "failure_kind=None if ok else 'oracle')))\n"
             "sys.exit(0 if ok else 1)\n")
         path.write_text(json.dumps(contract))
         self.dry_run_contract(head, path)
@@ -6044,6 +6127,8 @@ sys.exit(runner.main())
         args = ("freeze", "--baseline", head, "--contract", str(path), "--reason", "one rule")
         path.write_text(json.dumps(dict(contract, repair_group=dict(group, rule="changed"))))
         self.assertIn("repair_group changed", self.run_round(*args).stderr)
+        path.write_text(json.dumps(dict(contract, repair_scope=dict(contract["repair_scope"], impact="changed"))))
+        self.assertIn("repair_scope changed", self.run_round(*args).stderr)
         path.write_text(json.dumps(contract))
         frozen = self.run_round(*args)
         self.assertEqual(frozen.returncode, 0, frozen.stderr)
@@ -6077,11 +6162,43 @@ sys.exit(runner.main())
             self.assertEqual(verdict["status"], "SUCCESS" if final else "NOMINATED", verdict)
             if not final:
                 self.run_round("open-retest", "--baseline", head)
+        if staged:
+            path.write_text(json.dumps(self.closeout_payload()))
+            refused = self.run_round("closeout", "--baseline", head, "--evidence", str(path))
+            self.assertIn("blocked closeout", refused.stderr)
+            self.record_closeout(head, status="blocked")
+            denied = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED", "--reason", "group",
+                                    "--evidence-tier", "source", "--product-pr", "https://github.com/vanishs/boxweave/pull/123")
+            self.assertIn("partial repair scope", denied.stderr)
+            stop = ("finish", "--baseline", head, "--outcome", "NO_CHANGE", "--reason", "blocked")
+            self.assertIn("retry condition", self.run_round(*stop).stderr)
+            receipt = json.loads(self.run_round(*stop, "--retry", "when dependency returns").stdout)["handoff"]
+            self.assertFalse(receipt["report"]["confirmed_gain"])
+            self.assertEqual(receipt["report"]["repair_result"], "partial")
+            self.assertIn(population[2], receipt["scope_remaining"])
+            lesson = json.loads(self.run_round("inventory", "--focus").stdout)["recent_lessons"][0]
+            self.assertEqual(lesson["scope_remaining_count"], len(receipt["scope_remaining"]))
+            self.assertIn(population[2], lesson["scope_remaining_sample"])
+            self.assertTrue(receipt["nominated_diff"])
+            review = json.loads(self.run_round("self-review", "--round-key", receipt["round_key"]).stdout)
+            self.assertIn("repair_population_review", review["maintenance_guides"]["D3"]["notes"])
+            return
         self.record_closeout(head)
         finish = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED", "--reason", "group",
                                 "--evidence-tier", "source", "--product-pr", "https://github.com/vanishs/boxweave/pull/123")
         self.assertEqual(finish.returncode, 0, finish.stderr)
-        self.assertEqual(json.loads(finish.stdout)["handoff"]["product_evidence"]["repair_group"], group)
+        handoff = json.loads(finish.stdout)["handoff"]
+        self.assertEqual(handoff["product_evidence"]["repair_group"], group)
+        self.assertEqual(handoff["report"]["repair_result"], "scope_closed")
+        self.assertFalse(handoff["report"]["prevention_verified"])
+        with self.subTest("renamed topic"):
+            self.run_round("start", "--baseline", head)
+            self.record_opportunity(head, "different title")
+            repeated = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+            self.assertIn("repair_scope.revisit_reason", repeated.stderr)
+            contract["repair_scope"]["revisit_reason"] = "new client uses both outputs"
+            path.write_text(json.dumps(contract))
+            self.assertIn(handoff["round_key"], self.dry_run_contract(head, path)["coverage"]["related_rounds"])
 
     def test_report_discovery_only_is_not_success(self):
         baseline = "report-discover-" + next(tempfile._get_candidate_names())

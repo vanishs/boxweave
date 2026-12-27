@@ -17,6 +17,8 @@ Use when a promising edit fails confirmation, proxy rankings drift, or a recorde
 
 ## Validate adaptation
 
+A `repair_population_review` note is a prompt to audit the earlier boundary. Compare the oldest available repro with the latest targeted and deferred cases. If several rounds used disjoint samples of one rule, fix the enumeration or check before treating another green sample as progress.
+
 1. Before a trial name the predicted change and the observation that will reverse it. For an expensive objective, compare the true evaluation cost with proxy development, scoring and revalidation. If break-even cannot fit the remaining allowance, use direct measurement or stop.
 2. Check fidelity using all eligible matched observations. Recheck after new true evaluations. Invalidate a drifting proxy according to the runner's thresholds. For a significant reversal change proxy kind or fall back. Do not cherry-pick successful candidates or adjust thresholds after seeing the result.
 3. Replay the decision with one intervention removed under the same total budget. Use a case where the proxy is helpful and a second case where it misorders the real outcome. Retain direct measurement as a control. Count a recovery only if the changed decision produces a valid result the unchanged path missed. Charge all attempts to [D5](cost.md).

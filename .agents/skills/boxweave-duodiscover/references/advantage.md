@@ -112,6 +112,8 @@ Example only: 5 versus 5 accepted roots and 80,000 guided versus 100,000 ordinar
 
 ## Test the efficiency route when yield ties
 
+Require the reviewer to inspect population selection, exclusions and unresolved members independently. A scoped partial result earns no completed repair. A closed scope and a later guard for the same cause count once per arm. Keep drift detection, prevention evidence and reviewer effort visible separately.
+
 Use [transition replay](matched-replay.md#transition-output-replay) to isolate repeated history in command output before spending an independent pair. This local check cannot earn a D8 win. For a fresh authorized comparison, seal the candidate instructions including the short output choice, the ordinary agent’s normal tools, and the same host output limits for both arms. Allow either arm to redirect output or inspect saved evidence. Keep the reviewer blind to the treatment.
 
 Record actual billed or metered token totals under the same accounting convention, including retries and additional reads. Separately record full-state retrievals, truncated responses, missing controls and reviewer time. Check whether the agent actually used the short view. If the host already suppresses output, a smaller receipt may save no tokens. If missing context forces another read, charge it. Use the original whole-cohort thresholds even when the byte diagnostic looks favorable.

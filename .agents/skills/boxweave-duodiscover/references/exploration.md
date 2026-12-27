@@ -6,6 +6,8 @@ Use when different searches keep reaching the same implementation, directory or 
 
 ## Search within the existing allowance
 
+For a recurring rule use the [baseline population](round-details.md#freeze-the-repair-population) before selecting examples. Compare the enumerated set with an independent reader or alternate spelling. Record a missed family even if it changes the planned scope.
+
 1. Compare the leader with a second path that can contradict it. For example, follow a value from creation to persisted state and from there to recovery or the public response. Two wrappers over the same helper are weak independent evidence. Include an alternate input or state transition.
 2. Compare the full inventory's `shortlist` with `ranked` or inspect focused `ranked` and its saved details. The first three positions stay fixed. For a replacement read the displaced row, inspection freshness, and any signal counts. Without observations, only a four-entry cluster in one directory can yield its fourth slot to a fresh outside path. A changed fourth path stays visible.
 3. Treat missing history as unknown. For a shallow checkout use a tracked current source and a caller. Use [D3](memory.md) to decide whether earlier evidence travels. When real reports are present, check [D6](signals.md) before spending a slot on frequency alone.

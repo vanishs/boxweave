@@ -6,6 +6,8 @@ Use for a repeated failure, repeated delivery or a promising lead suppressed by 
 
 ## Decide whether to reopen
 
+Use `recent_lessons[].scope_selector` and the `scope_remaining_sample` (first three IDs, truncated reasons) to follow unresolved work across renamed opportunities. Read the pinned handoff’s full `scope_remaining` before planning. A selector match prompts review. A shared selector alone does not establish an identical cause. A different selector alone cannot justify another win. Reproduce a deferred member on the current baseline before changing its disposition.
+
 1. Inspect status first. Resume a live round within its original budget. Bare handoff can describe a different round. Use the pinned terminal handoff for conclusions. If history is missing, use a sanitized PR summary or current evidence. Keep private records local.
 2. Compare the old assumption with the new tree. Check the caller, contract, dependencies and input distribution even when the implementation blob is unchanged. A changed caller can invalidate a passing result. Removed paths require locating the replacement. An unreadable history entry cannot establish coverage.
 3. Check delivery separately. Compare the nominated diff, integration state and pinned source. A pending PR can explain a red baseline. Preserve that failure. A matching digest means repeated patch evidence. Changed bytes alone do not establish a new cause.
