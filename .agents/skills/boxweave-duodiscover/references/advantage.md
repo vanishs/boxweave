@@ -153,3 +153,11 @@ One decision worth changing / disconfirming check / next fresh validation:
 If yield ties and guided costs more, inspect the most expensive step that changed no decision. Test removing or batching it while preserving the contrasting case and required gates. If ordinary wins on compatibility, trace the missing caller or reader. If guided wins only on synthetic defects, seek fresh real cases before generalizing. If both saturate, improve task discrimination without selecting tasks after observing winners.
 
 Keep method changes, experiments and product fixes separate. Put dated diagnostic process and conclusions in the pull request comment thread. Update the [register](improvement.md) when evidence changes a recommendation. Preserve failed trials in that comment thread. Never optimize by weakening the ordinary prompt, leaking targets, changing a frozen rule or counting the same cause twice.
+
+## Isolated function diagnostics
+
+Only when the owner authorizes non-delivery diagnostics on a Python subset, give both arms identical source and scope. The guided arm uses `round.py diagnostic FILE FUNCTION` once in place of round orchestration. This is a reduced method comparison. Never use it to rescue a failed formal round or count it as paired evidence. Keep the protocol and hidden gates outside worker directories.
+
+The probe reads UTF-8 source without importing it. For longer functions read the indicated lines when source is null. Local edges are hints from bare function names, not a full call graph. Check actual callers and valid inputs before editing. Within budget batch the probe with relevant reads, reserve time for independent counterexamples and replay the same check on both revisions. Distinguish no reproduced issue from a missing environment. Record raw timings, setup cost and unsuccessful attempts. Score anonymous patches separately from workflow completion. Hold the protocol constant for causal comparisons.
+
+Regular checks must print one JSON object on stdout (logs on stderr), for example `print(json.dumps({"correct": bool(ok), "failure_kind": None if ok else "oracle"}))` after evaluating a real predicate. Add required contract metrics. Broken infrastructure is a harness error. Never turn skipped tests into passes.

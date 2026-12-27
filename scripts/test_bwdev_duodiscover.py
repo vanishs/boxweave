@@ -95,6 +95,29 @@ sys.exit(runner.main())
         return subprocess.run(command, cwd=cwd or ROOT,
                               capture_output=True, text=True, env=used)
 
+    def test_tool_setup_errors_do_not_confirm_oracles(self):
+        for msg in ("Go: Unknown option: test", "go: cannot find main module",
+                    "go: go.mod file not found"):
+            payload = dict(correct=False, failure_kind="oracle", stderr_tail=msg)
+            result = duodiscover_round.classify_python_check_failure(payload)
+            self.assertEqual(result["failure_kind"], "harness")
+        bad = subprocess.CompletedProcess([], 0, stdout="[]", stderr="")
+        result = duodiscover_round.evaluation_object(bad)
+        self.assertEqual(result["failure_kind"], "harness")
+        self.assertIn("JSON object", result["error"])
+
+    def test_diagnostic_probe_is_read_only(self):
+        src = Path(self.tmp.name) / "sample.py"
+        src.write_text("raise RuntimeError()\ndef g(): return 1\ndef f(): return g()\ndef h(): return f()\n")
+        proc = self.run_round("diagnostic", str(src), "f")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertIsNone(data["verdict"])
+        self.assertEqual(data["local_edges"], [["g", 2], ["h", 4]])
+        self.assertEqual(data["source"], "def f(): return g()")
+        self.assertNotEqual(self.run_round("diagnostic", str(src), "missing").returncode, 0)
+        self.assertFalse(self.state.exists())
+
     def promote_fixture_skipped_suite(self):
         # Fixture rounds skip the broad suite for speed. Production focused
         # discovery uses a different skip note and must not inherit this pass.

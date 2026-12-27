@@ -2016,7 +2016,7 @@ def evaluation_object(proc):
     except (ValueError, RecursionError):
         pass
     return {"correct": False, "failure_kind": "harness",
-            "error": "expected a JSON object from check: " + (proc.stdout + proc.stderr)[-800:]}
+            "error": "expected a JSON object from check (stdout only, e.g. {\"correct\":true}): " + (proc.stdout + proc.stderr)[-800:]}
 
 
 def run_timed(cmd, cwd, timeout, env=None):
@@ -3067,11 +3067,19 @@ def named_go_test(run):
     return match.group(1) if match else ""
 
 
+def go_setup_failure(lowered):
+    """Tool selection and module setup failures cannot verify a product defect."""
+    return any(marker in lowered for marker in (
+        "go: unknown option: test", "go: cannot find main module",
+        "go: go.mod file not found", "go: cannot load module",
+        "go: errors parsing go.mod"))
+
+
 def classify_go_failure(text, returncode, check):
     if returncode not in (0, 1):
         return "harness"
     lowered = text.lower()
-    if "build failed" in lowered or "cannot find package" in lowered or "[build failed]" in lowered:
+    if go_setup_failure(lowered) or "build failed" in lowered or "cannot find package" in lowered:
         return "harness"
     name = named_go_test(check.get("run") or "")
     named_fail = bool(name) and (f"--- FAIL: {name}" in text)
@@ -3740,7 +3748,7 @@ def classify_python_check_failure(payload):
     text = " ".join(str(payload.get(key) or "") for key in (
         "stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "error", "reason"))
     lowered = text.lower()
-    if ("build failed" in lowered or "[build failed]" in lowered
+    if (go_setup_failure(lowered) or "build failed" in lowered
             or "cannot find package" in lowered or "no tests to run" in lowered
             or "[no tests to run]" in lowered):
         payload["failure_kind"] = "harness"
@@ -5690,7 +5698,7 @@ def evaluate_debug_round(record):
                 text = " ".join(str(item.get(key) or "") for key in (
                     "stdout_head", "stdout_tail", "stderr_tail", "failure_excerpt", "reason", "error"))
                 lowered = text.lower()
-                if (("build failed" in lowered or "[build failed]" in lowered)
+                if ((go_setup_failure(lowered) or "build failed" in lowered)
                         and item.get("failure_kind") != "harness"):
                     harness_mislabeled = True
             add("python_build_failure_classified_harness",
@@ -7784,9 +7792,48 @@ def cmd_n4_counterexample(_args):
     return 0 if proc.returncode == 0 else proc.returncode
 
 
+def cmd_diagnostic(args):
+    """Inspect a supplied Python surface without opening or changing a round."""
+    import ast
+
+    path = Path(args.source)
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(path))
+    functions = [node for node in tree.body
+                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    targets = [node for node in functions if node.name == args.symbol]
+    if len(targets) != 1:
+        raise SystemExit("need one unique top-level function")
+    target = targets[0]
+    calls = {node.func.id for node in ast.walk(target)
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    related = [f for f in functions if f is not target and
+               (f.name in calls or any(isinstance(n, ast.Call) and
+                isinstance(n.func, ast.Name) and n.func.id == args.symbol
+                for n in ast.walk(f)))]
+    print(json.dumps({
+        "mode": "diagnostic_only", "verdict": None,
+        "lines": [target.lineno, target.end_lineno],
+        "source": ast.get_source_segment(source, target) if target.end_lineno - target.lineno < 80 else None,
+        "local_edges": [[f.name, f.lineno] for f in related[:6]],
+        "omitted": max(0, len(related) - 6),
+        "plan": [
+            "Pin the valid input contract and caller impact. Rank two failure or cost hypotheses.",
+            "Before editing reproduce the leader and try to disprove it with a neighboring case.",
+            "No in-contract evidence? Leave unchanged. Otherwise patch the cause and retest both plus a negative control.",
+            "For speed compare equal outputs first, then alternate repeated baseline and patch runs across sizes and early exits.",
+            "Report raw evidence, misses, cost and unknowns. No formal result or delivery."
+        ],
+    }))
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("diagnostic", help="isolated Python probe only, no round or delivery")
+    p.add_argument("source")
+    p.add_argument("symbol")
+    p.set_defaults(func=cmd_diagnostic)
     p = sub.add_parser("classify")
     p.add_argument("--query", required=True)
     p.set_defaults(func=cmd_classify)
