@@ -1855,6 +1855,40 @@ def require_defect_inspection(payload, family, leads):
     }
 
 
+def discovery_follow_up(opportunity):
+    """Suggest one conditional comparison against the actual choice, never a new round."""
+    chosen = opportunity.get("chosen")
+    if not chosen or (opportunity.get("defect_inspection") or {}).get("outcome") != "none_found":
+        return None
+    if opportunity.get("follow_up"):
+        return None
+    rows = [row for row in opportunity.get("leads", []) if isinstance(row, dict)
+            and row.get("lead") and row["lead"] != chosen
+            and (row.get("status") or "candidate") == "candidate"
+            and row.get("surface") != opportunity.get("surface")]
+    if not rows:
+        return None
+    # Prefer a correctness or recovery check. Catalog order breaks ties.
+    row = min(rows, key=lambda r: r.get("surface") not in {"correctness-refusal", "recovery-unknown"})
+    return {"lead": row["lead"], "surface": row.get("surface"),
+            "if_disproved": "Check independence, feasibility and final reserve. Record the comparison "
+                            "or why you stopped. Rediscover before freeze if the winner changes."}
+
+
+def record_follow_up(payload, opportunity):
+    if "follow_up" not in payload:
+        return
+    note = payload["follow_up"]
+    if not isinstance(note, dict) or note.get("outcome") not in ("checked", "blocked", "deferred"):
+        raise SystemExit("follow_up needs outcome checked, blocked or deferred")
+    keys = ("lead", "observation", "control") if note["outcome"] == "checked" else ("lead", "reason", "retry")
+    if any(not isinstance(note.get(k), str) or not note[k].strip() for k in keys):
+        raise SystemExit("follow_up needs " + ", ".join(keys))
+    if not any(row["lead"] == note["lead"] != opportunity["chosen"] for row in opportunity["leads"]):
+        raise SystemExit("follow_up must name a different catalog lead")
+    opportunity["follow_up"] = {k: note[k] for k in ("outcome", *keys)}
+
+
 def cmd_discover(args):
     with state_lock():
         record = require_live_round(load_active_record(args.baseline))
@@ -1884,7 +1918,16 @@ def cmd_discover(args):
             "feasibility": payload.get("feasibility") or "",
         }
         require_closure_opportunity(record, opportunity)
-        if not record.get("original_fact"):
+        record_follow_up(payload, opportunity)
+        prior = record.get("opportunity") or {}
+        changed = any(prior.get(k) != opportunity.get(k) for k in ("chosen", "family", "surface"))
+        if prior and changed:
+            if record.get("check_restarts") and not in_fact_closure(record):
+                raise SystemExit("restart-check repairs the frozen check, not the chosen objective")
+            record.setdefault("discovery_history", []).append(prior)
+            for key in ("baseline_dry_run", "target_share", "amdahl_bound"):
+                record.pop(key, None)
+        if not in_fact_closure(record) and not record.get("check_restarts"):
             record["original_fact"] = payload["chosen"]
             record["original_compared_readers"] = list(defect.get("compared_readers") or [])
         record["opportunity"] = opportunity
@@ -4483,6 +4526,7 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "repaired_behavior": contract.get("repaired_behavior"),
         "last_verdict": record.get("last_verdict"),
         "original_fact": record.get("original_fact"),
+        "discovery_history": record.get("discovery_history") or [],
         "topic_closeout": record.get("topic_closeout"),
         "closure_history": record.get("closure_history") or [],
         "remaining_defect": last_remaining_defect({
@@ -4677,6 +4721,10 @@ def search_advice(record):
     if record.get("status") in TERMINAL:
         return dict(result, action="finished")
     if not budget:
+        if not contract and not in_fact_closure(record) and not record.get("check_restarts"):
+            hint = discovery_follow_up(record.get("opportunity") or {})
+            if hint:
+                result["after_disproof"] = hint
         return result
     limit = min(int(b["true_evals"]) for b in (budget, original))
     reserve = max(int(b["reserve_final_retests"]) for b in (budget, original))
@@ -6427,7 +6475,8 @@ def maintenance_guides(findings):
         elif name.startswith("agent_source_ci_inspection") or name == "inventory_recorded":
             dimension = "D6"
         elif name.startswith(("agent_recent_source_inspection", "agent_lead_catalog")) or name in {
-                      "narrow_lead_catalog", "opportunity_has_lead_catalog", "rejected_leads_recorded",
+                      "discovery_stop_review", "narrow_lead_catalog",
+                      "opportunity_has_lead_catalog", "rejected_leads_recorded",
                       "missing_recent_source_inspection", "method_discovery_recent_source",
                       "opportunity_has_recent_source_inspection", "compared_readers_not_chosen_fact"}:
             dimension = "D2"
@@ -6781,6 +6830,19 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    opportunity = record.get("opportunity") or {}
+    if (record.get("status") == "NO_CHANGE" and not record.get("contract")
+            and not in_fact_closure(record) and not record.get("check_restarts")
+            and not record.get("discovery_history") and not opportunity.get("follow_up")
+            and opportunity.get("chosen")):
+        findings.append({
+            "id": "discovery_stop_review", "kind": "diagnostic", "apply": False,
+            "evidence": {"chosen": opportunity["chosen"], "alternative": discovery_follow_up(opportunity),
+                         "stop": (record.get("handoff") or {}).get("reason")},
+            "proposal": "Check the trace for an independent probe and control or a concrete blocker. "
+                        "Missing structured evidence is unknown. Preserve a justified NO_CHANGE. "
+                        "Reproduce any missed opportunity before proposing a method change.",
+        })
     recovered = recovered_discovers(events)
     if recovered:
         errors = []
@@ -6791,7 +6853,9 @@ def evaluate_self_review(record):
             "kind": "recovered_refusal",
             "evidence": "A discover command was refused and a later discover succeeded. Original refusals: "
                         + "; ".join(errors),
-            "proposal": "Check the original discover refusal against the catalog contract. A later successful "
+            "proposal": ("Replay the rejected inputs against catalog_reminder and the documented schema. "
+                         "Separate invalid inputs from misleading instructions. " if len(errors) > 1 else "")
+                        + "Check the original discover refusal against the catalog contract. A later successful "
                         "discover recovers the process check. Do not change the last-handoff rule unless a "
                         "valid opportunity is still refused.",
             "paths": [

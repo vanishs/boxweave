@@ -3396,6 +3396,74 @@ sys.exit(runner.main())
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("repaired behavior", refused.stderr)
 
+    def test_discovery_stop_records_independent_control_or_reports_missing_evidence(self):
+        for mode in ("missing", "checked", "blocked", "deferred"):
+            self.state = Path(self.tmp.name) / mode
+            self.env["DUODISCOVER_STATE_DIR"] = str(self.state)
+            start = json.loads(self.run_round("start", "--query", "DuoDiscover DuoDiscover",
+                                              "--baseline", mode).stdout)
+            payload = self.opportunity_payload("socket identity")
+            payload["leads"][2]["status"] = "candidate"
+            path = Path(self.tmp.name) / "leads.json"
+            args = ("discover", "--baseline", mode, "--opportunity", str(path), "--brief")
+            path.write_text(json.dumps(payload))
+            brief = json.loads(self.run_round(*args).stdout)
+            hint = brief["advice"]["after_disproof"]
+            self.assertEqual(hint["lead"], "recovery fixture")
+            if mode != "missing":
+                note = payload["follow_up"] = {"outcome": mode, "lead": hint["lead"]}
+                path.write_text(json.dumps(payload))
+                self.assertNotEqual(self.run_round(*args).returncode, 0)
+                if mode == "checked":
+                    note.update(observation="partial reply refused", control="complete reply accepted")
+                else:
+                    note.update(reason="missing installed build", retry="build matches HEAD")
+                path.write_text(json.dumps(payload))
+                self.assertNotIn("after_disproof", json.loads(self.run_round(*args).stdout)["advice"])
+            done = json.loads(self.run_round("finish", "--baseline", mode, "--outcome", "NO_CHANGE",
+                                             "--reason", "readers agree", "--retry", "new evidence").stdout)
+            self.assertEqual(done["handoff"]["opportunity"].get("follow_up"), payload.get("follow_up"))
+            review = json.loads(self.run_round("self-review", "--round-key", start["round_key"]).stdout)
+            self.assertEqual("discovery_stop_review" in review["maintenance_guides"].get("D2", {}).get("notes", []),
+                             mode == "missing")
+            self.assertFalse(done["handoff"]["report"]["confirmed_gain"])
+
+    def test_discovery_hint_skips_covered_and_frozen_paths(self):
+        r = duodiscover_round
+        op = self.opportunity_payload("socket")
+        for lead in op["leads"][1:]:
+            lead["status"] = "covered"
+        self.assertIsNone(r.discovery_follow_up(op))
+        op["leads"][1]["status"] = "candidate"
+        self.assertIsNotNone(r.discovery_follow_up(op))
+        for guard in ({"phase": "CLOSURE"}, {"contract": {"decision": "correctness"}},
+                      {"check_restarts": [{}]}, {"status": "NO_CHANGE"}):
+            self.assertNotIn("after_disproof", r.search_advice(dict(guard, opportunity=op)))
+
+    def test_discovery_pivot_requires_fresh_proof_and_rebinds_closeout(self):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        path = Path(self.tmp.name) / "pivot.json"
+        first = self.opportunity_payload("old reader")
+        first["target_share"] = 0.5
+        path.write_text(json.dumps(first))
+        args = ("discover", "--baseline", head, "--opportunity", str(path))
+        self.assertEqual(self.run_round(*args).returncode, 0)
+        contract = self.write_correctness_repair_contract("PIVOT_CHECK")
+        self.dry_run_contract(head, contract)
+        self.assertIn("baseline_dry_run", json.loads(self.run_round(*args).stdout))
+        second = self.record_opportunity(head, "new reader")
+        freeze = ("freeze", "--baseline", head, "--contract", str(contract), "--reason", "pivot")
+        refused = self.run_round(*freeze)
+        self.assertNotEqual(refused.returncode, 0, "stale proof accepted for new lead")
+        self.assertIn("dry-run", refused.stderr)
+        self.assertEqual(second["original_fact"], "new reader")
+        for key in ("baseline_dry_run", "target_share", "amdahl_bound"):
+            self.assertNotIn(key, second)
+        self.assertEqual(second["discovery_history"][0]["chosen"], "old reader")
+        self.dry_run_contract(head, contract)
+        self.assertEqual(self.run_round(*freeze).returncode, 0)
+
     def test_discover_refuses_a_single_surface_catalog(self):
         baseline = "narrow-" + next(tempfile._get_candidate_names())
         self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)

@@ -25,6 +25,44 @@ The test budget starts at the source suite, not at command launch. History trave
 
 On an external timeout check the original operation, current processes, baseline and saved inventory. A missing receipt cannot establish that nothing ran. Do not repeat an uncertain operation or discard an earlier failure by switching to focused discovery. Run a bounded independent control only after verifying the previous work is no longer running. If evidence remains incomplete, describe the blocker and keep any claim within the checks actually completed.
 
+## Before stopping discovery
+
+The inventory hint assumes the first ranked file wins. After `discover --brief`, use
+`advice.after_disproof` from the **actual** catalog instead when available. It suggests
+a different surface after a negative inspection. It cannot establish independence or
+availability. Prefer a feasible, caller-visible failure over another source comparison.
+For example, when identity readers agree, challenge recovery with a partial reply and
+a complete control. More readers of the same predicate do not test a new hypothesis.
+
+If the leader is disproved and one decisive check fits alongside final confirmation,
+run it in this round. Reuse an existing independent observation. If the suggestion is
+redundant, blocked or already rejected, choose a better catalog entry or explain the
+stop. Keep unresolved CI failures separate from passing source checks.
+
+Record the result in the opportunity before submitting it, or resubmit with the same
+choice before freeze. The optional top-level `follow_up` names a different catalog
+lead. These are alternative examples, never evidence to copy.
+
+```json
+{"follow_up":{"lead":"partial recovery","outcome":"checked","observation":"missing identity refused","control":"complete identity accepted"}}
+```
+
+```json
+{"follow_up":{"lead":"installed retirement","outcome":"blocked","reason":"installed revision differs","retry":"matching build with inner stderr"}}
+```
+
+Use `deferred` with reason and retry for a redundant or unaffordable comparison.
+If another lead wins, update the catalog, rejection reasons and defect inspection,
+rerun discover and dry-run its own check. Changing chosen lead, family or surface
+archives the previous opportunity and drops its dry-run and speed estimate. A check
+restart cannot change the objective. Closure stays on the original fact or its siblings.
+
+On discovery-only NO_CHANGE, inspect `discovery_stop_review` even with zero apply
+proposals. Missing structured evidence calls for reading the trace, not a presumption
+that the agent skipped work. For repeated catalog refusals, compare the exact rejected
+inputs with the schema and reproduce a valid refusal before changing validation.
+Never launch another product round to fill a missing note.
+
 ## Recorded repair
 
 This section applies only to the doubled trigger. Cursor or another agent performs the edits. The runner collects evidence and makes proposals. It never edits itself automatically.
