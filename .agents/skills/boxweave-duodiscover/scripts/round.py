@@ -5097,11 +5097,15 @@ def evaluate_method_scorecard(record, events=None):
 
     freeze_at = next((event.get("at_ns") for event in events
                       if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
-    candidate_at = next((event.get("at_ns") for event in events
-                         if event.get("kind") == "runner"
-                         and event.get("step") in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
-                         and ((event.get("input") or {}).get("side") == "candidate"
-                              or (event.get("input") or {}).get("patch"))), None)
+    candidate_events = [
+        event for event in events
+        if event.get("kind") == "runner"
+        and event.get("step") in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
+        and ((event.get("input") or {}).get("side") == "candidate"
+             or (event.get("input") or {}).get("patch"))]
+    candidate_at = next((event.get("at_ns") for event in candidate_events), None)
+    no_change_without_edit = (
+        record.get("status") == "NO_CHANGE" and not record.get("contract") and not candidate_events)
     if unavailable and record.get("contract"):
         rows.append(method_row(
             "freeze_before_edit", "met",
@@ -5116,6 +5120,11 @@ def evaluate_method_scorecard(record, events=None):
         rows.append(method_row(
             "freeze_before_edit", "met",
             "true evaluation was frozen before candidate edits",
+        ))
+    elif no_change_without_edit:
+        rows.append(method_row(
+            "freeze_before_edit", "not_applicable",
+            "NO_CHANGE without a candidate edit does not freeze a true evaluation",
         ))
     elif freeze_at is None:
         rows.append(method_row(
@@ -5370,6 +5379,14 @@ def evaluate_debug_round(record):
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
+    elif (record.get("status") == "NO_CHANGE" and not record.get("contract")
+          and not any(event.get("kind") == "runner"
+                      and event.get("step") in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
+                      and ((event.get("input") or {}).get("side") == "candidate"
+                           or (event.get("input") or {}).get("patch"))
+                      for event in events)):
+        add("freeze_recorded", True,
+            "NO_CHANGE without a candidate edit does not require a frozen contract")
     else:
         add("freeze_recorded", "freeze" in runner_steps or "select" in runner_steps,
             "a feasible round freezes one contract")

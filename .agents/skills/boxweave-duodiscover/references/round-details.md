@@ -155,7 +155,7 @@ The queue favors reported wrong results, failures, retries and slow operations i
 - `removed` lists recently deleted or renamed-away product paths that are no longer on disk. Inspect cannot read those files. Absence from `inspect` is not evidence that the path still exists.
 - `failed_checks` summarizes up to five failed inventory commands and their exit codes. Read the saved run tails to distinguish a setup problem from a reproducible product failure. A blocked broad check cannot establish a clean survey.
 
-A successful discover on the current full HEAD records tracked product files declared in `defect_inspection.recent_source_files`. If nothing warranted freezing, keep the inspection useful through the normal finish command. For example, after actually comparing two readers:
+A successful discover on the current full HEAD records tracked product files declared in `defect_inspection.recent_source_files`. If nothing warranted freezing, keep the inspection useful through the normal finish command. A recorded `NO_CHANGE` with no candidate edit does not require a frozen contract; freeze remains required before any candidate patch, score or `COMPLETED` claim. For example, after actually comparing two readers:
 
 ```sh
 python3 "$runner" finish --outcome NO_CHANGE \

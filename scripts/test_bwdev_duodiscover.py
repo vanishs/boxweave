@@ -5069,6 +5069,39 @@ sys.exit(runner.main())
         review = json.loads(self.run_round("self-review").stdout)
         self.assertIn("recovered_debug_note", [row["id"] for row in review["findings"]])
 
+    def test_no_change_without_candidate_does_not_require_freeze(self):
+        baseline = "no-change-freeze-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "nothing warranted freezing",
+                       "--retry", "reproduce caller harm")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertEqual(report["product_outcome"], "NO_CHANGE")
+        self.assertNotIn("freeze_recorded", [row["name"] for row in report["gaps"]])
+        freeze = next(row for row in report["method_scorecard"]["items"]
+                      if row["name"] == "freeze_before_edit")
+        self.assertEqual(freeze["status"], "not_applicable")
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertNotIn("freeze_recorded", [row["id"] for row in review["findings"]])
+        self.assertNotIn("method_freeze_before_edit", [row["id"] for row in review["findings"]])
+
+    def test_candidate_patch_without_freeze_still_requires_freeze(self):
+        from unittest.mock import patch
+        events = [
+            {"kind": "runner", "step": "start", "exit": 0},
+            {"kind": "runner", "step": "inspect-patch", "exit": 0,
+             "input": {"patch": "candidate.diff"}},
+            {"kind": "runner", "step": "finish", "exit": 0},
+        ]
+        with patch.object(duodiscover_round, "load_debug_events", return_value=events):
+            report = duodiscover_round.evaluate_debug_round({"status": "NO_CHANGE", "debug": True})
+        self.assertIn("freeze_recorded", [gap["name"] for gap in report["gaps"]])
+        freeze = next(row for row in report["method_scorecard"]["items"]
+                      if row["name"] == "freeze_before_edit")
+        self.assertEqual(freeze["status"], "missing")
+
     def test_debug_report_recovers_discover_after_a_later_success(self):
         baseline = "discover-recover-" + next(tempfile._get_candidate_names())
         self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
