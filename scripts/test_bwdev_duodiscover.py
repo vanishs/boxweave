@@ -4292,6 +4292,35 @@ sys.exit(runner.main())
                         if row["id"] == "correctness_oracle_missed_sibling_readers")
         self.assertIn("internal/native/forward.go", evidence)
 
+    def test_private_method_review_distinguishes_namesakes_from_callers(self):
+        from unittest.mock import patch
+        r = duodiscover_round
+        root = Path(self.tmp.name)
+        files = {
+            "state/operation.go": "func (q OperationQuery) normalize() {}\n"
+                                  "func List(query OperationQuery) { query.normalize() }",
+            "state/real.go": "func Read(query ActivityQuery) { query.normalize() }",
+            "state/comment.go": 'func Noise() { /* normalize */ println("normalize", `normalize`) } // normalize',
+            "install/other.go": "func Load(m Migration) { m.normalize() }",
+            "control/public.go": "func ReadPublic() { state.ReadActivity() }",
+        }
+        for name, body in files.items():
+            path = root / "internal" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("package " + path.parent.name + "\n" + body)
+        contract = {"allowed_paths": ["internal/state/activity.go"]}
+        delta = "@@ -3 +3 @@ func (q ActivityQuery) normalize() error {\n+ return ErrInvalid\n"
+        with patch.object(r, "ROOT", root):
+            hits = r.correctness_sibling_readers(contract, delta)
+            self.assertEqual(sorted(row["path"] for row in hits),
+                             ["internal/state/operation.go", "internal/state/real.go"])
+            gaps, notes = r.sibling_review_gaps("", hits)
+            self.assertEqual(gaps, ["internal/state/real.go"])
+            self.assertEqual(notes, ["internal/state/operation.go"])
+            self.assertEqual(r.sibling_review_gaps("Read()", hits), ([], notes))
+            public = "@@ -2 +2 @@ func ReadActivity() {\n+ return\n"
+            self.assertEqual(r.correctness_sibling_reader_files(contract, public), ["internal/control/public.go"])
+
     def test_self_review_ignores_generic_patch_names_for_sibling_readers(self):
         names = duodiscover_round.patch_changed_symbols(
             "diff --git a/internal/state/create_name_lineage.go b/internal/state/create_name_lineage.go\n"

@@ -6263,14 +6263,21 @@ def symbol_referenced(text, name):
     return bool(re.search(r"\b" + re.escape(name) + r"\b", text or ""))
 
 
+GO_NON_CODE = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|`[^`]*`|\'(?:\\.|[^\'\\\n])*\'')
+GO_METHOD = re.compile(r"\bfunc\s+\((?:\w+\s+)?\*?(\w+)\)\s+(\w+)\s*\(")
+
+
 def correctness_sibling_readers(contract, patch_text):
     names = patch_changed_symbols(patch_text)
     if not names:
         return []
-    covered = {
-        str(path) for path in list(contract.get("allowed_paths") or []) + list(contract.get("oracle_paths") or [])
-        if path
-    }
+    allowed = contract.get("allowed_paths") or []
+    packages = {Path(path).parent for path in allowed if str(path).endswith(".go")}
+    exported = {name for name in names if name[0].isupper()}
+    receivers = {}
+    for receiver, method in GO_METHOD.findall(patch_text):
+        receivers.setdefault(method, set()).add(receiver)
+    covered = set(allowed) | set(contract.get("oracle_paths") or [])
     hits = []
     for folder in ("internal", "cmd"):
         root = ROOT / folder
@@ -6280,19 +6287,31 @@ def correctness_sibling_readers(contract, patch_text):
             rel = str(path.relative_to(ROOT))
             if rel.endswith("_test.go") or rel in covered:
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
-            if not any(symbol_referenced(text, name) for name in names):
+            visible = names if not packages or Path(rel).parent in packages else exported
+            if not visible:
                 continue
-            functions = [
-                func for func, body in go_function_bodies(text)
-                if any(symbol_referenced(body, name) for name in names)
-            ]
-            hits.append({
-                "path": rel,
-                "functions": functions,
-                "symbols": [name for name in sorted(names) if symbol_referenced(text, name)],
-            })
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if not any(name in text for name in visible):
+                continue
+            code = GO_NON_CODE.sub(" ", text)
+            symbols = sorted(name for name in visible if symbol_referenced(code, name))
+            if not symbols:
+                continue
+            # A different local method can explain an unqualified name match.
+            # Keep it for manual inspection. Text search cannot resolve Go types.
+            collisions = {name for receiver, name in GO_METHOD.findall(code)
+                          if name in receivers and receiver not in receivers[name]
+                          and not any(symbol_referenced(code, t) for t in receivers[name])}
+            functions = [func for func, body in go_function_bodies(code)
+                         if any(symbol_referenced(body, name) for name in symbols)]
+            hits.append({"path": rel, "functions": functions, "symbols": symbols,
+                         "ambiguous": collisions.issuperset(symbols)})
     return hits
+
+
+def sibling_review_gaps(oracle_text, readers):
+    gaps = oracle_covers_sibling_readers(oracle_text, [r for r in readers if not r.get("ambiguous")])
+    return gaps, sorted(r["path"] for r in readers if r.get("ambiguous"))
 
 
 def correctness_sibling_reader_files(contract, patch_text):
@@ -6470,6 +6489,8 @@ def maintenance_guides(findings):
         name = row["id"]
         if name in {"repair_population_review", "reconfirmed_patch", "reselected_last_handoff_topic", "handoff_written"}:
             dimension = "D3"
+        elif name == "ambiguous_sibling_method":
+            dimension = "D4"
         elif name in {"method_cost_ratio", "method_true_evaluation_cost"}:
             dimension = "D5"
         elif name.startswith("agent_source_ci_inspection") or name == "inventory_recorded":
@@ -6600,7 +6621,14 @@ def evaluate_self_review(record):
     sibling_readers = []
     if contract.get("decision") == "correctness" and patch_text:
         sibling_readers = correctness_sibling_readers(contract, patch_text)
-        missing_siblings = oracle_covers_sibling_readers(oracle_text, sibling_readers)
+        missing_siblings, ambiguous = sibling_review_gaps(oracle_text, sibling_readers)
+        if ambiguous:
+            findings.append({
+                "id": "ambiguous_sibling_method", "kind": "diagnostic", "apply": False,
+                "evidence": ambiguous,
+                "proposal": "Check the Go receiver and actual caller before inferring missing coverage "
+                            "from a method with the same name on another type.",
+            })
         lineage_readers = {
             "createNameLineageOK", "createNameLineageFromProject",
             "issuesRenameChainReaches", "CreateLineageCurrent",

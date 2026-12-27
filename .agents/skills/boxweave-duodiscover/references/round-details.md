@@ -74,6 +74,15 @@ This section applies only to the doubled trigger. Cursor or another agent perfor
 5. **Correct the method.** Use the [dimension routing table](improvement.md#route-work-across-dimensions) for a specific gap. The review groups recognized findings under `maintenance_guides` with separate proposals and notes. Compare a recorded decision with the contract and its cheapest safe alternative. Look for a missed lead, repeated disproved work, wrong verdict, wasted measurement or misleading handoff even on a successful product round. For each actionable finding identify the evidence, affected layer and disconfirming control. Reproduce on a disposable copy before editing. Keep an exact base, add a regression test and use [matched replay](matched-replay.md) where applicable. Verify the original case and a contrasting case, including ordinary mode. If the fault was operator error, missing infrastructure or a protected refusal, record that disposition. Do not force code changes to satisfy a checklist.
 6. **Report two outcomes.** Give the original product disposition and evidence separately from the method finding, repair commit, tests, costs and unresolved risks. Preserve the original trace and reports before comparing revised logic. A rerun on old evidence cannot upgrade the original product result. Keep method edits separate from the product diff and exclude paper sources, private traces and disposable fixtures from publication.
 
+### Verify sibling matches
+
+For a reported Go reader, check the package, receiver type and actual call path.
+The scan ignores comments and literals and limits unexported names to allowed Go
+package directories. A competing method declaration on another type can produce
+an `ambiguous_sibling_method` note. Resolve aliases and indirect calls manually.
+Neither a name match nor an empty list proves coverage. Replay the affected reader
+and a compatibility control before modifying the oracle or closing the fact.
+
 ## Distinguish a new repair from a recheck
 
 During a live round use `status` for progress and bare `handoff` for earlier history. Reserve `handoff --current` for a terminal record. A premature lookup still fails and stays in trace diagnostics. Only the specific live, absent-handoff refusal is excluded from runner repair proposals. Investigate wrong keys, broken terminal records and other failures separately.
