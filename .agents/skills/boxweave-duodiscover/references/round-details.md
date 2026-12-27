@@ -6,6 +6,25 @@
 
 The source commands share 780 seconds by default. For a shorter executor set `DUODISCOVER_INVENTORY_SECONDS` (1–780) below its limit, leaving time for history, startup, teardown and saving evidence. This bounds test waits, not the whole command. Exit 124 means a timeout. A null exit with `inventory_deadline` means the command never started. Either keeps the survey FAILED. Inspect completed rows and target the remaining checks. Never use an incomplete survey to claim no defects. After an external interruption verify process state and persisted results before any retry.
 
+## From discovery to a verified result
+
+Follow the [target and yardstick discussion](duodiscover.md#sec-2-2), [search loop](duodiscover.md#sec-2-3) and [fidelity checks](duodiscover.md#sec-2-4). These are local operating rules for BoxWeave. Paper benchmarks are not acceptance criteria.
+
+| Decision | What to inspect | How to proceed |
+|---|---|---|
+| Start or resume | Current SHA, live key, earlier retry, available test time | Resume once. For a recorded round keep the key through review. |
+| Choose a target | `catalog_reminder`, observed symptoms, changed decisions, caller and independent control | Include the exact previous topic as covered or skip when choosing another. Remeasure remaining cost to reselect. If a probe passes, try the strongest independent check still affordable. |
+| Verify feasibility | Reproducer, negative control, scope, expected cost and reserve | Dry-run, then freeze before candidate work. Keep a blocked test separate from a passing control. |
+| Decide how to search | Cost of a usable observation and ranking over matched states | Use direct evaluation for cheap checks. For an expensive metric, compare calibration cost with remaining search time. A proxy score can guide inspection only. |
+| Recheck | Applied files, frozen inputs, new measurements, remaining slots | After a new true evaluation recheck fidelity before relying on a proxy. On drift use direct evaluation or rebuild. Never replace a failed check with an earlier passing receipt. |
+| Confirm and close | Nominated digest, fresh matched final pair, sibling readers, unresolved cases and product evidence | Only confirmed delivery counts. Keep the retry condition and evidence on a blocked stop. Audit the original key separately for a doubled request. |
+
+### Interrupted checks
+
+The test budget starts at the source suite, not at command launch. History traversal, checkout, cleanup and writing receipts need additional time. Inspect each completed row's `elapsed_ms`, exit and tail. The Go test binary receives a shorter deadline when the shared allowance is small. A test wrapper and descendants in its process group are stopped on timeout. Detached services, a blocked kernel operation or termination of the runner itself may require separate inspection. If cleanup is unconfirmed, inspect the reported group and stop before reusing a worktree.
+
+On an external timeout check the original operation, current processes, baseline and saved inventory. A missing receipt cannot establish that nothing ran. Do not repeat an uncertain operation or discard an earlier failure by switching to focused discovery. Run a bounded independent control only after verifying the previous work is no longer running. If evidence remains incomplete, describe the blocker and keep any claim within the checks actually completed.
+
 ## Recorded repair
 
 This section applies only to the doubled trigger. Cursor or another agent performs the edits. The runner collects evidence and makes proposals. It never edits itself automatically.

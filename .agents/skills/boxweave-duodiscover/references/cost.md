@@ -11,6 +11,14 @@ Use when yield ties, repeated steps consume the budget or a new check is expensi
 3. Protect the end of the round first. Use `status --brief` to inspect available slots and time. Include failed attempts and archived cycles. Stop screening when the reserve is reached. A cheap deterministic check is normally best measured directly. Send expensive candidates to [D7](adaptation.md) only if there is time to validate the proxy.
 4. Use [short decision views](round-details.md#read-decisions-without-repeating-the-history) for interactive transitions. Preserve complete evaluation JSON. On an interrupted mutation inspect saved state before repeating it. If the agent needs another read to recover omitted context, charge that read.
 
+## Distinguish spent time from usable measurements
+
+The raw `true_cost` and yardstick `cost` totals include recorded failed calls. `usable_true_cost` and yardstick `usable_cost` feed mean timing comparisons. A new failed measurement clears the current paired speed ratio. Inspect missing timings and interrupted calls separately. Include wasted time in the search budget and report it alongside the ratio. A slower failed baseline must not make the proxy appear more attractive.
+
+The terminal handoff includes recorded costs archived across restarts, closure cycles and proxy replacement. Calibration statistics stay local to the current check and proxy. Interrupted calls without a timing receipt remain unknown.
+
+The inventory waits share one deadline. For remote work check [interrupted checks](round-details.md#interrupted-checks). Treat setup and cleanup as real elapsed cost even when absent from timing samples.
+
 ## Compare the same work
 
 Run the original and change on equivalent clean inputs. Keep the control where a real failure requires the expensive path. For input preflight, a stale manifest should invoke zero suites and preserve the previous receipt. A valid full inventory must still run the suite. For timing, alternate matched blocks and retain raw observations, medians, spread and the slowest relevant case. For output, compare byte counts with the same command order and dispositions. Never estimate tokens from bytes, calls or seconds.

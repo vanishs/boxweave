@@ -4575,7 +4575,7 @@ sys.exit(runner.main())
         package = json.dumps(dict(Package="pkg", Action="pass"))
         skipped = json.dumps(dict(Package="pkg", Test="TestA", Action="skip"))
         for summary in (package, skipped + "\n" + package, ""):
-            with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
+            with patch.object(duodiscover_round, "run_bounded", return_value=subprocess.CompletedProcess(
                     [], 0, stdout=summary, stderr="")) as run:
                 receipt = duodiscover_round.run_surrounding_package_tests(".", contract, 1)
                 self.assertFalse(receipt["correct"])
@@ -4583,7 +4583,7 @@ sys.exit(runner.main())
                 self.assertEqual(run.call_args.kwargs["env"]["GOFLAGS"], "")
 
         passed = skipped.replace("skip", "pass") + "\n" + package
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
+        with patch.object(duodiscover_round, "run_bounded", return_value=subprocess.CompletedProcess(
                 [], 0, stdout=passed, stderr="")):
             self.assertTrue(duodiscover_round.run_surrounding_package_tests(".", contract, 1)["correct"])
 
@@ -5139,7 +5139,7 @@ sys.exit(runner.main())
         for error, code in ((FileNotFoundError(), 127), (PermissionError(), 126)):
             with patch.dict(os.environ, DUODISCOVER_INVENTORY_SKIP_TESTS="0"), patch.object(
                     runner, "inventory_python_commands", return_value=[]), patch.object(
-                    runner.subprocess, "run", side_effect=error):
+                    runner.subprocess, "Popen", side_effect=error):
                 report = runner.run_inventory_source_tests()
             self.assertEqual(report["state"], "FAILED")
             self.assertEqual(report["runs"][0]["exit"], code)
@@ -5254,7 +5254,8 @@ sys.exit(runner.main())
                        "--reason", "first round", "--retry", "survey other surfaces")
         second = "handoff-recover-second-" + next(tempfile._get_candidate_names())
         self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", second)
-        self.run_round("inventory")
+        inventory = json.loads(self.run_round("inventory").stdout)
+        self.assertEqual(inventory["catalog_reminder"]["topic"], "previous catalog topic")
         self.record_debug_notes()
         payload = self.opportunity_payload("new surface lead")
         payload["leads"] = [row for row in payload["leads"] if row["lead"] != "previous catalog topic"]
@@ -7143,6 +7144,68 @@ def round_gain_confirmed(record):
         self.assertEqual(default_payload["scope"], "terminal_reporting_only")
         self.assertEqual(default_payload["candidate"]["rows"],
                          explicit_payload["candidate"]["rows"])
+
+    def test_timeout_stops_nested_inventory_writer(self):
+        import time
+        marker = Path(self.tmp.name) / "late"
+        child = f"import time,pathlib;time.sleep(.8);pathlib.Path({str(marker)!r}).touch()"
+        parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',"
+                  + repr(child) + "]);print('spawned',flush=True);time.sleep(10)")
+        row = duodiscover_round.run_inventory_command([sys.executable, "-c", parent], .5)
+        self.assertEqual(row["exit"], 124)
+        self.assertIn("spawned", row["tail"])
+        time.sleep(.9)
+        self.assertFalse(marker.exists())
+
+    def test_check_output_requires_object_across_evaluators(self):
+        for raw in ("[]", "null", "false", "1", "invalid"):
+            proc = subprocess.CompletedProcess([], 0, stdout=raw, stderr="")
+            result = duodiscover_round.evaluation_object(proc)
+            self.assertFalse(result["correct"])
+            self.assertEqual(result["failure_kind"], "harness")
+
+    def test_restart_archives_cost_but_discards_calibration(self):
+        r = duodiscover_round
+        record = {"true_cost": {"calls": 1, "ns": 200}, "usable_true_cost": {"calls": 1, "ns": 200},
+                  "yardstick": {"cost": {"calls": 2, "ns": 100}}}
+        r.archive_measurement_cost(record, proxy_only=True)
+        record["yardstick"] = {"cost": {"calls": 1, "ns": 20}}
+        r.archive_measurement_cost(record)
+        for key in r.CLOSURE_RESET_KEYS:
+            record.pop(key, None)
+        self.assertNotIn("usable_true_cost", record)
+        r.note_true_evaluation(record, 30)
+        self.assertEqual(r.round_cost(record, "true_cost"), {"calls": 2, "ns": 230})
+        self.assertEqual(r.round_cost(record, "proxy_cost"), {"calls": 3, "ns": 120})
+        self.assertEqual(record["usable_true_cost"]["ns"], 30)
+
+    def test_starting_retest_drops_stale_confirmation_before_program_runs(self):
+        from unittest.mock import patch
+        import time
+        r = duodiscover_round
+        record = dict(started_at=int(time.time()), phase="FINAL_RETEST", confirmed_final=True,
+                      candidate_success="prior", harness_digest=r.harness_digest(), last_true_eval_ns=30,
+                      cost_ratio=3, yardstick={"status": "validated", "cost_ratio": 3})
+        task = dict(budget=dict(wall_clock_seconds=30, true_evals=5, reserve_final_retests=2))
+        with patch.object(r, "save_record"):
+            r.consume_eval(record, task, final_retest=True)
+        self.assertNotIn("confirmed_final", record)
+        self.assertNotIn("candidate_success", record)
+        self.assertNotIn("cost_ratio", record)
+        self.assertEqual(record["yardstick"]["status"], "recheck")
+
+    def test_failed_measurement_is_cost_not_speedup(self):
+        runner = duodiscover_round
+        record = {"yardstick": {"status": "validated", "last_elapsed_ns": 10}}
+        runner.note_true_evaluation(record, 100)
+        self.assertEqual(record["cost_ratio"], 10)
+        runner.note_true_evaluation(record, 200, usable=False)
+        self.assertNotIn("cost_ratio", record)
+        self.assertNotIn("cost_ratio", record["yardstick"])
+        self.assertEqual(record["true_cost"], {"calls": 2, "ns": 300})
+        self.assertEqual(record["usable_true_cost"], {"calls": 1, "ns": 100})
+        self.assertEqual(record["yardstick"]["status"], "recheck")
+        self.assertIsNone(runner.update_cost_ratio(record))
 
     def test_inventory_shared_deadline_preserves_partial_results(self):
         from unittest.mock import patch

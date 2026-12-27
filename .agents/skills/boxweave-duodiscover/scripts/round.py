@@ -18,6 +18,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -137,6 +138,7 @@ CLOSURE_RESET_KEYS = (
     "last_true_eval_ns",
     "last_fidelity",
     "true_cost",
+    "usable_true_cost",
     "rejected",
 )
 REPAIR_FAMILIES = {"correctness-reliability", "mcp-usability", "installed-native"}
@@ -665,6 +667,14 @@ def consume_eval(record, task, final_retest=False):
         record.setdefault("attempts", []).append({"status": "REFUSED", "reason": reason})
         save_record(record)
         raise SystemExit(reason)
+    # A failed or interrupted retest must not inherit a previous gain.
+    clear_success(record)
+    if record.get("yardstick"):
+        record.pop("last_fidelity", None)
+        record.pop("last_true_eval_ns", None)
+        update_cost_ratio(record)
+        if record["yardstick"].get("status") == "validated":
+            record["yardstick"]["status"] = "recheck"
     record["true_evals_used"] = int(record.get("true_evals_used", 0)) + 1
     save_record(record)
 
@@ -1142,11 +1152,39 @@ def inventory_python_commands():
     return commands
 
 
+def run_bounded(command, *, cwd, env, timeout):
+    """Bound a local check and its ordinary descendants, including inherited pipes."""
+    if timeout <= 0:
+        raise subprocess.TimeoutExpired(command, timeout)
+    deadline = time.monotonic() + timeout
+    proc = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, errors="replace")
+    try:
+        stdout, stderr = proc.communicate(timeout=max(0, deadline - time.monotonic()))
+        return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+    except BaseException:
+        # subprocess.run(timeout=...) only kills the immediate child. Do not use
+        # Popen as a context manager here: __exit__ waits without a deadline.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            raise SystemExit("check cleanup unconfirmed: inspect process group " + str(proc.pid))
+        raise
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+
+
 def run_inventory_command(command, timeout):
     env = dict(os.environ, CGO_ENABLED="1")
     try:
-        proc = subprocess.run(
-            command, cwd=ROOT, env=env, text=True, capture_output=True, timeout=timeout,
+        proc = run_bounded(
+            command, cwd=ROOT, env=env, timeout=timeout,
         )
         return {
             "command": command,
@@ -1182,7 +1220,8 @@ def run_inventory_source_tests(files=None):
     except ValueError:
         raise SystemExit("DUODISCOVER_INVENTORY_SECONDS must be 1..780")
     deadline = time.monotonic() + budget
-    go = ["go", "test", "-count=1", "./...", "-timeout", f"{INVENTORY_TEST_TIMEOUT}s"]
+    go_limit = min(INVENTORY_TEST_TIMEOUT, max(1, budget - min(30, budget // 5)))
+    go = ["go", "test", "-count=1", "./...", "-timeout", f"{go_limit}s"]
     runs = []
     for command in [go, *python_commands]:
         remaining = deadline - time.monotonic()
@@ -1191,7 +1230,10 @@ def run_inventory_source_tests(files=None):
                          "tail": "Not started: shared inventory test budget exhausted"})
             continue
         limit = INVENTORY_TEST_TIMEOUT + (30 if command is go else 0)
-        runs.append(run_inventory_command(command, min(limit, remaining)))
+        started = time.monotonic_ns()
+        row = run_inventory_command(command, min(limit, remaining))
+        row["elapsed_ms"] = (time.monotonic_ns() - started) // 1_000_000
+        runs.append(row)
     failed = any(row.get("exit") != 0 for row in runs)
     return {
         "state": "FAILED" if failed else "PASSED",
@@ -1897,12 +1939,24 @@ def frozen_env(check=None):
     return env
 
 
+def evaluation_object(proc):
+    """A syntactically valid JSON scalar is still a broken check, never an oracle."""
+    try:
+        result = json.loads(proc.stdout)
+        if isinstance(result, dict):
+            return result
+    except (ValueError, RecursionError):
+        pass
+    return {"correct": False, "failure_kind": "harness",
+            "error": "expected a JSON object from check: " + (proc.stdout + proc.stderr)[-800:]}
+
+
 def run_timed(cmd, cwd, timeout, env=None):
     if timeout <= 0:
         raise SystemExit("wall clock budget exhausted")
     try:
-        return subprocess.run(cmd, cwd=cwd, env=env or frozen_env(),
-                              text=True, capture_output=True, timeout=timeout)
+        return run_bounded(cmd, cwd=cwd, env=env or frozen_env(),
+                              timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise SystemExit("evaluation timed out") from exc
 
@@ -1924,6 +1978,7 @@ def bind_report(report, record, task, role, candidate_id, tests_ok, tamper_ok):
 
 
 def measure_at_commit(commit, task, timeout):
+    deadline = time.monotonic() + timeout
     worktree = Path(tempfile.mkdtemp(prefix="dd-eval-"))
     try:
         subprocess.check_call(
@@ -1934,7 +1989,7 @@ def measure_at_commit(commit, task, timeout):
         tests = run_timed(
             ["go", "test", "-count=1", "./internal/state",
              "-timeout", f"{STATE_TEST_TIMEOUT}s"],
-            worktree, timeout,
+            worktree, deadline - time.monotonic(),
         )
         measure_src = worktree / "dd_ledger_measure.go"
         shutil.copy(MEASURE_GO, measure_src)
@@ -1942,12 +1997,9 @@ def measure_at_commit(commit, task, timeout):
             ["go", "run", "./dd_ledger_measure.go", "--fixture", "proven-create",
              "--boxes", str(int(task["budget"]["boxes"])), "--repeats",
              str(int(task["budget"]["noise_repeats"])), "--check-name-tamper"],
-            worktree, timeout,
+            worktree, deadline - time.monotonic(),
         )
-        try:
-            payload = json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            payload = {"correct": False, "error": proc.stdout + proc.stderr}
+        payload = evaluation_object(proc)
         payload["exit"] = proc.returncode
         payload["tests_ok"] = tests.returncode == 0
         if tests.returncode != 0:
@@ -2083,10 +2135,30 @@ def record_target_share(record, payload):
     record["amdahl_bound"] = 1.0 / (1.0 - share)
 
 
+def archive_measurement_cost(record, *, proxy_only=False):
+    """Retain spent time without transferring calibration to a different check."""
+    for key, cost in (("proxy_cost", (record.get("yardstick") or {}).get("cost")),
+                      ("true_cost", None if proxy_only else record.get("true_cost"))):
+        if cost:
+            total = record.setdefault("archived_costs", {}).setdefault(key, {"calls": 0, "ns": 0})
+            total["calls"] += cost["calls"]
+            total["ns"] += cost["ns"]
+
+
+def round_cost(record, key):
+    current = (record.get("yardstick") or {}).get("cost") if key == "proxy_cost" else record.get(key)
+    past = (record.get("archived_costs") or {}).get(key)
+    if not past:
+        return current
+    return {field: past[field] + (current or {}).get(field, 0) for field in ("calls", "ns")}
+
+
 def update_cost_ratio(record):
     true_ns = record.get("last_true_eval_ns")
     yard_ns = (record.get("yardstick") or {}).get("last_elapsed_ns")
     if not true_ns or not yard_ns:
+        record.pop("cost_ratio", None)
+        (record.get("yardstick") or {}).pop("cost_ratio", None)
         return None
     ratio = float(true_ns) / float(yard_ns)
     record["cost_ratio"] = ratio
@@ -2095,10 +2167,14 @@ def update_cost_ratio(record):
     return ratio
 
 
-def note_true_evaluation(record, elapsed_ns):
+def note_true_evaluation(record, elapsed_ns, *, usable=True):
     if elapsed_ns and elapsed_ns > 0:
         record["last_true_eval_ns"] = int(elapsed_ns)
         add_cost(record, "true_cost", elapsed_ns)
+        if usable:
+            add_cost(record, "usable_true_cost", elapsed_ns)
+    if not usable:
+        record.pop("last_true_eval_ns", None)
     yardstick = record.get("yardstick")
     if yardstick:
         record.pop("last_fidelity", None)
@@ -2167,7 +2243,8 @@ def cmd_measure_ledger(args):
         commit = resolve_commit(record["baseline"])
         started = time.monotonic_ns()
         payload = measure_at_commit(commit, task, remaining_seconds(record, task))
-        note_true_evaluation(record, time.monotonic_ns() - started)
+        note_true_evaluation(record, time.monotonic_ns() - started,
+                             usable=payload.get("tests_ok") is True and payload.get("correct") is True and payload.get("exit") == 0)
         role = "final-baseline" if args.final_retest else "baseline"
         bind_report(payload, record, task, role, "baseline",
                     payload.get("tests_ok") is True, payload.get("exit") == 0)
@@ -2789,6 +2866,17 @@ def inspect_patch_bytes(baseline, patch_bytes, allowed):
             "patch_digest": hashlib.sha256(patch_bytes).hexdigest()}
 
 
+def apply_frozen_patch(worktree, patch_bytes):
+    """Apply the inspected bytes in a private temporary directory on every path."""
+    with tempfile.TemporaryDirectory(prefix="dd-patch-") as directory:
+        patch = Path(directory) / "candidate.diff"
+        patch.write_bytes(patch_bytes)
+        return subprocess.run(
+            ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(patch)],
+            text=True, capture_output=True,
+        )
+
+
 def applied_delta_ok(worktree, baseline, allowed):
     raw = subprocess.check_output(
         ["git", "-C", str(worktree), "diff", "--raw", "-z", "-M", baseline],
@@ -3341,10 +3429,10 @@ def run_surrounding_package_tests(worktree, contract, timeout):
     packages = allowed_go_packages(contract)
     if not packages:
         return {"correct": True, "surrounding_ok": True, "packages": [], "exit": 0}
-    proc = subprocess.run(
+    proc = run_bounded(
         ["go", "test", "-json", "-count=1", *packages, "-timeout", f"{STATE_TEST_TIMEOUT}s"],
         cwd=worktree, env=dict(os.environ, CGO_ENABLED="1", GOFLAGS=""),
-        text=True, capture_output=True, timeout=max(int(timeout or STATE_TEST_TIMEOUT), 1),
+        timeout=timeout if timeout is not None else STATE_TEST_TIMEOUT,
     )
     # A package can exit zero with no tests, or with every test skipped.
     completed, exercised = set(), set()
@@ -3429,16 +3517,13 @@ def run_workload_oracle_path(path, check, worktree, timeout):
     env = frozen_env(check)
     env["DUODISCOVER_WORKTREE"] = str(worktree)
     try:
-        proc = subprocess.run(
+        proc = run_bounded(
             [sys.executable, str(path)], cwd=worktree,
-            env=env, text=True, capture_output=True, timeout=timeout,
+            env=env, timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
         raise SystemExit("workload oracle timed out") from exc
-    try:
-        payload = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        payload = {"correct": False, "failure_kind": "harness", "error": proc.stdout + proc.stderr}
+    payload = evaluation_object(proc)
     payload["exit"] = proc.returncode
     if proc.returncode != 0 and payload.get("correct") is True:
         payload["correct"] = False
@@ -3565,16 +3650,13 @@ def run_python_check_once(path, check, worktree, timeout):
     env = frozen_env(check)
     env["DUODISCOVER_WORKTREE"] = str(worktree)
     try:
-        proc = subprocess.run(
+        proc = run_bounded(
             [sys.executable, str(path)], cwd=worktree,
-            env=env, text=True, capture_output=True, timeout=timeout,
+            env=env, timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
         raise SystemExit("evaluation timed out") from exc
-    try:
-        payload = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        payload = {"correct": False, "failure_kind": "harness", "error": proc.stdout + proc.stderr}
+    payload = evaluation_object(proc)
     payload["exit"] = proc.returncode
     if proc.returncode != 0 and payload.get("correct") is True:
         payload["correct"] = False
@@ -3831,12 +3913,7 @@ def cmd_evaluate(args):
             )
             clean_worktree(worktree)
             if args.side == "candidate":
-                frozen = Path(tempfile.mkdtemp(prefix="dd-patch-")) / "candidate.diff"
-                frozen.write_bytes(patch_bytes)
-                apply = subprocess.run(
-                    ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(frozen)],
-                    text=True, capture_output=True,
-                )
+                apply = apply_frozen_patch(worktree, patch_bytes)
                 if apply.returncode:
                     print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
                     return 2
@@ -3991,7 +4068,8 @@ def cmd_evaluate(args):
                 clear_success(record)
             if contract.get("decision") == "performance":
                 freeze_noise(record)
-            note_true_evaluation(record, time.monotonic_ns() - started)
+            note_true_evaluation(record, time.monotonic_ns() - started,
+                                 usable=report.get("correct") is True and report.get("failure_kind") != "harness")
             if report.get("failure_kind") == "harness":
                 record["true_evals_used"] = max(int(record.get("true_evals_used", 1)) - 1, 0)
             save_record(record)
@@ -4018,7 +4096,6 @@ def cmd_slow_loop(args):
             print(json.dumps(inspect, indent=2))
             return 2
         refuse_climbed_confirmation(record, inspect["patch_digest"])
-        consume_eval(record, task, final_retest=args.final_retest)
         worktree = Path(args.worktree).expanduser().resolve()
         if worktree.exists():
             raise SystemExit("worktree already exists")
@@ -4028,12 +4105,7 @@ def cmd_slow_loop(args):
         )
         try:
             clean_worktree(worktree)
-            frozen = Path(tempfile.mkdtemp(prefix="dd-patch-")) / "candidate.diff"
-            frozen.write_bytes(patch_bytes)
-            apply = subprocess.run(
-                ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(frozen)],
-                text=True, capture_output=True,
-            )
+            apply = apply_frozen_patch(worktree, patch_bytes)
             if apply.returncode:
                 print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
                 return 2
@@ -4041,6 +4113,7 @@ def cmd_slow_loop(args):
             if not applied_ok:
                 print(json.dumps({"status": "REFUSED", "reason": applied_reason}, indent=2))
                 return 2
+            consume_eval(record, task, final_retest=args.final_retest)
             timeout = remaining_seconds(record, task)
             started = time.monotonic_ns()
             tests = run_timed(
@@ -4055,10 +4128,7 @@ def cmd_slow_loop(args):
                  "--repeats", str(int(task["budget"]["noise_repeats"])), "--check-name-tamper"],
                 worktree, remaining_seconds(record, task),
             )
-            try:
-                measured = json.loads(measured_proc.stdout)
-            except json.JSONDecodeError:
-                measured = {"correct": False, "error": measured_proc.stdout + measured_proc.stderr}
+            measured = evaluation_object(measured_proc)
             role = "final-candidate" if args.final_retest else "candidate"
             bind_report(measured, record, task, role, inspect["patch_digest"],
                         tests.returncode == 0, measured_proc.returncode == 0)
@@ -4070,7 +4140,8 @@ def cmd_slow_loop(args):
                 "correct": bool(ok), "report_digest": measured["report_digest"],
             })
             record.setdefault("evaluation_reports", []).append(measured)
-            note_true_evaluation(record, time.monotonic_ns() - started)
+            note_true_evaluation(record, time.monotonic_ns() - started,
+                                 usable=bool(ok))
             if not ok:
                 record_attempt(record, {"status": "FAILED", "role": role, "candidate_id": inspect["patch_digest"]})
             else:
@@ -4135,6 +4206,7 @@ def cmd_register_yardstick(args):
             if kind == previous.get("invalidated_kind"):
                 raise SystemExit("significantly negative fidelity needs a different yardstick kind")
         frozen.write_bytes(script_bytes)
+        archive_measurement_cost(record, proxy_only=True)
         record.pop("last_fidelity", None)
         record.pop("cost_ratio", None)
         record["yardstick"] = {
@@ -4185,19 +4257,22 @@ def cmd_yardstick(args):
             )
             clean_worktree(worktree)
             if args.side == "candidate":
-                frozen_patch = Path(tempfile.mkdtemp(prefix="dd-patch-")) / "candidate.diff"
-                frozen_patch.write_bytes(patch_bytes)
-                apply = subprocess.run(
-                    ["git", "-C", str(worktree), "apply", "--whitespace=nowarn", str(frozen_patch)],
-                    text=True, capture_output=True,
-                )
+                apply = apply_frozen_patch(worktree, patch_bytes)
                 if apply.returncode:
                     print(json.dumps({"status": "REFUSED", "reason": "patch did not apply", "stderr": apply.stderr}, indent=2))
+                    return 2
+                applied_ok, applied_reason = applied_delta_ok(worktree, baseline, set(contract["allowed_paths"]))
+                if not applied_ok:
+                    print(json.dumps({"status": "REFUSED", "reason": applied_reason}, indent=2))
                     return 2
             oracle_ok, oracle_path = oracle_unchanged(worktree, contract)
             if not oracle_ok:
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
+            # Failed and timed-out attempts still cost time but cannot measure speedup.
+            yardstick.pop("last_elapsed_ns", None)
+            record.pop("cost_ratio", None)
+            yardstick.pop("cost_ratio", None)
             if remaining_seconds(record, contract) <= 0:
                 record.pop("last_fidelity", None)
                 scores = dict(yardstick.get("scores") or {})
@@ -4212,14 +4287,13 @@ def cmd_yardstick(args):
                 return 2
             started = time.monotonic_ns()
             try:
-                proc = subprocess.run(
+                proc = run_bounded(
                     [sys.executable, str(frozen)], cwd=worktree,
                     env=dict(frozen_env(), DUODISCOVER_WORKTREE=str(worktree)),
-                    text=True, capture_output=True, timeout=max(remaining_seconds(record, {"budget": contract["budget"]}), 1),
+                    timeout=remaining_seconds(record, contract),
                 )
             except subprocess.TimeoutExpired:
-                yardstick["last_elapsed_ns"] = time.monotonic_ns() - started
-                add_cost(yardstick, "cost", yardstick["last_elapsed_ns"])
+                add_cost(yardstick, "cost", time.monotonic_ns() - started)
                 record.pop("last_fidelity", None)
                 scores = dict(yardstick.get("scores") or {})
                 scores.pop(candidate_id, None)
@@ -4231,13 +4305,10 @@ def cmd_yardstick(args):
                 print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick timed out",
                                   "yardstick_status": yardstick.get("status")}, indent=2))
                 return 2
-            yardstick["last_elapsed_ns"] = time.monotonic_ns() - started
-            add_cost(yardstick, "cost", yardstick["last_elapsed_ns"])
+            elapsed = time.monotonic_ns() - started
+            add_cost(yardstick, "cost", elapsed)
             record.pop("last_fidelity", None)
-            try:
-                payload = json.loads(proc.stdout)
-            except json.JSONDecodeError:
-                payload = {"correct": False, "error": proc.stdout + proc.stderr}
+            payload = evaluation_object(proc)
             scores = dict(yardstick.get("scores") or {})
             valid = (proc.returncode == 0 and isinstance(payload, dict)
                      and payload.get("correct") is True and valid_score(payload.get("score")))
@@ -4255,6 +4326,8 @@ def cmd_yardstick(args):
                 print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick needs a correct score",
                                   "exit": proc.returncode, "yardstick_status": yardstick.get("status")}, indent=2))
                 return 2
+            add_cost(yardstick, "usable_cost", elapsed)
+            yardstick["last_elapsed_ns"] = elapsed
             scores[candidate_id] = float(score)
             yardstick["scores"] = scores
             record["yardstick"] = yardstick
@@ -4387,8 +4460,8 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
                                 contract["repair_scope"].get("deferred", {})}}
            if open_scope(record) and contract.get("repair_scope") else {}),
         "total_true_evals": total_evals(record),
-        "true_cost": record.get("true_cost"),
-        "proxy_cost": (record.get("yardstick") or {}).get("cost"),
+        "true_cost": round_cost(record, "true_cost"),
+        "proxy_cost": round_cost(record, "proxy_cost"),
         "round_budget": record.get("round_budget"),
         "elapsed_seconds": int(time.time()) - int(record["started_at"]),
         "outcome": outcome,
@@ -4473,6 +4546,7 @@ def cmd_restart_check(args):
             "last_verdict": record.get("last_verdict"),
         })
         record["check_restarts"] = history
+        archive_measurement_cost(record)
         for key in CLOSURE_RESET_KEYS:
             record.pop(key, None)
         record["true_evals_used"] = 0
@@ -4504,6 +4578,7 @@ def cmd_continue_closure(args):
             "true_evals_used": record.get("true_evals_used"),
         })
         record["closure_history"] = history
+        archive_measurement_cost(record)
         for key in CLOSURE_RESET_KEYS:
             record.pop(key, None)
         record["true_evals_used"] = 0
@@ -4646,8 +4721,12 @@ def search_advice(record):
         return dict(result, action="direct", reason="insufficient calibration and screening slots")
     if not true_cost or not proxy_cost:
         return dict(result, action="measure_costs")
-    full = true_cost["ns"] / true_cost["calls"]
-    fast = proxy_cost["ns"] / proxy_cost["calls"]
+    usable_true = record.get("usable_true_cost")
+    usable_proxy = yard.get("usable_cost")
+    if not usable_true or not usable_proxy:
+        return dict(result, action="measure_costs", reason="need usable timings on both paths")
+    full = usable_true["ns"] / usable_true["calls"]
+    fast = usable_proxy["ns"] / usable_proxy["calls"]
     floor_ns = (reserve + missing + 1) * full + max(0, 6 - matched) * fast
     result.update(minimum_seconds=math.ceil(floor_ns / 1e9),
                   mean_cost_ratio=round(full / max(fast, 1), 2),
@@ -7481,6 +7560,10 @@ def cmd_inventory(_args):
         "last_handoff": last_handoff_payload(),
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
+    previous = last_chosen_topic(payload["last_handoff"])
+    if previous:
+        payload["catalog_reminder"] = {
+            "topic": previous, "action": "Include as covered or skip, or remeasure remaining cost before reselecting."}
     # Compare documentation blobs without promoting them to source leads or signal targets.
     if any(isinstance(row.get("checked_blobs"), dict) and
            any(path.startswith("docs/design/") for path in row["checked_blobs"])
@@ -7531,6 +7614,7 @@ def cmd_inventory(_args):
             **({"variant_scan": payload["variant_scan"]} if recurring else {}),
             "removed": payload["removed"],
             "ranked": shortlist,
+            **({"catalog_reminder": payload["catalog_reminder"]} if previous else {}),
             "after_disproof": payload["after_disproof"],
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit"),
                                **({"blocked": row["blocked"]} if row.get("blocked") else {})}
