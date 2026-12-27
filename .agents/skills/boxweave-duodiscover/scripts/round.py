@@ -24,6 +24,7 @@ import tempfile
 import time
 import unicodedata
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -222,16 +223,211 @@ CONTRACT_REQUIRED = (
 )
 
 
+MCP_PROSE = "docs/design/MCP_TOOL_CONTRACTS.md"
+MCP_SCHEMA = "docs/design/MCP_SCHEMA.json"
+
+
+def scope_hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def required_result_members(schema):
+    """Enumerate required properties at their own schema location, including array and union branches."""
+    members = set()
+
+    def visit(node, prefix):
+        if not isinstance(node, dict):
+            return
+        if any(key in node for key in ("$ref", "$dynamicRef")):
+            raise SystemExit("resolve schema references before claiming coverage")
+        for key in node.get("required", []):
+            members.add(prefix + "/" + key.replace("~", "~0").replace("/", "~1"))
+        for name, child in node.get("properties", {}).items():
+            visit(child, prefix + "/" + name.replace("~", "~0").replace("/", "~1"))
+        for key in ("items", "additionalProperties", "contains", "if", "then", "else"):
+            visit(node.get(key), prefix + "/@" + key)
+        for key in ("oneOf", "allOf", "anyOf", "prefixItems"):
+            for index, child in enumerate(node.get(key, [])):
+                visit(child, prefix + f"/@{key}/{index}")
+
+    for tool in schema["tools"]:
+        visit(tool.get("outputSchema"), tool["name"])
+    return sorted(members)
+
+
+def scope_population(baseline, selector):
+    commit = resolve_commit(baseline)
+    if selector == "mcp-results":
+        members = required_result_members(json.loads(git("show", commit + ":" + MCP_SCHEMA)))
+    elif isinstance(selector, str) and re.fullmatch(r"literal:[A-Za-z_][A-Za-z_0-9.]{1,127}", selector):
+        # Fixed paths and literal search. Membership stays pinned to the baseline after edits.
+        proc = subprocess.run(["git", "-C", str(ROOT), "grep", "-n", "-I", "-F", "-e",
+                               selector.split(":", 1)[1], commit, "--", *PRODUCT_SOURCE_PREFIXES],
+                              text=True, capture_output=True)
+        if proc.returncode not in (0, 1):
+            raise SystemExit("cannot enumerate tracked scope")
+        members = []
+        for line in proc.stdout.splitlines():
+            _, path, number, _ = line.split(":", 3)
+            if is_recent_product_file(path) and path.endswith((".go", ".py")):
+                members.append(path + ":" + number)
+    else:
+        raise SystemExit("scope selector must be mcp-results or literal:Symbol")
+    if not members:
+        raise SystemExit("empty repair population")
+    return sorted(members)
+
+
+def cmd_scope(args):
+    baseline = resolve_commit(args.baseline)
+    members = scope_population(baseline, args.selector)
+    digest = scope_hash(members)
+    result = {"baseline": baseline, "selector": args.selector, "total": len(members),
+              "population_digest": digest}
+    if args.expect_digest is not None:
+        result["population_changed"] = digest != args.expect_digest
+    else:
+        result["members"] = members
+    print(json.dumps(result))
+    return int(result.get("population_changed", False))
+
+
+def validate_scope(contract):
+    scope = contract.get("repair_scope")
+    paths = contract.get("allowed_paths")
+    if not isinstance(paths, list):
+        raise SystemExit("allowed_paths must be a list")
+    prose = MCP_PROSE in paths
+    if "repair_scope" not in contract and not prose and "repair_group" not in contract:
+        return
+    if not isinstance(scope, dict) or not isinstance(scope.get("selector"), str) or not scope["selector"]:
+        raise SystemExit("grouped or MCP contract repairs require repair_scope before dry-run")
+    if (contract.get("decision") != "correctness" or contract.get("evaluator") != "frozen-check"
+            or not isinstance(contract.get("check"), dict) or contract["check"].get("kind") != "python"):
+        raise SystemExit("repair_scope requires a frozen Python correctness check")
+    for key in ("impact", "prevention"):
+        if not isinstance(scope.get(key), str) or not scope[key].strip():
+            raise SystemExit("repair_scope needs user impact and a prevention decision")
+    if scope["selector"] == "mcp-results" and not prose:
+        raise SystemExit("mcp-results requires the MCP contract prose path")
+    if prose:
+        if scope["selector"] != "mcp-results" or MCP_SCHEMA in contract["allowed_paths"]:
+            raise SystemExit("MCP prose needs mcp-results with an independent unchanged schema")
+        if (scope.get("harm") not in ("wrong_action", "misread_state", "unsafe_retry")
+                or not isinstance(scope.get("witness"), str) or not scope["witness"].strip()):
+            raise SystemExit("field absence alone is insufficient: document caller harm and witness")
+    deferred = scope.get("deferred", {})
+    if not isinstance(deferred, dict) or any(not isinstance(v, str) or not v.strip() for v in deferred.values()):
+        raise SystemExit("deferred members require a reason per member")
+
+
+def scope_baseline(contract, baseline, payload):
+    scope = contract["repair_scope"]
+    members = scope_population(baseline, scope["selector"])
+    values = payload.get("scope_results")
+    if not isinstance(values, dict) or set(values) != set(members):
+        raise SystemExit("scope_results must cover the exact baseline population from scope")
+    failed, unknown, exempt = [], {}, {}
+    for name in members:
+        value = values[name]
+        if value is False:
+            failed.append(name)
+        elif value is not True:
+            kind, _, reason = str(value).partition(":")
+            if kind not in ("unknown", "exempt") or not reason.strip():
+                raise SystemExit("each scope result needs a boolean or an explained unknown/exempt")
+            (unknown if kind == "unknown" else exempt)[name] = reason
+    deferred = scope.get("deferred", {})
+    if not set(deferred) <= set(failed):
+        raise SystemExit("only observed failures may be deferred")
+    targets = sorted(set(failed) - set(deferred))
+    if not targets or not any(value is True for value in values.values()):
+        raise SystemExit("scope needs a reproduced target and a passing member")
+    if "repair_group" in contract and len(targets) < len(contract["repair_group"]["failures"]):
+        raise SystemExit("a grouped repair needs a distinct targeted member for every failing case")
+    if MCP_PROSE in contract.get("allowed_paths", []) and scope.get("witness") not in targets:
+        raise SystemExit("MCP impact witness must name a targeted failing schema member")
+    expected = {**values, **dict.fromkeys(targets, True)}
+    return {"selector": scope["selector"], "population_digest": scope_hash(members),
+            "scope_digest": scope_hash(scope), "baseline_digest": scope_hash(values),
+            "candidate_digest": scope_hash(expected), "total": len(members),
+            "checked": len(members) - len(exempt) - len(unknown), "targeted": len(targets),
+            "excluded": len(exempt), "unknown": len(unknown), "deferred": len(deferred),
+            "open": bool(unknown or deferred)}
+
+
+def scope_receipt(record):
+    return (record.get("baseline_dry_run") or {}).get("coverage")
+
+
+def check_scope_results(record, payload, side):
+    receipt = scope_receipt(record)
+    if not receipt:
+        if (record.get("contract") or {}).get("repair_scope"):
+            raise SystemExit("missing frozen repair scope receipt")
+        return
+    digest = scope_hash(payload.get("scope_results"))
+    if digest != receipt[side + "_digest"]:
+        payload.update(correct=False, failure_kind="harness" if side == "baseline" else "oracle",
+                       reason="scope_results drift: check missing, changed or still failing members")
+    return digest
+
+
+def open_scope(record):
+    return bool((scope_receipt(record) or {}).get("open"))
+
+
+def validate_repair_group(contract):
+    """One rule, independently observed failures and an unaffected control."""
+    if "repair_group" not in contract:
+        return
+    group = contract["repair_group"]
+    if (contract.get("decision") != "correctness" or contract.get("evaluator") != "frozen-check"
+            or not isinstance(contract.get("check"), dict) or contract["check"].get("kind") != "python"
+            or contract.get("family") not in REPAIR_FAMILIES):
+        raise SystemExit("repair_group needs a Python frozen correctness check in a repair family")
+    if (not isinstance(group, dict) or not isinstance(group.get("rule"), str)
+            or not group["rule"].strip()):
+        raise SystemExit("repair_group needs one shared observable rule")
+    seen = set()
+    for key, minimum in (("failures", 2), ("controls", 1)):
+        cases = group.get(key)
+        if not isinstance(cases, list) or len(cases) < minimum:
+            raise SystemExit(f"repair_group needs at least {minimum} {key}")
+        for case in cases:
+            if not isinstance(case, str) or not case.strip() or case != case.strip() or case in seen:
+                raise SystemExit("repair_group requires distinct nonblank case names")
+            seen.add(case)
+
+
+def check_repair_cases(contract, payload, side):
+    group = contract.get("repair_group")
+    if not group:
+        return
+    results = payload.get("case_results")
+    expected = {**dict.fromkeys(group["failures"], False), **dict.fromkeys(group["controls"], True)}
+    if (not isinstance(results, dict) or results.keys() != expected.keys()
+            or any(type(value) is not bool for value in results.values())):
+        payload.update(correct=False, failure_kind="harness",
+                       reason="case_results must report an exact boolean for every frozen repair case")
+    elif side == "baseline" and results != expected:
+        payload.update(correct=False, failure_kind="harness",
+                       reason="baseline must reproduce every grouped failure and pass every control")
+    elif side == "candidate" and not all(results.values()) and payload.get("correct") is True:
+        payload.update(correct=False, failure_kind="oracle",
+                       reason="candidate must repair every grouped failure and preserve every control")
+
+
 def validate_contract(contract, families=None):
     families = families or load_families()
     missing = [key for key in CONTRACT_REQUIRED if key not in contract]
     if missing:
         raise SystemExit(f"contract missing fields: {missing}")
+    validate_repair_group(contract)
+    validate_scope(contract)
     family = family_by_id(contract["family"], families)
     if not isinstance(contract["correctness"], list) or not contract["correctness"]:
         raise SystemExit("contract needs correctness oracles")
-    if not isinstance(contract["allowed_paths"], list):
-        raise SystemExit("allowed_paths must be a list")
     budget = contract["budget"]
     for key in ("noise_repeats", "true_evals", "reserve_final_retests", "wall_clock_seconds"):
         if int(budget.get(key, 0)) <= 0:
@@ -388,13 +584,22 @@ def save_record(record):
     tmp.replace(path)
 
 
+# A command may only append to the round it actually opened.
+COMMAND_TRACE = ContextVar("duodiscover_command_trace", default=None)
+
+
+def bind_trace(record):
+    COMMAND_TRACE.set(record if record.get("debug") else None)
+
+
 def load_active_record(baseline=None):
     catalog = load_catalog()
     digest = catalog_digest(catalog)
     baseline = baseline or git("rev-parse", "HEAD")
     record = latest_record(baseline, digest)
     if record is None:
-        raise SystemExit("no started round for this baseline")
+        raise SystemExit(NO_STARTED_ROUND)
+    bind_trace(record)
     return record
 
 
@@ -496,6 +701,10 @@ def cmd_start(args):
         if previous and previous.get("status") not in TERMINAL:
             if args.fresh:
                 raise SystemExit("unfinished round cannot be replaced; resume or finish it first")
+            if decision.get("debug") and not previous.get("debug"):
+                previous["debug"] = True
+                previous["partial_trace"] = True
+            bind_trace(previous)
             previous["status"] = "RESUMED"
             save_record(previous)
             print(json.dumps({"status": "RESUMED", "round_key": previous["round_key"], "record": previous}, indent=2))
@@ -523,6 +732,7 @@ def cmd_start(args):
             "note": "A new explicit start after a finished round creates a new round identity.",
         }
         save_record(record)
+        bind_trace(record)
         if record["debug"]:
             debug_dir(record).mkdir(parents=True, exist_ok=True)
             attach_pending_inventory(record)
@@ -615,6 +825,11 @@ def apply_contract(record, contract, reason, rejected=""):
     opportunity = require_discover_complete(record)
     require_matching_family(opportunity, contract)
     family = validate_contract(contract)
+    scope = contract.get("repair_scope") or {}
+    if record.get("scope_selector") and scope.get("selector") != record["scope_selector"]:
+        raise SystemExit("cannot drop or change the repair population across a restart or closure")
+    if scope:
+        record["scope_selector"] = scope["selector"]
     freeze_check(record, contract)
     record.setdefault("round_budget", dict(contract["budget"]))
     record["contract"] = contract
@@ -716,6 +931,30 @@ def history_options():
     return ["--min-parents=1"] if git("rev-parse", "--is-shallow-repository") == "true" else []
 
 
+def recurring_paths(head, lessons):
+    """Independent hints for fresh checkouts and local history. Never add their counts."""
+    touches = {}
+    try:
+        raw = git("log", "--first-parent", "--diff-merges=first-parent", "--min-parents=1",
+                  "-16", "--no-renames", "--format=", "--name-only", "-z", head)
+    except subprocess.CalledProcessError:
+        raw = ""
+    for path in raw.split("\0"):
+        if is_recent_product_file(path) or path.startswith("docs/"):
+            touches[path] = touches.get(path, 0) + 1
+    patches = {}
+    for lesson in lessons:
+        delivery = lesson.get("delivery") or {}
+        for path in delivery.get("paths", []):
+            patches.setdefault(path, set()).add(delivery["patch"])
+    paths = sorted(set(touches) | set(patches),
+                   key=lambda p: (-len(patches.get(p, ())), -touches.get(p, 0), p))
+    return [{"path": path, "commits": touches.get(path, 0),
+             "distinct_local_patches": len(patches.get(path, ()))}
+            for path in paths if (touches.get(path, 0) >= 2 or len(patches.get(path, ())) >= 2)
+            and (ROOT / path).is_file()][:5]
+
+
 def recent_product_walk(limit=8):
     # Skill-only commits can fill a short git-log window. Keep walking until
     # recently changed product files are found, including merge landings.
@@ -771,8 +1010,6 @@ INVENTORY_PYTHON_COMMANDS = (
     [sys.executable, "scripts/test_pr191_s2_witness_map.py"],
     [sys.executable, "scripts/test_pr191_ci_apt_sources.py"],
 )
-_INVENTORY_READS = None
-_INVENTORY_TESTS = None
 
 
 def defined_symbols(path, text):
@@ -820,12 +1057,51 @@ def sibling_reader_hits(symbol, origin):
     return hits
 
 
-def read_recent_product_files(limit=8):
-    global _INVENTORY_READS
-    if _INVENTORY_READS is not None:
-        return _INVENTORY_READS
+def changed_decision_probe(origin, touched, siblings, cache):
+    """Bounded Go hint: a changed package function gates an immediate return elsewhere."""
+    if not origin.endswith(".go") or not origin.startswith("internal/"):
+        return None
+    package = Path(origin).parent
+    imported = '"github.com/vanishs/boxweave/' + package.as_posix() + '"'
+    for hit in siblings:
+        name = hit["name"]
+        if name not in touched or not name[0].isupper():
+            continue
+        call = re.compile(r"(?m)^[ \t]*if[ \t]+!?" + re.escape(package.name + "." + name)
+                          + r"\([^\n]*\)[ \t]*\{[ \t]*\n[ \t]*return\b")
+        for path in hit["paths"]:
+            if not path.endswith(".go") or Path(path).parent == package:
+                continue
+            if path not in cache:
+                if len(cache) >= 16:
+                    continue
+                cache[path] = ""
+                source = ROOT / path
+                try:
+                    if source.is_symlink() or source.stat().st_size > 262144:
+                        continue
+                    text = source.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    continue
+                # Preserve line numbers. Do not rank a commented example or a raw string.
+                cache[path] = re.sub(r'//[^\n]*|/\*.*?\*/|`[^`]*`|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'',
+                                     lambda m: m[0] if m[0].startswith('"') else "\n" * m[0].count("\n"),
+                                     text, flags=re.S)
+            code = cache[path]
+            if not re.search(r"(?m)^[ \t]*(?:import[ \t]+)?" + re.escape(imported) + r"[ \t]*$", code):
+                continue
+            match = call.search(code)
+            if match:
+                return {"symbol": name, "caller": path, "line": code.count("\n", 0, match.start()) + 1}
+    return None
+
+
+def read_recent_product_files(limit=8, *, paths=None):
+    if paths is None:
+        paths = recent_product_files(limit)
     rows = []
-    for path in recent_product_files(limit):
+    caller_cache = {}
+    for path in paths:
         target = ROOT / path
         if not target.is_file():
             continue
@@ -838,7 +1114,9 @@ def read_recent_product_files(limit=8):
             readers = sibling_reader_hits(symbol, path)
             if readers:
                 siblings.append({"name": symbol, "paths": readers})
+        probe = changed_decision_probe(path, touched, siblings, caller_cache)
         rows.append({
+            **({"decision_probe": probe} if probe else {}),
             "path": path,
             "sha256": hashlib.sha256(data).hexdigest(),
             "bytes": len(data),
@@ -846,7 +1124,6 @@ def read_recent_product_files(limit=8):
             "recent_symbols": touched,
             "sibling_readers": siblings,
         })
-    _INVENTORY_READS = rows
     return rows
 
 
@@ -876,6 +1153,10 @@ def run_inventory_command(command, timeout):
             "exit": proc.returncode,
             "tail": ((proc.stdout or "") + (proc.stderr or ""))[-800:],
         }
+    except (FileNotFoundError, PermissionError) as exc:
+        return {"command": command, "exit": 127 if isinstance(exc, FileNotFoundError) else 126,
+                "tail": "Inventory command could not start: " + type(exc).__name__,
+                "blocked": "command_unavailable"}
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
@@ -887,33 +1168,39 @@ def run_inventory_command(command, timeout):
 
 
 def run_inventory_source_tests(files=None):
-    global _INVENTORY_TESTS
-    if _INVENTORY_TESTS is not None:
-        return _INVENTORY_TESTS
     if os.environ.get("DUODISCOVER_INVENTORY_SKIP_TESTS") == "1":
-        _INVENTORY_TESTS = {
+        return {
             "state": "SKIPPED",
             "note": "This inventory skipped the source test run. A skipped suite is not a clean baseline.",
         }
-        return _INVENTORY_TESTS
     python_commands = inventory_python_commands()
-    runs = [
-        run_inventory_command(
-            ["go", "test", "-count=1", "./...", "-timeout", f"{INVENTORY_TEST_TIMEOUT}s"],
-            INVENTORY_TEST_TIMEOUT + 30,
-        )
-    ]
-    for command in python_commands:
-        runs.append(run_inventory_command(command, INVENTORY_TEST_TIMEOUT))
+    # Leave room for the survey and receipt under a 900s remote execution limit.
+    try:
+        budget = int(os.environ.get("DUODISCOVER_INVENTORY_SECONDS", "780"))
+        if not 1 <= budget <= 780:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("DUODISCOVER_INVENTORY_SECONDS must be 1..780")
+    deadline = time.monotonic() + budget
+    go = ["go", "test", "-count=1", "./...", "-timeout", f"{INVENTORY_TEST_TIMEOUT}s"]
+    runs = []
+    for command in [go, *python_commands]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            runs.append({"command": command, "exit": None, "blocked": "inventory_deadline",
+                         "tail": "Not started: shared inventory test budget exhausted"})
+            continue
+        limit = INVENTORY_TEST_TIMEOUT + (30 if command is go else 0)
+        runs.append(run_inventory_command(command, min(limit, remaining)))
     failed = any(row.get("exit") != 0 for row in runs)
-    _INVENTORY_TESTS = {
+    return {
         "state": "FAILED" if failed else "PASSED",
+        "budget_seconds": budget,
         "go": "go test -count=1 ./...",
         "python_tests": [" ".join(command) for command in python_commands],
         "runs": runs,
-        "note": "Passing tests are not none_found. Failed tests are defect evidence.",
+        "note": "Passing tests are not none_found. Inspect failures for unavailable tools or setup errors before attributing a product defect.",
     }
-    return _INVENTORY_TESTS
 
 
 def last_inventory_path():
@@ -956,7 +1243,7 @@ def current_inventory_surveys():
         survey = inventory_survey_from_file(path)
         if survey and survey.get("baseline") == head:
             surveys.append(survey)
-    record = latest_debug_record(live_only=True)
+    record = latest_debug_record(live_only=True, baseline=head)
     if isinstance(record, dict) and record.get("baseline") == head:
         for event in reversed(load_debug_events(record)):
             if event.get("kind") == "runner" and event.get("step") == "inventory":
@@ -1135,8 +1422,27 @@ def require_closure_opportunity(record, opportunity):
             "closure discovery must compare remaining sibling readers: " + ", ".join(missing))
 
 
+def final_verdict_flags(record):
+    """Share the same strict evidence checks across all reporting surfaces."""
+    verdict = record.get("last_verdict")
+    if not isinstance(verdict, dict):
+        verdict = {}
+    status = verdict.get("status")
+    return status, status == "SUCCESS" and verdict.get("success") is True, record.get("confirmed_final") is True
+
+
+def candidate_confirmed(record):
+    """A confirmed candidate needs boolean confirmation and a successful verdict."""
+    _, success, confirmed = final_verdict_flags(record)
+    return success and confirmed
+
+
+def round_gain_confirmed(record):
+    return record.get("status") == "COMPLETED" and candidate_confirmed(record) and not open_scope(record)
+
+
 def require_topic_closeout(record, payload):
-    if not record.get("confirmed_final"):
+    if not candidate_confirmed(record):
         raise SystemExit("topic closeout requires a confirmed final candidate")
     if not isinstance(payload, dict):
         raise SystemExit("topic closeout needs a JSON object")
@@ -1165,6 +1471,8 @@ def require_topic_closeout(record, payload):
             raise SystemExit("each closeout reader needs reader, agrees and evidence")
         if not isinstance(item.get("agrees"), bool):
             raise SystemExit("each closeout reader needs agrees true or false")
+        if str(item["reader"]) in seen and seen[str(item["reader"])] != item:
+            raise SystemExit("duplicate closeout reader could mask a disagreement")
         seen[str(item["reader"])] = item
     missing = [reader for reader in compared if reader not in seen]
     if missing:
@@ -1185,6 +1493,8 @@ def require_topic_closeout(record, payload):
     stop_reason = str(payload.get("stop_reason") or "").strip()
     if not stop_reason:
         raise SystemExit("topic closeout needs the stop reason")
+    if open_scope(record) and status != "blocked":
+        raise SystemExit("unresolved repair scope requires blocked closeout and NO_CHANGE with retry")
     if status == "closed" and remaining:
         raise SystemExit("closed topic closeout cannot leave a remaining sibling disagreement")
     if status == "remaining" and not remaining:
@@ -1217,19 +1527,21 @@ def require_topic_closeout(record, payload):
 
 
 def require_finish_closeout(record, outcome):
-    if not record.get("confirmed_final"):
+    if not candidate_confirmed(record):
         return
     closeout = record.get("topic_closeout") or {}
     if not closeout:
         raise SystemExit("confirmed candidate needs topic closeout before finish")
     if closeout.get("status") == "remaining":
         raise SystemExit("continue remaining sibling readers of the chosen fact before finish")
+    if outcome == "COMPLETED" and open_scope(record):
+        raise SystemExit("cannot complete a partial repair scope")
     if outcome == "COMPLETED" and closeout.get("status") != "closed":
         raise SystemExit("COMPLETED requires a closed topic closeout of sibling readers of the chosen fact")
 
 
-def defect_survey_payload(focused=False):
-    reads = read_recent_product_files()
+def defect_survey_payload(focused=False, *, paths=None):
+    reads = read_recent_product_files(paths=paths)
     files = [row["path"] for row in reads]
     if focused:
         tests = {"state": "SKIPPED", "note": "Focused discovery only. Check CI and run targeted tests."}
@@ -1277,14 +1589,14 @@ def defect_survey_payload(focused=False):
     }
 
 
-def discovery_survey_payload(focused=False):
+def discovery_survey_payload(focused=False, *, paths=None, tools=None):
     handoff = last_handoff_payload()
     previous = last_chosen_topic(handoff)
-    defect = defect_survey_payload(focused)
+    defect = defect_survey_payload(focused, paths=paths)
     recent = defect["recent_source"]
     return {
         "packages": product_packages(),
-        "mcp_tools": mcp_tool_names(),
+        "mcp_tools": tools if tools is not None else mcp_tool_names(),
         "recent_commits": recent_commits(),
         "recent_product_files": recent["files"],
         "recent_product_file_identities": recent["identities"],
@@ -1349,15 +1661,24 @@ def require_lead_catalog(payload, family, record=None):
         raise SystemExit("compare at least one lead from a different family or cost")
     if not other_surface:
         raise SystemExit("reject at least one lead from a different surface")
-    previous = last_chosen_topic()
-    remaining_defect = last_remaining_defect()
+    handoff = last_handoff_payload()
+    previous = last_chosen_topic(handoff)
+    remaining_defect = last_remaining_defect(handoff)
     remeasured = payload.get("remeasured_remaining_cost") is True
+    revisit = None
     if previous and not in_fact_closure(record or {}):
         previous_rows = [item for item in leads if item.get("lead") == previous]
         if previous == payload["chosen"]:
             if not remeasured:
                 raise SystemExit(
                     "do not reselect the last handoff topic unless remaining cost was remeasured on this baseline")
+            if ((record or {}).get("debug") is True and handoff.get("outcome") == "COMPLETED"
+                    and candidate_confirmed(handoff) and isinstance(handoff.get("topic_closeout"), dict)
+                    and handoff["topic_closeout"].get("status") == "closed"):
+                revisit = str(payload.get("revisit_reason") or "").strip()
+                if not isinstance(payload.get("revisit_reason"), str) or not revisit:
+                    raise SystemExit("previous repair already confirmed: choose an independent lead or give "
+                                     "revisit_reason for changed risk, new evidence or requested verification")
         else:
             if not previous_rows:
                 raise SystemExit("catalog must include the last handoff topic as covered or skip")
@@ -1374,6 +1695,7 @@ def require_lead_catalog(payload, family, record=None):
         "surveyed_surfaces": [str(item) for item in surveyed if item],
         "remeasured_remaining_cost": remeasured,
         "previously_chosen": previous,
+        "revisit_reason": revisit,
     }
 
 
@@ -1515,6 +1837,7 @@ def cmd_discover(args):
             "surveyed_surfaces": catalog["surveyed_surfaces"],
             "remeasured_remaining_cost": catalog["remeasured_remaining_cost"],
             "previously_chosen": catalog["previously_chosen"],
+            "revisit_reason": catalog["revisit_reason"],
             "defect_inspection": defect,
             "feasibility": payload.get("feasibility") or "",
         }
@@ -2085,12 +2408,14 @@ REPORT_DIGEST_KEYS = (
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
     "guard_medians_ns", "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
     "history_ok", "network_ok", "surrounding_ok", "surrounding_packages",
-    "surrounding_exit", "surrounding_skipped",
+    "surrounding_exit", "surrounding_skipped", "case_results", "scope_result_digest",
 )
 
 
 def report_digest(report):
     payload = {key: report.get(key) for key in REPORT_DIGEST_KEYS if key in report}
+    if "case_results" in payload or "scope_result_digest" in payload:
+        payload["failure_kind"] = report.get("failure_kind")
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
 
@@ -2258,7 +2583,10 @@ def generic_report_complete(report, record):
 def emit_verdict(record, result):
     record["last_verdict"] = result
     save_record(record)
-    print(json.dumps(result, indent=2))
+    printed = dict(result)
+    printed["report"] = canonical_round_report(record)
+    printed["next_step"] = printed["report"]["next_step"]
+    print(json.dumps(printed, indent=2))
     return 0
 
 
@@ -3178,6 +3506,18 @@ def contract_check_digest(contract):
 
 
 def require_baseline_dry_run(record, contract):
+    validate_repair_group(contract)
+    validate_scope(contract)
+    scope = contract.get("repair_scope")
+    receipt = scope_receipt(record)
+    if scope or receipt:
+        if not scope or not receipt or receipt["scope_digest"] != scope_hash(scope):
+            raise SystemExit("repair_scope changed since dry-run")
+        population = scope_population(record["baseline"], scope["selector"])
+        if scope_hash(population) != receipt["population_digest"]:
+            raise SystemExit("repair population changed since dry-run")
+    if (record.get("baseline_dry_run") or {}).get("repair_group") != contract.get("repair_group"):
+        raise SystemExit("repair_group changed since dry-run; repeat the baseline check")
     if contract.get("evaluator") != "frozen-check":
         return
     dry = record.get("baseline_dry_run") or {}
@@ -3395,8 +3735,26 @@ def cmd_dry_run(args):
             subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             shutil.rmtree(worktree, ignore_errors=True)
+        check_repair_cases(contract, payload, "baseline")
+        coverage = None
+        if contract.get("repair_scope"):
+            coverage = scope_baseline(contract, baseline, payload)
+            prior = [item["round"] for item in recent_lessons()
+                     if item.get("scope_selector") == coverage["selector"]]
+            if coverage["selector"] == "mcp-results":
+                # A new worker may have no access to local handoffs.
+                changes = git("log", "-2", "--first-parent", "--format=%H", baseline, "--", MCP_PROSE)
+                coverage["recent_prose_commits"] = changes.splitlines()
+            if prior or len(coverage.get("recent_prose_commits", [])) >= 2:
+                coverage["related_rounds"] = prior
+                revisit = contract["repair_scope"].get("revisit_reason")
+                if not isinstance(revisit, str) or not revisit.strip():
+                    raise SystemExit("related repair scope already seen: give repair_scope.revisit_reason")
         digest = contract_check_digest(contract)
         record["baseline_dry_run"] = {
+            **({"coverage": coverage} if coverage else {}),
+            **({"repair_group": contract["repair_group"], "case_results": payload.get("case_results"),
+                "case_reason": payload.get("reason")} if contract.get("repair_group") else {}),
             "digest": digest,
             "correct": payload.get("correct") is True,
             "failure_kind": payload.get("failure_kind"),
@@ -3422,8 +3780,11 @@ def cmd_dry_run(args):
                 record["baseline_dry_run"]["network_ok"] = workload.get("network_ok") is True
             record["baseline_dry_run"]["workload_oracle_digest"] = workload_oracle_digest(
                 check.get("workload_oracle") or "")
+        if coverage:
+            record["baseline_dry_run"]["scope_results"] = payload["scope_results"]
         save_record(record)
         result = dict(record["baseline_dry_run"])
+        result.pop("scope_results", None)
         result["status"] = "DRY_RUN"
         print(json.dumps(result, indent=2))
         return 0
@@ -3491,6 +3852,8 @@ def cmd_evaluate(args):
             timeout = stage_timeout(record, contract)
             started = time.monotonic_ns()
             payload = run_frozen_check(record, worktree, timeout)
+            check_repair_cases(contract, payload, args.side)
+            scope_result = check_scope_results(record, payload, args.side)
             if contract.get("decision") == "correctness" and payload.get("correct") is True:
                 try:
                     surrounding = run_surrounding_package_tests(worktree, contract, stage_timeout(record, contract))
@@ -3569,6 +3932,10 @@ def cmd_evaluate(args):
                 "tests_ok": payload.get("correct") is True,
                 "authoritative": True,
             }
+            if scope_result:
+                report["scope_result_digest"] = scope_result
+            if contract.get("repair_group"):
+                report["case_results"] = payload.get("case_results")
             if payload.get("guard_medians_ns"):
                 report["guard_medians_ns"] = payload["guard_medians_ns"]
             if "workload_ok" in payload:
@@ -3955,6 +4322,12 @@ def require_completed_evidence(record, args):
     candidate = latest_report(record, "final-candidate", nominated)
     if not baseline or not candidate:
         raise SystemExit("COMPLETED requires complete final baseline and candidate evaluate JSON")
+    if contract.get("repair_scope"):
+        receipt = scope_receipt(record)
+        for side, report in (("baseline", baseline), ("candidate", candidate)):
+            if (not receipt or receipt.get(side + "_digest") != report.get("scope_result_digest")
+                    or recorded_evaluation(record, report) is None):
+                raise SystemExit("COMPLETED requires the exact final scope receipts")
     if contract.get("decision") == "correctness":
         for report in (baseline, candidate):
             ok, reason = surrounding_evidence_complete(contract, report)
@@ -3991,6 +4364,8 @@ def require_completed_evidence(record, args):
         "final_verdict": verdict,
         "evidence_tier": args.evidence_tier,
         "product_pr": args.product_pr,
+        **({"repair_group": contract["repair_group"]} if contract.get("repair_group") else {}),
+        **({"repair_scope": contract["repair_scope"]} if contract.get("repair_scope") else {}),
         "nominated_paths": nominated_paths,
         "product_paths": product_paths,
         "product_extra_paths": extra_paths,
@@ -4003,7 +4378,14 @@ def require_completed_evidence(record, args):
 def write_handoff(record, outcome, reason, retry, evidence=None):
     contract = record.get("contract") or {}
     check = contract.get("check") or {}
+    report = canonical_round_report(record)
     record["handoff"] = {
+        **({"scope_remaining": {key: contract["repair_scope"].get("deferred", {}).get(key, value)
+                                for key, value in
+                                record["baseline_dry_run"]["scope_results"].items()
+                                if str(value).startswith("unknown:") or key in
+                                contract["repair_scope"].get("deferred", {})}}
+           if open_scope(record) and contract.get("repair_scope") else {}),
         "total_true_evals": total_evals(record),
         "true_cost": record.get("true_cost"),
         "proxy_cost": (record.get("yardstick") or {}).get("cost"),
@@ -4017,7 +4399,7 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "rejected": ((record.get("opportunity") or {}).get("rejected")
                      or record.get("rejected")),
         "nominated_diff": record.get("nominated_diff"),
-        "confirmed_final": bool(record.get("confirmed_final")),
+        "confirmed_final": record.get("confirmed_final") is True,
         "search_mode": record.get("search_mode") or "direct",
         "cost_ratio": record.get("cost_ratio"),
         "target_share": record.get("target_share"),
@@ -4035,6 +4417,8 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
             "opportunity": record.get("opportunity"),
             "topic_closeout": record.get("topic_closeout"),
         }),
+        "report": report,
+        "next_step": report["next_step"],
     }
     if record.get("checked_blobs"):
         record["handoff"]["checked_blobs"] = record["checked_blobs"]
@@ -4054,7 +4438,10 @@ def cmd_closeout(args):
         payload = json.loads(Path(args.evidence).read_text(encoding="utf-8"))
         record["topic_closeout"] = require_topic_closeout(record, payload)
         save_record(record)
-        print(json.dumps(record, indent=2))
+        payload = dict(record)
+        payload["report"] = canonical_round_report(record)
+        payload["next_step"] = payload["report"]["next_step"]
+        print(json.dumps(payload, indent=2))
         return 0
 
 
@@ -4073,6 +4460,7 @@ def cmd_restart_check(args):
             "reason": reason,
             "check_digest": record.get("check_digest"),
             "previous_harness_digest": record.get("harness_digest"),
+            **({"coverage": scope_receipt(record)} if scope_receipt(record) else {}),
             "true_evals_used": record.get("true_evals_used"),
             "evaluations": [
                 {
@@ -4109,7 +4497,7 @@ def cmd_continue_closure(args):
             "contract": record.get("contract"),
             "nominated_diff": record.get("nominated_diff"),
             "nominated_paths": nominated_product_paths(record),
-            "confirmed_final": bool(record.get("confirmed_final")),
+            "confirmed_final": record.get("confirmed_final") is True,
             "last_verdict": record.get("last_verdict"),
             "check_digest": record.get("check_digest"),
             "topic_closeout": closeout,
@@ -4127,9 +4515,12 @@ def cmd_continue_closure(args):
         return 0
 
 
-def product_tree(commit):
+def product_tree(commit, *, include_design=False):
     """Use tracked regular files only. Never read a path supplied by a handoff."""
-    raw = git("ls-tree", "-r", "-z", commit, "--", "internal", "cmd", "scripts")
+    roots = ["internal", "cmd", "scripts"]
+    if include_design:
+        roots.append("docs/design")
+    raw = git("ls-tree", "-r", "-z", commit, "--", *roots)
     entries = {}
     for item in raw.split("\0"):
         if not item:
@@ -4141,16 +4532,20 @@ def product_tree(commit):
     return entries
 
 
+CHECKED_ERROR = "--checked needs a tracked baseline product file: "
+
+
 def remember_inspection(record, paths, explicit=True):
     if not paths:
         return
-    tree = product_tree(resolve_commit(record["baseline"]))
+    tree = product_tree(resolve_commit(record["baseline"]), include_design=True)
     checked = dict(record.get("checked_blobs") or {})
     for path in paths:
-        if path not in tree or not is_recent_product_file(path):
+        design = path.startswith("docs/design/") and path.endswith((".md", ".json"))
+        if path not in tree or not (design or is_recent_product_file(path)):
             if not explicit:
                 continue
-            raise SystemExit("--checked needs a tracked baseline product file: " + path)
+            raise SystemExit(CHECKED_ERROR + path + " (use non-test internal/, cmd/, scripts/ or docs/design/*.md or *.json)")
         checked[path] = tree[path]
     record["checked_blobs"] = checked
 
@@ -4172,11 +4567,21 @@ def cmd_finish(args):
         if args.outcome not in TERMINAL:
             raise SystemExit("unknown terminal outcome")
         evidence = None
+        if args.outcome == "UNAVAILABLE" and candidate_confirmed(record):
+            raise SystemExit(
+                "UNAVAILABLE cannot finish a confirmed candidate; "
+                "finish NO_CHANGE if Draft PR evidence is unavailable")
         if args.outcome == "COMPLETED":
-            if not (record.get("candidate_success") and record.get("confirmed_final")):
+            if not (record.get("candidate_success") and candidate_confirmed(record)):
                 raise SystemExit("COMPLETED requires a confirmed final candidate")
             evidence = require_completed_evidence(record, args)
         require_finish_closeout(record, args.outcome)
+        if open_scope(record) and not str(args.retry or "").strip():
+            raise SystemExit("partial repair needs an explicit retry condition")
+        if args.outcome == "COMPLETED":
+            prior = prior_patch(record)
+            if prior:
+                record["prior_confirmation"] = prior
         record["status"] = args.outcome
         record["terminal_reason"] = args.reason
         record["finished_at"] = int(time.time())
@@ -4203,8 +4608,13 @@ def search_advice(record):
     slots = max(0, limit - result["used"] - reserve)
     seconds = max(0, remaining_seconds(record, contract))
     result.update(screen_slots=slots, reserve=reserve, seconds_left=seconds)
-    if record.get("confirmed_final"):
-        return dict(result, action="closeout")
+    if candidate_confirmed(record):
+        step = confirmed_next_step(record)
+        result["action"] = step["action"]
+        if step.get("recommended_outcome"):
+            result["recommended_outcome"] = step["recommended_outcome"]
+            result["reason"] = step["reason"]
+        return result
     if not seconds:
         return dict(result, action="stop")
     if record.get("phase") == "FINAL_RETEST" or record.get("nominated_diff"):
@@ -4253,13 +4663,167 @@ def add_cost(container, key, elapsed):
     cost["ns"] += int(elapsed)
 
 
+def canonical_round_report(record):
+    """Map runner state to a consumer disposition. Local checks never confirm."""
+    status = record.get("status")
+    phase = record.get("phase")
+    verdict_status, canonical_success, confirmed = final_verdict_flags(record)
+    confirmed_gain = round_gain_confirmed(record)
+    if confirmed_gain:
+        disposition = "confirmed_success"
+    elif status == "NO_CHANGE":
+        disposition = "terminal_no_change"
+    elif status == "UNAVAILABLE":
+        disposition = "unavailable"
+    elif status == "FAILED":
+        disposition = "failed"
+    elif phase == "FINAL_RETEST" and not (confirmed and canonical_success):
+        disposition = "unconfirmed_final_retest"
+    elif phase == "DISCOVER" and not record.get("contract") and total_evals(record) == 0:
+        disposition = "discovery_only"
+    else:
+        disposition = "pending_evidence"
+    return {
+        **({"coverage": scope_receipt(record),
+            "repair_result": ("scope_closed" if confirmed_gain else
+                              "partial" if candidate_confirmed(record) and open_scope(record) else
+                              "local_confirmation" if candidate_confirmed(record) else "unconfirmed"),
+            "prevention_verified": False} if scope_receipt(record) else {}),
+        "disposition": disposition,
+        "outcome": status,
+        "phase": phase,
+        "true_evals_used": total_evals(record),
+        "canonical_verdict": verdict_status,
+        "canonical_success": canonical_success,
+        "confirmed_final": confirmed,
+        "confirmed_gain": confirmed_gain,
+        **({"prior_confirmation": record["prior_confirmation"]}
+           if confirmed_gain and record.get("prior_confirmation") else {}),
+        "local_patch_confirms_round": False,
+        "public_fixture_confirms_round": False,
+        "stop_reason": record.get("terminal_reason") or None,
+        "next_step": round_next_step(record),
+    }
+
+
+def patch_advice(record):
+    nominated = record.get("nominated_diff")
+    return dict(nominated_diff=nominated, preserve_nominated_diff=bool(nominated),
+                do_not_discard_patch=True, do_not_invent_pr_evidence=True)
+
+
+def round_next_step(record):
+    """Machine-readable next action. Does not finish, publish or drop a patch."""
+    status = record.get("status")
+    if status in TERMINAL:
+        return dict(patch_advice(record), state="finished", action="none",
+                    confirmed_gain=round_gain_confirmed(record))
+    if candidate_confirmed(record):
+        return confirmed_next_step(record)
+    advice = search_advice(record)
+    return dict(patch_advice(record), state="in_progress", action=advice.get("action") or "inspect")
+
+
+def confirmed_next_step(record):
+    """Shared live confirmation advice for search and reporting."""
+    closeout = record.get("topic_closeout")
+    closeout = closeout if isinstance(closeout, dict) else {}
+    preserve = patch_advice(record)
+    nominated = preserve["nominated_diff"]
+    if open_scope(record) and closeout.get("status") != "blocked":
+        return dict(preserve, state="unresolved_closeout", action="closeout",
+                    reason="unresolved scope: record blocked closeout, preserve the patch and retry")
+    if not closeout:
+        return dict(preserve, state="unresolved_closeout", action="closeout",
+                    reason="confirmed candidate needs topic closeout before finish")
+    if closeout.get("status") == "remaining":
+        return dict(preserve, state="unresolved_closeout", action="continue_closure",
+                    reason="continue remaining sibling readers of the chosen fact before finish")
+    if closeout.get("status") == "blocked":
+        return dict(preserve, state="blocked_closeout", action="finish",
+                    recommended_outcome="NO_CHANGE", confirmed_gain=False,
+                    reason=closeout.get("stop_reason") or "topic closeout is blocked",
+                    retry="resolve the blocker and recheck the affected readers")
+    if closeout.get("status") != "closed":
+        return dict(preserve, state="unresolved_closeout", action="closeout",
+                    reason="unrecognized closeout status requires valid evidence")
+    return dict(
+        preserve,
+        state="ready_for_finish",
+        action="finish",
+        completed_requires_draft_pr=True,
+        if_draft_pr_unavailable={
+            "outcome": "NO_CHANGE",
+            "preserve_nominated_diff": True,
+            "nominated_diff": nominated,
+            "retry": "publish the nominated diff in a Draft PR when write access exists",
+            "do_not_discard_patch": True,
+            "confirmed_gain": False,
+        },
+    )
+
+
+def require_round_key(record, expected):
+    if not expected:
+        return
+    if record.get("round_key") != expected:
+        raise SystemExit("round key does not match the pinned round")
+
+
+BRIEF_TRANSITIONS = ("discover", "freeze", "open-retest", "closeout", "finish")
+
+
+def transition_summary(record):
+    """Project an already-saved transition. Never use this view as evaluation evidence."""
+    def select(data, *keys):
+        return {key: data[key] for key in keys if key in data}
+
+    result = select(record, "round_key", "baseline", "phase", "status", "debug", "family",
+                    "nominated_diff", "check_digest", "harness_digest", "confirmed_final")
+    handoff = record.get("handoff") or {}
+    report = handoff.get("report") or record.get("report") or canonical_round_report(record)
+    result.update(brief=True, report=report, next_step=report["next_step"])
+    if not handoff:
+        result["advice"] = search_advice(record)
+    opportunity = record.get("opportunity") or {}
+    result["chosen"] = opportunity.get("chosen")
+    if record.get("contract") and not handoff:
+        result["contract"] = select(record["contract"], "decision", "evaluator", "allowed_paths",
+                                    "repair_group", "repaired_behavior", "budget")
+    if record.get("topic_closeout"):
+        result["topic_closeout"] = select(record["topic_closeout"], "fact", "status", "remaining",
+                                          "remaining_gain", "stop_reason")
+    if handoff:
+        summary = select(handoff, "round_key", "baseline", "outcome", "reason", "retry",
+                         "remaining_defect", "nominated_diff", "elapsed_seconds", "total_true_evals",
+                         "true_cost", "proxy_cost", "report")
+        if "topic_closeout" in result:
+            summary["topic_closeout"] = result["topic_closeout"]
+        evidence = handoff.get("product_evidence")
+        if evidence:
+            summary["product_evidence"] = {k: v for k, v in evidence.items()
+                                           if k not in ("baseline_evaluate", "candidate_evaluate", "final_verdict")}
+            for side in ("baseline_evaluate", "candidate_evaluate"):
+                summary["product_evidence"][side] = select(evidence[side], "role", "report_digest",
+                                                           "correct", "case_results", "median_ns")
+        result["handoff"] = summary
+    return result
+
+
 def cmd_status(args):
     record = load_active_record(args.baseline)
+    require_round_key(record, getattr(args, "round_key", None))
+    report = canonical_round_report(record)
+    next_step = report["next_step"]
     if getattr(args, "brief", False):
         print(json.dumps({"baseline": record["baseline"], "round": record["round_key"],
-                          "status": record["status"], "advice": search_advice(record)}))
+                          "status": record["status"], "advice": search_advice(record),
+                          "report": report, "next_step": next_step}))
     else:
-        print(json.dumps(record, indent=2))
+        payload = dict(record)
+        payload["report"] = report
+        payload["next_step"] = next_step
+        print(json.dumps(payload, indent=2))
     return 0
 
 
@@ -4299,10 +4863,35 @@ def last_handoff_payload():
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def cmd_handoff(_args):
+PENDING_HANDOFF = ("no matching terminal handoff for current round: use status for live progress "
+                   "or bare handoff for history")
+NO_STARTED_ROUND = "no started round for this baseline"
+
+
+def cmd_handoff(args):
+    expected = getattr(args, "round_key", None)
+    if args.current:
+        record = load_active_record(args.baseline)
+        require_round_key(record, expected)
+        payload = record.get("handoff")
+        if record.get("status") not in TERMINAL and payload is None:
+            raise SystemExit(PENDING_HANDOFF)
+        if (record.get("status") not in TERMINAL or not isinstance(payload, dict)
+                or not record.get("round_key") or payload.get("round_key") != record["round_key"]
+                or payload.get("baseline") != record.get("baseline")
+                or payload.get("outcome") != record.get("status")):
+            raise SystemExit("no matching terminal handoff for current round")
+        report = canonical_round_report(record)
+        print(json.dumps(dict(payload, report=report,
+                              next_step=report["next_step"]), indent=2))
+        return 0
+    if args.baseline:
+        raise SystemExit("--baseline requires --current")
     payload = last_handoff_payload()
     if payload is None:
         raise SystemExit("no retrievable handoff")
+    if expected and payload.get("round_key") != expected:
+        raise SystemExit("round key does not match the pinned round")
     print(json.dumps(payload, indent=2))
     return 0
 
@@ -4354,8 +4943,9 @@ def iter_records():
     return records
 
 
-def latest_debug_record(live_only=False):
-    matches = [record for record in iter_records() if record.get("debug")]
+def latest_debug_record(live_only=False, baseline=None):
+    matches = [record for record in iter_records() if record.get("debug")
+               and (baseline is None or record.get("baseline") == baseline)]
     if live_only:
         matches = [record for record in matches if record.get("status") not in TERMINAL]
     return matches[-1] if matches else None
@@ -4403,8 +4993,7 @@ def pending_inventory_path():
 
 
 def write_pending_inventory(payload):
-    live = latest_debug_record(live_only=True)
-    if live and live.get("debug"):
+    if COMMAND_TRACE.get() is not None:
         return
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     pending_inventory_path().write_text(json.dumps({
@@ -4442,26 +5031,28 @@ def attach_pending_inventory(record):
     })
 
 
-def recording_debug_record(cmd):
-    record = latest_debug_record(live_only=False)
-    if record is None:
-        return None
-    if not record.get("finished_at"):
-        return record
-    if cmd in {"finish", "status", "debug-report", "self-review"}:
-        return record
-    return None
+def review_record(args):
+    key = getattr(args, "round_key", None)
+    if key is None:
+        record = latest_debug_record()
+    else:
+        if not re.fullmatch("[0-9a-f]{64}", key):
+            raise SystemExit("invalid recorded round key")
+        path = state_path(key)
+        record = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    if (not isinstance(record, dict) or record.get("debug") is not True
+            or (key and record.get("round_key") != key)):
+        raise SystemExit("no DuoDiscover DuoDiscover round")
+    return record
 
 
 def record_command_event(args, output, code, error):
-    record = recording_debug_record(args.cmd)
-    if record is None and getattr(args, "cmd", "") == "start":
-        parsed = parse_debug_payload(output)
-        if isinstance(parsed, dict) and parsed.get("debug"):
-            record = parsed
-        elif isinstance(parsed, dict) and parsed.get("record", {}).get("debug"):
-            record = parsed["record"]
-    if record is None or not record.get("debug"):
+    record = COMMAND_TRACE.get()
+    if record is None:
+        return
+    if getattr(args, "round_key", None) not in (None, record["round_key"]):
+        return
+    if record.get("finished_at") and (args.cmd != "finish" or code != 0):
         return
     append_debug_event(record, {
         "at_ns": time.time_ns(),
@@ -4504,6 +5095,55 @@ def method_row(name, status, detail, evidence=None):
     if evidence is not None:
         row["evidence"] = evidence
     return row
+
+
+def freeze_evidence(record, events):
+    """Use append order, including traces without timestamps. Reset invalidated contracts."""
+    active = seen = edited = False
+    for event in events:
+        if event.get("kind") != "runner":
+            continue
+        step = event.get("step")
+        data = event.get("input") or {}
+        if event.get("exit") == 0:
+            if step in {"freeze", "select"}:
+                seen = active = True
+            elif step in {"restart-check", "continue-closure"}:
+                active = False
+        if (step in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
+                and (data.get("side") == "candidate" or data.get("patch"))):
+            edited = True
+            if not active:
+                return "missing", "candidate work preceded a successful freeze or followed a reset"
+    if seen or (not events and record.get("contract")):
+        return "met", "true evaluation was frozen before candidate work"
+    blocked = record.get("status") == "UNAVAILABLE" and (
+        record.get("unavailable_reason") or record.get("terminal_reason"))
+    if ((record.get("status") == "NO_CHANGE" or blocked) and not edited and not record.get("contract")
+            and not record.get("nominated_diff") and not record.get("candidate_success")
+            and not record.get("true_evals_used")):
+        return "not_applicable", "Stopping before candidate work needs no frozen evaluation"
+    return ("missing" if record.get("status") in TERMINAL else "unobserved"), "true evaluation was not frozen"
+
+
+def recovered_checked_refusals(record, events):
+    """Only a later successful NO_CHANGE in this round can resolve a checked-path typo."""
+    if record.get("status") != "NO_CHANGE":
+        return set()
+    resolved = set()
+    finished = False
+    for index in reversed(range(len(events))):
+        event = events[index]
+        data = event.get("input") or {}
+        if (event.get("kind") != "runner" or event.get("step") != "finish"
+                or data.get("outcome") != "NO_CHANGE" or event.get("exception_type")):
+            continue
+        if event.get("exit") == 0:
+            finished = True
+        elif (finished and event.get("exit") == 1 and data.get("checked")
+              and str(event.get("error") or "").startswith(CHECKED_ERROR)):
+            resolved.add(index)
+    return resolved
 
 
 def evaluate_method_scorecard(record, events=None):
@@ -4568,38 +5208,7 @@ def evaluate_method_scorecard(record, events=None):
             "no opportunity was recorded",
         ))
 
-    freeze_at = next((event.get("at_ns") for event in events
-                      if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
-    candidate_at = next((event.get("at_ns") for event in events
-                         if event.get("kind") == "runner"
-                         and event.get("step") in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
-                         and ((event.get("input") or {}).get("side") == "candidate"
-                              or (event.get("input") or {}).get("patch"))), None)
-    if unavailable and record.get("contract"):
-        rows.append(method_row(
-            "freeze_before_edit", "met",
-            "unavailable contract was frozen or recorded before any candidate edit",
-        ))
-    elif candidate_at is not None and freeze_at is not None and candidate_at < freeze_at:
-        rows.append(method_row(
-            "freeze_before_edit", "missing",
-            "a candidate edit or score ran before freeze",
-        ))
-    elif record.get("contract") and (freeze_at is not None or not events):
-        rows.append(method_row(
-            "freeze_before_edit", "met",
-            "true evaluation was frozen before candidate edits",
-        ))
-    elif freeze_at is None:
-        rows.append(method_row(
-            "freeze_before_edit", "missing" if record.get("status") in TERMINAL else "unobserved",
-            "true evaluation was not frozen",
-        ))
-    else:
-        rows.append(method_row(
-            "freeze_before_edit", "met",
-            "true evaluation was frozen before candidate edits",
-        ))
+    rows.append(method_row("freeze_before_edit", *freeze_evidence(record, events)))
 
     if unavailable:
         rows.append(method_row(
@@ -4747,14 +5356,14 @@ def evaluate_method_scorecard(record, events=None):
                 "cost ratio needs one timed true evaluation and one timed yardstick run",
             ))
 
-    last_verdict = record.get("last_verdict") or {}
     if record.get("status") == "COMPLETED":
-        confirmed = bool(record.get("confirmed_final")) and last_verdict.get("status") == "SUCCESS"
+        verdict_status, _, final_flag = final_verdict_flags(record)
+        confirmed = round_gain_confirmed(record)
         rows.append(method_row(
             "confirmation_uses_true_evaluation",
             "met" if confirmed else "missing",
             "COMPLETED requires a true-evaluation final verdict, not a yardstick score",
-            {"confirmed_final": bool(record.get("confirmed_final")), "last_verdict": last_verdict.get("status")},
+            {"confirmed_final": final_flag, "last_verdict": verdict_status},
         ))
     else:
         rows.append(method_row(
@@ -4800,6 +5409,10 @@ def evaluate_debug_round(record):
     def add(name, ok, detail):
         checks.append({"name": name, "ok": bool(ok), "detail": detail})
 
+    if any(event.get("exception_type") for event in events):
+        add("runner_exceptions", False, "inspect recorded exceptions and distinguish bad input from a runner defect")
+    if record.get("partial_trace"):
+        add("trace_from_start", False, "recording started on resume; earlier actions are unobserved")
     add("debug_round_started", "start" in runner_steps, "start must create the debug round identity")
     add("inventory_recorded", "inventory" in runner_steps, "inventory is required discovery evidence")
     inventory_event = next((event for event in events
@@ -4812,8 +5425,11 @@ def evaluate_debug_round(record):
     if "inventory" in runner_steps:
         add("inventory_listed_recent_product_files", bool(inventory_files),
             "inventory must list recently changed product files; a skill-only streak is not an empty survey")
+    completed = [event["step"] for event in events if event.get("kind") == "runner"
+                 and event.get("step") and event.get("exit") == 0]
+    first_freeze = next((i for i, step in enumerate(completed) if step in {"freeze", "select"}), None)
     add("opportunity_before_freeze",
-        "discover" in runner_steps and ("freeze" not in runner_steps or runner_steps.index("discover") < runner_steps.index("freeze")),
+        "discover" in completed[:first_freeze],
         "opportunity must be recorded before the true evaluation is frozen")
     opportunity = record.get("opportunity") or {}
     leads = opportunity.get("leads") if isinstance(opportunity, dict) else None
@@ -4839,13 +5455,14 @@ def evaluate_debug_round(record):
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
-    else:
-        add("freeze_recorded", "freeze" in runner_steps or "select" in runner_steps,
-            "a feasible round freezes one contract")
-    add("finish_recorded", "finish" in runner_steps, "the round must finish with a retrievable handoff")
+    state, detail = freeze_evidence(record, events)
+    add("freeze_recorded", state in {"met", "not_applicable"}, detail)
+    add("finish_recorded", any(event.get("kind") == "runner" and event.get("step") == "finish"
+                               and event.get("exit") == 0 for event in events),
+        "the round must finish with a retrievable handoff")
     add("handoff_written", (STATE_DIR / "last-handoff.json").is_file(),
         "finish must write last-handoff.json")
-    if record.get("confirmed_final") or record.get("status") == "COMPLETED":
+    if candidate_confirmed(record) or record.get("status") == "COMPLETED":
         closeout = record.get("topic_closeout") or {}
         add("topic_closeout_recorded",
             closeout.get("status") in CLOSEOUT_STATUSES and bool(closeout.get("stop_reason")),
@@ -4865,7 +5482,8 @@ def evaluate_debug_round(record):
             add("agent_" + step + "_evidence", debug_note_complete(step, noted, noted_input),
                 "required discovery notes must record the inspection evidence, not an empty acknowledgement")
     freeze_at = next((event.get("at_ns") for event in events
-                      if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
+                      if event.get("kind") == "runner" and event.get("exit") == 0
+                      and event.get("step") in {"freeze", "select"}), None)
     if freeze_at is not None:
         late = []
         for step in DEBUG_AGENT_STEPS:
@@ -4990,7 +5608,10 @@ def evaluate_debug_round(record):
     pending_discover = False
     pending_restart = False
     pending_debug_notes = {}
-    for event in events:
+    recovered_paths = recovered_checked_refusals(record, events)
+    for index, event in enumerate(events):
+        if index in recovered_paths:
+            continue
         if event.get("kind") != "runner":
             continue
         step = event.get("step")
@@ -5030,6 +5651,10 @@ def evaluate_debug_round(record):
             continue
         if step in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
             continue
+        if (step == "handoff" and exit_code == 1 and event.get("error") == PENDING_HANDOFF
+                and (event.get("input") or {}).get("current") is True):
+            # A protected lookup while still live remains visible in trace diagnostics.
+            continue
         unexpected.append(step or "runner")
     if pending_inspect:
         unexpected.append("inspect-patch")
@@ -5052,6 +5677,7 @@ def evaluate_debug_round(record):
         "product_outcome": record.get("status"),
         "debug": True,
         "event_count": len(events),
+        "recovered_checked_refusals": len(recovered_paths),
         "runner_steps": runner_steps,
         "agent_steps": agent_steps,
         "evaluations": evaluations,
@@ -5137,8 +5763,10 @@ def require_debug_note(step, output, payload_input=None):
         fact = str(data.get("fact") or "")
         evidence = str(data.get("evidence") or "")
         named = fact + "\n" + evidence
-        if not named.strip() or any(reader not in named for reader in readers):
-            raise SystemExit("recent_source_inspection compared_readers must be named as readers of the same fact")
+        missing = [reader for reader in readers if reader not in named]
+        if missing:
+            raise SystemExit("recent_source_inspection compared_readers must be named as readers of the same fact"
+                             " in fact or evidence. Missing: " + ", ".join(missing))
         return
     if step == "related_skills":
         skills = named_strings(
@@ -5167,9 +5795,10 @@ def debug_note_complete(step, output, payload_input=None):
 
 
 def cmd_debug_note(args):
-    record = recording_debug_record("debug-note")
-    if record is None:
+    record = review_record(args)
+    if record.get("finished_at"):
         raise SystemExit("no live DuoDiscover DuoDiscover round")
+    bind_trace(record)
     if (args.step not in DEBUG_AGENT_STEPS and args.step not in DEBUG_OPTIONAL_STEPS
             and not args.step.startswith("agent_")):
         raise SystemExit("unknown debug step")
@@ -5188,13 +5817,11 @@ def cmd_debug_note(args):
     return 0
 
 
-def cmd_debug_report(_args):
-    record = latest_debug_record(live_only=False)
-    if record is None:
-        raise SystemExit("no DuoDiscover DuoDiscover round")
-    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
-    report = write_debug_report(fresh)
-    save_record(fresh)
+def cmd_debug_report(args):
+    with state_lock():
+        record = review_record(args)
+        report = write_debug_report(record)
+        save_record(record)
     print(json.dumps(report, indent=2))
     return 0
 
@@ -5206,6 +5833,10 @@ def recovered_dry_runs(events):
         if event.get("kind") != "runner" or event.get("step") != "dry-run":
             continue
         if event.get("exit") not in (0, None):
+            # A missing required contract field is an invocation error,
+            # not evidence that allowed paths overlapped the oracle.
+            if str(event.get("error") or "").startswith("contract missing fields:"):
+                continue
             pending = True
         elif pending:
             recovered.append({"later_status": "DRY_RUN"})
@@ -5215,15 +5846,15 @@ def recovered_dry_runs(events):
 
 def recovered_discovers(events):
     recovered = []
-    pending = False
+    pending = []
     for event in events:
         if event.get("kind") != "runner" or event.get("step") != "discover":
             continue
         if event.get("exit") not in (0, None):
-            pending = True
+            pending.append(str(event.get("error") or "discover refused"))
         elif pending:
-            recovered.append({"later_status": "DISCOVERED"})
-            pending = False
+            recovered.append({"later_status": "DISCOVERED", "errors": pending})
+            pending = []
     return recovered
 
 
@@ -5249,6 +5880,10 @@ def recovered_inspect_patches(events):
         if event.get("kind") != "runner" or event.get("step") != "inspect-patch":
             continue
         if event.get("exit") not in (0, None):
+            # A checkout that is not the round baseline is an identity refusal,
+            # not evidence that the patch lacked a/ and b/ prefixes.
+            if event.get("error") == NO_STARTED_ROUND:
+                continue
             pending = True
         elif pending:
             recovered.append({"later_status": "ACCEPTED"})
@@ -5694,10 +6329,65 @@ def oracle_covers_sibling_readers(oracle_text, sibling_readers):
     return missing
 
 
+# Guidance is read-only. It does not extend the repair scope or score a product.
+DIMENSION_GUIDES = {
+    "D1": "discovery.md", "D2": "exploration.md", "D3": "memory.md",
+    "D4": "acceptance.md", "D5": "cost.md", "D6": "signals.md", "D7": "adaptation.md",
+}
+
+
+def maintenance_guides(findings):
+    """Route named observations, keeping notes distinct from proposed repairs."""
+    grouped = {}
+    for row in findings:
+        name = row["id"]
+        if name in {"repair_population_review", "reconfirmed_patch", "reselected_last_handoff_topic", "handoff_written"}:
+            dimension = "D3"
+        elif name in {"method_cost_ratio", "method_true_evaluation_cost"}:
+            dimension = "D5"
+        elif name.startswith("agent_source_ci_inspection") or name == "inventory_recorded":
+            dimension = "D6"
+        elif name.startswith(("agent_recent_source_inspection", "agent_lead_catalog")) or name in {
+                      "narrow_lead_catalog", "opportunity_has_lead_catalog", "rejected_leads_recorded",
+                      "missing_recent_source_inspection", "method_discovery_recent_source",
+                      "opportunity_has_recent_source_inspection", "compared_readers_not_chosen_fact"}:
+            dimension = "D2"
+        elif name.startswith("agent_family_or_cost_comparison") or name in {
+                      "missing_defect_inspection", "blocked_inspection_chose_latency",
+                      "skipped_reproduced_defect", "skipped_unexcluded_defect", "tests_only_none_found",
+                      "opportunity_has_defect_inspection", "method_discovery_defect_inspection"}:
+            dimension = "D1"
+        elif name.startswith(("method_fidelity", "method_dual_loop", "method_yardstick", "method_fallback",
+                              "recovered_", "runner_commands", "trace_failure")):
+            dimension = "D7"
+        elif ("oracle" in name or name.startswith(("baseline_", "completed_", "topic_closeout",
+              "performance_", "correctness_", "verdict_", "noise_", "method_noise", "method_confirmation",
+              "freeze_", "method_freeze", "failed_evaluation"))):
+            dimension = "D4"
+        else:
+            continue
+        bucket = grouped.setdefault(dimension, {"guide": "references/" + DIMENSION_GUIDES[dimension],
+                                                "proposals": [], "notes": []})
+        bucket["proposals" if row.get("apply") else "notes"].append(name)
+    return grouped
+
+
 def evaluate_self_review(record):
     report = evaluate_debug_round(record)
     events = load_debug_events(record)
-    findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []]
+    findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []
+                if gap["name"] not in {"trace_from_start", "runner_exceptions"}]
+    diagnostics = trace_diagnostics(record, events)
+    if diagnostics["failure_count"]:
+        findings.append({
+            "id": "trace_failure_review",
+            "kind": "diagnostic",
+            "apply": False,
+            "evidence": diagnostics["recent_failures"],
+            "proposal": "Check the first failure against the command contract. Reproduce suspected method defects "
+                        "with a passing control. A later invocation alone does not prove recovery.",
+            "paths": [".agents/skills/boxweave-duodiscover/references/round-details.md"],
+        })
     contract = record.get("contract") or {}
     oracle_text = frozen_oracle_text(record)
     patch_text = "\n".join(candidate_patch_texts(events))
@@ -5932,7 +6622,7 @@ def evaluate_self_review(record):
                 "apply": True,
             })
         candidate_report = latest_report(record, "final-candidate") or latest_report(record, "candidate")
-        if (record.get("confirmed_final") or record.get("candidate_success")) and (
+        if (candidate_confirmed(record) or record.get("candidate_success")) and (
                 not candidate_report or candidate_report.get("correct") is not True
                 or not surrounding_evidence_complete(contract, candidate_report)[0]):
             findings.append({
@@ -5964,7 +6654,8 @@ def evaluate_self_review(record):
                 ],
                 "apply": True,
             })
-    if patch_text and SQLITE_WRITE.search(patch_text) and not query_only_ok:
+    if (patch_text and SQLITE_WRITE.search(patch_text) and not query_only_ok
+            and contract_changes_state_reads(contract)):
         findings.append({
             "id": "candidate_write_without_query_only_oracle",
             "kind": "evaluation_gap",
@@ -6011,18 +6702,34 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
-    if recovered_discovers(events):
+    recovered = recovered_discovers(events)
+    if recovered:
+        errors = []
+        for row in recovered:
+            errors.extend(row.get("errors") or [])
         findings.append({
             "id": "recovered_discover",
             "kind": "recovered_refusal",
-            "evidence": "A discover command was refused and a later discover succeeded.",
-            "proposal": "Include the last handoff topic in the catalog as covered or skip unless remaining cost was remeasured. Treat a later successful discover as recovery of an earlier discover refusal.",
+            "evidence": "A discover command was refused and a later discover succeeded. Original refusals: "
+                        + "; ".join(errors),
+            "proposal": "Check the original discover refusal against the catalog contract. A later successful "
+                        "discover recovers the process check. Do not change the last-handoff rule unless a "
+                        "valid opportunity is still refused.",
             "paths": [
-                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/references/round-details.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
                 "scripts/test_bwdev_duodiscover.py",
             ],
-            "apply": True,
+            "apply": False,
+        })
+    if recovered_checked_refusals(record, events):
+        findings.append({
+            "id": "recovered_checked_path",
+            "kind": "recovered_refusal",
+            "evidence": "NO_CHANGE finished after a refused inspection path. Only saved checked_blobs count.",
+            "proposal": "Compare the saved paths with the actual inspections before reusing the handoff.",
+            "paths": [".agents/skills/boxweave-duodiscover/references/round-details.md"],
+            "apply": False,
         })
     if recovered_debug_notes(events):
         findings.append({
@@ -6035,7 +6742,7 @@ def evaluate_self_review(record):
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
                 "scripts/test_bwdev_duodiscover.py",
             ],
-            "apply": True,
+            "apply": False,
         })
     if recovered_inspect_patches(events):
         findings.append({
@@ -6224,6 +6931,22 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    coverage = scope_receipt(record) or {}
+    if coverage and (coverage.get("open") or "related_rounds" in coverage
+                     or coverage.get("excluded") or coverage.get("selector") == "mcp-results"):
+        findings.append({
+            "id": "repair_population_review", "kind": "discovery_review", "apply": False,
+            "evidence": coverage,
+            "proposal": "Audit recurring scope, exclusions and unfinished members. Verify caller impact "
+                        "and compare a reusable regression check before counting a distinct repair.",
+        })
+    if round_gain_confirmed(record) and record.get("prior_confirmation"):
+        findings.append({
+            "id": "reconfirmed_patch", "kind": "discovery_review", "apply": False,
+            "evidence": record["prior_confirmation"],
+            "proposal": "Report repeat verification separately. Identify the new risk or changed input. "
+                        "If only integration is pending, inspect a different lead next time.",
+        })
     previous = str((opportunity or {}).get("previously_chosen") or "")
     chosen = str((opportunity or {}).get("chosen") or "")
     if previous and chosen and previous == chosen and opportunity.get("remeasured_remaining_cost") is not True:
@@ -6343,9 +7066,13 @@ def evaluate_self_review(record):
         "method_ok": scorecard.get("method_ok"),
         "method_scorecard": scorecard,
         "findings": findings,
+        "maintenance_guides": maintenance_guides(findings),
+        "trace_diagnostics": diagnostics,
+        "prior_confirmation": record.get("prior_confirmation"),
         "apply_count": len(apply_findings),
         "optimize_duodiscover": bool(apply_findings),
         "allowed_paths": [
+            ".agents/skills/boxweave-duodiscover/references/round-details.md",
             ".agents/skills/boxweave-duodiscover/SKILL.md",
             ".agents/skills/boxweave-duodiscover/scripts/round.py",
             ".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
@@ -6366,6 +7093,8 @@ def write_self_review(record):
         f"- round_key: `{review['round_key']}`",
         f"- baseline: `{review['baseline']}`",
         f"- product_outcome: `{review['product_outcome']}`",
+        f"- partial_trace: {str(review['trace_diagnostics']['partial_trace']).lower()}",
+        f"- failed commands: {review['trace_diagnostics']['failure_count']}",
         f"- process_ok: {str(review['process_ok']).lower()}",
         f"- method_ok: {str(review.get('method_ok')).lower()}",
         f"- optimize_duodiscover: {str(review['optimize_duodiscover']).lower()}",
@@ -6373,13 +7102,16 @@ def write_self_review(record):
         "## Findings",
         "",
     ]
+    for dimension, route in review["maintenance_guides"].items():
+        lines.append(f"- {dimension} · {route['guide']} ({len(route['proposals'])} proposals, "
+                     f"{len(route['notes'])} notes)")
     if review["findings"]:
         for row in review["findings"]:
             mark = "APPLY" if row.get("apply") else "NOTE"
             lines.append(f"- {mark}: {row['id']} — {row['proposal']}")
             lines.append(f"  Evidence: {row['evidence']}")
     else:
-        lines.append("- No DuoDiscover repair is justified by this round.")
+        lines.append("- No automatic finding. Check trace coverage and inspect the actual candidate and oracle.")
     lines.extend([
         "",
         "process_ok is not evidence that DuoDiscover needs no change.",
@@ -6396,32 +7128,117 @@ def write_self_review(record):
     return review
 
 
-def cmd_self_review(_args):
-    record = latest_debug_record(live_only=False)
-    if record is None:
-        raise SystemExit("no DuoDiscover DuoDiscover round")
-    if record.get("status") not in TERMINAL:
-        raise SystemExit("finish the recorded round before self-review")
-    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
-    review = write_self_review(fresh)
-    save_record(fresh)
+def trace_diagnostics(record, events):
+    failures = []
+    last_success = {}
+    for index, event in enumerate(events):
+        if event.get("kind") != "runner":
+            continue
+        step = event.get("step")
+        if event.get("exit") == 0:
+            last_success[step] = index
+        elif event.get("exit") is not None:
+            failures.append((index, step, event))
+    return {
+        "partial_trace": bool(record.get("partial_trace")),
+        "failure_count": len(failures),
+        "recent_failures": [
+            {"step": step, "exit": event["exit"],
+             "exception_type": event.get("exception_type"),
+             "later_same_command_succeeded": last_success.get(step, -1) > index}
+            for index, step, event in failures[-8:]
+        ],
+    }
+
+
+def cmd_self_review(args):
+    if args.triage:
+        record = review_record(args)
+        review = dict(trace_diagnostics(record, load_debug_events(record)),
+                      mode="triage", round_key=record["round_key"], baseline=record["baseline"],
+                      status=record.get("status"), phase=record.get("phase"),
+                      true_evals_used=total_evals(record),
+                      next_action="self-review" if record.get("finished_at") else "diagnose_then_resume")
+    else:
+        with state_lock():
+            record = review_record(args)
+            if (record.get("status") not in TERMINAL
+                    or (record.get("status") == "UNAVAILABLE" and not record.get("finished_at"))):
+                raise SystemExit("finish the recorded round before self-review")
+            review = write_self_review(record)
+            save_record(record)
     print(json.dumps(review, indent=2))
     return 0
+
+
+def delivered_patch(row, handoff, key):
+    """Identify an earlier local confirmation without claiming the PR is still open."""
+    digest = handoff.get("nominated_diff")
+    evidence = handoff.get("product_evidence")
+    closeout = handoff.get("topic_closeout")
+    if (row.get("round_key") != key or handoff.get("round_key") != key
+            or not row.get("baseline") or row["baseline"] != handoff.get("baseline")
+            or handoff.get("outcome") != "COMPLETED" or not round_gain_confirmed(row)
+            or not candidate_confirmed(handoff) or row.get("nominated_diff") != digest
+            or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+            or not isinstance(closeout, dict) or closeout.get("status") != "closed"
+            or closeout.get("remaining") or not isinstance(evidence, dict)):
+        return None
+    link = evidence.get("product_pr")
+    if not isinstance(link, str) or not re.fullmatch(r"https://github[.]com/vanishs/boxweave/pull/[1-9][0-9]*", link):
+        return None
+    paths = evidence.get("nominated_paths")
+    valid = [p for p in paths if isinstance(p, str) and p.startswith((*PRODUCT_SOURCE_PREFIXES, "docs/"))
+             and ".." not in Path(p).parts and "\0" not in p] if isinstance(paths, list) else []
+    return {"patch": digest, "product_pr": link, "pr_state": "unknown",
+            **({"paths": valid[:12]} if valid else {})}
+
+
+def prior_patch(record):
+    digest = record.get("nominated_diff")
+    if not digest:
+        return None
+    for lesson in recent_lessons():
+        prior = lesson.get("delivery")
+        if prior and prior["patch"] == digest and lesson["round"] != record.get("round_key"):
+            return dict(prior, round_key=lesson["round"], baseline=lesson["baseline"])
+    return None
 
 
 def recent_lessons(limit=5):
     """Bounded local recall across intervening rounds, never authoritative."""
     paths = (path for path in STATE_DIR.glob("*.json") if re.fullmatch("[0-9a-f]{64}", path.stem))
     lessons = []
-    for path in sorted(paths, key=lambda p: p.stat().st_mtime_ns, reverse=True)[:3 * limit]:
+    timestamps = []
+    for path in paths:
+        try:
+            timestamps.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            continue
+    for _, path in sorted(timestamps, reverse=True)[:3 * limit]:
         try:
             row = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         handoff = row.get("handoff") if isinstance(row, dict) else None
         if not isinstance(handoff, dict):
             continue
+        delivery = delivered_patch(row, handoff, path.stem)
+        selector = None
+        if (row.get("round_key") == handoff.get("round_key") == path.stem
+                and row.get("baseline") == handoff.get("baseline")):
+            selector = row.get("scope_selector")
+            if not selector and delivery and MCP_PROSE in delivery.get("paths", []):
+                selector = "mcp-results"
+        remaining = handoff.get("scope_remaining")
+        sample = {}
+        if isinstance(selector, str) and isinstance(remaining, dict):
+            sample = {key: reason[:160] for key, reason in sorted(remaining.items())[:3]
+                      if isinstance(reason, str)}
         lessons.append({
+            **({"scope_remaining_sample": sample, "scope_remaining_count": len(remaining)} if sample else {}),
+            **({"scope_selector": selector} if isinstance(selector, str) else {}),
+            **({"delivery": delivery} if delivery else {}),
             "round": path.stem, "baseline": handoff.get("baseline"),
             "topic": last_chosen_topic(handoff), "outcome": handoff.get("outcome"),
             "checked_blobs": handoff.get("checked_blobs") or {},
@@ -6437,8 +7254,11 @@ def exploration_hints(tree, recent, lessons, limit=3):
     """Diversify leads across packages without treating prior inspection as coverage."""
     previous = {}
     for lesson in lessons:
-        for path, blob in lesson.get("checked_blobs", {}).items():
-            previous.setdefault(path, blob)
+        checked = lesson.get("checked_blobs")
+        if isinstance(checked, dict):
+            for path, blob in checked.items():
+                if isinstance(path, str) and path and isinstance(blob, str) and blob:
+                    previous.setdefault(path, blob)
     changes = {path: ("removed" if path not in tree else
                       "unchanged" if tree[path] == blob else "changed")
                for path, blob in previous.items()}
@@ -6476,69 +7296,157 @@ def exploration_hints(tree, recent, lessons, limit=3):
     return {"previous_files": changes, "outside_recent": leads}
 
 
-def ranked_opportunities(source, head, tree, survey, hints):
-    """Rank inspection leads, never issue verdicts or infer a defect from frequency."""
+def read_signal_counts(source, head, tree, tools):
+    """Validate once, before source tests or writing any inventory state."""
     def unique_fields(items):
         fields = dict(items)
         if len(fields) != len(items):
             raise ValueError
         return fields
 
+    if source is None:
+        return []
+    if not source:
+        raise SystemExit("invalid aggregate signals: empty path")
+    try:
+        if not Path(source).is_file():
+            raise ValueError
+        with Path(source).open("rb") as stream:
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            raise ValueError
+        data = json.loads(raw, object_pairs_hook=unique_fields)
+        if (not isinstance(data, dict) or set(data) != {"sha", "counts"}
+                or data["sha"] != head or not isinstance(data["counts"], list)):
+            raise ValueError
+        seen = set()
+        for item in data["counts"]:
+            if not isinstance(item, dict) or set(item) != {"source", "tool", "event", "hits", "total"}:
+                raise ValueError
+            path, tool, event = (item[k] for k in ("source", "tool", "event"))
+            hits, total = item["hits"], item["total"]
+            key = (path, tool, event)
+            if (path not in tree or not is_recent_product_file(path)
+                    or not path.endswith((".go", ".py"))
+                    or tool not in [None, *tools]
+                    or event not in ("wrong_result", "failure", "retry", "slow")
+                    or type(hits) is not int or type(total) is not int
+                    or not 0 < hits <= total <= 10**9 or key in seen):
+                raise ValueError
+            seen.add(key)
+        return data["counts"]
+    except (OSError, TypeError, ValueError, RecursionError):
+        raise SystemExit("invalid aggregate signals: check HEAD, schema, unique counts and tracked sources") from None
+
+
+def ranked_opportunities(source, head, tree, survey, hints):
+    counts = read_signal_counts(source, head, tree, survey["mcp_tools"])
+    return rank_signal_counts(counts, survey, hints)
+
+
+def rank_signal_counts(counts, survey, hints):
+    """Rank inspection leads, never infer a defect from frequency."""
     recent = survey["recent_product_files"]
     previous = hints["previous_files"]
     rows = {}
     for path in recent + [x["source"] for x in hints["outside_recent"]]:
         rows[path] = {"source": path, "signals": []}
-    if source:
-        try:
-            if not Path(source).is_file():
-                raise ValueError
-            with Path(source).open("rb") as stream:
-                raw = stream.read(65537)
-            if len(raw) > 65536:
-                raise ValueError
-            data = json.loads(raw, object_pairs_hook=unique_fields)
-            if (not isinstance(data, dict) or set(data) != {"sha", "counts"}
-                    or data["sha"] != head or not isinstance(data["counts"], list)):
-                raise ValueError
-            seen = set()
-            for item in data["counts"]:
-                if not isinstance(item, dict) or set(item) != {"source", "tool", "event", "hits", "total"}:
-                    raise ValueError
-                path, tool, event = (item[k] for k in ("source", "tool", "event"))
-                hits, total = item["hits"], item["total"]
-                key = (path, tool, event)
-                if (path not in tree or not is_recent_product_file(path)
-                        or not path.endswith((".go", ".py"))
-                        or tool not in [None, *survey["mcp_tools"]]
-                        or event not in ("wrong_result", "failure", "retry", "slow")
-                        or type(hits) is not int or type(total) is not int
-                        or not 0 < hits <= total <= 10**9 or key in seen):
-                    raise ValueError
-                seen.add(key)
-                rows.setdefault(path, {"source": path, "signals": []})["signals"].append(item)
-        except (OSError, TypeError, ValueError, RecursionError):
-            raise SystemExit("invalid aggregate signals: check HEAD, schema, unique counts and tracked sources") from None
+    for item in counts:
+        path = item["source"]
+        rows.setdefault(path, {"source": path, "signals": []})["signals"].append(item)
+    for read in survey.get("recent_product_file_reads", []):
+        if read.get("decision_probe") and read["path"] in rows:
+            rows[read["path"]]["decision_probe"] = read["decision_probe"]
     severity = {"wrong_result": 4, "failure": 3, "retry": 2, "slow": 1}
     for path, row in rows.items():
         row["last_inspection"] = previous.get(path, "unrecorded")
         row["recent"] = path in recent
-        row["signals"].sort(key=lambda x: (severity[x["event"]], x["hits"],
-                                          x["hits"] / x["total"]), reverse=True)
+        row["signals"].sort(key=lambda x: (-severity[x["event"]], -x["hits"],
+                                          x["total"], x["tool"] or ""))
     def priority(row):
         top = next(iter(row["signals"]), {})
         return (-severity.get(top.get("event"), 0), -top.get("hits", 0),
                 -top.get("hits", 0) / top.get("total", 1),
                 row["last_inspection"] == "unchanged", row["last_inspection"] != "changed",
-                not row["recent"])
-    return sorted(rows.values(), key=priority)
+                not row["recent"], row["source"] if top else "")
+    ordered = sorted(rows.values(), key=priority)
+    # Resolve one tie only. Never jump over an observation or a fresher inspection.
+    for index, row in enumerate(ordered):
+        if row["signals"] or row["last_inspection"] == "unchanged" or not row.get("decision_probe"):
+            continue
+        start = next(i for i, other in enumerate(ordered) if priority(other) == priority(row))
+        ordered.insert(start, ordered.pop(index))
+        break
+    return ordered
+
+
+def focused_opportunities(ranked):
+    """Spend at most one duplicate directory slot on an independent signal."""
+    selected = ranked[:4]
+    directories = [Path(row["source"]).parent for row in selected]
+    if (len(selected) == 4 and not selected[-1]["signals"]
+            and directories.count(directories[-1]) >= 3
+            and selected[-1]["last_inspection"] != "changed"):
+        # An observation on a different row does not protect a redundant empty slot.
+        cutoff = selected[-1]
+        for lead in ranked[4:]:
+            if (not lead["signals"] and lead.get("recent") is False
+                    and lead["last_inspection"] in {"changed", "unrecorded"}
+                    and Path(lead["source"]).parent not in directories):
+                selected[-1] = dict(lead, focus_reason="independent_unobserved_directory",
+                                    displaced_source=cutoff["source"])
+                break
+    if len(selected) == 4 and selected[-1]["signals"]:
+        cutoff = selected[-1]
+        seen = {Path(row["source"]).parent for row in selected[:3]}
+        if Path(cutoff["source"]).parent in seen:
+            for lead in ranked[4:]:
+                if not lead["signals"] or lead["signals"][0]["event"] != cutoff["signals"][0]["event"]:
+                    break
+                top, alternate = cutoff["signals"][0], lead["signals"][0]
+                # Keep a lead that dominates on both count and rate.
+                rate_delta = alternate["hits"] * top["total"] - top["hits"] * alternate["total"]
+                if rate_delta < 0 or (rate_delta == 0 and alternate["hits"] < top["hits"]):
+                    continue
+                if Path(lead["source"]).parent in seen:
+                    continue
+                if lead["last_inspection"] == "unchanged" and cutoff["last_inspection"] != "unchanged":
+                    continue
+                if cutoff["last_inspection"] == "changed" and lead["last_inspection"] != "changed":
+                    continue
+                selected[-1] = dict(lead, focus_reason="same_event_new_directory",
+                                    displaced_source=cutoff["source"])
+                break
+    return [dict(row, signals=row["signals"][:1]) for row in selected]
+
+
+def after_disproof(shortlist):
+    """One conditional follow-up within the visible four. Never schedule another run."""
+    if len(shortlist) < 2:
+        return None
+    leader = Path(shortlist[0]["source"]).parent
+    for row in shortlist[1:]:
+        if row["signals"]:
+            reason = "next_observation"
+        elif row["last_inspection"] == "changed":
+            reason = "changed_source"
+        elif row["last_inspection"] == "unrecorded" and Path(row["source"]).parent != leader:
+            reason = "different_directory"
+        else:
+            continue
+        return {"source": row["source"], "reason": reason}
+    return None
 
 
 def cmd_inventory(_args):
     focused = getattr(_args, "focus", False)
     head = git("rev-parse", "HEAD")
+    bind_trace(latest_debug_record(live_only=True, baseline=head) or {})
     tree = product_tree(head)
-    survey = discovery_survey_payload(focused)
+    tools = mcp_tool_names()
+    counts = read_signal_counts(getattr(_args, "signals", None), head, tree, tools)
+    paths, removed = recent_product_walk()
+    survey = discovery_survey_payload(focused, paths=paths, tools=tools)
     if git("rev-parse", "HEAD") != head:
         raise SystemExit("HEAD changed during inventory")
     families = load_families()
@@ -6573,10 +7481,32 @@ def cmd_inventory(_args):
         "last_handoff": last_handoff_payload(),
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
+    # Compare documentation blobs without promoting them to source leads or signal targets.
+    if any(isinstance(row.get("checked_blobs"), dict) and
+           any(path.startswith("docs/design/") for path in row["checked_blobs"])
+           for row in payload["recent_lessons"]):
+        tree = product_tree(head, include_design=True)
     hints = exploration_hints(tree, survey["recent_product_files"], payload["recent_lessons"])
-    payload["ranked"] = ranked_opportunities(getattr(_args, "signals", None), head, tree, survey, hints)
+    payload["ranked"] = rank_signal_counts(counts, survey, hints)
+    shortlist = focused_opportunities(payload["ranked"])
+    payload["shortlist"] = shortlist
+    payload["after_disproof"] = after_disproof(shortlist)
     payload.update(hints)
-    payload["removed"] = recent_removed_product_files()
+    deliveries = [lesson["delivery"] for lesson in payload["recent_lessons"] if "delivery" in lesson]
+    if deliveries:
+        payload["delivery_review"] = {
+            "confirmations": len(deliveries),
+            "distinct_patches": len({item["patch"] for item in deliveries}),
+            "action": "Check prior PR state and changed risk before replay. Seek an independent lead.",
+        }
+    recurring = recurring_paths(head, payload["recent_lessons"])
+    if recurring:
+        payload["variant_scan"] = {
+            "recurring_paths": recurring,
+            "action": "Inspect adjacent and cross-file variants before freeze. Group only one rule with "
+                      "independent failures and a passing control. Recurrence alone proves no defect.",
+        }
+    payload["removed"] = removed
     write_pending_inventory(payload)
     write_last_inventory(payload)
     if focused:
@@ -6597,9 +7527,13 @@ def cmd_inventory(_args):
                                for lesson in payload["recent_lessons"]],
             "previous_files": dict(list(hints["previous_files"].items())[:12]),
             "outside_recent": hints["outside_recent"],
+            **({"delivery_review": payload["delivery_review"]} if deliveries else {}),
+            **({"variant_scan": payload["variant_scan"]} if recurring else {}),
             "removed": payload["removed"],
-            "ranked": [{**item, "signals": item["signals"][:1]} for item in payload["ranked"][:4]],
-            "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
+            "ranked": shortlist,
+            "after_disproof": payload["after_disproof"],
+            "failed_checks": [{"command": row.get("command"), "exit": row.get("exit"),
+                               **({"blocked": row["blocked"]} if row.get("blocked") else {})}
                               for row in survey_source_tests(payload).get("runs", [])
                               if row.get("exit") != 0][:5],
             "surfaces": [row["id"] for row in SEARCH_SURFACES],
@@ -6731,7 +7665,7 @@ def main():
     p.set_defaults(func=cmd_continue_closure)
     p = sub.add_parser("finish")
     p.add_argument("--checked", action="append", metavar="PATH",
-                   help="baseline product file actually inspected, repeat for each file")
+                   help="tracked non-test internal/, cmd/, scripts/ or docs/design/ .md or .json actually inspected, repeat per file")
     p.add_argument("--baseline")
     p.add_argument("--outcome", required=True)
     p.add_argument("--reason", default="")
@@ -6744,26 +7678,43 @@ def main():
     p = sub.add_parser("status")
     p.add_argument("--baseline")
     p.add_argument("--brief", action="store_true", help="show remaining budget and search advice")
+    p.add_argument("--round-key", help="refuse if the latest round is not this key")
     p.set_defaults(func=cmd_status)
+    p = sub.add_parser("scope")
+    p.add_argument("--selector", required=True)
+    p.add_argument("--baseline", default="HEAD")
+    p.add_argument("--expect-digest", help="return 1 when the population changed")
+    p.set_defaults(func=cmd_scope)
     p = sub.add_parser("inventory")
     p.add_argument("--focus", action="store_true", help="compact discovery without running the suite")
     p.add_argument("--signals", type=Path, help="local sanitized aggregate counts for this HEAD")
     p.set_defaults(func=cmd_inventory)
     p = sub.add_parser("handoff")
+    p.add_argument("--current", action="store_true")
+    p.add_argument("--baseline")
+    p.add_argument("--round-key", help="refuse if the retrieved handoff is not this key")
     p.set_defaults(func=cmd_handoff)
     p = sub.add_parser("debug-note")
+    p.add_argument("--round-key")
     p.add_argument("--step", required=True)
     p.add_argument("--input", default="")
     p.add_argument("--output", default="")
     p.add_argument("--note", default="")
     p.set_defaults(func=cmd_debug_note)
     p = sub.add_parser("debug-report")
+    p.add_argument("--round-key")
     p.set_defaults(func=cmd_debug_report)
     p = sub.add_parser("self-review")
+    p.add_argument("--round-key")
+    p.add_argument("--triage", action="store_true")
     p.set_defaults(func=cmd_self_review)
+    for name in BRIEF_TRANSITIONS:
+        sub.choices[name].add_argument("--brief", action="store_true",
+                                      help="print the decision and retain full evidence in round state")
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
     args = parser.parse_args()
+    COMMAND_TRACE.set(None)
     captured = io.StringIO()
     real_out = sys.stdout
     error = None
@@ -6781,20 +7732,40 @@ def main():
             else:
                 error = str(exc.code)
                 code = 1
+        except Exception as exc:
+            record = COMMAND_TRACE.get()
+            if record is not None:
+                try:
+                    append_debug_event(record, {"kind": "runner", "step": args.cmd,
+                                                "at_ns": time.time_ns(), "exit": 1,
+                                                "exception_type": type(exc).__name__})
+                except Exception:
+                    print("debug crash recording failed", file=sys.stderr)
+            raise
     finally:
         sys.stdout = real_out
     output = captured.getvalue()
     if output:
-        real_out.write(output)
+        # Project only stdout. The recorded trace below consumes the original payload.
+        if code == 0 and args.cmd in BRIEF_TRANSITIONS and args.brief:
+            try:
+                view = transition_summary(json.loads(output))
+                real_out.write(json.dumps(view, separators=(",", ":")) + "\n")
+            except (KeyError, TypeError, ValueError, AttributeError):
+                # A display problem must never invite replaying a completed mutation.
+                real_out.write(output)
+        else:
+            real_out.write(output)
     try:
         record_command_event(args, output, code, error)
         if args.cmd == "finish" and code == 0:
-            record = latest_debug_record(live_only=False)
-            if record and record.get("debug") and record.get("status") in TERMINAL:
-                fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
-                write_debug_report(fresh)
-                save_record(fresh)
-    except Exception as exc:
+            record = COMMAND_TRACE.get()
+            if record and record.get("status") in TERMINAL:
+                with state_lock():
+                    fresh = json.loads(state_path(record["round_key"]).read_text(encoding="utf-8"))
+                    write_debug_report(fresh)
+                    save_record(fresh)
+    except (Exception, SystemExit) as exc:
         print(f"debug recording failed: {exc}", file=sys.stderr)
     if error:
         print(error, file=sys.stderr)

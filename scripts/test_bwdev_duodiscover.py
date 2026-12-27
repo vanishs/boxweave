@@ -1,7 +1,9 @@
 """DuoDiscover explicit trigger, catalog, fidelity and counterexample checks."""
 import argparse
+import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -1853,6 +1855,78 @@ sys.exit(runner.main())
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("inventory source tests failed", refused.stderr)
 
+    def test_debug_crash_is_diagnostic_and_never_a_product_claim(self):
+        started = json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                            "--baseline", "error-case").stdout)
+        key = started["round_key"]
+        failure = self.run_round("discover", "--baseline", "error-case",
+                                 "--opportunity", str(Path(self.tmp.name) / "private-missing.json"))
+        self.assertNotEqual(failure.returncode, 0)
+        triage = self.run_round("self-review", "--triage", "--round-key", key)
+        self.assertNotIn("private-missing", triage.stdout)
+        row = json.loads(triage.stdout)["recent_failures"][-1]
+        self.assertEqual(row["exception_type"], "FileNotFoundError")
+        self.assertFalse(row["later_same_command_succeeded"])
+        self.run_round("finish", "--baseline", "error-case", "--outcome", "NO_CHANGE",
+                       "--reason", "missing fixture", "--retry", "supply the fixture")
+        review = json.loads(self.run_round("self-review", "--round-key", key).stdout)
+        self.assertEqual(review["product_outcome"], "NO_CHANGE")
+        finding = next(x for x in review["findings"] if x["id"] == "trace_failure_review")
+        self.assertFalse(finding["apply"])
+
+    def test_double_resume_preserves_identity_and_triages_without_writes(self):
+        start = json.loads(self.run_round("start", "--baseline", "resume-one").stdout)
+        resumed = json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                            "--baseline", "resume-one").stdout)["record"]
+        key = start["round_key"]
+        for field in ("round_key", "started_at_ns", "true_evals_used", "phase"):
+            self.assertEqual(start[field], resumed[field])
+        self.assertTrue(resumed["debug"])
+        self.assertTrue(resumed["partial_trace"])
+        refused = self.run_round("debug-note", "--round-key", key, "--step", "not_valid")
+        self.assertNotEqual(refused.returncode, 0)
+
+        def snapshot():
+            return {p: p.read_bytes() for p in self.state.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        triage = json.loads(self.run_round("self-review", "--triage", "--round-key", key).stdout)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(triage["recent_failures"][-1]["step"], "debug-note")
+        self.assertEqual(triage["next_action"], "diagnose_then_resume")
+        self.assertNotIn("process_ok", triage)
+        self.assertNotEqual(self.run_round("self-review", "--round-key", key).returncode, 0)
+        self.run_round("finish", "--baseline", "resume-one", "--outcome", "NO_CHANGE",
+                       "--reason", "fixture", "--retry", "compare fresh measurements")
+        review = json.loads(self.run_round("self-review", "--round-key", key).stdout)
+        self.assertEqual(review["round_key"], key)
+        self.assertTrue(review["trace_diagnostics"]["partial_trace"])
+        self.assertFalse(review["process_ok"])
+
+    def test_debug_trace_ignores_foreign_finish_and_pins_review(self):
+        def start(baseline):
+            return json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                             "--baseline", baseline).stdout)["round_key"]
+
+        first = start("trace-first")
+        second = start("trace-second")
+        latest = self.state / second / "debug" / "events.jsonl"
+        before = latest.read_bytes()
+        self.run_round("start", "--baseline", "ordinary")
+        for baseline in ("ordinary", "trace-first"):
+            done = self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                                  "--reason", "test", "--retry", "later")
+            self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(before, latest.read_bytes())
+        report = json.loads(self.run_round("debug-report", "--round-key", first).stdout)
+        self.assertEqual(report["runner_steps"], ["start", "finish"])
+        review = json.loads(self.run_round("self-review", "--round-key", first).stdout)
+        self.assertEqual(review["round_key"], first)
+        for invalid in ("../bad", "0" * 64):
+            refused = self.run_round("self-review", "--round-key", invalid)
+            self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(before, latest.read_bytes())
+
     def test_debug_round_records_process_and_writes_a_local_report(self):
         ordinary = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
         self.assertTrue(ordinary["start_round"])
@@ -1866,7 +1940,7 @@ sys.exit(runner.main())
         old = json.loads(self.run_round("classify", "--query", "DuoDiscover debug").stdout)
         self.assertFalse(old["start_round"])
         self.assertFalse(old["debug"])
-        baseline = "debug-" + next(tempfile._get_candidate_names())
+        baseline = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         started = json.loads(self.run_round(
             "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
         self.assertTrue(started["debug"])
@@ -1911,6 +1985,9 @@ sys.exit(runner.main())
             "freeze", "--baseline", baseline, "--contract", str(contract_path),
             "--reason", "debug fixture").stdout)
         self.assertEqual(frozen["status"], "UNAVAILABLE")
+        early_review = self.run_round("self-review", "--round-key", started["round_key"])
+        self.assertNotEqual(early_review.returncode, 0)
+        self.assertIn("finish the recorded round", early_review.stderr)
         finished = json.loads(self.run_round(
             "finish", "--baseline", baseline, "--outcome", "UNAVAILABLE",
             "--reason", "debug fixture", "--retry", "none").stdout)
@@ -2231,7 +2308,7 @@ sys.exit(runner.main())
         self.assertEqual(rewritten["gaps"], report["gaps"])
 
     def test_empty_inventory_product_survey_is_a_process_gap(self):
-        baseline = "debug-empty-survey-" + next(tempfile._get_candidate_names())
+        baseline = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         started = json.loads(self.run_round(
             "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
         self.run_round("inventory")
@@ -3469,6 +3546,26 @@ sys.exit(runner.main())
         self.assertTrue(review["optimize_duodiscover"], review)
         self.assertGreater(review["apply_count"], 0)
 
+        record["contract"]["allowed_paths"] = ["scripts/test_uninstall_core.py"]
+        record["nominated_paths"] = ["scripts/test_uninstall_core.py"]
+        path.write_text(json.dumps(record, indent=2) + "\n")
+        (debug_dir / "events.jsonl").write_text(json.dumps({
+            "kind": "runner",
+            "step": "inspect-patch",
+            "exit": 0,
+            "input": {
+                "cmd": "inspect-patch",
+                "patch_contents": (
+                    "diff --git a/scripts/test_uninstall_core.py b/scripts/test_uninstall_core.py\n"
+                    "+        self.insert(\"INSERT INTO operations(id,layer) VALUES(?,?)\", (\"a\", self.project))\n"
+                ),
+            },
+            "output": {"status": "ACCEPTED"},
+        }) + "\n")
+        fixture_review = json.loads(self.run_round("self-review").stdout)
+        fixture_ids = [row["id"] for row in fixture_review["findings"]]
+        self.assertNotIn("candidate_write_without_query_only_oracle", fixture_ids)
+
     def test_performance_dry_run_refuses_oracle_without_executed_query_only_flag(self):
         head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
         self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
@@ -3821,6 +3918,7 @@ sys.exit(runner.main())
         review = json.loads(self.run_round("self-review").stdout)
         ids = [row["id"] for row in review["findings"]]
         self.assertIn("missing_defect_inspection", ids)
+        self.assertIn("missing_defect_inspection", review["maintenance_guides"]["D1"]["proposals"])
         self.assertTrue(review["optimize_duodiscover"], review)
         self.assertIn(".agents/skills/boxweave-duodiscover/references/boxweave-practice.md",
                       review["allowed_paths"])
@@ -4779,6 +4877,7 @@ sys.exit(runner.main())
     def test_leftover_rename_closeout_requires_sibling_readers(self):
         record = {
             "confirmed_final": True,
+            "last_verdict": {"status": "SUCCESS", "success": True},
             "opportunity": {
                 "chosen": "RecoveryBoxResourceMatches accepts leftover owned create-time name after a later rename",
                 "family": "correctness-reliability",
@@ -4968,7 +5067,128 @@ sys.exit(runner.main())
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
         review = json.loads(self.run_round("self-review").stdout)
-        self.assertIn("recovered_debug_note", [row["id"] for row in review["findings"]])
+        note = next(row for row in review["findings"] if row["id"] == "recovered_debug_note")
+        self.assertFalse(note["apply"])
+        self.assertIn("recovered_debug_note", review["maintenance_guides"]["D7"]["notes"])
+
+    def test_recent_source_note_identifies_missing_reader(self):
+        note = dict(recent_source_files=[ALLOWED], compared_readers=["writer", "consumer"],
+                    fact="writer records the current state")
+        with self.assertRaisesRegex(SystemExit, "Missing: consumer"):
+            duodiscover_round.require_debug_note("recent_source_inspection", note)
+        note["evidence"] = "consumer reads the same state"
+        duodiscover_round.require_debug_note("recent_source_inspection", note)
+
+    # Inspection-only rounds keep evidence even when there is no gain.
+    def test_inspection_memory_includes_design_contracts_without_promoting_docs_to_source(self):
+        runner = duodiscover_round
+        head = runner.git("rev-parse", "HEAD")
+        self.run_round("start", "--baseline", head, "--query", "DuoDiscover DuoDiscover")
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.record_opportunity(head, "compare product and contract")
+        args = ("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                "--reason", "readers agree", "--retry", "changed contract")
+        for bad in ("docs/design/../design/MCP_SCHEMA.json", "docs/design/missing.md", "AGENTS.md"):
+            self.assertNotEqual(self.run_round(*args, "--checked", bad).returncode, 0)
+        done = self.run_round(*args, "--checked", runner.MCP_PROSE, "--checked", runner.MCP_SCHEMA,
+                              "--checked", ALLOWED)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        handoff = json.loads(done.stdout)["handoff"]
+        focus = json.loads(self.run_round("inventory", "--focus").stdout)
+        for name in (runner.MCP_PROSE, runner.MCP_SCHEMA, ALLOWED):
+            self.assertEqual(handoff["checked_blobs"][name], runner.git("rev-parse", head + ":" + name))
+            self.assertEqual(focus["previous_files"][name], "unchanged")
+        self.assertFalse(runner.is_recent_product_file(runner.MCP_PROSE))
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertEqual(report["recovered_checked_refusals"], 3)
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("recovered_checked_path", review["maintenance_guides"]["D7"]["notes"])
+        self.assertGreaterEqual(review["trace_diagnostics"]["failure_count"], 3)
+        self.assertNotIn("runner_commands_succeeded", [gap["name"] for gap in report["gaps"]])
+        self.assertTrue(report["process_ok"], report["gaps"])
+        self.assertTrue(report["method_ok"], report["method_scorecard"]["missing"])
+        self.assertFalse(handoff["report"]["confirmed_gain"])
+
+    def test_checked_retry_only_recovers_matching_no_change(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        bad = dict(kind="runner", step="finish", exit=1, input={"outcome": "NO_CHANGE", "checked": ["docs/a"]},
+                   error="--checked needs a tracked baseline product file: docs/a")
+        ok = dict(kind="runner", step="finish", exit=0, input={"outcome": "NO_CHANGE"})
+        for events, expected in (([bad, ok], True), ([ok, bad], False), ([bad], False),
+                                 ([dict(bad, error="missing retry"), ok], False),
+                                 ([dict(bad, input={"outcome": "COMPLETED"}), ok], False),
+                                 ([bad, dict(ok, input={"outcome": "COMPLETED"})], False)):
+            with patch.object(runner, "load_debug_events", return_value=events):
+                report = runner.evaluate_debug_round({"status": "NO_CHANGE"})
+            self.assertEqual("runner_commands_succeeded" not in [g["name"] for g in report["gaps"]], expected)
+
+    def test_unavailable_inspection_freeze_requires_reason_and_no_candidate(self):
+        runner = duodiscover_round
+        record = dict(status="UNAVAILABLE", terminal_reason="toolchain absent")
+        self.assertEqual(runner.freeze_evidence(record, [])[0], "not_applicable")
+        for changes in (dict(terminal_reason=""), dict(true_evals_used=1), dict(nominated_diff="abc")):
+            self.assertEqual(runner.freeze_evidence(dict(record, **changes), [])[0], "missing")
+        edit = dict(kind="runner", step="inspect-patch", input={"patch": "a.diff"}, exit=1)
+        self.assertEqual(runner.freeze_evidence(record, [edit])[0], "missing")
+
+    def test_inventory_missing_command_retains_failed_receipt(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        for error, code in ((FileNotFoundError(), 127), (PermissionError(), 126)):
+            with patch.dict(os.environ, DUODISCOVER_INVENTORY_SKIP_TESTS="0"), patch.object(
+                    runner, "inventory_python_commands", return_value=[]), patch.object(
+                    runner.subprocess, "run", side_effect=error):
+                report = runner.run_inventory_source_tests()
+            self.assertEqual(report["state"], "FAILED")
+            self.assertEqual(report["runs"][0]["exit"], code)
+            self.assertEqual(report["runs"][0]["blocked"], "command_unavailable")
+
+    def test_freeze_trace_needs_success_before_candidate_and_after_reset(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        freeze = dict(kind="runner", step="freeze", exit=0)
+        edit = dict(kind="runner", step="evaluate", exit=0, input={"side": "candidate"})
+        for events in ([dict(freeze, exit=1), edit], [edit, freeze],
+                       [freeze, dict(freeze, step="restart-check"), edit]):
+            with patch.object(runner, "load_debug_events", return_value=events):
+                report = runner.evaluate_debug_round({"status": "NO_CHANGE"})
+            self.assertIn("freeze_recorded", [g["name"] for g in report["gaps"]])
+            self.assertIn("freeze_before_edit", [g["name"] for g in report["method_scorecard"]["missing"]])
+
+    def test_no_change_without_candidate_does_not_require_freeze(self):
+        baseline = "no-change-freeze-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "nothing warranted freezing",
+                       "--retry", "reproduce caller harm")
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertEqual(report["product_outcome"], "NO_CHANGE")
+        self.assertNotIn("freeze_recorded", [row["name"] for row in report["gaps"]])
+        freeze = next(row for row in report["method_scorecard"]["items"]
+                      if row["name"] == "freeze_before_edit")
+        self.assertEqual(freeze["status"], "not_applicable")
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertNotIn("freeze_recorded", [row["id"] for row in review["findings"]])
+        self.assertNotIn("method_freeze_before_edit", [row["id"] for row in review["findings"]])
+
+    def test_candidate_patch_without_freeze_still_requires_freeze(self):
+        from unittest.mock import patch
+        events = [
+            {"kind": "runner", "step": "start", "exit": 0},
+            {"kind": "runner", "step": "inspect-patch", "exit": 0,
+             "input": {"patch": "candidate.diff"}},
+            {"kind": "runner", "step": "finish", "exit": 0},
+        ]
+        with patch.object(duodiscover_round, "load_debug_events", return_value=events):
+            report = duodiscover_round.evaluate_debug_round({"status": "NO_CHANGE", "debug": True})
+        self.assertIn("freeze_recorded", [gap["name"] for gap in report["gaps"]])
+        freeze = next(row for row in report["method_scorecard"]["items"]
+                      if row["name"] == "freeze_before_edit")
+        self.assertEqual(freeze["status"], "missing")
 
     def test_debug_report_recovers_discover_after_a_later_success(self):
         baseline = "discover-recover-" + next(tempfile._get_candidate_names())
@@ -4989,7 +5209,71 @@ sys.exit(runner.main())
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
         review = json.loads(self.run_round("self-review").stdout)
-        self.assertIn("recovered_discover", [row["id"] for row in review["findings"]])
+        finding = next(row for row in review["findings"] if row["id"] == "recovered_discover")
+        self.assertFalse(finding["apply"])
+        self.assertIn("opportunity needs chosen and reason", finding["evidence"])
+        self.assertNotIn("last handoff topic", finding["proposal"])
+
+    def test_recovered_discover_names_skip_correctness_refusal(self):
+        baseline = "discover-skip-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        opportunity = self.opportunity_payload("recover skip correctness")
+        opportunity["leads"].append({
+            "lead": "uninspected correctness skip",
+            "family": "correctness-reliability",
+            "surface": "correctness-refusal",
+            "status": "skip",
+            "why": "existing tests passed",
+        })
+        bad = Path(self.tmp.name) / "skip-correctness.json"
+        bad.write_text(json.dumps(opportunity))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(bad))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("do not skip a correctness or recovery lead only because existing tests passed",
+                      refused.stderr + refused.stdout)
+        good = Path(self.tmp.name) / "good-skip-correctness.json"
+        good.write_text(json.dumps(self.opportunity_payload("recover skip correctness")))
+        accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(good))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered skip correctness",
+                       "--retry", "cite inspected readers before skipping")
+        review = json.loads(self.run_round("self-review").stdout)
+        finding = next(row for row in review["findings"] if row["id"] == "recovered_discover")
+        self.assertFalse(finding["apply"])
+        self.assertIn("do not skip a correctness or recovery lead only because existing tests passed",
+                      finding["evidence"])
+
+    def test_recovered_discover_names_missing_last_handoff_topic(self):
+        first = "handoff-recover-first-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", first)
+        self.record_opportunity(first, "previous catalog topic")
+        self.run_round("finish", "--baseline", first, "--outcome", "NO_CHANGE",
+                       "--reason", "first round", "--retry", "survey other surfaces")
+        second = "handoff-recover-second-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", second)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        payload = self.opportunity_payload("new surface lead")
+        payload["leads"] = [row for row in payload["leads"] if row["lead"] != "previous catalog topic"]
+        bad = Path(self.tmp.name) / "missing-previous-debug.json"
+        bad.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", second, "--opportunity", str(bad))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("last handoff topic", refused.stderr)
+        good = Path(self.tmp.name) / "good-previous-debug.json"
+        good.write_text(json.dumps(self.opportunity_payload("new surface lead")))
+        accepted = self.run_round("discover", "--baseline", second, "--opportunity", str(good))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.run_round("finish", "--baseline", second, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered last handoff catalog",
+                       "--retry", "keep the previous topic in the catalog")
+        review = json.loads(self.run_round("self-review").stdout)
+        finding = next(row for row in review["findings"] if row["id"] == "recovered_discover")
+        self.assertFalse(finding["apply"])
+        self.assertIn("last handoff topic", finding["evidence"])
 
     def freeze_leftover_admission_contract(self, baseline, check_body, title):
         self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)
@@ -5286,6 +5570,44 @@ sys.exit(runner.main())
         self.assertNotIn("survey", view)
         saved = json.loads(Path(view["details"]).read_text())["output"]
         self.assertTrue(saved["defect_survey"]["source_tests"]["retained_failure"])
+
+    def test_decision_probe_follows_a_changed_guard_not_a_text_hit(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        origin = "internal/model/value.go"
+        path = "internal/api/read.go"
+        hits = [{"name": "Allowed", "paths": [path]}]
+        header = 'package api\nimport "github.com/vanishs/boxweave/internal/model"\n'
+        call = "if !model.Allowed(v) {\n return false\n}"
+        with patch.object(runner, "ROOT", Path(self.tmp.name)):
+            target = runner.ROOT / path
+            target.parent.mkdir(parents=True)
+            for text in (header + "/*\n" + call + "\n*/", header + "var msg = `\n" + call + "\n`",
+                         header.replace("internal/model", "internal/other") + call,
+                         header + call.replace("return", "log")):
+                target.write_text(text)
+                self.assertIsNone(runner.changed_decision_probe(origin, ["Allowed"], hits, {}))
+            target.write_text(header + "func Read() bool {\n" + call + "\n}")
+            self.assertIsNone(runner.changed_decision_probe(origin, ["Other"], hits, {}))
+            self.assertEqual(runner.changed_decision_probe(origin, ["Allowed"], hits, {}),
+                             {"symbol": "Allowed", "caller": path, "line": 4})
+
+    def test_decision_probe_breaks_one_tie_not_signal_or_freshness_priority(self):
+        runner = duodiscover_round
+        paths = [f"internal/store/{n}.go" for n in range(6)]
+        probe = dict(symbol="Read", caller="internal/api/use.go", line=10)
+        survey = dict(recent_product_files=paths, recent_product_file_reads=[
+            dict(path=p, decision_probe=probe) for p in paths[4:]])
+        hints = dict(previous_files={}, outside_recent=[])
+        def order(counts):
+            return [x["source"] for x in runner.rank_signal_counts(counts, survey, hints)]
+        self.assertEqual(order([]), [paths[4], *paths[:4], paths[5]])
+        counts = [dict(source=paths[2], event="wrong_result", hits=1, total=100, tool=None)]
+        hints["previous_files"] = {paths[3]: "changed", paths[4]: "unchanged"}
+        self.assertEqual(order(counts), [paths[i] for i in (2, 3, 5, 0, 1, 4)])
+        survey["recent_product_file_reads"] = []
+        hints["previous_files"] = {}
+        self.assertEqual(order([]), paths)
 
     def test_focus_inventory_prioritizes_change_after_first_twenty_functions(self):
         from unittest.mock import patch
@@ -5794,6 +6116,1342 @@ sys.exit(runner.main())
         status = json.loads(self.run_round("status", "--baseline", head).stdout)
         self.assertEqual(status["yardstick"]["status"], "recheck")
         self.assertEqual(status["yardstick"]["scores"], {})
+
+    def brief_report(self, baseline):
+        payload = json.loads(self.run_round(
+            "status", "--baseline", baseline, "--brief").stdout)
+        self.assertIn("report", payload)
+        return payload["report"]
+
+    def write_correctness_repair_contract(self, marker):
+        check = Path(self.tmp.name) / (marker + "_check.py")
+        check.write_text(
+            "import json, os, pathlib, sys\n"
+            "root = pathlib.Path(os.environ['DUODISCOVER_WORKTREE'])\n"
+            "text = (root / 'internal/state/credential_inventory.go').read_text()\n"
+            f"ok = {marker!r} in text\n"
+            "print(json.dumps({'correct': ok, 'failure_kind': None if ok else 'oracle', "
+            "'exit': 0 if ok else 1}))\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        contract = {
+            "family": "correctness-reliability",
+            "title": "Controlled report-layer repair",
+            "workload": "frozen reproducer over a missing credential-inventory marker",
+            "primary_metric": "pass/fail of the frozen reproducer",
+            "correctness": [
+                "The baseline must fail the frozen reproducer.",
+                "The candidate must pass the same frozen reproducer.",
+                "The candidate cannot edit the oracle.",
+            ],
+            "allowed_paths": ["internal/state/credential_inventory.go"],
+            "oracle_paths": ["internal/state/credential_inventory_scale_test.go"],
+            "evaluator": "frozen-check",
+            "decision": "correctness",
+            "check": {"kind": "python", "source": str(check)},
+            "budget": {
+                "noise_repeats": 2,
+                "true_evals": 8,
+                "reserve_final_retests": 2,
+                "wall_clock_seconds": 1800,
+            },
+        }
+        path = Path(self.tmp.name) / (marker + ".json")
+        path.write_text(json.dumps(contract))
+        return path
+
+    def drive_correctness_candidate(self, head, marker, *, final_retest=False, confirm=False,
+                                    closeout=True):
+        path = self.write_correctness_repair_contract(marker)
+        self.record_opportunity(head, "controlled report " + marker)
+        self.dry_run_contract(head, path)
+        frozen = self.run_round(
+            "freeze", "--baseline", head, "--contract", str(path),
+            "--reason", "controlled report-layer repair")
+        self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
+        baseline = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "baseline").stdout)
+        original = (ROOT / "internal/state/credential_inventory.go").read_text()
+        diff = self.write_repo_diff(
+            "internal/state/credential_inventory.go",
+            original + f"\n// {marker}\n",
+            marker + ".go",
+        )
+        candidate = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate",
+            "--patch", str(diff)).stdout)
+        base_path = Path(self.tmp.name) / (marker + "-base.json")
+        cand_path = Path(self.tmp.name) / (marker + "-cand.json")
+        base_path.write_text(json.dumps(baseline))
+        cand_path.write_text(json.dumps(candidate))
+        nominated = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertEqual(nominated["status"], "NOMINATED")
+        if not final_retest and not confirm:
+            return diff
+        opened = self.run_round("open-retest", "--baseline", head)
+        self.assertEqual(opened.returncode, 0, opened.stdout + opened.stderr)
+        if not confirm:
+            return diff
+        final_base = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "baseline",
+            "--final-retest").stdout)
+        final_cand = json.loads(self.run_round(
+            "evaluate", "--baseline", head, "--side", "candidate",
+            "--patch", str(diff), "--final-retest").stdout)
+        base_path.write_text(json.dumps(final_base))
+        cand_path.write_text(json.dumps(final_cand))
+        verdict = json.loads(self.run_round(
+            "verdict", "--baseline", head, "--baseline-json", str(base_path),
+            "--candidate-json", str(cand_path)).stdout)
+        self.assertTrue(verdict["success"], verdict)
+        if closeout:
+            self.record_closeout(head, fact="controlled report " + marker)
+        return verdict
+
+    def test_recurring_paths_separate_commit_and_patch_counts(self):
+        from unittest.mock import patch
+        module = duodiscover_round
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("docs/contract.md", "internal/a.go", "internal/b.go"):
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).touch()
+            history = "docs/contract.md\0internal/b.go\0docs/contract.md\0"
+            lessons = [{"delivery": {"paths": ["internal/a.go", "internal/b.go"] if k == "a"
+                                     else ["internal/a.go"], "patch": k}} for k in "aab"]
+            with patch.object(module, "ROOT", root), patch.object(module, "git", return_value=history):
+                rows = module.recurring_paths("HEAD", lessons)
+            self.assertEqual(rows, [
+                {"path": "internal/a.go", "commits": 0, "distinct_local_patches": 2},
+                {"path": "docs/contract.md", "commits": 2, "distinct_local_patches": 0},
+            ])
+
+    def test_repair_group_refuses_ambiguous_or_partial_observations(self):
+        module = duodiscover_round
+        group = {"rule": "document both outputs", "failures": ["a", "b"], "controls": ["c"]}
+        contract = {"family": "mcp-usability", "check": {"kind": "python"}, "evaluator": "frozen-check",
+                    "decision": "correctness", "repair_group": group}
+        module.validate_repair_group(contract)
+        for bad in (dict(group, failures=["a"]), dict(group, controls=["b"]), dict(group, controls=[])):
+            with self.assertRaises(SystemExit):
+                module.validate_repair_group(dict(contract, repair_group=bad))
+        for side, cases in (("baseline", [False, True, True]), ("baseline", [False, False, False]),
+                            ("candidate", [True, True]), ("candidate", [True, True, 1]),
+                            ("candidate", [True, False, True]), ("candidate", [True, True, False])):
+            payload = {"correct": True, "case_results": dict(zip("abc", cases))}
+            module.check_repair_cases(contract, payload, side)
+            self.assertFalse(payload["correct"], cases)
+            self.assertIn(payload["failure_kind"], {"harness", "oracle"})
+
+    def test_scope_requires_independent_population_and_user_impact(self):
+        runner = duodiscover_round
+        base = dict(allowed_paths=[runner.MCP_PROSE], decision="correctness", evaluator="frozen-check",
+                    check={"kind": "python"})
+        with self.assertRaisesRegex(SystemExit, "repair_scope"):
+            runner.validate_scope(base)
+        scope = dict(selector="mcp-results", impact="caller reads a stale result", prevention="schema comparison")
+        with self.assertRaisesRegex(SystemExit, "field absence"):
+            runner.validate_scope(dict(base, repair_scope=scope))
+        scope.update(harm="misread_state", witness="box_get/attention/next_tool")
+        contract = dict(base, repair_scope=scope)
+        runner.validate_scope(contract)
+        with self.assertRaisesRegex(SystemExit, "independent"):
+            runner.validate_scope(dict(contract, allowed_paths=[runner.MCP_PROSE, runner.MCP_SCHEMA]))
+        result = self.run_round("scope", "--selector", "mcp-results")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        members = json.loads(result.stdout)["members"]
+        digest = json.loads(result.stdout)["population_digest"]
+        for expected, code in ((digest, 0), ("0" * 64, 1)):
+            guard = self.run_round("scope", "--selector", "mcp-results", "--expect-digest", expected)
+            self.assertEqual(guard.returncode, code, guard.stderr)
+            self.assertEqual(json.loads(guard.stdout)["population_changed"], bool(code))
+        for key in ("box_get/attention/next_tool", "host_status/attention/next_tool",
+                    "box_list/boxes/@items/name", "box_log_read/log/consistency"):
+            self.assertIn(key, members)
+        values = dict.fromkeys(members, True)
+        values["box_get/attention/next_tool"] = False
+        values["host_status/attention/next_tool"] = "unknown:unavailable reader"
+        values["box_list/boxes/@items/name"] = "exempt:unrelated identity"
+        receipt = runner.scope_baseline(contract, "HEAD", {"scope_results": values})
+        self.assertTrue(receipt["open"])
+        with self.assertRaisesRegex(SystemExit, "witness"):
+            runner.scope_baseline(dict(contract, repair_scope=dict(scope, witness="box_get/box/name")),
+                                  "HEAD", {"scope_results": values})
+        self.assertEqual(receipt["unknown"], 1)
+        self.assertEqual(receipt["checked"], len(members) - 2)
+        for key in ("box_list/boxes/@items/name", "host_status/attention/next_tool"):
+            incomplete = dict(values)
+            del incomplete[key]
+            with self.assertRaisesRegex(SystemExit, "exact baseline"):
+                runner.scope_baseline(contract, "HEAD", {"scope_results": incomplete})
+        record = {"baseline_dry_run": {"coverage": receipt}}
+        for side in ("baseline", "candidate"):
+            attempt = {"correct": True, "scope_results": incomplete}
+            runner.check_scope_results(record, attempt, side)
+            self.assertFalse(attempt["correct"])
+        self.assertFalse(runner.round_gain_confirmed(dict(record, status="COMPLETED", confirmed_final=True,
+                          last_verdict={"status": "SUCCESS", "success": True})))
+
+    def test_scope_keeps_union_branches_and_refuses_unresolved_references(self):
+        runner = duodiscover_round
+        branch = {"required": ["same"]}
+        schema = {"tools": [{"name": "sample", "outputSchema": {"oneOf": [branch, branch]}}]}
+        self.assertEqual(runner.required_result_members(schema), ["sample/@oneOf/0/same", "sample/@oneOf/1/same"])
+        branch["$ref"] = "#/schema"
+        with self.assertRaisesRegex(SystemExit, "references"):
+            runner.required_result_members(schema)
+
+    def test_scope_duplicate_reader_cannot_overwrite_a_disagreement(self):
+        payload = self.closeout_payload()
+        payload["readers"].insert(0, dict(payload["readers"][0], agrees=False))
+        record = dict(confirmed_final=True, last_verdict={"status": "SUCCESS", "success": True})
+        with self.assertRaisesRegex(SystemExit, "duplicate closeout"):
+            duodiscover_round.require_topic_closeout(record, payload)
+
+    def test_scope_partial_repair_cannot_claim_completion(self):
+        self.run_scope_candidate(staged=True)
+
+    def test_repair_group_requires_every_case_through_final_retest(self):
+        self.run_scope_candidate(staged=False)
+
+    def run_scope_candidate(self, staged):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        self.run_round("start", "--query", "duodiscover duodiscover", "--baseline", head)
+        self.record_opportunity(head)
+        path = self.write_correctness_repair_contract("group")
+        contract = json.loads(path.read_text())
+        group = {"rule": "each output has a marker", "failures": ["first", "second"], "controls": ["existing"]}
+        contract["repair_group"] = group
+        selector = "literal:OAuthClientInventory"
+        population = json.loads(self.run_round("scope", "--selector", selector).stdout)["members"]
+        contract["repair_scope"] = dict(selector=selector, impact="caller needs both outputs",
+                                        prevention="preserve both marker assertions")
+        if staged:
+            contract["repair_scope"]["deferred"] = {population[2]: "independent prerequisite unavailable"}
+        source = "internal/state/credential_inventory.go"
+        Path(contract["check"]["source"]).write_text(
+            "import json, pathlib, sys\n"
+            f"text = pathlib.Path({source!r}).read_text()\n"
+            "cases = {'first': 'DD_ONE' in text, 'second': 'DD_TWO' in text, 'existing': 'package ' in text}\n"
+            "ok = cases['first']  # deliberately optimistic aggregate\n"
+            f"members = {population!r}\n"
+            "scope = dict.fromkeys(members, cases['existing'])\n"
+            "scope[members[0]] = cases['first']\n"
+            "scope[members[1]] = cases['second']\n"
+            f"scope[members[2]] = {not staged!r}\n"
+            "print(json.dumps(dict(correct=ok, scope_results=scope, case_results=cases, "
+            "failure_kind=None if ok else 'oracle')))\n"
+            "sys.exit(0 if ok else 1)\n")
+        path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
+        contract = json.loads(path.read_text())
+        args = ("freeze", "--baseline", head, "--contract", str(path), "--reason", "one rule")
+        path.write_text(json.dumps(dict(contract, repair_group=dict(group, rule="changed"))))
+        self.assertIn("repair_group changed", self.run_round(*args).stderr)
+        path.write_text(json.dumps(dict(contract, repair_scope=dict(contract["repair_scope"], impact="changed"))))
+        self.assertIn("repair_scope changed", self.run_round(*args).stderr)
+        path.write_text(json.dumps(contract))
+        frozen = self.run_round(*args)
+        self.assertEqual(frozen.returncode, 0, frozen.stderr)
+        original = (ROOT / source).read_text()
+        partial = self.write_repo_diff(source, original + "\n// DD_ONE\n", "partial.go")
+        full = self.write_repo_diff(source, original + "\n// DD_ONE DD_TWO\n", "full.go")
+
+        def evaluate(side, diff=None, final=False):
+            args = ["evaluate", "--baseline", head, "--side", side]
+            if diff:
+                args.extend(["--patch", str(diff)])
+            if final:
+                args.append("--final-retest")
+            result = self.run_round(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+        for final in (False, True):
+            base = evaluate("baseline", final=final)
+            if not final:
+                self.assertFalse(evaluate("candidate", partial)["correct"])
+            candidate = evaluate("candidate", full, final)
+            self.assertEqual(base["case_results"], {"first": False, "second": False, "existing": True})
+            self.assertTrue(all(candidate["case_results"].values()))
+            self.assertNotEqual(candidate["report_digest"],
+                                duodiscover_round.report_digest(dict(candidate, case_results={})))
+            files = [Path(self.tmp.name) / name for name in ("base.json", "candidate.json")]
+            for file, report in zip(files, (base, candidate)):
+                file.write_text(json.dumps(report))
+            verdict = json.loads(self.run_round("verdict", "--baseline", head, "--baseline-json", str(files[0]),
+                                                "--candidate-json", str(files[1])).stdout)
+            self.assertEqual(verdict["status"], "SUCCESS" if final else "NOMINATED", verdict)
+            if not final:
+                self.run_round("open-retest", "--baseline", head)
+        if staged:
+            path.write_text(json.dumps(self.closeout_payload()))
+            refused = self.run_round("closeout", "--baseline", head, "--evidence", str(path))
+            self.assertIn("blocked closeout", refused.stderr)
+            self.record_closeout(head, status="blocked")
+            denied = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED", "--reason", "group",
+                                    "--evidence-tier", "source", "--product-pr", "https://github.com/vanishs/boxweave/pull/123")
+            self.assertIn("partial repair scope", denied.stderr)
+            stop = ("finish", "--baseline", head, "--outcome", "NO_CHANGE", "--reason", "blocked")
+            self.assertIn("retry condition", self.run_round(*stop).stderr)
+            receipt = json.loads(self.run_round(*stop, "--retry", "when dependency returns").stdout)["handoff"]
+            self.assertFalse(receipt["report"]["confirmed_gain"])
+            self.assertEqual(receipt["report"]["repair_result"], "partial")
+            self.assertIn(population[2], receipt["scope_remaining"])
+            lesson = json.loads(self.run_round("inventory", "--focus").stdout)["recent_lessons"][0]
+            self.assertEqual(lesson["scope_remaining_count"], len(receipt["scope_remaining"]))
+            self.assertIn(population[2], lesson["scope_remaining_sample"])
+            self.assertTrue(receipt["nominated_diff"])
+            review = json.loads(self.run_round("self-review", "--round-key", receipt["round_key"]).stdout)
+            self.assertIn("repair_population_review", review["maintenance_guides"]["D3"]["notes"])
+            return
+        self.record_closeout(head)
+        finish = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED", "--reason", "group",
+                                "--evidence-tier", "source", "--product-pr", "https://github.com/vanishs/boxweave/pull/123")
+        self.assertEqual(finish.returncode, 0, finish.stderr)
+        handoff = json.loads(finish.stdout)["handoff"]
+        self.assertEqual(handoff["product_evidence"]["repair_group"], group)
+        self.assertEqual(handoff["report"]["repair_result"], "scope_closed")
+        self.assertFalse(handoff["report"]["prevention_verified"])
+        with self.subTest("renamed topic"):
+            self.run_round("start", "--baseline", head)
+            self.record_opportunity(head, "different title")
+            repeated = self.run_round("dry-run", "--baseline", head, "--contract", str(path))
+            self.assertIn("repair_scope.revisit_reason", repeated.stderr)
+            contract["repair_scope"]["revisit_reason"] = "new client uses both outputs"
+            path.write_text(json.dumps(contract))
+            self.assertIn(handoff["round_key"], self.dry_run_contract(head, path)["coverage"]["related_rounds"])
+
+    def test_report_discovery_only_is_not_success(self):
+        baseline = "report-discover-" + next(tempfile._get_candidate_names())
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover", "--baseline", baseline).stdout)
+        self.assertEqual(started["phase"], "DISCOVER")
+        report = self.brief_report(baseline)
+        self.assertEqual(report["disposition"], "discovery_only")
+        self.assertEqual(report["true_evals_used"], 0)
+        self.assertIsNone(report["canonical_verdict"])
+        self.assertFalse(report["confirmed_gain"])
+        self.assertFalse(report["local_patch_confirms_round"])
+        self.assertFalse(report["public_fixture_confirms_round"])
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+            "--reason", "local fixture passed", "--retry", "freeze a tracked oracle").stdout)
+        handoff = finished["handoff"]["report"]
+        self.assertEqual(handoff["disposition"], "terminal_no_change")
+        self.assertEqual(handoff["phase"], "DISCOVER")
+        self.assertFalse(handoff["confirmed_gain"])
+        retrieved = json.loads(self.run_round("handoff").stdout)
+        self.assertEqual(retrieved["report"]["disposition"], "terminal_no_change")
+        self.assertEqual(retrieved["outcome"], "NO_CHANGE")
+
+    def test_report_unconfirmed_final_retest_is_pending(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_UNCONFIRMED_RETEST_MARKER", final_retest=True)
+        report = self.brief_report(head)
+        self.assertEqual(report["disposition"], "unconfirmed_final_retest")
+        self.assertEqual(report["phase"], "FINAL_RETEST")
+        self.assertFalse(report["canonical_success"])
+        self.assertFalse(report["confirmed_gain"])
+        self.assertFalse(report["public_fixture_confirms_round"])
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "local fixture passed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("confirmed final candidate", refused.stderr)
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "final retest still unconfirmed",
+            "--retry", "replay the nominated diff").stdout)
+        self.assertEqual(finished["handoff"]["report"]["disposition"], "terminal_no_change")
+        self.assertEqual(finished["handoff"]["report"]["phase"], "FINAL_RETEST")
+        self.assertFalse(finished["handoff"]["report"]["confirmed_gain"])
+
+    def test_report_terminal_no_change_after_confirmed_verdict(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_CONFIRMED_NO_PR_MARKER", confirm=True)
+        live = self.brief_report(head)
+        self.assertEqual(live["disposition"], "pending_evidence")
+        self.assertTrue(live["canonical_success"])
+        self.assertTrue(live["confirmed_final"])
+        self.assertFalse(live["confirmed_gain"])
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "confirmed source repair",
+            "--evidence-tier", "source")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Draft PR", refused.stderr)
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "confirmed repair, Draft PR unavailable",
+            "--retry", "open a Draft PR for the nominated diff").stdout)
+        report = finished["handoff"]["report"]
+        self.assertEqual(report["disposition"], "terminal_no_change")
+        self.assertTrue(report["canonical_success"])
+        self.assertTrue(report["confirmed_final"])
+        self.assertFalse(report["confirmed_gain"])
+        self.assertEqual(finished["status"], "NO_CHANGE")
+        self.assertEqual(
+            (ROOT / "internal/state/credential_inventory.go").read_text().count(
+                "DUODISCOVER_CONFIRMED_NO_PR_MARKER"),
+            0)
+
+    def test_current_handoff_does_not_reuse_history(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        started = self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        stale = {"baseline": head, "round_key": "older", "outcome": "COMPLETED",
+                 "report": {"confirmed_gain": True}}
+        (self.state / "last-handoff.json").write_text(json.dumps(stale))
+        self.assertEqual(json.loads(self.run_round("handoff").stdout), stale)
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertNotEqual(current.returncode, 0)
+        self.assertIn("no matching terminal handoff", current.stderr)
+
+    def test_pending_handoff_is_visible_without_false_repair(self):
+        args = ("--baseline", "live-probe")
+        self.run_round("start", "--query", "duodiscover duodiscover", *args)
+        refused = self.run_round("handoff", "--current", *args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("bare handoff", refused.stderr)
+        self.run_round("finish", *args, "--outcome", "NO_CHANGE", "--reason", "fixture")
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertEqual(review["trace_diagnostics"]["failure_count"], 1)
+        self.assertNotIn("runner_commands_succeeded", [row["id"] for row in review["findings"]])
+        self.assertIn("trace_failure_review", [row["id"] for row in review["findings"]])
+
+    def test_missing_contract_field_dry_run_does_not_propose_oracle_repair(self):
+        missing = {"kind": "runner", "step": "dry-run", "exit": 1,
+                   "error": "contract missing fields: ['budget']",
+                   "input": {"cmd": "dry-run"}}
+        accepted = {"kind": "runner", "step": "dry-run", "exit": 0,
+                    "input": {"cmd": "dry-run"}}
+        self.assertEqual(duodiscover_round.recovered_dry_runs([missing, accepted]), [])
+        oracle_fail = dict(missing, error="allowed paths cannot include the evaluator or oracle")
+        self.assertEqual(
+            duodiscover_round.recovered_dry_runs([oracle_fail, accepted]),
+            [{"later_status": "DRY_RUN"}])
+        self.assertEqual(
+            duodiscover_round.recovered_dry_runs([missing, oracle_fail, accepted]),
+            [{"later_status": "DRY_RUN"}])
+
+    def test_baseline_mismatch_inspect_patch_does_not_propose_prefix_repair(self):
+        mismatch = {"kind": "runner", "step": "inspect-patch", "exit": 1,
+                    "error": duodiscover_round.NO_STARTED_ROUND,
+                    "input": {"cmd": "inspect-patch"}}
+        accepted = {"kind": "runner", "step": "inspect-patch", "exit": 0,
+                    "input": {"cmd": "inspect-patch"}}
+        self.assertEqual(duodiscover_round.recovered_inspect_patches([mismatch, accepted]), [])
+        apply_fail = dict(mismatch, error="inspect-patch refuses a patch that does not apply")
+        self.assertEqual(
+            duodiscover_round.recovered_inspect_patches([apply_fail, accepted]),
+            [{"later_status": "ACCEPTED"}])
+        self.assertEqual(
+            duodiscover_round.recovered_inspect_patches([mismatch, apply_fail, accepted]),
+            [{"later_status": "ACCEPTED"}])
+
+    def test_pending_handoff_exception_does_not_hide_other_refusals(self):
+        from unittest.mock import patch
+        event = {"kind": "runner", "step": "handoff", "exit": 1, "input": {"current": True},
+                 "error": duodiscover_round.PENDING_HANDOFF}
+        for bad in (dict(event, error="no matching terminal handoff for current round"),
+                    dict(event, input={}), dict(event, exit=2)):
+            with patch.object(duodiscover_round, "load_debug_events", return_value=[event, bad]):
+                report = duodiscover_round.evaluate_debug_round({"status": "NO_CHANGE"})
+            self.assertIn("runner_commands_succeeded", [gap["name"] for gap in report["gaps"]])
+
+    def test_repeated_delivery_keeps_confirmation_and_requires_revisit_reason(self):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        started = json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                            "--baseline", head).stdout)
+        marker = "DUODISCOVER_REPEAT_FIX"
+        self.drive_correctness_candidate(head, marker, confirm=True)
+        live = json.loads(self.run_round("status", "--baseline", head).stdout)
+        key = "b" * 64
+        link = "https://github.com/vanishs/boxweave/pull/384"
+        previous = dict(live, baseline="previous", round_key=key, status="COMPLETED",
+                        opportunity={"chosen": "earlier name"})
+        prior = dict(previous, outcome="COMPLETED", product_evidence={"product_pr": link})
+        previous["handoff"] = prior
+        self.assertIsNone(duodiscover_round.delivered_patch(previous, prior, "a" * 64))
+        self.assertIsNone(duodiscover_round.delivered_patch(previous, dict(prior, confirmed_final=False), key))
+        (self.state / (key + ".json")).write_text(json.dumps(previous))
+        finish = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
+                                "--reason", "controlled replay", "--evidence-tier", "source",
+                                "--product-pr", link)
+        self.assertEqual(finish.returncode, 0, finish.stderr)
+        report = json.loads(finish.stdout)["handoff"]["report"]
+        self.assertTrue(report["confirmed_gain"])
+        self.assertEqual(report["prior_confirmation"]["round_key"], key)
+        review = json.loads(self.run_round("self-review", "--round-key", started["round_key"]).stdout)
+        self.assertIn("reconfirmed_patch", [row["id"] for row in review["findings"]])
+        self.assertIn("reconfirmed_patch", review["maintenance_guides"]["D3"]["notes"])
+        view = json.loads(self.run_round("inventory", "--focus").stdout)
+        self.assertEqual(view["delivery_review"]["distinct_patches"], 1)
+        self.assertEqual(view["delivery_review"]["confirmations"], 2)
+        self.run_round("inventory")  # Refresh with the controlled suite fixture before discovery.
+        self.run_round("start", "--query", "duodiscover duodiscover", "--baseline", head)
+        payload = self.opportunity_payload(live["opportunity"]["chosen"])
+        payload["remeasured_remaining_cost"] = True
+        path = Path(self.tmp.name) / "revisit.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", head, "--opportunity", str(path))
+        self.assertIn("revisit_reason", refused.stderr)
+        from unittest.mock import patch
+        with patch.object(duodiscover_round, "last_handoff_payload",
+                          return_value=json.loads(finish.stdout)["handoff"]):
+            ordinary = duodiscover_round.require_lead_catalog(payload, payload["family"], {"debug": False})
+            self.assertIsNone(ordinary["revisit_reason"])
+        payload["revisit_reason"] = "verify changed ownership semantics"
+        path.write_text(json.dumps(payload))
+        result = self.run_round("discover", "--baseline", head, "--opportunity", str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["opportunity"]["revisit_reason"], payload["revisit_reason"])
+
+    def test_brief_transition_preserves_grouped_evidence(self):
+        row = measure_transition_output("group", brief=True)
+        self.assertTrue(row["confirmed_gain"])
+        self.assertEqual(row["true_evals"], 5)
+        self.assertLess(row["transition_bytes"], row["saved_record_bytes"] // 2)
+
+    def test_brief_transition_preserves_refusal_and_retry(self):
+        row = measure_transition_output("blocked", brief=True)
+        self.assertFalse(row["confirmed_gain"])
+        self.assertIn(["finish", 1], row["commands"])
+        self.assertEqual(row["outcome"], "NO_CHANGE")
+
+    def test_report_genuine_confirmed_success(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_CONFIRMED_SUCCESS_MARKER", confirm=True)
+        finished = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        report = json.loads(finished.stdout)["handoff"]["report"]
+        self.assertEqual(report["disposition"], "confirmed_success")
+        self.assertTrue(report["confirmed_gain"])
+        self.assertTrue(report["canonical_success"])
+        self.assertFalse(report["local_patch_confirms_round"])
+        brief = self.brief_report(head)
+        self.assertEqual(brief["disposition"], "confirmed_success")
+        self.assertTrue(brief["confirmed_gain"])
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertEqual(current.returncode, 0, current.stderr)
+        self.assertEqual(json.loads(current.stdout)["report"], brief)
+        skill = (ROOT / SKILL).read_text()
+        self.assertIn("does not confirm a round", skill)
+        self.assertIn("Claim success only when `report.confirmed_gain` is true.", skill)
+        self.assertIn("report.disposition", (ROOT / ".agents/skills/boxweave-duodiscover/references/round-details.md").read_text())
+
+    def test_confirmed_closeout_before_finish_requires_finish(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        verdict = self.drive_correctness_candidate(
+            head, "DUODISCOVER_READY_FINISH_MARKER", confirm=True, closeout=False)
+        self.assertEqual(verdict["status"], "SUCCESS")
+        self.assertEqual(verdict["next_step"]["state"], "unresolved_closeout")
+        self.assertEqual(verdict["next_step"]["action"], "closeout")
+        closed = self.record_closeout(
+            head, fact="controlled report DUODISCOVER_READY_FINISH_MARKER")
+        self.assertEqual(closed["next_step"]["state"], "ready_for_finish")
+        self.assertEqual(closed["next_step"]["action"], "finish")
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(brief["report"]["disposition"], "pending_evidence")
+        self.assertTrue(brief["report"]["canonical_success"])
+        self.assertFalse(brief["report"]["confirmed_gain"])
+        self.assertEqual(brief["advice"]["action"], "finish")
+        self.assertEqual(brief["next_step"]["state"], "ready_for_finish")
+        self.assertEqual(brief["next_step"]["action"], "finish")
+        self.assertTrue(brief["next_step"]["completed_requires_draft_pr"])
+        unavailable = brief["next_step"]["if_draft_pr_unavailable"]
+        self.assertEqual(unavailable["outcome"], "NO_CHANGE")
+        self.assertTrue(unavailable["preserve_nominated_diff"])
+        self.assertTrue(unavailable["do_not_discard_patch"])
+        self.assertFalse(unavailable["confirmed_gain"])
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertNotEqual(current.returncode, 0)
+        self.assertIn("no matching terminal handoff", current.stderr)
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "local confirmation only",
+            "--evidence-tier", "source")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Draft PR", refused.stderr)
+        refused_unavailable = self.run_round(
+            "finish", "--baseline", head, "--outcome", "UNAVAILABLE",
+            "--reason", "confirmed repair, Draft PR unavailable",
+            "--retry", "open a Draft PR for the nominated diff")
+        self.assertNotEqual(refused_unavailable.returncode, 0)
+        self.assertIn("UNAVAILABLE cannot finish a confirmed candidate", refused_unavailable.stderr)
+        still_open = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(still_open["report"]["disposition"], "pending_evidence")
+        self.assertTrue(still_open["report"]["confirmed_final"])
+        self.assertEqual(still_open["next_step"]["state"], "ready_for_finish")
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "confirmed repair, Draft PR unavailable",
+            "--retry", unavailable["retry"]).stdout)
+        self.assertEqual(finished["handoff"]["nominated_diff"], brief["next_step"]["nominated_diff"])
+        self.assertEqual(finished["handoff"]["report"]["disposition"], "terminal_no_change")
+        self.assertEqual(finished["handoff"]["next_step"]["state"], "finished")
+        self.assertFalse(finished["handoff"]["report"]["confirmed_gain"])
+        skill = (ROOT / SKILL).read_text()
+        self.assertIn("A confirmed candidate cannot finish `UNAVAILABLE`.", skill)
+
+    def test_unresolved_sibling_next_step_is_continue_closure(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_REMAINING_SIBLING_MARKER", confirm=True, closeout=False)
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(brief["next_step"]["state"], "unresolved_closeout")
+        self.assertEqual(brief["next_step"]["action"], "closeout")
+        recorded = self.record_closeout(
+            head, status="remaining", remaining=["issuesRenameChainReaches"],
+            fact="controlled report DUODISCOVER_REMAINING_SIBLING_MARKER")
+        self.assertEqual(recorded["next_step"]["state"], "unresolved_closeout")
+        self.assertEqual(recorded["next_step"]["action"], "continue_closure")
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "sibling still open", "--retry", "continue closure")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("remaining sibling", refused.stderr)
+
+    def test_blocked_closeout_recommends_no_change_and_refuses_completed(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_BLOCKED_CLOSEOUT_MARKER", confirm=True, closeout=False)
+        recorded = self.record_closeout(
+            head, status="blocked",
+            fact="controlled report DUODISCOVER_BLOCKED_CLOSEOUT_MARKER")
+        self.assertEqual(recorded["topic_closeout"]["status"], "blocked")
+        self.assertEqual(recorded["topic_closeout"]["stop_reason"],
+                         "remaining sibling repair is blocked")
+        self.assertEqual(recorded["next_step"]["state"], "blocked_closeout")
+        self.assertEqual(recorded["next_step"]["action"], "finish")
+        self.assertEqual(recorded["next_step"]["recommended_outcome"], "NO_CHANGE")
+        self.assertEqual(recorded["next_step"]["reason"],
+                         "remaining sibling repair is blocked")
+        self.assertTrue(recorded["next_step"]["preserve_nominated_diff"])
+        self.assertFalse(recorded["next_step"]["confirmed_gain"])
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        full = json.loads(self.run_round("status", "--baseline", head).stdout)
+        self.assertEqual(brief["next_step"], recorded["next_step"])
+        self.assertEqual(full["next_step"], recorded["next_step"])
+        self.assertEqual(brief["report"]["next_step"], brief["next_step"])
+        self.assertEqual(brief["report"]["disposition"], "pending_evidence")
+        self.assertFalse(brief["report"]["confirmed_gain"])
+        self.assertEqual(brief["next_step"]["nominated_diff"],
+                         recorded["nominated_diff"])
+        current = self.run_round("handoff", "--current", "--baseline", head)
+        self.assertNotEqual(current.returncode, 0)
+        refused = self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "blocked topic with otherwise complete evidence",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("COMPLETED requires a closed topic closeout", refused.stderr)
+        still_open = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(still_open["next_step"]["state"], "blocked_closeout")
+        self.assertEqual(still_open["advice"]["recommended_outcome"], "NO_CHANGE")
+        self.assertEqual(still_open["advice"]["reason"], still_open["next_step"]["reason"])
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "remaining sibling repair is blocked",
+            "--retry", recorded["next_step"]["retry"]).stdout)
+        self.assertEqual(finished["status"], "NO_CHANGE")
+        self.assertEqual(finished["handoff"]["nominated_diff"],
+                         recorded["nominated_diff"])
+        self.assertEqual(finished["handoff"]["retry"],
+                         recorded["next_step"]["retry"])
+        self.assertEqual(finished["handoff"]["topic_closeout"]["status"], "blocked")
+        self.assertFalse(finished["handoff"]["report"]["confirmed_gain"])
+        retrieved = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertEqual(retrieved["nominated_diff"], recorded["nominated_diff"])
+        self.assertEqual(retrieved["outcome"], "NO_CHANGE")
+
+    def test_malformed_closeout_cannot_suggest_completion(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_BLOCKED_MALFORMED_MARKER", confirm=True, closeout=False)
+        malformed = Path(self.tmp.name) / "malformed-closeout.json"
+        payload = self.closeout_payload(
+            "closed", fact="controlled report DUODISCOVER_BLOCKED_MALFORMED_MARKER")
+        payload["status"] = "unknown"
+        malformed.write_text(json.dumps(payload))
+        refused_closeout = self.run_round(
+            "closeout", "--baseline", head, "--evidence", str(malformed))
+        self.assertNotEqual(refused_closeout.returncode, 0)
+        self.assertIn("closed, remaining or blocked", refused_closeout.stderr)
+        live = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(live["next_step"]["state"], "unresolved_closeout")
+        self.assertNotEqual(live["next_step"]["state"], "ready_for_finish")
+        held = {
+            "status": "STARTED",
+            "phase": "FINAL_RETEST",
+            "confirmed_final": True,
+            "last_verdict": {"status": "SUCCESS", "success": True},
+            "nominated_diff": live["next_step"]["nominated_diff"],
+            "topic_closeout": {"status": "unknown", "stop_reason": "held-back malformed"},
+        }
+        held_step = duodiscover_round.round_next_step(held)
+        self.assertEqual(held_step["state"], "unresolved_closeout")
+        self.assertEqual(held_step["action"], "closeout")
+        self.assertNotEqual(held_step.get("recommended_outcome"), "COMPLETED")
+
+    def test_round_key_refuses_citing_a_newer_success(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        first = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        first_key = first["round"]
+        self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "first round inspected", "--retry", "start a new round")
+        historical = json.loads(self.run_round("handoff").stdout)
+        self.assertEqual(historical["round_key"], first_key)
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_NEWER_SUCCESS_MARKER", confirm=True)
+        self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "second round confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        latest = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertNotEqual(latest["round"], first_key)
+        self.assertEqual(latest["report"]["disposition"], "confirmed_success")
+        pinned = self.run_round(
+            "status", "--baseline", head, "--brief", "--round-key", first_key)
+        self.assertNotEqual(pinned.returncode, 0)
+        self.assertIn("round key does not match", pinned.stderr)
+        current = self.run_round(
+            "handoff", "--current", "--baseline", head, "--round-key", first_key)
+        self.assertNotEqual(current.returncode, 0)
+        self.assertIn("round key does not match", current.stderr)
+        retrieved = json.loads(self.run_round("handoff").stdout)
+        self.assertEqual(retrieved["round_key"], latest["round"])
+        matched = self.run_round(
+            "handoff", "--round-key", latest["round"])
+        self.assertEqual(matched.returncode, 0, matched.stderr)
+        skill = (ROOT / SKILL).read_text()
+        self.assertIn("--round-key", skill)
+        details = (ROOT / ".agents/skills/boxweave-duodiscover/references/round-details.md").read_text()
+        self.assertIn("--round-key", details)
+        self.assertIn("ready_for_finish", details)
+
+    def gain_flags(self, payload):
+        report = payload["report"]
+        step = payload["next_step"]
+        flags = [report["confirmed_gain"], report["next_step"]["confirmed_gain"],
+                 step["confirmed_gain"]]
+        self.assertTrue(all(type(flag) is bool for flag in flags), flags)
+        self.assertEqual(flags[0], flags[1])
+        self.assertEqual(flags[1], flags[2])
+        return flags[0]
+
+    def test_terminal_gain_flags_require_strict_evidence(self):
+        success = {"status": "SUCCESS", "success": True}
+        cases = {
+            "missing_verdict": ({"status": "COMPLETED", "confirmed_final": True,
+                                 "last_verdict": None}, False),
+            "confirmed": ({"status": "COMPLETED", "confirmed_final": True,
+                           "last_verdict": success}, True),
+            "contradictory_verdict": ({"status": "COMPLETED", "confirmed_final": True,
+                                       "last_verdict": dict(success, success=False)}, False),
+            "wrong_status": ({"status": "COMPLETED", "confirmed_final": True,
+                              "last_verdict": dict(success, status="NO_CHANGE")}, False),
+            "malformed_flag": ({"status": "COMPLETED", "confirmed_final": "false",
+                                "last_verdict": success}, False),
+            "local_only": ({"status": "NO_CHANGE", "confirmed_final": True,
+                            "last_verdict": success}, False),
+            "failed": ({"status": "FAILED", "confirmed_final": False,
+                        "last_verdict": None}, False),
+        }
+        for name, (record, expected) in cases.items():
+            report = duodiscover_round.canonical_round_report(record)
+            step = duodiscover_round.round_next_step(record)
+            flags = [report["confirmed_gain"], report["next_step"]["confirmed_gain"],
+                     step["confirmed_gain"]]
+            self.assertEqual(flags, [expected] * 3, name)
+            self.assertTrue(all(type(flag) is bool for flag in flags), name)
+            scorecard = duodiscover_round.evaluate_method_scorecard(
+                dict(record, evaluations=[]), [])
+            row = next(item for item in scorecard["items"]
+                       if item["name"] == "confirmation_uses_true_evaluation")
+            if record["status"] != "COMPLETED":
+                self.assertEqual(row["status"], "not_applicable", name)
+            else:
+                self.assertEqual(row["status"], "met" if expected else "missing", name)
+
+    def test_live_malformed_confirmation_is_held_back(self):
+        success = {"status": "SUCCESS", "success": True}
+        live = {
+            "status": "STARTED",
+            "phase": "FINAL_RETEST",
+            "confirmed_final": "false",
+            "last_verdict": success,
+            "topic_closeout": {"status": "closed"},
+        }
+        report = duodiscover_round.canonical_round_report(live)
+        step = duodiscover_round.round_next_step(live)
+        self.assertFalse(report["confirmed_final"])
+        self.assertFalse(report["confirmed_gain"])
+        self.assertEqual(report["disposition"], "unconfirmed_final_retest")
+        self.assertNotEqual(step["state"], "ready_for_finish")
+        self.assertNotEqual(step.get("action"), "finish")
+        missing = dict(live, confirmed_final=True, last_verdict=None)
+        missing_step = duodiscover_round.round_next_step(missing)
+        self.assertNotEqual(missing_step["state"], "ready_for_finish")
+        confirmed = dict(live, confirmed_final=True)
+        self.assertEqual(duodiscover_round.round_next_step(confirmed)["state"],
+                         "ready_for_finish")
+
+    def test_status_handoff_finish_keep_three_gain_flags(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_GAIN_FLAGS_PENDING_MARKER", confirm=True, closeout=False)
+        pending = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(pending["report"]["disposition"], "pending_evidence")
+        self.assertTrue(pending["report"]["canonical_success"])
+        self.assertTrue(pending["report"]["confirmed_final"])
+        self.assertFalse(pending["report"]["confirmed_gain"])
+        self.assertEqual(pending["next_step"]["state"], "unresolved_closeout")
+        self.assertNotIn("confirmed_gain", pending["next_step"])
+        self.record_closeout(head, fact="controlled report DUODISCOVER_GAIN_FLAGS_PENDING_MARKER")
+        ready = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertEqual(ready["next_step"]["state"], "ready_for_finish")
+        self.assertFalse(ready["report"]["confirmed_gain"])
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0").stdout)
+        self.assertTrue(self.gain_flags(finished["handoff"]))
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertTrue(self.gain_flags(brief))
+        current = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertTrue(self.gain_flags(current))
+        stored = json.loads(self.run_round("handoff").stdout)
+        self.assertTrue(self.gain_flags(stored))
+        self.assertEqual(stored["report"], brief["report"])
+
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_GAIN_FLAGS_NO_CHANGE_MARKER", confirm=True)
+        no_change = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "NO_CHANGE",
+            "--reason", "confirmed repair, Draft PR unavailable",
+            "--retry", "open a Draft PR for the nominated diff").stdout)
+        self.assertFalse(self.gain_flags(no_change["handoff"]))
+        self.assertEqual(no_change["handoff"]["report"]["disposition"], "terminal_no_change")
+        current = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertFalse(self.gain_flags(current))
+
+    def test_old_completed_receipt_still_reports_gain(self):
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", head)
+        self.drive_correctness_candidate(
+            head, "DUODISCOVER_OLD_RECEIPT_MARKER", confirm=True)
+        finished = json.loads(self.run_round(
+            "finish", "--baseline", head, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0").stdout)
+        receipt = finished["handoff"]
+        self.assertIs(receipt["confirmed_final"], True)
+        self.assertTrue(self.gain_flags(receipt))
+        path = self.state / "last-handoff.json"
+        stored = json.loads(path.read_text())
+        stored["next_step"]["confirmed_gain"] = False
+        stored["report"]["confirmed_gain"] = False
+        stored["report"]["next_step"]["confirmed_gain"] = False
+        path.write_text(json.dumps(stored, indent=2) + "\n")
+        historical = json.loads(self.run_round("handoff").stdout)
+        self.assertFalse(historical["report"]["confirmed_gain"])
+        current = json.loads(self.run_round(
+            "handoff", "--current", "--baseline", head).stdout)
+        self.assertTrue(self.gain_flags(current))
+        brief = json.loads(self.run_round(
+            "status", "--baseline", head, "--brief").stdout)
+        self.assertTrue(self.gain_flags(brief))
+
+    def test_self_review_scorecard_requires_strict_confirmation(self):
+        baseline = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+        started = json.loads(self.run_round(
+            "start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline).stdout)
+        self.drive_correctness_candidate(
+            baseline, "DUODISCOVER_SELF_REVIEW_GAIN_MARKER", confirm=True)
+        finished = self.run_round(
+            "finish", "--baseline", baseline, "--outcome", "COMPLETED",
+            "--reason", "controlled repair confirmed",
+            "--evidence-tier", "source",
+            "--product-pr", "https://github.com/vanishs/boxweave/pull/0")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        review = json.loads(self.run_round("self-review").stdout)
+        statuses = {row["name"]: row["status"]
+                    for row in review["method_scorecard"]["items"]}
+        self.assertEqual(statuses["confirmation_uses_true_evaluation"], "met")
+        record_path = self.state / (started["round_key"] + ".json")
+        record = json.loads(record_path.read_text())
+        record["confirmed_final"] = "false"
+        record_path.write_text(json.dumps(record, indent=2) + "\n")
+        held = json.loads(self.run_round("self-review").stdout)
+        held_statuses = {row["name"]: row["status"]
+                         for row in held["method_scorecard"]["items"]}
+        self.assertEqual(held_statuses["confirmation_uses_true_evaluation"], "missing")
+        brief = json.loads(self.run_round(
+            "status", "--baseline", baseline, "--brief").stdout)
+        self.assertFalse(self.gain_flags(brief))
+
+    def _init_replay_repo(self, base_runner, candidate_runner):
+        folder = Path(tempfile.mkdtemp(prefix="duo-replay-repo-"))
+        self.addCleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
+        runner = folder / ".agents/skills/boxweave-duodiscover/scripts/round.py"
+        driver = folder / ".agents/skills/boxweave-duodiscover/scripts/matched_replay.py"
+        runner.parent.mkdir(parents=True)
+        env = dict(os.environ, GIT_AUTHOR_NAME="replay", GIT_AUTHOR_EMAIL="replay@example.test",
+                   GIT_COMMITTER_NAME="replay", GIT_COMMITTER_EMAIL="replay@example.test")
+        subprocess.check_call(["git", "init", "-b", "main"], cwd=folder,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.check_call(["git", "config", "user.name", "replay"], cwd=folder)
+        subprocess.check_call(["git", "config", "user.email", "replay@example.test"], cwd=folder)
+        runner.write_text(base_runner)
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(["git", "commit", "-m", "base"], cwd=folder, env=env,
+                              stdout=subprocess.DEVNULL)
+        base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        runner.write_text(candidate_runner)
+        driver.write_bytes((ROOT / ".agents/skills/boxweave-duodiscover/scripts/matched_replay.py").read_bytes())
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(["git", "commit", "-m", "candidate"], cwd=folder, env=env,
+                              stdout=subprocess.DEVNULL)
+        candidate = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        return folder, driver, base, candidate
+
+    def _run_replay(self, folder, driver, base, candidate, suite=None):
+        command = [sys.executable, str(driver), base, candidate]
+        if suite:
+            command.extend(["--suite", suite])
+        return subprocess.run(command, cwd=folder, capture_output=True, text=True)
+
+    def test_matched_replay_driver_fixed_tie_and_regression(self):
+        current = (ROOT / ".agents/skills/boxweave-duodiscover/scripts/round.py").read_text()
+        # Model the old truthiness bug without requiring PR history in a shallow checkout.
+        old = current + """
+def round_gain_confirmed(record):
+    return record.get("status") == "COMPLETED" and bool(record.get("confirmed_final"))
+"""
+        live_state = ROOT / ".tmp" / "duodiscover"
+        before = live_state.exists() and hashlib.sha256(
+            b"".join(sorted(p.read_bytes() for p in live_state.rglob("*") if p.is_file()))
+        ).hexdigest()
+        folder, driver, base, candidate = self._init_replay_repo(old, current)
+        marker = folder / ".tmp" / "duodiscover"
+        marker.mkdir(parents=True)
+        (marker / "live.json").write_text("live-round-state\n")
+        fixed = self._run_replay(folder, driver, base, candidate)
+        self.assertEqual(fixed.returncode, 0, fixed.stdout + fixed.stderr)
+        payload = json.loads(fixed.stdout)
+        self.assertEqual(payload["outcomes"]["confirmed"], "preserved")
+        self.assertEqual(payload["outcomes"]["missing_verdict"], "fixed")
+        self.assertEqual(payload["outcomes"]["malformed_flag"], "fixed")
+        self.assertTrue(payload["candidate_matches_checkout"])
+        self.assertEqual(payload["candidate"]["commit"], candidate)
+        self.assertEqual(
+            payload["driver_sha256"],
+            hashlib.sha256(driver.read_bytes()).hexdigest())
+        self.assertEqual((marker / "live.json").read_text(), "live-round-state\n")
+        tie_folder, tie_driver, tie_base, tie_candidate = self._init_replay_repo(
+            current, current)
+        tied = self._run_replay(tie_folder, tie_driver, tie_base, tie_candidate)
+        self.assertEqual(tied.returncode, 0, tied.stdout + tied.stderr)
+        tied_payload = json.loads(tied.stdout)
+        self.assertTrue(all(value == "preserved" for value in tied_payload["outcomes"].values()))
+        mismatch = self._run_replay(folder, driver, candidate, base)
+        self.assertEqual(mismatch.returncode, 2, mismatch.stdout + mismatch.stderr)
+        folder, driver, base, candidate = self._init_replay_repo(current, old)
+        regressed = self._run_replay(folder, driver, base, candidate)
+        self.assertEqual(regressed.returncode, 1, regressed.stdout + regressed.stderr)
+        self.assertIn("regressed", json.loads(regressed.stdout)["outcomes"].values())
+        missing = self._run_replay(folder, driver, "missing-revision", candidate)
+        self.assertEqual(missing.returncode, 2, missing.stdout + missing.stderr)
+        identical = self._run_replay(folder, driver, candidate, candidate)
+        self.assertEqual(identical.returncode, 2, identical.stdout + identical.stderr)
+        broken = folder / ".agents/skills/boxweave-duodiscover/scripts/round.py"
+        broken.write_text("def canonical_round_report(record):\n    return {}\n")
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(
+            ["git", "-c", "user.name=replay", "-c", "user.email=replay@example.test",
+             "commit", "-m", "broken"],
+            cwd=folder, stdout=subprocess.DEVNULL)
+        broken_head = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        incompatible = self._run_replay(folder, driver, candidate, broken_head)
+        self.assertEqual(incompatible.returncode, 2, incompatible.stdout + incompatible.stderr)
+        after = live_state.exists() and hashlib.sha256(
+            b"".join(sorted(p.read_bytes() for p in live_state.rglob("*") if p.is_file()))
+        ).hexdigest()
+        self.assertEqual(before, after)
+        default = self._run_replay(tie_folder, tie_driver, tie_base, tie_candidate)
+        explicit = self._run_replay(
+            tie_folder, tie_driver, tie_base, tie_candidate, suite="terminal")
+        self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
+        default_payload = json.loads(default.stdout)
+        explicit_payload = json.loads(explicit.stdout)
+        self.assertEqual(default_payload["suite"], "terminal")
+        self.assertEqual(default_payload["scope"], "terminal_reporting_only")
+        self.assertEqual(default_payload["candidate"]["rows"],
+                         explicit_payload["candidate"]["rows"])
+
+    def test_inventory_shared_deadline_preserves_partial_results(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        with patch.dict(os.environ, DUODISCOVER_INVENTORY_SKIP_TESTS="0", DUODISCOVER_INVENTORY_SECONDS="9"), \
+                patch.object(runner, "inventory_python_commands", return_value=[["first"], ["last"]]), \
+                patch.object(runner.time, "monotonic", side_effect=[0, 0, 7, 10]), \
+                patch.object(runner, "run_inventory_command", side_effect=[{"exit": 0}, {"exit": 124}]) as run:
+            result = runner.run_inventory_source_tests()
+        self.assertEqual([call.args[1] for call in run.call_args_list], [9, 2])
+        self.assertEqual([r["exit"] for r in result["runs"]], [0, 124, None])
+        self.assertEqual(result["runs"][-1]["blocked"], "inventory_deadline")
+        self.assertEqual(result["state"], "FAILED")
+
+    def test_inventory_rechecks_current_suite_and_walks_history_once(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        from io import StringIO
+        runner = duodiscover_round
+        with patch.object(runner, "STATE_DIR", self.state), patch.object(runner, "recent_product_walk",
+                return_value=([], ["internal/gone.go"])) as walk, patch.object(
+                runner, "inventory_python_commands", return_value=[]), patch.object(
+                runner, "run_inventory_command", side_effect=[{"exit": 0}, {"exit": 1}]) as run, patch.dict(
+                os.environ, {"DUODISCOVER_INVENTORY_SKIP_TESTS": "0"}):
+            for expected in ("PASSED", "FAILED"):
+                stream = StringIO()
+                with redirect_stdout(stream):
+                    runner.cmd_inventory(argparse.Namespace(focus=False, signals=None))
+                result = json.loads(stream.getvalue())
+                self.assertEqual(result["removed"], ["internal/gone.go"])
+                self.assertEqual(result["defect_survey"]["source_tests"]["state"], expected)
+            self.assertEqual(walk.call_count, 2)
+            self.assertEqual(run.call_count, 2)
+
+    def test_inventory_rejects_bad_signals_before_suite_and_keeps_previous_evidence(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        self.state.mkdir(exist_ok=True)
+        receipt = self.state / "last-inventory.json"
+        receipt.write_text("previous")
+        signals = self.state / "signals.json"
+        signals.write_text('{"sha":"stale","counts":[]}')
+        with patch.object(runner, "STATE_DIR", self.state), patch.object(runner, "run_inventory_source_tests") as run:
+            with self.assertRaisesRegex(SystemExit, "invalid aggregate"):
+                runner.cmd_inventory(argparse.Namespace(focus=False, signals=str(signals)))
+            run.assert_not_called()
+        self.assertEqual(receipt.read_text(), "previous")
+
+    def test_inventory_rotates_only_a_redundant_unsignaled_cutoff(self):
+        runner = duodiscover_round
+        recent = [f"internal/api/{i}.go" for i in range(4)]
+        alternate = "internal/queue/item.go"
+        tree = dict.fromkeys(recent + [alternate], "new")
+        history = [{"checked_blobs": ["bad"]}, {"checked_blobs": {alternate: "new"}}]
+        survey = {"recent_product_files": recent, "mcp_tools": []}
+        for lessons, expected in (([], alternate), (history, recent[-1])):
+            hints = runner.exploration_hints(tree, recent, lessons)
+            ranked = runner.ranked_opportunities(None, "fixture", tree, survey, hints)
+            view = runner.focused_opportunities(ranked)
+            self.assertEqual([row["source"] for row in view], recent[:3] + [expected])
+            self.assertEqual([row["source"] for row in ranked], recent + [alternate])
+            if not lessons:
+                self.assertEqual(view[-1]["displaced_source"], recent[-1])
+            ranked[0]["signals"] = [{"event": "wrong_result"}]
+            mixed = runner.focused_opportunities(ranked)
+            self.assertEqual(mixed[:3], ranked[:3])
+            self.assertEqual(mixed[-1]["source"], expected)
+            self.assertEqual(runner.after_disproof(mixed), None if lessons else
+                             {"source": alternate, "reason": "different_directory"})
+
+    def test_after_disproof_keeps_evidence_and_avoids_stale_fallback(self):
+        probe = duodiscover_round.after_disproof
+        first = dict(source="internal/a/x.go", signals=[], last_inspection="unrecorded")
+        other = dict(first, source="internal/b/z.go")
+        near = dict(first, source="internal/a/y.go")
+        for rows in ([], [first], [first, near], [first, dict(other, last_inspection="unchanged")]):
+            self.assertIsNone(probe(rows))
+        for row, reason in ((dict(near, signals=[{"event": "failure"}]), "next_observation"),
+                            (dict(near, last_inspection="changed"), "changed_source")):
+            self.assertEqual(probe([first, row, other]), {"source": near["source"], "reason": reason})
+
+    def test_maintenance_guides_distinguish_notes_and_keep_calibration_private(self):
+        runner = duodiscover_round
+        keys = ["tests_only_none_found", "agent_lead_catalog", "reconfirmed_patch", "verdict_evidence_complete",
+                "method_cost_ratio", "agent_source_ci_inspection_evidence", "method_fidelity_thresholds"]
+        findings = [{"id": key, "apply": i != 2} for i, key in enumerate(keys)]
+        routes = runner.maintenance_guides(findings)
+        self.assertEqual(set(routes), {f"D{i}" for i in range(1, 8)})
+        self.assertEqual(routes["D3"]["proposals"], [])
+        self.assertEqual(routes["D3"]["notes"], ["reconfirmed_patch"])
+        self.assertEqual(runner.maintenance_guides([]), {})
+        for dim, row in routes.items():
+            guide = (ROOT / SKILL).parent / row["guide"]
+            self.assertTrue(guide.read_text().startswith("# " + dim + " "))
+            self.assertIn("(" + guide.name + ")", (guide.parent / "improvement.md").read_text())
+
+    def test_focused_signals_preserve_full_evidence_and_reject_stale_input(self):
+        head = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                       text=True).strip()
+        tree = duodiscover_round.product_tree(head)
+        paths = sorted(p for p in tree if p.startswith("internal/state/")
+                       and p.endswith(".go") and not p.endswith("_test.go"))[:4]
+        other = "internal/diagnostic/native.go"
+        counts = [dict(source=p, tool=None, event="failure", hits=10, total=100) for p in paths]
+        counts.append(dict(source=other, tool=None, event="failure", hits=5, total=10))
+        signals = Path(self.tmp.name) / "counts.json"
+        signals.write_text(json.dumps(dict(sha=head, counts=counts)))
+        result = self.run_round("inventory", "--focus", "--signals", str(signals))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        view = json.loads(result.stdout)
+        full = json.loads(Path(view["details"]).read_text())["output"]["ranked"]
+        self.assertEqual(view["ranked"][:3], full[:3])
+        self.assertEqual(view["ranked"][3]["source"], other)
+        self.assertEqual(view["ranked"][3]["displaced_source"], full[3]["source"])
+        self.assertEqual(full[4]["source"], other)
+        self.assertNotIn("focus_reason", full[4])
+        self.assertEqual(json.loads(Path(view["details"]).read_text())["output"]["shortlist"], view["ranked"])
+        wide = json.loads(self.run_round("inventory", "--signals", str(signals)).stdout)
+        self.assertEqual(wide["shortlist"], view["ranked"])
+        self.assertEqual(wide["after_disproof"], view["after_disproof"])
+        self.assertEqual(view["after_disproof"]["source"], full[1]["source"])
+        self.assertEqual(wide["ranked"], full)
+        signals.write_text(json.dumps(dict(sha="0" * 40, counts=counts)))
+        stale = self.run_round("inventory", "--focus", "--signals", str(signals))
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn("invalid aggregate signals", stale.stderr)
+        self.assertEqual(json.loads(Path(view["details"]).read_text())["output"]["ranked"], full)
+
+    def test_focus_diversifies_without_mutating_rank_or_weakening_history(self):
+        def lead(path, previous="unrecorded", hits=10):
+            return dict(source=path, last_inspection=previous,
+                        signals=[dict(event="failure", hits=hits, total=20), dict(event="retry")])
+
+        cluster = [lead("internal/core/" + name + ".go") for name in "abcd"]
+        other = lead("internal/network/read.go", hits=8)
+        other["signals"][0]["total"] = 10
+        stale = lead("internal/old/read.go", "unchanged", 9)
+        stale["signals"][0]["total"] = 10
+        dominated = lead("internal/low/read.go", hits=9)
+        self.assertEqual(duodiscover_round.focused_opportunities(cluster + [dominated])[-1]["source"],
+                         cluster[-1]["source"])
+        ranked = cluster + [stale, other]
+        before = json.dumps(ranked)
+        focus = duodiscover_round.focused_opportunities
+        view = focus(ranked)
+        self.assertEqual([x["source"] for x in view],
+                         [x["source"] for x in cluster[:3] + [other]])
+        self.assertEqual(view[-1]["displaced_source"], cluster[-1]["source"])
+        self.assertEqual(len(view[-1]["signals"]), 1)
+        self.assertEqual(json.dumps(ranked), before)
+        cluster[-1]["last_inspection"] = "changed"
+        self.assertEqual(focus(ranked)[-1]["source"], cluster[-1]["source"])
+        for row in ranked:
+            row["signals"] = []
+        self.assertEqual(focus(ranked), cluster)
+        self.assertEqual(focus([]), [])
+
+    def test_matched_replay_discovery_order_and_controls(self):
+        current = ROUND.read_text()
+        old = current + """
+_rank = ranked_opportunities
+
+
+def ranked_opportunities(*args):
+    rows = _rank(*args)
+    if len(rows) == 5 and all(row["signals"] and row["signals"][0]["event"] == "retry" for row in rows):
+        return rows[::-1]
+    return rows
+"""
+        folder, driver, base, candidate = self._init_replay_repo(old, current)
+        replay = self._run_replay(folder, driver, base, candidate, suite="discovery")
+        self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
+        payload = json.loads(replay.stdout)
+        self.assertEqual(payload["outcomes"]["reverse"], "fixed")
+        self.assertEqual(payload["outcomes"]["rare_wrong_result"], "preserved")
+        rows = payload["candidate"]["rows"]
+        self.assertEqual(rows["forward"], rows["reverse"])
+        self.assertEqual(rows["tool_tie"], ["internal/a.go@a"])
+        self.assertEqual(rows["rate"][0], "internal/b.go")
+
+    def test_matched_replay_closeout_suite_and_shallow_history(self):
+        current = (ROOT / ".agents/skills/boxweave-duodiscover/scripts/round.py").read_text()
+        old = current + """
+_original_step = round_next_step
+
+
+def round_next_step(record):
+    step = _original_step(record)
+    if record.get("topic_closeout", {}).get("status") in {"blocked", "unknown"}:
+        step.update(state="ready_for_finish", action="finish")
+        step.pop("recommended_outcome", None)
+    return step
+"""
+        folder, driver, base, candidate = self._init_replay_repo(old, current)
+        closeout = self._run_replay(folder, driver, base, candidate, suite="closeout")
+        self.assertEqual(closeout.returncode, 0, closeout.stdout + closeout.stderr)
+        payload = json.loads(closeout.stdout)
+        self.assertEqual(payload["suite"], "closeout")
+        self.assertEqual(payload["outcomes"]["blocked"], "fixed")
+        self.assertEqual(payload["outcomes"]["unknown_status"], "fixed")
+        self.assertEqual(payload["outcomes"]["closed"], "preserved")
+        self.assertEqual(payload["outcomes"]["open_sibling"], "preserved")
+        self.assertEqual(payload["candidate"]["rows"]["blocked"][0], "blocked_closeout")
+        self.assertEqual(payload["candidate"]["rows"]["blocked"][2], "NO_CHANGE")
+        self.assertEqual(payload["base"]["rows"]["blocked"][0], "ready_for_finish")
+        terminal = self._run_replay(folder, driver, base, candidate, suite="terminal")
+        self.assertEqual(terminal.returncode, 0, terminal.stdout + terminal.stderr)
+        self.assertTrue(all(value == "preserved"
+                            for value in json.loads(terminal.stdout)["outcomes"].values()))
+        reversed_folder, reversed_driver, reversed_base, reversed_candidate = (
+            self._init_replay_repo(current, old))
+        reversed_run = self._run_replay(
+            reversed_folder, reversed_driver, reversed_base, reversed_candidate,
+            suite="closeout")
+        self.assertEqual(reversed_run.returncode, 1, reversed_run.stdout + reversed_run.stderr)
+        self.assertIn("regressed", json.loads(reversed_run.stdout)["outcomes"].values())
+        shallow = Path(tempfile.mkdtemp(prefix="duo-replay-shallow-"))
+        self.addCleanup(lambda: shutil.rmtree(shallow, ignore_errors=True))
+        subprocess.check_call(
+            ["git", "clone", "--no-local", "--depth", "1", str(folder), str(shallow)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        shallow_driver = shallow / ".agents/skills/boxweave-duodiscover/scripts/matched_replay.py"
+        missing_history = subprocess.run(
+            [sys.executable, str(shallow_driver), base, candidate, "--suite", "closeout"],
+            cwd=shallow, capture_output=True, text=True)
+        self.assertEqual(missing_history.returncode, 2, missing_history.stdout + missing_history.stderr)
+        broken = folder / ".agents/skills/boxweave-duodiscover/scripts/round.py"
+        broken.write_text(
+            "def canonical_round_report(record):\n"
+            "    return {'confirmed_gain': False, 'next_step': {}}\n")
+        subprocess.check_call(["git", "add", "."], cwd=folder)
+        subprocess.check_call(
+            ["git", "-c", "user.name=replay", "-c", "user.email=replay@example.test",
+             "commit", "-m", "missing-fields"],
+            cwd=folder, stdout=subprocess.DEVNULL)
+        broken_head = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=folder, text=True).strip()
+        missing_fields = self._run_replay(
+            folder, driver, candidate, broken_head, suite="closeout")
+        self.assertEqual(missing_fields.returncode, 2, missing_fields.stdout + missing_fields.stderr)
+
+
+# Coordinator-only cost diagnostic. Reuse the same fixture assertions in both modes.
+OUTPUT_CASES = {
+    "single": "test_report_genuine_confirmed_success",
+    "group": "test_repair_group_requires_every_case_through_final_retest",
+    "no_pr": "test_report_terminal_no_change_after_confirmed_verdict",
+    "blocked": "test_blocked_closeout_recommends_no_change_and_refuses_completed",
+}
+
+
+def measure_transition_output(case, brief=False):
+    """Count visible bytes through finish. Fixture package checks are stubbed in run_round."""
+    rows = []
+    saved_bytes = transition_bytes = 0
+    terminal = {}
+    commands = ("discover", "freeze", "open-retest", "closeout", "finish")
+
+    class Probe(DuoDiscoverTests):
+        def run_round(self, *args, **kwargs):
+            nonlocal saved_bytes, transition_bytes
+            cmd = args[0]
+            if brief and cmd in commands:
+                args += ("--brief",)
+            result = super().run_round(*args, **kwargs)
+            if terminal:
+                return result
+            size = len(result.stdout.encode("utf-8"))
+            rows.append((cmd, result.returncode, size))
+            if result.returncode or cmd not in commands:
+                return result
+            view = json.loads(result.stdout)
+            path = self.state / (view["round_key"] + ".json")
+            saved = json.loads(path.read_text())
+            saved_bytes += path.stat().st_size
+            transition_bytes += size
+            self.assertEqual(view["baseline"], saved["baseline"])
+            self.assertEqual(view["status"], saved["status"])
+            if brief:
+                self.assertTrue(view["brief"])
+                self.assertNotIn("evaluation_reports", view)
+                self.assertEqual(view["report"], duodiscover_round.canonical_round_report(saved))
+                self.assertEqual(view["next_step"], view["report"]["next_step"])
+            if cmd == "finish":
+                full = saved["handoff"]
+                self.assertEqual(view["handoff"]["report"], full["report"])
+                if case == "group":
+                    for side in ("baseline_evaluate", "candidate_evaluate"):
+                        evidence = full["product_evidence"][side]
+                        self.assertEqual(view["handoff"]["product_evidence"][side]["case_results"],
+                                         evidence["case_results"])
+                        self.assertEqual(duodiscover_round.report_digest(evidence), evidence["report_digest"])
+                    events = (self.state / view["round_key"] / "debug" / "events.jsonl").read_text()
+                    finish = [event for event in map(json.loads, events.splitlines()) if event.get("step") == "finish"]
+                    self.assertIn("evaluation_reports", finish[-1]["output"])
+                terminal.update(outcome=full["outcome"], confirmed_gain=full["report"]["confirmed_gain"],
+                                true_evals=full["total_true_evals"])
+            return result
+
+    probe = Probe(OUTPUT_CASES[case])
+    try:
+        probe.setUp()
+        getattr(probe, OUTPUT_CASES[case])()
+        probe.assertTrue(terminal)
+    finally:
+        probe.doCleanups()
+    return dict(terminal, commands=[[name, code] for name, code, _ in rows],
+                stdout_bytes=sum(size for _, _, size in rows), transition_bytes=transition_bytes,
+                saved_record_bytes=saved_bytes)
 
 
 if __name__ == "__main__":
