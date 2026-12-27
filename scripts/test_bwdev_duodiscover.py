@@ -5188,7 +5188,71 @@ sys.exit(runner.main())
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
         review = json.loads(self.run_round("self-review").stdout)
-        self.assertIn("recovered_discover", [row["id"] for row in review["findings"]])
+        finding = next(row for row in review["findings"] if row["id"] == "recovered_discover")
+        self.assertFalse(finding["apply"])
+        self.assertIn("opportunity needs chosen and reason", finding["evidence"])
+        self.assertNotIn("last handoff topic", finding["proposal"])
+
+    def test_recovered_discover_names_skip_correctness_refusal(self):
+        baseline = "discover-skip-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", baseline)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        opportunity = self.opportunity_payload("recover skip correctness")
+        opportunity["leads"].append({
+            "lead": "uninspected correctness skip",
+            "family": "correctness-reliability",
+            "surface": "correctness-refusal",
+            "status": "skip",
+            "why": "existing tests passed",
+        })
+        bad = Path(self.tmp.name) / "skip-correctness.json"
+        bad.write_text(json.dumps(opportunity))
+        refused = self.run_round("discover", "--baseline", baseline, "--opportunity", str(bad))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("do not skip a correctness or recovery lead only because existing tests passed",
+                      refused.stderr + refused.stdout)
+        good = Path(self.tmp.name) / "good-skip-correctness.json"
+        good.write_text(json.dumps(self.opportunity_payload("recover skip correctness")))
+        accepted = self.run_round("discover", "--baseline", baseline, "--opportunity", str(good))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.run_round("finish", "--baseline", baseline, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered skip correctness",
+                       "--retry", "cite inspected readers before skipping")
+        review = json.loads(self.run_round("self-review").stdout)
+        finding = next(row for row in review["findings"] if row["id"] == "recovered_discover")
+        self.assertFalse(finding["apply"])
+        self.assertIn("do not skip a correctness or recovery lead only because existing tests passed",
+                      finding["evidence"])
+
+    def test_recovered_discover_names_missing_last_handoff_topic(self):
+        first = "handoff-recover-first-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover", "--baseline", first)
+        self.record_opportunity(first, "previous catalog topic")
+        self.run_round("finish", "--baseline", first, "--outcome", "NO_CHANGE",
+                       "--reason", "first round", "--retry", "survey other surfaces")
+        second = "handoff-recover-second-" + next(tempfile._get_candidate_names())
+        self.run_round("start", "--query", "DuoDiscover DuoDiscover", "--baseline", second)
+        self.run_round("inventory")
+        self.record_debug_notes()
+        payload = self.opportunity_payload("new surface lead")
+        payload["leads"] = [row for row in payload["leads"] if row["lead"] != "previous catalog topic"]
+        bad = Path(self.tmp.name) / "missing-previous-debug.json"
+        bad.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", second, "--opportunity", str(bad))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("last handoff topic", refused.stderr)
+        good = Path(self.tmp.name) / "good-previous-debug.json"
+        good.write_text(json.dumps(self.opportunity_payload("new surface lead")))
+        accepted = self.run_round("discover", "--baseline", second, "--opportunity", str(good))
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.run_round("finish", "--baseline", second, "--outcome", "NO_CHANGE",
+                       "--reason", "recovered last handoff catalog",
+                       "--retry", "keep the previous topic in the catalog")
+        review = json.loads(self.run_round("self-review").stdout)
+        finding = next(row for row in review["findings"] if row["id"] == "recovered_discover")
+        self.assertFalse(finding["apply"])
+        self.assertIn("last handoff topic", finding["evidence"])
 
     def freeze_leftover_admission_contract(self, baseline, check_body, title):
         self.run_round("start", "--query", "DuoDiscover", "--baseline", baseline)

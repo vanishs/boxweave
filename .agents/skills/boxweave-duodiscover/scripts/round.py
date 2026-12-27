@@ -5788,15 +5788,15 @@ def recovered_dry_runs(events):
 
 def recovered_discovers(events):
     recovered = []
-    pending = False
+    pending = []
     for event in events:
         if event.get("kind") != "runner" or event.get("step") != "discover":
             continue
         if event.get("exit") not in (0, None):
-            pending = True
+            pending.append(str(event.get("error") or "discover refused"))
         elif pending:
-            recovered.append({"later_status": "DISCOVERED"})
-            pending = False
+            recovered.append({"later_status": "DISCOVERED", "errors": pending})
+            pending = []
     return recovered
 
 
@@ -6644,18 +6644,25 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
-    if recovered_discovers(events):
+    recovered = recovered_discovers(events)
+    if recovered:
+        errors = []
+        for row in recovered:
+            errors.extend(row.get("errors") or [])
         findings.append({
             "id": "recovered_discover",
             "kind": "recovered_refusal",
-            "evidence": "A discover command was refused and a later discover succeeded.",
-            "proposal": "Include the last handoff topic in the catalog as covered or skip unless remaining cost was remeasured. Treat a later successful discover as recovery of an earlier discover refusal.",
+            "evidence": "A discover command was refused and a later discover succeeded. Original refusals: "
+                        + "; ".join(errors),
+            "proposal": "Check the original discover refusal against the catalog contract. A later successful "
+                        "discover recovers the process check. Do not change the last-handoff rule unless a "
+                        "valid opportunity is still refused.",
             "paths": [
-                ".agents/skills/boxweave-duodiscover/SKILL.md",
+                ".agents/skills/boxweave-duodiscover/references/round-details.md",
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
                 "scripts/test_bwdev_duodiscover.py",
             ],
-            "apply": True,
+            "apply": False,
         })
     if recovered_checked_refusals(record, events):
         findings.append({
