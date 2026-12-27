@@ -13,6 +13,14 @@ For recurring reference edits, start with a caller decision and establish harm b
 3. Compare at least three leads across at least two families and two surfaces. Include correctness or recovery and an independent challenger from [D2](exploration.md). Use [D6](signals.md) for observed impact and [D3](memory.md) for past disproofs. Favor a reproduced feasible defect. Among comparable leads prefer greater harm avoided, then cheaper decisive evidence. Record a specific rejection reason for each alternative.
 4. Before freezing, apply the same rule to adjacent cases. If a repeated documentation omission suggests a family, enumerate the bounded population, mark examined, exempt and unknown cases, and compare the implementation too. State the exact population the claim covers. Never claim all remaining omissions are fixed on the strength of a sample.
 
+## After a disproof
+
+Before freeze, distinguish a passed counterexample from a blocked observation. A skipped test, unavailable service or different revision cannot clear a lead. Preserve the observed result and the condition that would reopen it.
+
+If time remains for a decisive probe **and** final confirmation, use one of the already planned comparisons on `after_disproof`. Prefer an unresolved wrong result or changed behavior over directory variety. Check that the new comparison can fail even when the first passes. If it relies on the same helper and assumption, use the best independent catalog entry instead. For example, after a response field proves correct, test whether a consumer chooses the right recovery action on a partial result. Compare a complete response as a control.
+
+Record the observation and control in existing discovery evidence. If stopping, give the specific reason and retry condition. Keep a justified `NO_CHANGE` when the next probe is redundant, unaffordable or also passes. Never reopen a frozen task to change objectives. Compare distinct reproduced causes, false alarms and probe cost at equal budget. An extra directory alone earns no discovery credit.
+
 ## Challenge the selection
 
 On one pinned input compare the old and proposed choice using equal search time. Withhold the expected cause from a fresh worker if equipped. Replay the user's symptom, a valid contrasting input and one case that should still be rejected. In a documentation case change one field in the wrong tool section as a negative control. The check should still fail for the intended section.

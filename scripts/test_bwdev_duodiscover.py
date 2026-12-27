@@ -7055,7 +7055,7 @@ def round_gain_confirmed(record):
             run.assert_not_called()
         self.assertEqual(receipt.read_text(), "previous")
 
-    def test_inventory_rotates_only_an_unobserved_cluster(self):
+    def test_inventory_rotates_only_a_redundant_unsignaled_cutoff(self):
         runner = duodiscover_round
         recent = [f"internal/api/{i}.go" for i in range(4)]
         alternate = "internal/queue/item.go"
@@ -7071,7 +7071,22 @@ def round_gain_confirmed(record):
             if not lessons:
                 self.assertEqual(view[-1]["displaced_source"], recent[-1])
             ranked[0]["signals"] = [{"event": "wrong_result"}]
-            self.assertEqual(runner.focused_opportunities(ranked), ranked[:4])
+            mixed = runner.focused_opportunities(ranked)
+            self.assertEqual(mixed[:3], ranked[:3])
+            self.assertEqual(mixed[-1]["source"], expected)
+            self.assertEqual(runner.after_disproof(mixed), None if lessons else
+                             {"source": alternate, "reason": "different_directory"})
+
+    def test_after_disproof_keeps_evidence_and_avoids_stale_fallback(self):
+        probe = duodiscover_round.after_disproof
+        first = dict(source="internal/a/x.go", signals=[], last_inspection="unrecorded")
+        other = dict(first, source="internal/b/z.go")
+        near = dict(first, source="internal/a/y.go")
+        for rows in ([], [first], [first, near], [first, dict(other, last_inspection="unchanged")]):
+            self.assertIsNone(probe(rows))
+        for row, reason in ((dict(near, signals=[{"event": "failure"}]), "next_observation"),
+                            (dict(near, last_inspection="changed"), "changed_source")):
+            self.assertEqual(probe([first, row, other]), {"source": near["source"], "reason": reason})
 
     def test_maintenance_guides_distinguish_notes_and_keep_calibration_private(self):
         runner = duodiscover_round
@@ -7111,6 +7126,8 @@ def round_gain_confirmed(record):
         self.assertEqual(json.loads(Path(view["details"]).read_text())["output"]["shortlist"], view["ranked"])
         wide = json.loads(self.run_round("inventory", "--signals", str(signals)).stdout)
         self.assertEqual(wide["shortlist"], view["ranked"])
+        self.assertEqual(wide["after_disproof"], view["after_disproof"])
+        self.assertEqual(view["after_disproof"]["source"], full[1]["source"])
         self.assertEqual(wide["ranked"], full)
         signals.write_text(json.dumps(dict(sha="0" * 40, counts=counts)))
         stale = self.run_round("inventory", "--focus", "--signals", str(signals))

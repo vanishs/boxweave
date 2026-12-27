@@ -46,6 +46,16 @@ def discovery_data():
     first = [item["source"] for item in cluster]
     spread = first[:3] + [other["source"]]
     return {
+        "mixed_cluster": {"recent": first, "outside": other["source"], "previous": {},
+                          "counts": [dict(cluster[0], event="wrong_result")]},
+        "mixed_stale": {"recent": first, "outside": other["source"],
+                        "previous": {other["source"]: "unchanged"}, "counts": cluster[:2]},
+        "mixed_changed": {"recent": first, "outside": other["source"],
+                          "previous": {p: "changed" for p in first}, "counts": cluster[:1]},
+        "third_repeat": {"recent": [other["source"], *first[:3]],
+                         "outside": "internal/storage/get.go", "previous": {}},
+        "balanced": {"recent": [other["source"], "internal/network/write.go", *first[:2]],
+                     "outside": "internal/storage/get.go", "previous": {}},
         "no_signals": {"recent": first, "outside": other["source"], "previous": {}},
         "stale_outside": {"recent": first, "outside": other["source"],
                           "previous": {other["source"]: "unchanged"}},
@@ -64,6 +74,11 @@ def discovery_data():
         "tool_tie": [tool_b, tool_a],
         "rate": [dict(tied[0], total=6), tied[1]],
     }, {
+        "mixed_cluster": spread,
+        "mixed_stale": first,
+        "mixed_changed": first,
+        "third_repeat": [other["source"], *first[:2], "internal/storage/get.go"],
+        "balanced": [other["source"], "internal/network/write.go", *first[:2]],
         "no_signals": spread,
         "stale_outside": first,
         "changed_cutoff": first,
@@ -109,8 +124,13 @@ for name, record in json.load(sys.stdin).items():
     if sys.argv[2] == "discovery":
         head = "a" * 40
         if isinstance(record, dict):
+            source = None
+            if "counts" in record:
+                source = "signals.json"
+                with open(source, "w") as stream:
+                    json.dump({"sha": head, "counts": record["counts"]}, stream)
             ranked = module["ranked_opportunities"](
-                None, head, set(record["recent"]) | {record["outside"]},
+                source, head, set(record["recent"]) | {record["outside"]},
                 {"recent_product_files": record["recent"], "mcp_tools": []},
                 {"previous_files": record["previous"], "outside_recent": [{"source": record["outside"]}]})
             visible = module["focused_opportunities"](ranked) if "focused_opportunities" in module else ranked[:4]

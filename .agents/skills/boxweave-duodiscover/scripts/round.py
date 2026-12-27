@@ -7307,15 +7307,16 @@ def rank_signal_counts(counts, survey, hints):
 def focused_opportunities(ranked):
     """Spend at most one duplicate directory slot on an independent signal."""
     selected = ranked[:4]
-    if (len(selected) == 4 and not any(row["signals"] for row in selected)
-            and len({Path(row["source"]).parent for row in selected}) == 1
+    directories = [Path(row["source"]).parent for row in selected]
+    if (len(selected) == 4 and not selected[-1]["signals"]
+            and directories.count(directories[-1]) >= 3
             and selected[-1]["last_inspection"] != "changed"):
-        # With no observations, break a single-directory cluster only for fresh evidence.
+        # An observation on a different row does not protect a redundant empty slot.
         cutoff = selected[-1]
         for lead in ranked[4:]:
             if (not lead["signals"] and lead.get("recent") is False
                     and lead["last_inspection"] in {"changed", "unrecorded"}
-                    and Path(lead["source"]).parent != Path(cutoff["source"]).parent):
+                    and Path(lead["source"]).parent not in directories):
                 selected[-1] = dict(lead, focus_reason="independent_unobserved_directory",
                                     displaced_source=cutoff["source"])
                 break
@@ -7341,6 +7342,24 @@ def focused_opportunities(ranked):
                                     displaced_source=cutoff["source"])
                 break
     return [dict(row, signals=row["signals"][:1]) for row in selected]
+
+
+def after_disproof(shortlist):
+    """One conditional follow-up within the visible four. Never schedule another run."""
+    if len(shortlist) < 2:
+        return None
+    leader = Path(shortlist[0]["source"]).parent
+    for row in shortlist[1:]:
+        if row["signals"]:
+            reason = "next_observation"
+        elif row["last_inspection"] == "changed":
+            reason = "changed_source"
+        elif row["last_inspection"] == "unrecorded" and Path(row["source"]).parent != leader:
+            reason = "different_directory"
+        else:
+            continue
+        return {"source": row["source"], "reason": reason}
+    return None
 
 
 def cmd_inventory(_args):
@@ -7395,6 +7414,7 @@ def cmd_inventory(_args):
     payload["ranked"] = rank_signal_counts(counts, survey, hints)
     shortlist = focused_opportunities(payload["ranked"])
     payload["shortlist"] = shortlist
+    payload["after_disproof"] = after_disproof(shortlist)
     payload.update(hints)
     deliveries = [lesson["delivery"] for lesson in payload["recent_lessons"] if "delivery" in lesson]
     if deliveries:
@@ -7435,6 +7455,7 @@ def cmd_inventory(_args):
             **({"variant_scan": payload["variant_scan"]} if recurring else {}),
             "removed": payload["removed"],
             "ranked": shortlist,
+            "after_disproof": payload["after_disproof"],
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
                               for row in survey_source_tests(payload).get("runs", [])
                               if row.get("exit") != 0][:5],
