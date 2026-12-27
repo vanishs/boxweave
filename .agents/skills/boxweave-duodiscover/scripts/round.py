@@ -1383,15 +1383,24 @@ def require_lead_catalog(payload, family, record=None):
         raise SystemExit("compare at least one lead from a different family or cost")
     if not other_surface:
         raise SystemExit("reject at least one lead from a different surface")
-    previous = last_chosen_topic()
-    remaining_defect = last_remaining_defect()
+    handoff = last_handoff_payload()
+    previous = last_chosen_topic(handoff)
+    remaining_defect = last_remaining_defect(handoff)
     remeasured = payload.get("remeasured_remaining_cost") is True
+    revisit = None
     if previous and not in_fact_closure(record or {}):
         previous_rows = [item for item in leads if item.get("lead") == previous]
         if previous == payload["chosen"]:
             if not remeasured:
                 raise SystemExit(
                     "do not reselect the last handoff topic unless remaining cost was remeasured on this baseline")
+            if ((record or {}).get("debug") is True and handoff.get("outcome") == "COMPLETED"
+                    and candidate_confirmed(handoff) and isinstance(handoff.get("topic_closeout"), dict)
+                    and handoff["topic_closeout"].get("status") == "closed"):
+                revisit = str(payload.get("revisit_reason") or "").strip()
+                if not isinstance(payload.get("revisit_reason"), str) or not revisit:
+                    raise SystemExit("previous repair already confirmed: choose an independent lead or give "
+                                     "revisit_reason for changed risk, new evidence or requested verification")
         else:
             if not previous_rows:
                 raise SystemExit("catalog must include the last handoff topic as covered or skip")
@@ -1408,6 +1417,7 @@ def require_lead_catalog(payload, family, record=None):
         "surveyed_surfaces": [str(item) for item in surveyed if item],
         "remeasured_remaining_cost": remeasured,
         "previously_chosen": previous,
+        "revisit_reason": revisit,
     }
 
 
@@ -1549,6 +1559,7 @@ def cmd_discover(args):
             "surveyed_surfaces": catalog["surveyed_surfaces"],
             "remeasured_remaining_cost": catalog["remeasured_remaining_cost"],
             "previously_chosen": catalog["previously_chosen"],
+            "revisit_reason": catalog["revisit_reason"],
             "defect_inspection": defect,
             "feasibility": payload.get("feasibility") or "",
         }
@@ -4224,6 +4235,10 @@ def cmd_finish(args):
                 raise SystemExit("COMPLETED requires a confirmed final candidate")
             evidence = require_completed_evidence(record, args)
         require_finish_closeout(record, args.outcome)
+        if args.outcome == "COMPLETED":
+            prior = prior_patch(record)
+            if prior:
+                record["prior_confirmation"] = prior
         record["status"] = args.outcome
         record["terminal_reason"] = args.reason
         record["finished_at"] = int(time.time())
@@ -4334,6 +4349,8 @@ def canonical_round_report(record):
         "canonical_success": canonical_success,
         "confirmed_final": confirmed,
         "confirmed_gain": confirmed_gain,
+        **({"prior_confirmation": record["prior_confirmation"]}
+           if confirmed_gain and record.get("prior_confirmation") else {}),
         "local_patch_confirms_round": False,
         "public_fixture_confirms_round": False,
         "stop_reason": record.get("terminal_reason") or None,
@@ -4455,12 +4472,18 @@ def last_handoff_payload():
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+PENDING_HANDOFF = ("no matching terminal handoff for current round: use status for live progress "
+                   "or bare handoff for history")
+
+
 def cmd_handoff(args):
     expected = getattr(args, "round_key", None)
     if args.current:
         record = load_active_record(args.baseline)
         require_round_key(record, expected)
         payload = record.get("handoff")
+        if record.get("status") not in TERMINAL and payload is None:
+            raise SystemExit(PENDING_HANDOFF)
         if (record.get("status") not in TERMINAL or not isinstance(payload, dict)
                 or not record.get("round_key") or payload.get("round_key") != record["round_key"]
                 or payload.get("baseline") != record.get("baseline")
@@ -5209,6 +5232,10 @@ def evaluate_debug_round(record):
         if exit_code in (0, None):
             continue
         if step in {"evaluate", "verdict", "measure-ledger", "slow-loop", "yardstick"}:
+            continue
+        if (step == "handoff" and exit_code == 1 and event.get("error") == PENDING_HANDOFF
+                and (event.get("input") or {}).get("current") is True):
+            # A protected lookup while still live remains visible in trace diagnostics.
             continue
         unexpected.append(step or "runner")
     if pending_inspect:
@@ -6416,6 +6443,13 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    if round_gain_confirmed(record) and record.get("prior_confirmation"):
+        findings.append({
+            "id": "reconfirmed_patch", "kind": "discovery_review", "apply": False,
+            "evidence": record["prior_confirmation"],
+            "proposal": "Report repeat verification separately. Identify the new risk or changed input. "
+                        "If only integration is pending, inspect a different lead next time.",
+        })
     previous = str((opportunity or {}).get("previously_chosen") or "")
     chosen = str((opportunity or {}).get("chosen") or "")
     if previous and chosen and previous == chosen and opportunity.get("remeasured_remaining_cost") is not True:
@@ -6536,6 +6570,7 @@ def evaluate_self_review(record):
         "method_scorecard": scorecard,
         "findings": findings,
         "trace_diagnostics": diagnostics,
+        "prior_confirmation": record.get("prior_confirmation"),
         "apply_count": len(apply_findings),
         "optimize_duodiscover": bool(apply_findings),
         "allowed_paths": [
@@ -6635,19 +6670,57 @@ def cmd_self_review(args):
     return 0
 
 
+def delivered_patch(row, handoff, key):
+    """Identify an earlier local confirmation without claiming the PR is still open."""
+    digest = handoff.get("nominated_diff")
+    evidence = handoff.get("product_evidence")
+    closeout = handoff.get("topic_closeout")
+    if (row.get("round_key") != key or handoff.get("round_key") != key
+            or not row.get("baseline") or row["baseline"] != handoff.get("baseline")
+            or handoff.get("outcome") != "COMPLETED" or not round_gain_confirmed(row)
+            or not candidate_confirmed(handoff) or row.get("nominated_diff") != digest
+            or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+            or not isinstance(closeout, dict) or closeout.get("status") != "closed"
+            or closeout.get("remaining") or not isinstance(evidence, dict)):
+        return None
+    link = evidence.get("product_pr")
+    if not isinstance(link, str) or not re.fullmatch(r"https://github[.]com/vanishs/boxweave/pull/[1-9][0-9]*", link):
+        return None
+    return {"patch": digest, "product_pr": link, "pr_state": "unknown"}
+
+
+def prior_patch(record):
+    digest = record.get("nominated_diff")
+    if not digest:
+        return None
+    for lesson in recent_lessons():
+        prior = lesson.get("delivery")
+        if prior and prior["patch"] == digest and lesson["round"] != record.get("round_key"):
+            return dict(prior, round_key=lesson["round"], baseline=lesson["baseline"])
+    return None
+
+
 def recent_lessons(limit=5):
     """Bounded local recall across intervening rounds, never authoritative."""
     paths = (path for path in STATE_DIR.glob("*.json") if re.fullmatch("[0-9a-f]{64}", path.stem))
     lessons = []
-    for path in sorted(paths, key=lambda p: p.stat().st_mtime_ns, reverse=True)[:3 * limit]:
+    timestamps = []
+    for path in paths:
+        try:
+            timestamps.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            continue
+    for _, path in sorted(timestamps, reverse=True)[:3 * limit]:
         try:
             row = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         handoff = row.get("handoff") if isinstance(row, dict) else None
         if not isinstance(handoff, dict):
             continue
+        delivery = delivered_patch(row, handoff, path.stem)
         lessons.append({
+            **({"delivery": delivery} if delivery else {}),
             "round": path.stem, "baseline": handoff.get("baseline"),
             "topic": last_chosen_topic(handoff), "outcome": handoff.get("outcome"),
             "checked_blobs": handoff.get("checked_blobs") or {},
@@ -6830,6 +6903,13 @@ def cmd_inventory(_args):
     hints = exploration_hints(tree, survey["recent_product_files"], payload["recent_lessons"])
     payload["ranked"] = ranked_opportunities(getattr(_args, "signals", None), head, tree, survey, hints)
     payload.update(hints)
+    deliveries = [lesson["delivery"] for lesson in payload["recent_lessons"] if "delivery" in lesson]
+    if deliveries:
+        payload["delivery_review"] = {
+            "confirmations": len(deliveries),
+            "distinct_patches": len({item["patch"] for item in deliveries}),
+            "action": "Check prior PR state and changed risk before replay. Seek an independent lead.",
+        }
     payload["removed"] = recent_removed_product_files()
     write_pending_inventory(payload)
     write_last_inventory(payload)
@@ -6851,6 +6931,7 @@ def cmd_inventory(_args):
                                for lesson in payload["recent_lessons"]],
             "previous_files": dict(list(hints["previous_files"].items())[:12]),
             "outside_recent": hints["outside_recent"],
+            **({"delivery_review": payload["delivery_review"]} if deliveries else {}),
             "removed": payload["removed"],
             "ranked": focused_opportunities(payload["ranked"]),
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}

@@ -6081,6 +6081,75 @@ sys.exit(runner.main())
         self.assertNotEqual(current.returncode, 0)
         self.assertIn("no matching terminal handoff", current.stderr)
 
+    def test_pending_handoff_is_visible_without_false_repair(self):
+        args = ("--baseline", "live-probe")
+        self.run_round("start", "--query", "duodiscover duodiscover", *args)
+        refused = self.run_round("handoff", "--current", *args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("bare handoff", refused.stderr)
+        self.run_round("finish", *args, "--outcome", "NO_CHANGE", "--reason", "fixture")
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertEqual(review["trace_diagnostics"]["failure_count"], 1)
+        self.assertNotIn("runner_commands_succeeded", [row["id"] for row in review["findings"]])
+        self.assertIn("trace_failure_review", [row["id"] for row in review["findings"]])
+
+    def test_pending_handoff_exception_does_not_hide_other_refusals(self):
+        from unittest.mock import patch
+        event = {"kind": "runner", "step": "handoff", "exit": 1, "input": {"current": True},
+                 "error": duodiscover_round.PENDING_HANDOFF}
+        for bad in (dict(event, error="no matching terminal handoff for current round"),
+                    dict(event, input={}), dict(event, exit=2)):
+            with patch.object(duodiscover_round, "load_debug_events", return_value=[event, bad]):
+                report = duodiscover_round.evaluate_debug_round({"status": "NO_CHANGE"})
+            self.assertIn("runner_commands_succeeded", [gap["name"] for gap in report["gaps"]])
+
+    def test_repeated_delivery_keeps_confirmation_and_requires_revisit_reason(self):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        started = json.loads(self.run_round("start", "--query", "duodiscover duodiscover",
+                                            "--baseline", head).stdout)
+        marker = "DUODISCOVER_REPEAT_FIX"
+        self.drive_correctness_candidate(head, marker, confirm=True)
+        live = json.loads(self.run_round("status", "--baseline", head).stdout)
+        key = "b" * 64
+        link = "https://github.com/vanishs/boxweave/pull/384"
+        previous = dict(live, baseline="previous", round_key=key, status="COMPLETED",
+                        opportunity={"chosen": "earlier name"})
+        prior = dict(previous, outcome="COMPLETED", product_evidence={"product_pr": link})
+        previous["handoff"] = prior
+        self.assertIsNone(duodiscover_round.delivered_patch(previous, prior, "a" * 64))
+        self.assertIsNone(duodiscover_round.delivered_patch(previous, dict(prior, confirmed_final=False), key))
+        (self.state / (key + ".json")).write_text(json.dumps(previous))
+        finish = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED",
+                                "--reason", "controlled replay", "--evidence-tier", "source",
+                                "--product-pr", link)
+        self.assertEqual(finish.returncode, 0, finish.stderr)
+        report = json.loads(finish.stdout)["handoff"]["report"]
+        self.assertTrue(report["confirmed_gain"])
+        self.assertEqual(report["prior_confirmation"]["round_key"], key)
+        review = json.loads(self.run_round("self-review", "--round-key", started["round_key"]).stdout)
+        self.assertIn("reconfirmed_patch", [row["id"] for row in review["findings"]])
+        view = json.loads(self.run_round("inventory", "--focus").stdout)
+        self.assertEqual(view["delivery_review"]["distinct_patches"], 1)
+        self.assertEqual(view["delivery_review"]["confirmations"], 2)
+        self.run_round("inventory")  # Refresh with the controlled suite fixture before discovery.
+        self.run_round("start", "--query", "duodiscover duodiscover", "--baseline", head)
+        payload = self.opportunity_payload(live["opportunity"]["chosen"])
+        payload["remeasured_remaining_cost"] = True
+        path = Path(self.tmp.name) / "revisit.json"
+        path.write_text(json.dumps(payload))
+        refused = self.run_round("discover", "--baseline", head, "--opportunity", str(path))
+        self.assertIn("revisit_reason", refused.stderr)
+        from unittest.mock import patch
+        with patch.object(duodiscover_round, "last_handoff_payload",
+                          return_value=json.loads(finish.stdout)["handoff"]):
+            ordinary = duodiscover_round.require_lead_catalog(payload, payload["family"], {"debug": False})
+            self.assertIsNone(ordinary["revisit_reason"])
+        payload["revisit_reason"] = "verify changed ownership semantics"
+        path.write_text(json.dumps(payload))
+        result = self.run_round("discover", "--baseline", head, "--opportunity", str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["opportunity"]["revisit_reason"], payload["revisit_reason"])
+
     def test_report_genuine_confirmed_success(self):
         head = subprocess.check_output(
             ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
