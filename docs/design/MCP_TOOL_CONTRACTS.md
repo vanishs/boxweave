@@ -75,6 +75,7 @@ Exec GC: `gc_release_plan` accepts the original successful Exec `operation_id` a
 
 All modes use the existing authenticated management Actor and its owned Project.
 The Tool count stays at 37; an accepted request is not a native completion.
+Every `operation_recover` result includes the public `diagnosis` object and `native_retried`. `diagnosis` is the bounded original view: `original_operation_id`, `original_action`, `original_state`, `claim_protection`, `disposition`, `reason`, `native_observation` and `evidence_source`, plus optional Box, incarnation, unknown-incident and GC fields when they apply. `native_retried` is false: recovery never retries the original native effect. Inspect remains read-only and still returns this pair.
 
 | Mode | operation_id | Additional input | Result |
 | --- | --- | --- | --- |
