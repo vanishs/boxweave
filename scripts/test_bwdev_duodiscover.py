@@ -7242,6 +7242,38 @@ def round_gain_confirmed(record):
         self.assertEqual(default_payload["candidate"]["rows"],
                          explicit_payload["candidate"]["rows"])
 
+    def test_external_termination_cleans_up_live_check(self):
+        import time
+        marker = Path(self.tmp.name) / "late"
+        ready = marker.with_name("ready")
+        child = ("from pathlib import Path;import time;"
+                 f"Path({str(ready)!r}).touch();time.sleep(1);Path({str(marker)!r}).touch()")
+        wrapper = ("import sys;sys.path.insert(0,sys.argv[1]);import round as runner;"
+                   "runner.run_inventory_command([sys.executable,'-c',sys.argv[2]],10)")
+        with subprocess.Popen([sys.executable, "-c", wrapper, str(ROUND.parent), child]) as proc:
+            deadline = time.monotonic() + 5
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertTrue(ready.exists())
+            proc.terminate()
+            self.assertNotEqual(proc.wait(timeout=3), 0)
+        time.sleep(1.1)
+        self.assertFalse(marker.exists())
+
+    def test_inventory_outcomes_are_separate_from_runner_exit(self):
+        r = duodiscover_round
+        suite = {"state": "FAILED", "runs": [{"exit": 124, "tail": "private output"},
+                 {"exit": 1}, {"exit": None, "blocked": "inventory_deadline"}]}
+        event = {"kind": "runner", "step": "inventory", "exit": 0,
+                 "output": {"defect_survey": {"source_tests": suite}}}
+        result = r.trace_diagnostics({}, [event])
+        self.assertEqual(result["failure_count"], 0)
+        self.assertEqual(result["inventory_failures"],
+                         [{"failed": 1, "timed_out": 1, "not_started": 1}])
+        self.assertNotIn("private output", str(result))
+        suite["state"] = "PASSED"
+        self.assertFalse(r.trace_diagnostics({}, [event]).get("inventory_failures"))
+
     def test_timeout_stops_nested_inventory_writer(self):
         import time
         marker = Path(self.tmp.name) / "late"

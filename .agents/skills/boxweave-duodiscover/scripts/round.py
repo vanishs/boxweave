@@ -22,6 +22,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 from contextlib import contextmanager
@@ -1157,13 +1158,34 @@ def run_bounded(command, *, cwd, env, timeout):
     if timeout <= 0:
         raise subprocess.TimeoutExpired(command, timeout)
     deadline = time.monotonic() + timeout
-    proc = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, errors="replace")
+    # A host timeout can terminate the runner before its own deadline. The
+    # separate check session cannot receive that signal from the parent group.
+    handle_term = (threading.current_thread() is threading.main_thread()
+                   and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)
+    proc = None
+    stopping = False
+
+    def terminate(signum, frame):
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
+        if proc is not None:
+            raise SystemExit(128 + signum)
+
     try:
+        if handle_term:
+            signal.signal(signal.SIGTERM, terminate)
+        proc = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, errors="replace")
+        if stopping:
+            raise SystemExit(128 + signal.SIGTERM)
         stdout, stderr = proc.communicate(timeout=max(0, deadline - time.monotonic()))
         return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
     except BaseException:
+        if proc is None:
+            raise
         # subprocess.run(timeout=...) only kills the immediate child. Do not use
         # Popen as a context manager here: __exit__ waits without a deadline.
         try:
@@ -1176,8 +1198,11 @@ def run_bounded(command, *, cwd, env, timeout):
             raise SystemExit("check cleanup unconfirmed: inspect process group " + str(proc.pid))
         raise
     finally:
-        proc.stdout.close()
-        proc.stderr.close()
+        if handle_term:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        if proc is not None:
+            proc.stdout.close()
+            proc.stderr.close()
 
 
 def run_inventory_command(command, timeout):
@@ -6493,7 +6518,7 @@ def maintenance_guides(findings):
             dimension = "D4"
         elif name in {"method_cost_ratio", "method_true_evaluation_cost"}:
             dimension = "D5"
-        elif name.startswith("agent_source_ci_inspection") or name == "inventory_recorded":
+        elif name.startswith("agent_source_ci_inspection") or name in {"inventory_recorded", "inventory_source_checks"}:
             dimension = "D6"
         elif name.startswith(("agent_recent_source_inspection", "agent_lead_catalog")) or name in {
                       "discovery_stop_review", "narrow_lead_catalog",
@@ -6527,6 +6552,13 @@ def evaluate_self_review(record):
     findings = [proposal_for_gap(gap) for gap in report.get("gaps") or []
                 if gap["name"] not in {"trace_from_start", "runner_exceptions"}]
     diagnostics = trace_diagnostics(record, events)
+    if diagnostics["inventory_failures"]:
+        findings.append({
+            "id": "inventory_source_checks", "kind": "diagnostic", "apply": False,
+            "evidence": diagnostics["inventory_failures"],
+            "proposal": "Inspect failed or incomplete inventory checks separately from runner exits. "
+                        "Check the original operation and remaining processes before retrying.",
+        })
     if diagnostics["failure_count"]:
         findings.append({
             "id": "trace_failure_review",
@@ -7300,12 +7332,22 @@ def write_self_review(record):
 
 
 def trace_diagnostics(record, events):
+    inventory_failures = []
     failures = []
     last_success = {}
     for index, event in enumerate(events):
         if event.get("kind") != "runner":
             continue
         step = event.get("step")
+        if step == "inventory" and event.get("exit") == 0:
+            suite = survey_source_tests(event.get("output"))
+            if isinstance(suite, dict) and suite.get("state") == "FAILED":
+                rows = [r for r in suite.get("runs") or [] if isinstance(r, dict)]
+                inventory_failures.append({
+                    "failed": sum(r.get("exit") not in (0, 124, None) for r in rows),
+                    "timed_out": sum(r.get("exit") == 124 for r in rows),
+                    "not_started": sum(r.get("blocked") == "inventory_deadline" for r in rows),
+                })
         if event.get("exit") == 0:
             last_success[step] = index
         elif event.get("exit") is not None:
@@ -7313,6 +7355,7 @@ def trace_diagnostics(record, events):
     return {
         "partial_trace": bool(record.get("partial_trace")),
         "failure_count": len(failures),
+        "inventory_failures": inventory_failures[-8:],
         "recent_failures": [
             {"step": step, "exit": event["exit"],
              "exception_type": event.get("exception_type"),
