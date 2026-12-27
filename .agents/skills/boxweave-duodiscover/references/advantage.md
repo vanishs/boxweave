@@ -110,6 +110,15 @@ Join measured resource records to locked blinded judgments by opaque stem. Retai
 
 Example only: 5 versus 5 accepted roots and 80,000 guided versus 100,000 ordinary tokens meet the efficiency boundary if safety and review gates hold. At 80,001 guided tokens that route fails. Zero versus zero never qualifies. A 7 versus 5 guided lead with extra review time fails. No numeric score conversion is implied.
 
+## Diagnose a missed threshold before changing the method
+
+Use the [sealed commands](paired.md#private-dispatch-and-blinded-scoring) with the same private acceptance file at every stage. Keep plan bytes, nonce and role mapping out of reviewer inputs. Check the report stage and both digests against the coordinator record. An anonymous file format alone cannot demonstrate blind review.
+
+1. Check `gates.safety` and `gates.review` first. Locate `false_claim`, `clean_edit` and `severe` in each arm's outcomes. A single submission can trigger several flags but counts once in the unsafe total. Inspect every loss before optimizing token usage.
+2. Compare `discordant` task IDs with `new_root` and the locked cause mapping. The `comparisons` results `ordinary`, `duo`, `both` and `neither` describe task acceptance only. Both accepted may mean different causes. Neither accepted may include a correct abstention. Only unique accepted roots feed the yield difference.
+3. Sort ties by positive `token_delta` and inspect `call_delta`, `review_delta` and `wall_delta` (seconds for both times). All deltas are guided minus ordinary. Trace the largest avoidable spend to the exact decision. If the same evidence was read twice, replay the shorter path on the original and a changed-input control. Preserve any read that caught a regression. Do not infer token savings from fewer calls.
+4. Choose one intervention. For example, if the guided worker found no additional cause but repeated an unchanged inspection, predict fewer measured tokens with the same accepted roots and review time. Check the mechanism locally, then use fresh pairs to test the prediction. Never tune on a pilot and count it again.
+
 ## Test the efficiency route when yield ties
 
 Require the reviewer to inspect population selection, exclusions and unresolved members independently. A scoped partial result earns no completed repair. A closed scope and a later guard for the same cause count once per arm. Keep drift detection, prevention evidence and reviewer effort visible separately.

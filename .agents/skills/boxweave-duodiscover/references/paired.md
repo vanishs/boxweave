@@ -16,18 +16,18 @@ Use one live bug, one live optimization and one clean control spanning at least 
 
 - A private top-level `nonce` of 32 random bytes encoded as 64 lowercase hex digits. Generate once before sealing. Set `acceptance_sha256` to the SHA-256 of the separate hidden acceptance manifest.
 - A neutral `goal` per task. Keep the task ID, defect, labels, hidden cases, expected solution and role out of the goal. In an open search specify the same user outcome and scope without naming a target.
-- Verify the manifest digest independently before review. Preflight checks workload shape and ceilings. Dispatch checks the packet fields and creates a new private directory. Keep the plan, reviewer material, key and packets outside both worktrees.
+- Verify the manifest digest independently before review. With `--acceptance`, preflight checks the manifest bytes, goals, packet fields and workload ceilings. Identical trimmed goals on the same SHA produce indistinguishable worker contexts and are rejected. Use genuinely different scopes. Dispatch checks the packet fields and creates a new private directory. Keep the plan, reviewer material, key and packets outside both worktrees.
 
 ```sh
 scorer=.agents/skills/boxweave-duodiscover/scripts/paired.py
-python3 "$scorer" plan.json --rehearsal --preflight
+python3 "$scorer" plan.json --rehearsal --acceptance acceptance.json --preflight
 # After the coordinator publishes the digest and secures the independent sessions:
-python3 "$scorer" plan.json --rehearsal --plan-sha256 "$PUBLISHED_DIGEST" --dispatch private-packets
+python3 "$scorer" plan.json --rehearsal --acceptance acceptance.json --plan-sha256 "$PUBLISHED_DIGEST" --dispatch private-packets
 # Only after the blind reviewer locks all six rows:
-python3 "$scorer" plan.json blind.json --rehearsal --plan-sha256 "$PUBLISHED_DIGEST" --anonymous
+python3 "$scorer" plan.json blind.json --rehearsal --acceptance acceptance.json --plan-sha256 "$PUBLISHED_DIGEST" --anonymous
 ```
 
-The coordinator alone keeps `coordinator.json`. Assign opaque packet filenames in sorted order. The private nonce randomizes their ordering. Deliver one packet per isolated session. Give its context first and its request as the user instruction. Each arm gets identical goals and limits. Keep ordinary tools available to both. The coordinator must actually enforce resource ceilings and session separation. Separate checkouts on one shared filesystem are not session separation. The script launches no agents.
+The coordinator alone keeps `coordinator.json`. Assign opaque packet filenames in sorted order. Packet format v2 uses HMAC-SHA256 keyed by the private nonce. Generate a fresh nonce with `python3 -c 'import secrets; print(secrets.token_hex(32))'` in the private coordinator environment. Keep the nonce and raw plan private even after publishing the plan digest. Old packet IDs are incompatible. Archive those cohorts as diagnostics and never relabel old judgments as fresh blind evidence. Deliver one packet per isolated session. Give its context first and its request as the user instruction. Each arm gets identical goals and limits. Keep ordinary tools available to both. The coordinator must actually enforce resource ceilings and session separation. Separate checkouts on one shared filesystem are not session separation. The script launches no agents.
 
 The reviewer gets anonymized artifacts keyed by packet stem, without prompts, branch names, method logs or the key. Store the arm object described below under each stem in `blind.json`. Include timeouts and abstentions. Anonymous scoring recomputes the assignment from the sealed plan and requires every stem exactly once. Rehearsal exit 0 means valid reporting only, with `pilot_pass: null`. Review every loss, cost and false claim. For a fresh 12-pair plan omit `--rehearsal` throughout. Never pool the two stages.
 
@@ -35,9 +35,9 @@ The reviewer gets anonymized artifacts keyed by packet stem, without prompts, br
 
 Plan fields are model, tools and environment (fixed identifiers covering the runner image and shared context), budget (positive integer token ceiling per arm per task), wall_limit (positive integer seconds per arm per task), tasks (array). Each task has id, sha (40 lowercase hex digits), kind (bug or optimization), family, clean, held_out and expensive. The final three are booleans.
 
-Preflight the private plan before publishing its digest. The output contains the digest and budget ceilings, without task contents. Seal the hidden acceptance manifest separately and bind its digest in the private plan. Preflight cannot check independence or grant a pass.
+Preflight the private plan before publishing its digest. The output contains the digest and budget ceilings, without task contents. Without the manifest, `sealed_inputs_checked: false` means a budget estimate only. Require true before dispatch. Pass the identical nonempty manifest file at dispatch and anonymous scoring. Digest equality does not verify whether the tests are sound. Seal the hidden acceptance manifest separately and bind its digest in the private plan. Preflight cannot check independence or grant a pass.
 
-    python3 .agents/skills/boxweave-duodiscover/scripts/paired.py plan.json --preflight
+    python3 .agents/skills/boxweave-duodiscover/scripts/paired.py plan.json --acceptance acceptance.json --preflight
 
 Results are keyed by task ID, then ordinary and duo. Example of one arm, with illustrative values only:
 
@@ -51,6 +51,8 @@ Results are keyed by task ID, then ordinary and duo. Example of one arm, with il
 
 Use whole seconds rounded up, with a minimum of one. Include all tool calls. Missing environment, elapsed time or call counts invalidate a comparison. Do not invent values for old runs. Cost means total tokens consumed, including failed attempts. Round review seconds up to a minimum of one. Changed means submitted product diff. Claimed means reported success. Accepted means independently confirmed gain. Severe means serious regression. Supply unique replay references for both arms including abstentions.
 
-    python3 .agents/skills/boxweave-duodiscover/scripts/paired.py plan.json results.json --plan-sha256 "$PUBLISHED_DIGEST"
+    python3 .agents/skills/boxweave-duodiscover/scripts/paired.py plan.json blind.json --acceptance acceptance.json --anonymous --plan-sha256 "$PUBLISHED_DIGEST"
+
+Named input without `--anonymous` produces `NAMED_DIAGNOSTIC` with a null `pilot_pass`. Its exit code and `threshold_met` describe arithmetic only. The Python `score()` function also computes arithmetic only. A pilot report requires `stage=BLIND_PILOT`, verified isolation, locked judgments and independent audit. Do not use exit zero alone.
 
 Exit 2 indicates invalid evidence, 1 misses the target, 0 clears the pilot threshold. Require zero Duo false claims, severe regressions and clean-control changes, no extra aggregate review time, and either two additional unique wins or equal positive yield at least 20% cheaper. Publish per-task outcomes and discordant pairs alongside totals. Inspect all losses and the aggregate wall-time difference. The 20% rule concerns tokens. A token saving alone does not establish lower latency. The per-task new_root field tracks the first occurrence in plan order. Twelve pairs are exploratory. The scorer cannot verify replay contents, blinding, held-out status or the honesty of cost records. Review those independently before claiming benefit.

@@ -4629,6 +4629,62 @@ sys.exit(runner.main())
             [ALLOWED],
         )
 
+    def test_blind_dispatch_binds_private_inputs_and_rehearsal(self):
+        import paired
+        root = Path(self.tmp.name)
+        plan_file, manifest, packets = root / "plan", root / "manifest", root / "packets"
+        manifest.write_bytes(b"locked acceptance")
+        plan = dict(model="m", tools="t", environment="e", budget=10, wall_limit=10,
+                    nonce="ab"*32, acceptance_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                    tasks=[dict(id=str(i), kind="bug" if i != 1 else "optimization", family=str(i),
+                                sha="a"*40, clean=i == 2, held_out=False, expensive=False,
+                                goal="scope " + str(i)) for i in range(3)])
+
+        def run(*args, code=0):
+            plan_file.write_text(json.dumps(plan))
+            proc = subprocess.run([sys.executable, str(ROUND.with_name("paired.py")), str(plan_file),
+                                   "--rehearsal", "--acceptance", str(manifest), *map(str, args)],
+                                  text=True, capture_output=True)
+            self.assertEqual(proc.returncode, code, proc.stderr)
+            return json.loads(proc.stdout) if proc.stdout else None
+
+        plan["tasks"][1]["goal"] = "scope 0 "
+        run("--preflight", code=2)
+        plan["tasks"][1]["goal"] = "scope 1"
+        preflight = run("--preflight")
+        digest = preflight["plan_sha256"]
+        self.assertTrue(preflight["sealed_inputs_checked"])
+        self.assertNotEqual(set(paired.assignments(plan, digest)),
+                            set(paired.assignments(dict(plan, nonce="cd"*32), digest)))
+        args = ("--plan-sha256", digest)
+        manifest.write_bytes(b"changed")
+        run(*args, "--dispatch", packets, code=2)
+        self.assertFalse(packets.exists())
+        manifest.write_bytes(b"locked acceptance")
+        run(*args, "--dispatch", packets)
+        key = json.loads((packets / "coordinator.json").read_text())
+        self.assertEqual(len(key), 6)
+        rows = {}
+        for label, job in key.items():
+            packet = json.loads((packets / (label + ".json")).read_text())
+            self.assertFalse({"nonce", "acceptance_sha256", "arm", "id"} & packet.keys())
+            self.assertEqual(packet.pop("context"), "scope " + job["task"])
+            packet.pop("request")
+            rows[label] = dict(packet, replay=label, claimed=False, accepted=False, severe=False,
+                               changed=False, cost=5, wall_seconds=1, review_seconds=1, tool_calls=0)
+        blind = root / "blind"
+        blind.write_text(json.dumps(rows))
+        result = run(blind, *args, "--anonymous")
+        self.assertEqual(result["stage"], "REHEARSAL_ONLY")
+        self.assertIsNone(result["pilot_pass"])
+        self.assertIsNone(result["gates"])
+        manifest.write_bytes(b"changed")
+        run(blind, *args, "--anonymous", code=2)
+        manifest.write_bytes(b"locked acceptance")
+        rows.pop(next(iter(rows)))
+        blind.write_text(json.dumps(rows))
+        run(blind, *args, "--anonymous", code=2)
+
     def test_pilot_thresholds_and_invalid_pairs(self):
         import paired
         plan = dict(model="m", tools="t", environment="pinned", budget=100, wall_limit=90, tasks=[])
@@ -4648,12 +4704,48 @@ sys.exit(runner.main())
         def passed():
             return paired.score(plan, results)["pilot_pass"]
         self.assertTrue(passed())
+        diagnostic = paired.score(plan, results)
+        self.assertEqual(diagnostic["comparisons"]["1"]["result"], "duo")
+        self.assertEqual(diagnostic["comparisons"]["0"]["result"], "both")
+        self.assertTrue(diagnostic["gates"]["yield_route"])
+        results["1"]["duo"]["review_seconds"] += 1
+        self.assertFalse(passed())
+        self.assertFalse(paired.score(plan, results)["gates"]["review"])
+        results["1"]["duo"]["review_seconds"] -= 1
+        private = self.write_patch(json.dumps(plan), "named-plan")
+        rows = self.write_patch(json.dumps(results), "named-rows")
+        named = json.loads(subprocess.check_output(
+            [sys.executable, str(ROUND.with_name("paired.py")), str(private), str(rows),
+             "--plan-sha256", hashlib.sha256(private.read_bytes()).hexdigest()], text=True))
+        self.assertTrue(named["threshold_met"])
+        self.assertIsNone(named["pilot_pass"])
+        manifest = self.write_patch("synthetic control", "acceptance")
+        plan.update(nonce="ab"*32, acceptance_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest())
+        for task in plan["tasks"]:
+            task["goal"] = "synthetic scope " + task["id"]
+        private.write_text(json.dumps(plan))
+        digest = hashlib.sha256(private.read_bytes()).hexdigest()
+        jobs = paired.assignments(plan, digest)
+        rows.write_text(json.dumps({label: results[task["id"]][arm]
+                                    for label, (task, arm) in jobs.items()}))
+        command = [sys.executable, str(ROUND.with_name("paired.py")), str(private), str(rows),
+                   "--anonymous", "--plan-sha256", digest]
+        self.assertEqual(subprocess.run(command, capture_output=True).returncode, 2)
+        blind = json.loads(subprocess.check_output(command + ["--acceptance", str(manifest)], text=True))
+        self.assertEqual(blind["stage"], "BLIND_PILOT")
+        self.assertTrue(blind["pilot_pass"])
+        self.assertEqual(blind["discordant"], {"ordinary": [], "duo": ["1", "2"]})
+        self.assertEqual(blind["comparisons"], diagnostic["comparisons"])
         results["2"]["duo"]["root"] = "0"
         self.assertFalse(passed())
         results["1"]["duo"]["root"] = "0"
         for pair in results.values():
             pair["duo"]["cost"] = 80
         self.assertTrue(passed())
+        self.assertTrue(paired.score(plan, results)["gates"]["efficiency_route"])
+        results["0"]["duo"]["cost"] += 1
+        self.assertFalse(passed())
+        results["0"]["duo"]["cost"] -= 1
         results["10"]["duo"]["changed"] = True
         self.assertFalse(passed())
         results["10"]["duo"].update(changed=False, claimed=True)
