@@ -168,7 +168,7 @@ Use exact repository-relative regular files tracked at the baseline. `--checked`
 
 If a path is refused, check the pinned baseline and retry the same live round with only valid inspected paths. Verify the returned handoff's `checked_blobs`. A successful `NO_CHANGE` after a checked-path error on `NO_CHANGE` resolves that input error only. The trace retains the refusal and the report counts it in `recovered_checked_refusals`. A failed completion attempt, missing retry, exception or unresolved refusal still requires review. A corrected discovery note is also diagnostic. Reproduce a method defect before changing the runner.
 
-A successful freeze or selection must precede candidate work. A refused command does not count. After `restart-check` or `continue-closure`, freeze again before evaluating another candidate. An inspection-only stop needs no artificial patch or empty contract.
+A successful freeze or selection must precede candidate work. A refused command does not count. After `restart-check` or `continue-closure`, freeze again before evaluating another candidate. An inspection-only NO_CHANGE or a reasoned UNAVAILABLE before candidate work needs no artificial patch or empty contract. A failed launch (126 or 127 with command_unavailable) keeps the survey FAILED. Check tool identity and checkout completeness before blaming product behavior. Never infer none_found from a blocked suite.
 
 Do not list a file merely because the inventory suggested it. File identity is a memory aid. It never proves execution, excludes a hypothesis, or changes the verdict. If no local history is available, recheck the latest relevant Git or PR handoff.
 

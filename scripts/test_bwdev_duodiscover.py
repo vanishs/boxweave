@@ -5124,6 +5124,27 @@ sys.exit(runner.main())
                 report = runner.evaluate_debug_round({"status": "NO_CHANGE"})
             self.assertEqual("runner_commands_succeeded" not in [g["name"] for g in report["gaps"]], expected)
 
+    def test_unavailable_inspection_freeze_requires_reason_and_no_candidate(self):
+        runner = duodiscover_round
+        record = dict(status="UNAVAILABLE", terminal_reason="toolchain absent")
+        self.assertEqual(runner.freeze_evidence(record, [])[0], "not_applicable")
+        for changes in (dict(terminal_reason=""), dict(true_evals_used=1), dict(nominated_diff="abc")):
+            self.assertEqual(runner.freeze_evidence(dict(record, **changes), [])[0], "missing")
+        edit = dict(kind="runner", step="inspect-patch", input={"patch": "a.diff"}, exit=1)
+        self.assertEqual(runner.freeze_evidence(record, [edit])[0], "missing")
+
+    def test_inventory_missing_command_retains_failed_receipt(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        for error, code in ((FileNotFoundError(), 127), (PermissionError(), 126)):
+            with patch.dict(os.environ, DUODISCOVER_INVENTORY_SKIP_TESTS="0"), patch.object(
+                    runner, "inventory_python_commands", return_value=[]), patch.object(
+                    runner.subprocess, "run", side_effect=error):
+                report = runner.run_inventory_source_tests()
+            self.assertEqual(report["state"], "FAILED")
+            self.assertEqual(report["runs"][0]["exit"], code)
+            self.assertEqual(report["runs"][0]["blocked"], "command_unavailable")
+
     def test_freeze_trace_needs_success_before_candidate_and_after_reset(self):
         from unittest.mock import patch
         runner = duodiscover_round

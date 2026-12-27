@@ -1111,6 +1111,10 @@ def run_inventory_command(command, timeout):
             "exit": proc.returncode,
             "tail": ((proc.stdout or "") + (proc.stderr or ""))[-800:],
         }
+    except (FileNotFoundError, PermissionError) as exc:
+        return {"command": command, "exit": 127 if isinstance(exc, FileNotFoundError) else 126,
+                "tail": "Inventory command could not start: " + type(exc).__name__,
+                "blocked": "command_unavailable"}
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
@@ -1142,7 +1146,7 @@ def run_inventory_source_tests(files=None):
         "go": "go test -count=1 ./...",
         "python_tests": [" ".join(command) for command in python_commands],
         "runs": runs,
-        "note": "Passing tests are not none_found. Failed tests are defect evidence.",
+        "note": "Passing tests are not none_found. Inspect failures for unavailable tools or setup errors before attributing a product defect.",
     }
 
 
@@ -5060,10 +5064,12 @@ def freeze_evidence(record, events):
                 return "missing", "candidate work preceded a successful freeze or followed a reset"
     if seen or (not events and record.get("contract")):
         return "met", "true evaluation was frozen before candidate work"
-    if (record.get("status") == "NO_CHANGE" and not edited and not record.get("contract")
+    blocked = record.get("status") == "UNAVAILABLE" and (
+        record.get("unavailable_reason") or record.get("terminal_reason"))
+    if ((record.get("status") == "NO_CHANGE" or blocked) and not edited and not record.get("contract")
             and not record.get("nominated_diff") and not record.get("candidate_success")
             and not record.get("true_evals_used")):
-        return "not_applicable", "NO_CHANGE without candidate work needs no frozen evaluation"
+        return "not_applicable", "Stopping before candidate work needs no frozen evaluation"
     return ("missing" if record.get("status") in TERMINAL else "unobserved"), "true evaluation was not frozen"
 
 
@@ -5396,9 +5402,8 @@ def evaluate_debug_round(record):
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
-    else:
-        state, detail = freeze_evidence(record, events)
-        add("freeze_recorded", state in {"met", "not_applicable"}, detail)
+    state, detail = freeze_evidence(record, events)
+    add("freeze_recorded", state in {"met", "not_applicable"}, detail)
     add("finish_recorded", any(event.get("kind") == "runner" and event.get("step") == "finish"
                                and event.get("exit") == 0 for event in events),
         "the round must finish with a retrievable handoff")
