@@ -163,7 +163,13 @@ python3 "$runner" finish --outcome NO_CHANGE \
   --reason "$observation_that_disproved_the_lead" --retry "$what_would_change_the_decision"
 ```
 
-Use repository-relative baseline source paths. Do not list a file merely because the inventory suggested it. File identity is a memory aid. It never proves execution, excludes a hypothesis, or changes the verdict. If no local history is available, recheck the latest relevant Git or PR handoff.
+Use exact repository-relative regular files tracked at the baseline. `--checked` accepts non-test product paths under `internal/`, `cmd/` or `scripts/` and design references under `docs/design/` ending in `.md` or `.json`. For a real MCP comparison, include both `--checked docs/design/MCP_TOOL_CONTRACTS.md` and `--checked docs/design/MCP_SCHEMA.json` alongside the handler you read. Design references contribute blob history only. They cannot substitute for recent source inspection or prove caller harm.
+
+If a path is refused, check the pinned baseline and retry the same live round with only valid inspected paths. Verify the returned handoff's `checked_blobs`. A successful `NO_CHANGE` after a checked-path error on `NO_CHANGE` resolves that input error only. The trace retains the refusal and the report counts it in `recovered_checked_refusals`. A failed completion attempt, missing retry, exception or unresolved refusal still requires review. A corrected discovery note is also diagnostic. Reproduce a method defect before changing the runner.
+
+A successful freeze or selection must precede candidate work. A refused command does not count. After `restart-check` or `continue-closure`, freeze again before evaluating another candidate. An inspection-only stop needs no artificial patch or empty contract.
+
+Do not list a file merely because the inventory suggested it. File identity is a memory aid. It never proves execution, excludes a hypothesis, or changes the verdict. If no local history is available, recheck the latest relevant Git or PR handoff.
 
 ## Read decisions without repeating the history
 
@@ -183,6 +189,10 @@ python3 .agents/skills/boxweave-duodiscover/scripts/round.py start --baseline "$
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py inventory
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py handoff
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py debug-note --round-key "$KEY" --step source_ci_inspection --input '{"sha":"..."}' --output '{"checked":["ci-tests"],"evidence":"source tests and recent CI inspected"}'
+# Replace the example with actual source paths and the observed fact. Name each reader exactly.
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py debug-note --round-key "$KEY" --step recent_source_inspection \
+  --input '{"question":"Does the response preserve the observed state?"}' \
+  --output '{"recent_source_files":["internal/example/state.go"],"compared_readers":["StoreState","ReadState"],"fact":"StoreState writes the status that ReadState returns.","evidence":"Both returned the same status for the inspected input."}'
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py discover --brief --opportunity opportunity.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py dry-run --contract contract.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py freeze --brief --contract contract.json --reason 'why this opportunity'

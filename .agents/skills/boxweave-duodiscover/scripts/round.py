@@ -4458,9 +4458,12 @@ def cmd_continue_closure(args):
         return 0
 
 
-def product_tree(commit):
+def product_tree(commit, *, include_design=False):
     """Use tracked regular files only. Never read a path supplied by a handoff."""
-    raw = git("ls-tree", "-r", "-z", commit, "--", "internal", "cmd", "scripts")
+    roots = ["internal", "cmd", "scripts"]
+    if include_design:
+        roots.append("docs/design")
+    raw = git("ls-tree", "-r", "-z", commit, "--", *roots)
     entries = {}
     for item in raw.split("\0"):
         if not item:
@@ -4472,16 +4475,20 @@ def product_tree(commit):
     return entries
 
 
+CHECKED_ERROR = "--checked needs a tracked baseline product file: "
+
+
 def remember_inspection(record, paths, explicit=True):
     if not paths:
         return
-    tree = product_tree(resolve_commit(record["baseline"]))
+    tree = product_tree(resolve_commit(record["baseline"]), include_design=True)
     checked = dict(record.get("checked_blobs") or {})
     for path in paths:
-        if path not in tree or not is_recent_product_file(path):
+        design = path.startswith("docs/design/") and path.endswith((".md", ".json"))
+        if path not in tree or not (design or is_recent_product_file(path)):
             if not explicit:
                 continue
-            raise SystemExit("--checked needs a tracked baseline product file: " + path)
+            raise SystemExit(CHECKED_ERROR + path + " (use non-test internal/, cmd/, scripts/ or docs/design/*.md or *.json)")
         checked[path] = tree[path]
     record["checked_blobs"] = checked
 
@@ -5033,6 +5040,53 @@ def method_row(name, status, detail, evidence=None):
     return row
 
 
+def freeze_evidence(record, events):
+    """Use append order, including traces without timestamps. Reset invalidated contracts."""
+    active = seen = edited = False
+    for event in events:
+        if event.get("kind") != "runner":
+            continue
+        step = event.get("step")
+        data = event.get("input") or {}
+        if event.get("exit") == 0:
+            if step in {"freeze", "select"}:
+                seen = active = True
+            elif step in {"restart-check", "continue-closure"}:
+                active = False
+        if (step in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
+                and (data.get("side") == "candidate" or data.get("patch"))):
+            edited = True
+            if not active:
+                return "missing", "candidate work preceded a successful freeze or followed a reset"
+    if seen or (not events and record.get("contract")):
+        return "met", "true evaluation was frozen before candidate work"
+    if (record.get("status") == "NO_CHANGE" and not edited and not record.get("contract")
+            and not record.get("nominated_diff") and not record.get("candidate_success")
+            and not record.get("true_evals_used")):
+        return "not_applicable", "NO_CHANGE without candidate work needs no frozen evaluation"
+    return ("missing" if record.get("status") in TERMINAL else "unobserved"), "true evaluation was not frozen"
+
+
+def recovered_checked_refusals(record, events):
+    """Only a later successful NO_CHANGE in this round can resolve a checked-path typo."""
+    if record.get("status") != "NO_CHANGE":
+        return set()
+    resolved = set()
+    finished = False
+    for index in reversed(range(len(events))):
+        event = events[index]
+        data = event.get("input") or {}
+        if (event.get("kind") != "runner" or event.get("step") != "finish"
+                or data.get("outcome") != "NO_CHANGE" or event.get("exception_type")):
+            continue
+        if event.get("exit") == 0:
+            finished = True
+        elif (finished and event.get("exit") == 1 and data.get("checked")
+              and str(event.get("error") or "").startswith(CHECKED_ERROR)):
+            resolved.add(index)
+    return resolved
+
+
 def evaluate_method_scorecard(record, events=None):
     events = events if events is not None else load_debug_events(record)
     runner_steps = [event.get("step") for event in events if event.get("kind") == "runner"]
@@ -5095,47 +5149,7 @@ def evaluate_method_scorecard(record, events=None):
             "no opportunity was recorded",
         ))
 
-    freeze_at = next((event.get("at_ns") for event in events
-                      if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
-    candidate_events = [
-        event for event in events
-        if event.get("kind") == "runner"
-        and event.get("step") in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
-        and ((event.get("input") or {}).get("side") == "candidate"
-             or (event.get("input") or {}).get("patch"))]
-    candidate_at = next((event.get("at_ns") for event in candidate_events), None)
-    no_change_without_edit = (
-        record.get("status") == "NO_CHANGE" and not record.get("contract") and not candidate_events)
-    if unavailable and record.get("contract"):
-        rows.append(method_row(
-            "freeze_before_edit", "met",
-            "unavailable contract was frozen or recorded before any candidate edit",
-        ))
-    elif candidate_at is not None and freeze_at is not None and candidate_at < freeze_at:
-        rows.append(method_row(
-            "freeze_before_edit", "missing",
-            "a candidate edit or score ran before freeze",
-        ))
-    elif record.get("contract") and (freeze_at is not None or not events):
-        rows.append(method_row(
-            "freeze_before_edit", "met",
-            "true evaluation was frozen before candidate edits",
-        ))
-    elif no_change_without_edit:
-        rows.append(method_row(
-            "freeze_before_edit", "not_applicable",
-            "NO_CHANGE without a candidate edit does not freeze a true evaluation",
-        ))
-    elif freeze_at is None:
-        rows.append(method_row(
-            "freeze_before_edit", "missing" if record.get("status") in TERMINAL else "unobserved",
-            "true evaluation was not frozen",
-        ))
-    else:
-        rows.append(method_row(
-            "freeze_before_edit", "met",
-            "true evaluation was frozen before candidate edits",
-        ))
+    rows.append(method_row("freeze_before_edit", *freeze_evidence(record, events)))
 
     if unavailable:
         rows.append(method_row(
@@ -5352,8 +5366,11 @@ def evaluate_debug_round(record):
     if "inventory" in runner_steps:
         add("inventory_listed_recent_product_files", bool(inventory_files),
             "inventory must list recently changed product files; a skill-only streak is not an empty survey")
+    completed = [event["step"] for event in events if event.get("kind") == "runner"
+                 and event.get("step") and event.get("exit") == 0]
+    first_freeze = next((i for i, step in enumerate(completed) if step in {"freeze", "select"}), None)
     add("opportunity_before_freeze",
-        "discover" in runner_steps and ("freeze" not in runner_steps or runner_steps.index("discover") < runner_steps.index("freeze")),
+        "discover" in completed[:first_freeze],
         "opportunity must be recorded before the true evaluation is frozen")
     opportunity = record.get("opportunity") or {}
     leads = opportunity.get("leads") if isinstance(opportunity, dict) else None
@@ -5379,18 +5396,12 @@ def evaluate_debug_round(record):
     if record.get("status") == "UNAVAILABLE":
         add("unavailable_has_reason", bool(record.get("unavailable_reason") or record.get("terminal_reason")),
             "an unavailable family needs the missing prerequisite")
-    elif (record.get("status") == "NO_CHANGE" and not record.get("contract")
-          and not any(event.get("kind") == "runner"
-                      and event.get("step") in {"inspect-patch", "evaluate", "yardstick", "slow-loop"}
-                      and ((event.get("input") or {}).get("side") == "candidate"
-                           or (event.get("input") or {}).get("patch"))
-                      for event in events)):
-        add("freeze_recorded", True,
-            "NO_CHANGE without a candidate edit does not require a frozen contract")
     else:
-        add("freeze_recorded", "freeze" in runner_steps or "select" in runner_steps,
-            "a feasible round freezes one contract")
-    add("finish_recorded", "finish" in runner_steps, "the round must finish with a retrievable handoff")
+        state, detail = freeze_evidence(record, events)
+        add("freeze_recorded", state in {"met", "not_applicable"}, detail)
+    add("finish_recorded", any(event.get("kind") == "runner" and event.get("step") == "finish"
+                               and event.get("exit") == 0 for event in events),
+        "the round must finish with a retrievable handoff")
     add("handoff_written", (STATE_DIR / "last-handoff.json").is_file(),
         "finish must write last-handoff.json")
     if candidate_confirmed(record) or record.get("status") == "COMPLETED":
@@ -5413,7 +5424,8 @@ def evaluate_debug_round(record):
             add("agent_" + step + "_evidence", debug_note_complete(step, noted, noted_input),
                 "required discovery notes must record the inspection evidence, not an empty acknowledgement")
     freeze_at = next((event.get("at_ns") for event in events
-                      if event.get("kind") == "runner" and event.get("step") in {"freeze", "select"}), None)
+                      if event.get("kind") == "runner" and event.get("exit") == 0
+                      and event.get("step") in {"freeze", "select"}), None)
     if freeze_at is not None:
         late = []
         for step in DEBUG_AGENT_STEPS:
@@ -5538,7 +5550,10 @@ def evaluate_debug_round(record):
     pending_discover = False
     pending_restart = False
     pending_debug_notes = {}
-    for event in events:
+    recovered_paths = recovered_checked_refusals(record, events)
+    for index, event in enumerate(events):
+        if index in recovered_paths:
+            continue
         if event.get("kind") != "runner":
             continue
         step = event.get("step")
@@ -5604,6 +5619,7 @@ def evaluate_debug_round(record):
         "product_outcome": record.get("status"),
         "debug": True,
         "event_count": len(events),
+        "recovered_checked_refusals": len(recovered_paths),
         "runner_steps": runner_steps,
         "agent_steps": agent_steps,
         "evaluations": evaluations,
@@ -5689,8 +5705,10 @@ def require_debug_note(step, output, payload_input=None):
         fact = str(data.get("fact") or "")
         evidence = str(data.get("evidence") or "")
         named = fact + "\n" + evidence
-        if not named.strip() or any(reader not in named for reader in readers):
-            raise SystemExit("recent_source_inspection compared_readers must be named as readers of the same fact")
+        missing = [reader for reader in readers if reader not in named]
+        if missing:
+            raise SystemExit("recent_source_inspection compared_readers must be named as readers of the same fact"
+                             " in fact or evidence. Missing: " + ", ".join(missing))
         return
     if step == "related_skills":
         skills = named_strings(
@@ -6639,6 +6657,15 @@ def evaluate_self_review(record):
             ],
             "apply": True,
         })
+    if recovered_checked_refusals(record, events):
+        findings.append({
+            "id": "recovered_checked_path",
+            "kind": "recovered_refusal",
+            "evidence": "NO_CHANGE finished after a refused inspection path. Only saved checked_blobs count.",
+            "proposal": "Compare the saved paths with the actual inspections before reusing the handoff.",
+            "paths": [".agents/skills/boxweave-duodiscover/references/round-details.md"],
+            "apply": False,
+        })
     if recovered_debug_notes(events):
         findings.append({
             "id": "recovered_debug_note",
@@ -6650,7 +6677,7 @@ def evaluate_self_review(record):
                 ".agents/skills/boxweave-duodiscover/scripts/round.py",
                 "scripts/test_bwdev_duodiscover.py",
             ],
-            "apply": True,
+            "apply": False,
         })
     if recovered_inspect_patches(events):
         findings.append({
@@ -7359,6 +7386,11 @@ def cmd_inventory(_args):
         "last_handoff": last_handoff_payload(),
         "note": "Inventory is discovery evidence. It does not start a round, edit product code or merge another PR.",
     }
+    # Compare documentation blobs without promoting them to source leads or signal targets.
+    if any(isinstance(row.get("checked_blobs"), dict) and
+           any(path.startswith("docs/design/") for path in row["checked_blobs"])
+           for row in payload["recent_lessons"]):
+        tree = product_tree(head, include_design=True)
     hints = exploration_hints(tree, survey["recent_product_files"], payload["recent_lessons"])
     payload["ranked"] = rank_signal_counts(counts, survey, hints)
     shortlist = focused_opportunities(payload["ranked"])
@@ -7535,7 +7567,7 @@ def main():
     p.set_defaults(func=cmd_continue_closure)
     p = sub.add_parser("finish")
     p.add_argument("--checked", action="append", metavar="PATH",
-                   help="baseline product file actually inspected, repeat for each file")
+                   help="tracked non-test internal/, cmd/, scripts/ or docs/design/ .md or .json actually inspected, repeat per file")
     p.add_argument("--baseline")
     p.add_argument("--outcome", required=True)
     p.add_argument("--reason", default="")

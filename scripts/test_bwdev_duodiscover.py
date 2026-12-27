@@ -5067,7 +5067,74 @@ sys.exit(runner.main())
         report = json.loads(self.run_round("debug-report").stdout)
         self.assertNotIn("runner_commands_succeeded", [row["name"] for row in report["gaps"]])
         review = json.loads(self.run_round("self-review").stdout)
-        self.assertIn("recovered_debug_note", [row["id"] for row in review["findings"]])
+        note = next(row for row in review["findings"] if row["id"] == "recovered_debug_note")
+        self.assertFalse(note["apply"])
+        self.assertIn("recovered_debug_note", review["maintenance_guides"]["D7"]["notes"])
+
+    def test_recent_source_note_identifies_missing_reader(self):
+        note = dict(recent_source_files=[ALLOWED], compared_readers=["writer", "consumer"],
+                    fact="writer records the current state")
+        with self.assertRaisesRegex(SystemExit, "Missing: consumer"):
+            duodiscover_round.require_debug_note("recent_source_inspection", note)
+        note["evidence"] = "consumer reads the same state"
+        duodiscover_round.require_debug_note("recent_source_inspection", note)
+
+    # Inspection-only rounds keep evidence even when there is no gain.
+    def test_inspection_memory_includes_design_contracts_without_promoting_docs_to_source(self):
+        runner = duodiscover_round
+        head = runner.git("rev-parse", "HEAD")
+        self.run_round("start", "--baseline", head, "--query", "DuoDiscover DuoDiscover")
+        self.run_round("inventory")
+        self.record_debug_notes()
+        self.record_opportunity(head, "compare product and contract")
+        args = ("finish", "--baseline", head, "--outcome", "NO_CHANGE",
+                "--reason", "readers agree", "--retry", "changed contract")
+        for bad in ("docs/design/../design/MCP_SCHEMA.json", "docs/design/missing.md", "AGENTS.md"):
+            self.assertNotEqual(self.run_round(*args, "--checked", bad).returncode, 0)
+        done = self.run_round(*args, "--checked", runner.MCP_PROSE, "--checked", runner.MCP_SCHEMA,
+                              "--checked", ALLOWED)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        handoff = json.loads(done.stdout)["handoff"]
+        focus = json.loads(self.run_round("inventory", "--focus").stdout)
+        for name in (runner.MCP_PROSE, runner.MCP_SCHEMA, ALLOWED):
+            self.assertEqual(handoff["checked_blobs"][name], runner.git("rev-parse", head + ":" + name))
+            self.assertEqual(focus["previous_files"][name], "unchanged")
+        self.assertFalse(runner.is_recent_product_file(runner.MCP_PROSE))
+        report = json.loads(self.run_round("debug-report").stdout)
+        self.assertEqual(report["recovered_checked_refusals"], 3)
+        review = json.loads(self.run_round("self-review").stdout)
+        self.assertIn("recovered_checked_path", review["maintenance_guides"]["D7"]["notes"])
+        self.assertGreaterEqual(review["trace_diagnostics"]["failure_count"], 3)
+        self.assertNotIn("runner_commands_succeeded", [gap["name"] for gap in report["gaps"]])
+        self.assertTrue(report["process_ok"], report["gaps"])
+        self.assertTrue(report["method_ok"], report["method_scorecard"]["missing"])
+        self.assertFalse(handoff["report"]["confirmed_gain"])
+
+    def test_checked_retry_only_recovers_matching_no_change(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        bad = dict(kind="runner", step="finish", exit=1, input={"outcome": "NO_CHANGE", "checked": ["docs/a"]},
+                   error="--checked needs a tracked baseline product file: docs/a")
+        ok = dict(kind="runner", step="finish", exit=0, input={"outcome": "NO_CHANGE"})
+        for events, expected in (([bad, ok], True), ([ok, bad], False), ([bad], False),
+                                 ([dict(bad, error="missing retry"), ok], False),
+                                 ([dict(bad, input={"outcome": "COMPLETED"}), ok], False),
+                                 ([bad, dict(ok, input={"outcome": "COMPLETED"})], False)):
+            with patch.object(runner, "load_debug_events", return_value=events):
+                report = runner.evaluate_debug_round({"status": "NO_CHANGE"})
+            self.assertEqual("runner_commands_succeeded" not in [g["name"] for g in report["gaps"]], expected)
+
+    def test_freeze_trace_needs_success_before_candidate_and_after_reset(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        freeze = dict(kind="runner", step="freeze", exit=0)
+        edit = dict(kind="runner", step="evaluate", exit=0, input={"side": "candidate"})
+        for events in ([dict(freeze, exit=1), edit], [edit, freeze],
+                       [freeze, dict(freeze, step="restart-check"), edit]):
+            with patch.object(runner, "load_debug_events", return_value=events):
+                report = runner.evaluate_debug_round({"status": "NO_CHANGE"})
+            self.assertIn("freeze_recorded", [g["name"] for g in report["gaps"]])
+            self.assertIn("freeze_before_edit", [g["name"] for g in report["method_scorecard"]["missing"]])
 
     def test_no_change_without_candidate_does_not_require_freeze(self):
         baseline = "no-change-freeze-" + next(tempfile._get_candidate_names())
