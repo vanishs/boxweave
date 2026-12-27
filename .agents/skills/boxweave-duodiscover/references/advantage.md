@@ -94,6 +94,14 @@ Join measured resource records to locked blinded judgments by opaque stem. Retai
 
 Example only: 5 versus 5 accepted roots and 80,000 guided versus 100,000 ordinary tokens meet the efficiency boundary if safety and review gates hold. At 80,001 guided tokens that route fails. Zero versus zero never qualifies. A 7 versus 5 guided lead with extra review time fails. No numeric score conversion is implied.
 
+## Test the efficiency route when yield ties
+
+Use [transition replay](matched-replay.md#transition-output-replay) to isolate repeated history in command output before spending an independent pair. This local check cannot earn a D8 win. For a fresh authorized comparison, seal the candidate instructions including the short output choice, the ordinary agent’s normal tools, and the same host output limits for both arms. Allow either arm to redirect output or inspect saved evidence. Keep the reviewer blind to the treatment.
+
+Record actual billed or metered token totals under the same accounting convention, including retries and additional reads. Separately record full-state retrievals, truncated responses, missing controls and reviewer time. Check whether the agent actually used the short view. If the host already suppresses output, a smaller receipt may save no tokens. If missing context forces another read, charge it. Use the original whole-cohort thresholds even when the byte diagnostic looks favorable.
+
+A grouped repair still needs independent review of each claimed case. Keep case coverage as a secondary observation. Assign a common cause once per arm across repeated tasks or PRs. One submission earns at most one win under the current scorer. Do not multiply the yield by the number of fields, tests or changed files.
+
 ## Next diagnostic if formal infrastructure is unavailable
 
 If authorized, test one mechanism on a fresh surface. Predict that checking one adjacent boundary and one valid compatibility case before claiming success reduces partial fixes within the same call cap. Compare the old and revised guidance in separate matched sessions. This isolates a guidance change and cannot measure D8 against ordinary agents. Keep the task and oracle independent of the published fixtures. Record which check changed the diff or stopped an unsupported claim. If both variants tie, report the extra cost. If both fail, inspect contract clarity and actual invocation before adding more instructions.

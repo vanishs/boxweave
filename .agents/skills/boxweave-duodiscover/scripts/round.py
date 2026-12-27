@@ -4497,6 +4497,46 @@ def require_round_key(record, expected):
         raise SystemExit("round key does not match the pinned round")
 
 
+BRIEF_TRANSITIONS = ("discover", "freeze", "open-retest", "closeout", "finish")
+
+
+def transition_summary(record):
+    """Project an already-saved transition. Never use this view as evaluation evidence."""
+    def select(data, *keys):
+        return {key: data[key] for key in keys if key in data}
+
+    result = select(record, "round_key", "baseline", "phase", "status", "debug", "family",
+                    "nominated_diff", "check_digest", "harness_digest", "confirmed_final")
+    handoff = record.get("handoff") or {}
+    report = handoff.get("report") or record.get("report") or canonical_round_report(record)
+    result.update(brief=True, report=report, next_step=report["next_step"])
+    if not handoff:
+        result["advice"] = search_advice(record)
+    opportunity = record.get("opportunity") or {}
+    result["chosen"] = opportunity.get("chosen")
+    if record.get("contract") and not handoff:
+        result["contract"] = select(record["contract"], "decision", "evaluator", "allowed_paths",
+                                    "repair_group", "repaired_behavior", "budget")
+    if record.get("topic_closeout"):
+        result["topic_closeout"] = select(record["topic_closeout"], "fact", "status", "remaining",
+                                          "remaining_gain", "stop_reason")
+    if handoff:
+        summary = select(handoff, "round_key", "baseline", "outcome", "reason", "retry",
+                         "remaining_defect", "nominated_diff", "elapsed_seconds", "total_true_evals",
+                         "true_cost", "proxy_cost", "report")
+        if "topic_closeout" in result:
+            summary["topic_closeout"] = result["topic_closeout"]
+        evidence = handoff.get("product_evidence")
+        if evidence:
+            summary["product_evidence"] = {k: v for k, v in evidence.items()
+                                           if k not in ("baseline_evaluate", "candidate_evaluate", "final_verdict")}
+            for side in ("baseline_evaluate", "candidate_evaluate"):
+                summary["product_evidence"][side] = select(evidence[side], "role", "report_digest",
+                                                           "correct", "case_results", "median_ns")
+        result["handoff"] = summary
+    return result
+
+
 def cmd_status(args):
     record = load_active_record(args.baseline)
     require_round_key(record, getattr(args, "round_key", None))
@@ -7199,6 +7239,9 @@ def main():
     p.add_argument("--round-key")
     p.add_argument("--triage", action="store_true")
     p.set_defaults(func=cmd_self_review)
+    for name in BRIEF_TRANSITIONS:
+        sub.choices[name].add_argument("--brief", action="store_true",
+                                      help="print the decision and retain full evidence in round state")
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
     args = parser.parse_args()
@@ -7234,7 +7277,16 @@ def main():
         sys.stdout = real_out
     output = captured.getvalue()
     if output:
-        real_out.write(output)
+        # Project only stdout. The recorded trace below consumes the original payload.
+        if code == 0 and args.cmd in BRIEF_TRANSITIONS and args.brief:
+            try:
+                view = transition_summary(json.loads(output))
+                real_out.write(json.dumps(view, separators=(",", ":")) + "\n")
+            except (KeyError, TypeError, ValueError, AttributeError):
+                # A display problem must never invite replaying a completed mutation.
+                real_out.write(output)
+        else:
+            real_out.write(output)
     try:
         record_command_event(args, output, code, error)
         if args.cmd == "finish" and code == 0:

@@ -6261,6 +6261,18 @@ sys.exit(runner.main())
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["opportunity"]["revisit_reason"], payload["revisit_reason"])
 
+    def test_brief_transition_preserves_grouped_evidence(self):
+        row = measure_transition_output("group", brief=True)
+        self.assertTrue(row["confirmed_gain"])
+        self.assertEqual(row["true_evals"], 5)
+        self.assertLess(row["transition_bytes"], row["saved_record_bytes"] // 2)
+
+    def test_brief_transition_preserves_refusal_and_retry(self):
+        row = measure_transition_output("blocked", brief=True)
+        self.assertFalse(row["confirmed_gain"])
+        self.assertIn(["finish", 1], row["commands"])
+        self.assertEqual(row["outcome"], "NO_CHANGE")
+
     def test_report_genuine_confirmed_success(self):
         head = subprocess.check_output(
             ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
@@ -6913,6 +6925,75 @@ def round_next_step(record):
         missing_fields = self._run_replay(
             folder, driver, candidate, broken_head, suite="closeout")
         self.assertEqual(missing_fields.returncode, 2, missing_fields.stdout + missing_fields.stderr)
+
+
+# Coordinator-only cost diagnostic. Reuse the same fixture assertions in both modes.
+OUTPUT_CASES = {
+    "single": "test_report_genuine_confirmed_success",
+    "group": "test_repair_group_requires_every_case_through_final_retest",
+    "no_pr": "test_report_terminal_no_change_after_confirmed_verdict",
+    "blocked": "test_blocked_closeout_recommends_no_change_and_refuses_completed",
+}
+
+
+def measure_transition_output(case, brief=False):
+    """Count visible bytes through finish. Fixture package checks are stubbed in run_round."""
+    rows = []
+    saved_bytes = transition_bytes = 0
+    terminal = {}
+    commands = ("discover", "freeze", "open-retest", "closeout", "finish")
+
+    class Probe(DuoDiscoverTests):
+        def run_round(self, *args, **kwargs):
+            nonlocal saved_bytes, transition_bytes
+            cmd = args[0]
+            if brief and cmd in commands:
+                args += ("--brief",)
+            result = super().run_round(*args, **kwargs)
+            if terminal:
+                return result
+            size = len(result.stdout.encode("utf-8"))
+            rows.append((cmd, result.returncode, size))
+            if result.returncode or cmd not in commands:
+                return result
+            view = json.loads(result.stdout)
+            path = self.state / (view["round_key"] + ".json")
+            saved = json.loads(path.read_text())
+            saved_bytes += path.stat().st_size
+            transition_bytes += size
+            self.assertEqual(view["baseline"], saved["baseline"])
+            self.assertEqual(view["status"], saved["status"])
+            if brief:
+                self.assertTrue(view["brief"])
+                self.assertNotIn("evaluation_reports", view)
+                self.assertEqual(view["report"], duodiscover_round.canonical_round_report(saved))
+                self.assertEqual(view["next_step"], view["report"]["next_step"])
+            if cmd == "finish":
+                full = saved["handoff"]
+                self.assertEqual(view["handoff"]["report"], full["report"])
+                if case == "group":
+                    for side in ("baseline_evaluate", "candidate_evaluate"):
+                        evidence = full["product_evidence"][side]
+                        self.assertEqual(view["handoff"]["product_evidence"][side]["case_results"],
+                                         evidence["case_results"])
+                        self.assertEqual(duodiscover_round.report_digest(evidence), evidence["report_digest"])
+                    events = (self.state / view["round_key"] / "debug" / "events.jsonl").read_text()
+                    finish = [event for event in map(json.loads, events.splitlines()) if event.get("step") == "finish"]
+                    self.assertIn("evaluation_reports", finish[-1]["output"])
+                terminal.update(outcome=full["outcome"], confirmed_gain=full["report"]["confirmed_gain"],
+                                true_evals=full["total_true_evals"])
+            return result
+
+    probe = Probe(OUTPUT_CASES[case])
+    try:
+        probe.setUp()
+        getattr(probe, OUTPUT_CASES[case])()
+        probe.assertTrue(terminal)
+    finally:
+        probe.doCleanups()
+    return dict(terminal, commands=[[name, code] for name, code, _ in rows],
+                stdout_bytes=sum(size for _, _, size in rows), transition_bytes=transition_bytes,
+                saved_record_bytes=saved_bytes)
 
 
 if __name__ == "__main__":

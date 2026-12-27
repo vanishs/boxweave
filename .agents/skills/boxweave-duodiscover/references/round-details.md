@@ -133,6 +133,12 @@ python3 "$runner" finish --outcome NO_CHANGE \
 
 Use repository-relative baseline source paths. Do not list a file merely because the inventory suggested it. File identity is a memory aid. It never proves execution, excludes a hypothesis, or changes the verdict. If no local history is available, recheck the latest relevant Git or PR handoff.
 
+## Read decisions without repeating the history
+
+Add `--brief` after `discover`, `freeze`, `open-retest`, `closeout` and `finish` for interactive work. These commands otherwise print the accumulated record. The short view retains the pinned identity, canonical report and next action. Check the agreed scope before editing, the nominated diff before final replay, and closeout status, remaining readers and retry before claiming delivery. At finish inspect evidence tier, product paths and exceptions, prior confirmation and grouped case outcomes. A successful command alone never establishes a gain.
+
+Keep complete `evaluate` JSON for `verdict`. Do not send a brief view to an evaluator or to a consumer expecting the full record. Full output remains the default. The recorded review still uses the original trace with normal redaction. After a refusal or interrupted response, inspect `status --baseline SHA --round-key KEY` before retrying. After finish use `handoff --current --baseline SHA --round-key KEY` for full delivery evidence. Never repeat a mutation to expand output. Read missing details only when a decision needs them.
+
 ## Tools
 
 Command reference. Choose one start and one valid finish. The lines below are alternatives and examples, not a script. Use restart and continuation only when their preconditions hold. For the doubled trigger use the [recorded repair sequence](#recorded-repair).
@@ -145,22 +151,22 @@ python3 .agents/skills/boxweave-duodiscover/scripts/round.py start --baseline "$
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py inventory
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py handoff
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py debug-note --round-key "$KEY" --step source_ci_inspection --input '{"sha":"..."}' --output '{"checked":["ci-tests"],"evidence":"source tests and recent CI inspected"}'
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py discover --opportunity opportunity.json
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py discover --brief --opportunity opportunity.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py dry-run --contract contract.json
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py freeze --contract contract.json --reason 'why this opportunity'
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py freeze --brief --contract contract.json --reason 'why this opportunity'
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py restart-check --reason 'frozen check rejected the intended repaired behavior'
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py inspect-patch --patch candidate.diff
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side baseline
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side candidate --patch candidate.diff
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py verdict --baseline-json baseline.json --candidate-json candidate.json
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py open-retest
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py open-retest --brief
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side baseline --final-retest
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py evaluate --side candidate --patch candidate.diff --final-retest
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py verdict --baseline-json final-baseline.json --candidate-json final-candidate.json
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py closeout --evidence closeout.json
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py closeout --brief --evidence closeout.json
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py continue-closure
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py finish --outcome NO_CHANGE --reason 'no net gain' --retry 'when the lab returns'
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py finish --outcome COMPLETED --reason 'confirmed source gain' --evidence-tier source --product-pr 'https://github.com/vanishs/boxweave/pull/NNN' --product-paths 'internal/example.go'
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py finish --brief --outcome NO_CHANGE --reason 'no net gain' --retry 'when the lab returns'
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py finish --brief --outcome COMPLETED --reason 'confirmed source gain' --evidence-tier source --product-pr 'https://github.com/vanishs/boxweave/pull/NNN' --product-paths 'internal/example.go'
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py debug-report --round-key "$KEY"
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py self-review --round-key "$KEY"
 ```
@@ -180,7 +186,7 @@ python3 .agents/skills/boxweave-duodiscover/scripts/round.py select --task nativ
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py slow-loop --worktree DIR --patch candidate.diff
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py verdict --baseline-json baseline.json --candidate-json candidate.json
-python3 .agents/skills/boxweave-duodiscover/scripts/round.py open-retest
+python3 .agents/skills/boxweave-duodiscover/scripts/round.py open-retest --brief
 python3 .agents/skills/boxweave-duodiscover/scripts/round.py measure-ledger --final-retest
 ```
 

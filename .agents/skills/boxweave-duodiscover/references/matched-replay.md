@@ -39,6 +39,26 @@ Prepare equivalent clean starting states in separate temporary directories. Use 
 4. Challenge attribution by removing the relevant change in a disposable copy or replaying the new check against the unchanged base. The check should expose the old defect for the expected reason. A missing new flag alone proves interface availability only. Exercise the original user-visible failure too.
 5. Run affected repository checks. Keep a change when the target improves, controls hold and costs remain within the declared bound. Narrow or revert only your own unsupported change. Preserve ties, regressions and unavailable evidence. Continue other authorized work if a formal comparison remains unavailable.
 
+## Transition output replay
+
+Use for a tied-yield cost investigation. Test whether the same commands deliver the same decisions with less repeated output. From the repository root run the same-revision control below. The driver uses fresh temporary state, actual CLI calls and a stub for surrounding package tests. It measures UTF-8 stdout through the first successful finish, including refusals and retries. It excludes inventory, final review, stderr and any model session. The blocked case also requests a full status. Do not remove that read to improve the result.
+
+```sh
+PYTHONPATH=scripts python3 - <<'PY'
+from test_bwdev_duodiscover import OUTPUT_CASES, measure_transition_output
+for case in OUTPUT_CASES:
+    full, brief = [measure_transition_output(case, brief=mode) for mode in (False, True)]
+    for field in ("commands", "outcome", "true_evals", "confirmed_gain"):
+        assert full[field] == brief[field], (case, field)
+    a, b = full["stdout_bytes"], brief["stdout_bytes"]
+    print(case, len(full["commands"]), full["true_evals"], full["outcome"], a, b, round(100*(1-b/a), 1), flush=True)
+    if case in ("single", "group"):
+        assert b * 2 <= a, case
+PY
+```
+
+For a revision comparison use the same trusted driver in separate clean checkouts. On an older runner without the flag, run the full branch only. Compare full against full for drift and full against brief to isolate the projection. Do not treat a rejected flag as a savings measurement. Keep the single and grouped success cases below half the full output with identical command order, exits, evaluation counts and outcomes. Inspect protected failures, the unabridged handoff and grouped cases. Reject savings obtained by dropping an evaluation or weakening a control. Report any extra retrievals. Bytes can change with temporary paths. A host that redirects, filters or truncates stdout may already avoid most of this cost.
+
 ## Discovery replay
 
 Use `python3 .agents/skills/boxweave-duodiscover/scripts/matched_replay.py "$BASE_SHA" "$CANDIDATE_SHA" --suite discovery` for changes to signal ranking. Use the same checkout and driver rules as below. This suite invokes the real ranking function on synthetic aggregates, then uses the focused selection function and the leading tool per path. For revisions before extraction it reproduces the inline first-four slice. Use this fallback only after verifying the historical projection. It does not run inventory or choose a product target.
