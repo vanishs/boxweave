@@ -25,6 +25,45 @@ In recorded mode, choosing the exact last confirmed, closed topic again requires
 
 On completion, `report.prior_confirmation` identifies a matching nominated diff even across renamed topics. The recorded review labels it `reconfirmed_patch` without proposing an automatic method repair. Report the verification and any changed conditions separately from new repairs. Identical diffs can cover different risks. Missing history or a different diff cannot prove novelty. Never reuse an earlier verdict as current evidence.
 
+## Scan variants
+
+After reproducing a defect, before choosing the scope of the frozen check, spend one bounded search on the same failure mechanism. Inspect adjacent branches and search other files by the shared producer, copied predicate, field, or consumer. Compare with a known valid case. Stop when a further match needs another rule, permission, evidence tier, rollback decision or more than the remaining budget. Preserve the final replay reserve.
+
+Inventory may show `variant_scan.recurring_paths` across up to 16 first-parent commits and up to five local handoffs. Counts are separate. A merge can contain many edits, local history can be absent and identical diffs count once locally. These are search hints only. A different path can share the defect. A busy file can contain unrelated work. Do not rank by touch count or skip independent product leads. With shallow history use the current source and relevant prior PRs.
+
+- **One shared repair.** State one observable rule in the chosen lead. Name the readers of that rule in `compared_readers`, describe each reproduced variant in inspection evidence, and identify an unaffected control. A shared helper fix can cover multiple callers. The same evaluator must distinguish each failure and protect the control. Keep scope, budget, evidence tier, rollback and final verdict common. Use one candidate, one PR and one confirmed gain.
+- **Separate work.** If the symptoms merely look alike, document the other lead and its evidence in the catalog or finish retry. Give a concrete trigger for revisiting it. Do not expand the patch after freeze. An unresolved reader of the chosen fact still requires the existing remaining or blocked closeout. Do not defer it as unrelated.
+- **Single case.** If only one defect reproduces, use the normal contract. An existing Go test or installed check keeps its normal evidence requirements. Never replace stronger acceptance with a text match just to group changes.
+
+### Grouped correctness checks
+
+For multiple reproduced variants tested together by a Python `frozen-check`, include this top-level contract field before dry-run. Example for a documented result contract that requires explicit public field names:
+
+```json
+{
+  "repair_group": {
+    "rule": "Each affected tool entry names the public result fields required by its contract.",
+    "failures": ["recovery_fields", "artifact_limits", "output_fields"],
+    "controls": ["existing_stream_offsets"]
+  }
+}
+```
+
+The frozen script must independently compute every named boolean on each tree, including passing controls, even when the first case fails. Scope checks to their own entry and compare with authoritative schema and implementation. Preserve the original aggregate `correct`, exit code and `failure_kind` requirements. Example baseline output fragment:
+
+```json
+{
+  "correct": false,
+  "failure_kind": "oracle",
+  "case_results": {
+    "recovery_fields": false, "artifact_limits": false,
+    "output_fields": false, "existing_stream_offsets": true
+  }
+}
+```
+
+Use unique names for at least two failing cases and one passing control. Each baseline must reproduce exactly that split. Every candidate needs all cases true to pass. Missing, additional or non-boolean results invalidate the check. Changing the group requires a new dry-run before freeze. Keep the same checks for screening and fresh final replay. A partial repair cannot earn a grouped win. Inspect each case in final evidence and report the rule, cases, control, exclusions and elapsed cost. The runner verifies declared outcomes. Review the oracle for independence, actual execution and whether the rule really applies to all members.
+
 ## Families, not a closed catalog
 
 The reviewed boundaries live in [families.json](families.json). Each family fixes evidence tier, invariants, readonly surfaces and a default budget. The agent discovers the workload, target, allowed paths and evaluator for this round, then **freezes** that contract before any candidate edit. Tests, timers, fixtures and acceptance criteria come from the baseline. A candidate must not change them.

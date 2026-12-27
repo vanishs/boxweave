@@ -5986,6 +5986,102 @@ sys.exit(runner.main())
             self.record_closeout(head, fact="controlled report " + marker)
         return verdict
 
+    def test_recurring_paths_separate_commit_and_patch_counts(self):
+        from unittest.mock import patch
+        module = duodiscover_round
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("docs/contract.md", "internal/a.go", "internal/b.go"):
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).touch()
+            history = "docs/contract.md\0internal/b.go\0docs/contract.md\0"
+            lessons = [{"delivery": {"paths": ["internal/a.go", "internal/b.go"] if k == "a"
+                                     else ["internal/a.go"], "patch": k}} for k in "aab"]
+            with patch.object(module, "ROOT", root), patch.object(module, "git", return_value=history):
+                rows = module.recurring_paths("HEAD", lessons)
+            self.assertEqual(rows, [
+                {"path": "internal/a.go", "commits": 0, "distinct_local_patches": 2},
+                {"path": "docs/contract.md", "commits": 2, "distinct_local_patches": 0},
+            ])
+
+    def test_repair_group_refuses_ambiguous_or_partial_observations(self):
+        module = duodiscover_round
+        group = {"rule": "document both outputs", "failures": ["a", "b"], "controls": ["c"]}
+        contract = {"family": "mcp-usability", "check": {"kind": "python"}, "evaluator": "frozen-check",
+                    "decision": "correctness", "repair_group": group}
+        module.validate_repair_group(contract)
+        for bad in (dict(group, failures=["a"]), dict(group, controls=["b"]), dict(group, controls=[])):
+            with self.assertRaises(SystemExit):
+                module.validate_repair_group(dict(contract, repair_group=bad))
+        for side, cases in (("baseline", [False, True, True]), ("baseline", [False, False, False]),
+                            ("candidate", [True, True]), ("candidate", [True, True, 1]),
+                            ("candidate", [True, False, True]), ("candidate", [True, True, False])):
+            payload = {"correct": True, "case_results": dict(zip("abc", cases))}
+            module.check_repair_cases(contract, payload, side)
+            self.assertFalse(payload["correct"], cases)
+            self.assertIn(payload["failure_kind"], {"harness", "oracle"})
+
+    def test_repair_group_requires_every_case_through_final_retest(self):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        self.run_round("start", "--query", "duodiscover duodiscover", "--baseline", head)
+        self.record_opportunity(head)
+        path = self.write_correctness_repair_contract("group")
+        contract = json.loads(path.read_text())
+        group = {"rule": "each output has a marker", "failures": ["first", "second"], "controls": ["existing"]}
+        contract["repair_group"] = group
+        source = "internal/state/credential_inventory.go"
+        Path(contract["check"]["source"]).write_text(
+            "import json, pathlib, sys\n"
+            f"text = pathlib.Path({source!r}).read_text()\n"
+            "cases = {'first': 'DD_ONE' in text, 'second': 'DD_TWO' in text, 'existing': 'package ' in text}\n"
+            "ok = cases['first']  # deliberately optimistic aggregate\n"
+            "print(json.dumps(dict(correct=ok, case_results=cases, failure_kind=None if ok else 'oracle')))\n"
+            "sys.exit(0 if ok else 1)\n")
+        path.write_text(json.dumps(contract))
+        self.dry_run_contract(head, path)
+        contract = json.loads(path.read_text())
+        args = ("freeze", "--baseline", head, "--contract", str(path), "--reason", "one rule")
+        path.write_text(json.dumps(dict(contract, repair_group=dict(group, rule="changed"))))
+        self.assertIn("repair_group changed", self.run_round(*args).stderr)
+        path.write_text(json.dumps(contract))
+        frozen = self.run_round(*args)
+        self.assertEqual(frozen.returncode, 0, frozen.stderr)
+        original = (ROOT / source).read_text()
+        partial = self.write_repo_diff(source, original + "\n// DD_ONE\n", "partial.go")
+        full = self.write_repo_diff(source, original + "\n// DD_ONE DD_TWO\n", "full.go")
+
+        def evaluate(side, diff=None, final=False):
+            args = ["evaluate", "--baseline", head, "--side", side]
+            if diff:
+                args.extend(["--patch", str(diff)])
+            if final:
+                args.append("--final-retest")
+            result = self.run_round(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+        for final in (False, True):
+            base = evaluate("baseline", final=final)
+            if not final:
+                self.assertFalse(evaluate("candidate", partial)["correct"])
+            candidate = evaluate("candidate", full, final)
+            self.assertEqual(base["case_results"], {"first": False, "second": False, "existing": True})
+            self.assertTrue(all(candidate["case_results"].values()))
+            self.assertNotEqual(candidate["report_digest"],
+                                duodiscover_round.report_digest(dict(candidate, case_results={})))
+            files = [Path(self.tmp.name) / name for name in ("base.json", "candidate.json")]
+            for file, report in zip(files, (base, candidate)):
+                file.write_text(json.dumps(report))
+            verdict = json.loads(self.run_round("verdict", "--baseline", head, "--baseline-json", str(files[0]),
+                                                "--candidate-json", str(files[1])).stdout)
+            self.assertEqual(verdict["status"], "SUCCESS" if final else "NOMINATED", verdict)
+            if not final:
+                self.run_round("open-retest", "--baseline", head)
+        self.record_closeout(head)
+        finish = self.run_round("finish", "--baseline", head, "--outcome", "COMPLETED", "--reason", "group",
+                                "--evidence-tier", "source", "--product-pr", "https://github.com/vanishs/boxweave/pull/123")
+        self.assertEqual(finish.returncode, 0, finish.stderr)
+        self.assertEqual(json.loads(finish.stdout)["handoff"]["product_evidence"]["repair_group"], group)
+
     def test_report_discovery_only_is_not_success(self):
         baseline = "report-discover-" + next(tempfile._get_candidate_names())
         started = json.loads(self.run_round(

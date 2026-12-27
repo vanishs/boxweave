@@ -223,11 +223,53 @@ CONTRACT_REQUIRED = (
 )
 
 
+def validate_repair_group(contract):
+    """One rule, independently observed failures and an unaffected control."""
+    if "repair_group" not in contract:
+        return
+    group = contract["repair_group"]
+    if (contract.get("decision") != "correctness" or contract.get("evaluator") != "frozen-check"
+            or not isinstance(contract.get("check"), dict) or contract["check"].get("kind") != "python"
+            or contract.get("family") not in REPAIR_FAMILIES):
+        raise SystemExit("repair_group needs a Python frozen correctness check in a repair family")
+    if (not isinstance(group, dict) or not isinstance(group.get("rule"), str)
+            or not group["rule"].strip()):
+        raise SystemExit("repair_group needs one shared observable rule")
+    seen = set()
+    for key, minimum in (("failures", 2), ("controls", 1)):
+        cases = group.get(key)
+        if not isinstance(cases, list) or len(cases) < minimum:
+            raise SystemExit(f"repair_group needs at least {minimum} {key}")
+        for case in cases:
+            if not isinstance(case, str) or not case.strip() or case != case.strip() or case in seen:
+                raise SystemExit("repair_group requires distinct nonblank case names")
+            seen.add(case)
+
+
+def check_repair_cases(contract, payload, side):
+    group = contract.get("repair_group")
+    if not group:
+        return
+    results = payload.get("case_results")
+    expected = {**dict.fromkeys(group["failures"], False), **dict.fromkeys(group["controls"], True)}
+    if (not isinstance(results, dict) or results.keys() != expected.keys()
+            or any(type(value) is not bool for value in results.values())):
+        payload.update(correct=False, failure_kind="harness",
+                       reason="case_results must report an exact boolean for every frozen repair case")
+    elif side == "baseline" and results != expected:
+        payload.update(correct=False, failure_kind="harness",
+                       reason="baseline must reproduce every grouped failure and pass every control")
+    elif side == "candidate" and not all(results.values()) and payload.get("correct") is True:
+        payload.update(correct=False, failure_kind="oracle",
+                       reason="candidate must repair every grouped failure and preserve every control")
+
+
 def validate_contract(contract, families=None):
     families = families or load_families()
     missing = [key for key in CONTRACT_REQUIRED if key not in contract]
     if missing:
         raise SystemExit(f"contract missing fields: {missing}")
+    validate_repair_group(contract)
     family = family_by_id(contract["family"], families)
     if not isinstance(contract["correctness"], list) or not contract["correctness"]:
         raise SystemExit("contract needs correctness oracles")
@@ -729,6 +771,30 @@ def is_recent_product_file(path):
 def history_options():
     # At a shallow boundary Git presents a full tree as one root addition.
     return ["--min-parents=1"] if git("rev-parse", "--is-shallow-repository") == "true" else []
+
+
+def recurring_paths(head, lessons):
+    """Independent hints for fresh checkouts and local history. Never add their counts."""
+    touches = {}
+    try:
+        raw = git("log", "--first-parent", "--diff-merges=first-parent", "--min-parents=1",
+                  "-16", "--no-renames", "--format=", "--name-only", "-z", head)
+    except subprocess.CalledProcessError:
+        raw = ""
+    for path in raw.split("\0"):
+        if is_recent_product_file(path) or path.startswith("docs/"):
+            touches[path] = touches.get(path, 0) + 1
+    patches = {}
+    for lesson in lessons:
+        delivery = lesson.get("delivery") or {}
+        for path in delivery.get("paths", []):
+            patches.setdefault(path, set()).add(delivery["patch"])
+    paths = sorted(set(touches) | set(patches),
+                   key=lambda p: (-len(patches.get(p, ())), -touches.get(p, 0), p))
+    return [{"path": path, "commits": touches.get(path, 0),
+             "distinct_local_patches": len(patches.get(path, ()))}
+            for path in paths if (touches.get(path, 0) >= 2 or len(patches.get(path, ())) >= 2)
+            and (ROOT / path).is_file()][:5]
 
 
 def recent_product_walk(limit=8):
@@ -2130,12 +2196,14 @@ REPORT_DIGEST_KEYS = (
     "round_key", "baseline", "harness_digest", "check_digest", "exit",
     "guard_medians_ns", "evaluator", "decision", "workload_ok", "query_only_ok", "unfiltered_ok",
     "history_ok", "network_ok", "surrounding_ok", "surrounding_packages",
-    "surrounding_exit", "surrounding_skipped",
+    "surrounding_exit", "surrounding_skipped", "case_results",
 )
 
 
 def report_digest(report):
     payload = {key: report.get(key) for key in REPORT_DIGEST_KEYS if key in report}
+    if "case_results" in payload:
+        payload["failure_kind"] = report.get("failure_kind")
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
 
@@ -3226,6 +3294,9 @@ def contract_check_digest(contract):
 
 
 def require_baseline_dry_run(record, contract):
+    validate_repair_group(contract)
+    if (record.get("baseline_dry_run") or {}).get("repair_group") != contract.get("repair_group"):
+        raise SystemExit("repair_group changed since dry-run; repeat the baseline check")
     if contract.get("evaluator") != "frozen-check":
         return
     dry = record.get("baseline_dry_run") or {}
@@ -3443,8 +3514,11 @@ def cmd_dry_run(args):
             subprocess.call(["git", "-C", str(ROOT), "worktree", "remove", "--force", str(worktree)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             shutil.rmtree(worktree, ignore_errors=True)
+        check_repair_cases(contract, payload, "baseline")
         digest = contract_check_digest(contract)
         record["baseline_dry_run"] = {
+            **({"repair_group": contract["repair_group"], "case_results": payload.get("case_results"),
+                "case_reason": payload.get("reason")} if contract.get("repair_group") else {}),
             "digest": digest,
             "correct": payload.get("correct") is True,
             "failure_kind": payload.get("failure_kind"),
@@ -3539,6 +3613,7 @@ def cmd_evaluate(args):
             timeout = stage_timeout(record, contract)
             started = time.monotonic_ns()
             payload = run_frozen_check(record, worktree, timeout)
+            check_repair_cases(contract, payload, args.side)
             if contract.get("decision") == "correctness" and payload.get("correct") is True:
                 try:
                     surrounding = run_surrounding_package_tests(worktree, contract, stage_timeout(record, contract))
@@ -3617,6 +3692,8 @@ def cmd_evaluate(args):
                 "tests_ok": payload.get("correct") is True,
                 "authoritative": True,
             }
+            if contract.get("repair_group"):
+                report["case_results"] = payload.get("case_results")
             if payload.get("guard_medians_ns"):
                 report["guard_medians_ns"] = payload["guard_medians_ns"]
             if "workload_ok" in payload:
@@ -4039,6 +4116,7 @@ def require_completed_evidence(record, args):
         "final_verdict": verdict,
         "evidence_tier": args.evidence_tier,
         "product_pr": args.product_pr,
+        **({"repair_group": contract["repair_group"]} if contract.get("repair_group") else {}),
         "nominated_paths": nominated_paths,
         "product_paths": product_paths,
         "product_extra_paths": extra_paths,
@@ -6691,7 +6769,11 @@ def delivered_patch(row, handoff, key):
     link = evidence.get("product_pr")
     if not isinstance(link, str) or not re.fullmatch(r"https://github[.]com/vanishs/boxweave/pull/[1-9][0-9]*", link):
         return None
-    return {"patch": digest, "product_pr": link, "pr_state": "unknown"}
+    paths = evidence.get("nominated_paths")
+    valid = [p for p in paths if isinstance(p, str) and p.startswith((*PRODUCT_SOURCE_PREFIXES, "docs/"))
+             and ".." not in Path(p).parts and "\0" not in p] if isinstance(paths, list) else []
+    return {"patch": digest, "product_pr": link, "pr_state": "unknown",
+            **({"paths": valid[:12]} if valid else {})}
 
 
 def prior_patch(record):
@@ -6915,6 +6997,13 @@ def cmd_inventory(_args):
             "distinct_patches": len({item["patch"] for item in deliveries}),
             "action": "Check prior PR state and changed risk before replay. Seek an independent lead.",
         }
+    recurring = recurring_paths(head, payload["recent_lessons"])
+    if recurring:
+        payload["variant_scan"] = {
+            "recurring_paths": recurring,
+            "action": "Inspect adjacent and cross-file variants before freeze. Group only one rule with "
+                      "independent failures and a passing control. Recurrence alone proves no defect.",
+        }
     payload["removed"] = recent_removed_product_files()
     write_pending_inventory(payload)
     write_last_inventory(payload)
@@ -6937,6 +7026,7 @@ def cmd_inventory(_args):
             "previous_files": dict(list(hints["previous_files"].items())[:12]),
             "outside_recent": hints["outside_recent"],
             **({"delivery_review": payload["delivery_review"]} if deliveries else {}),
+            **({"variant_scan": payload["variant_scan"]} if recurring else {}),
             "removed": payload["removed"],
             "ranked": focused_opportunities(payload["ranked"]),
             "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
