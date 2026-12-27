@@ -6190,6 +6190,21 @@ sys.exit(runner.main())
         self.assertNotIn("runner_commands_succeeded", [row["id"] for row in review["findings"]])
         self.assertIn("trace_failure_review", [row["id"] for row in review["findings"]])
 
+    def test_missing_contract_field_dry_run_does_not_propose_oracle_repair(self):
+        missing = {"kind": "runner", "step": "dry-run", "exit": 1,
+                   "error": "contract missing fields: ['budget']",
+                   "input": {"cmd": "dry-run"}}
+        accepted = {"kind": "runner", "step": "dry-run", "exit": 0,
+                    "input": {"cmd": "dry-run"}}
+        self.assertEqual(duodiscover_round.recovered_dry_runs([missing, accepted]), [])
+        oracle_fail = dict(missing, error="allowed paths cannot include the evaluator or oracle")
+        self.assertEqual(
+            duodiscover_round.recovered_dry_runs([oracle_fail, accepted]),
+            [{"later_status": "DRY_RUN"}])
+        self.assertEqual(
+            duodiscover_round.recovered_dry_runs([missing, oracle_fail, accepted]),
+            [{"later_status": "DRY_RUN"}])
+
     def test_baseline_mismatch_inspect_patch_does_not_propose_prefix_repair(self):
         mismatch = {"kind": "runner", "step": "inspect-patch", "exit": 1,
                     "error": duodiscover_round.NO_STARTED_ROUND,

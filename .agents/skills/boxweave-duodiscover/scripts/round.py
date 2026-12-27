@@ -5522,6 +5522,10 @@ def recovered_dry_runs(events):
         if event.get("kind") != "runner" or event.get("step") != "dry-run":
             continue
         if event.get("exit") not in (0, None):
+            # A missing required contract field is an invocation error,
+            # not evidence that allowed paths overlapped the oracle.
+            if str(event.get("error") or "").startswith("contract missing fields:"):
+                continue
             pending = True
         elif pending:
             recovered.append({"later_status": "DRY_RUN"})
