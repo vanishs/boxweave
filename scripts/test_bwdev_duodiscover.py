@@ -7106,6 +7106,19 @@ def round_gain_confirmed(record):
         self.assertEqual(default_payload["candidate"]["rows"],
                          explicit_payload["candidate"]["rows"])
 
+    def test_inventory_shared_deadline_preserves_partial_results(self):
+        from unittest.mock import patch
+        runner = duodiscover_round
+        with patch.dict(os.environ, DUODISCOVER_INVENTORY_SKIP_TESTS="0", DUODISCOVER_INVENTORY_SECONDS="9"), \
+                patch.object(runner, "inventory_python_commands", return_value=[["first"], ["last"]]), \
+                patch.object(runner.time, "monotonic", side_effect=[0, 0, 7, 10]), \
+                patch.object(runner, "run_inventory_command", side_effect=[{"exit": 0}, {"exit": 124}]) as run:
+            result = runner.run_inventory_source_tests()
+        self.assertEqual([call.args[1] for call in run.call_args_list], [9, 2])
+        self.assertEqual([r["exit"] for r in result["runs"]], [0, 124, None])
+        self.assertEqual(result["runs"][-1]["blocked"], "inventory_deadline")
+        self.assertEqual(result["state"], "FAILED")
+
     def test_inventory_rechecks_current_suite_and_walks_history_once(self):
         from unittest.mock import patch
         from contextlib import redirect_stdout

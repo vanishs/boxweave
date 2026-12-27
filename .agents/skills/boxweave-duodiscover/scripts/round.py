@@ -1132,17 +1132,28 @@ def run_inventory_source_tests(files=None):
             "note": "This inventory skipped the source test run. A skipped suite is not a clean baseline.",
         }
     python_commands = inventory_python_commands()
-    runs = [
-        run_inventory_command(
-            ["go", "test", "-count=1", "./...", "-timeout", f"{INVENTORY_TEST_TIMEOUT}s"],
-            INVENTORY_TEST_TIMEOUT + 30,
-        )
-    ]
-    for command in python_commands:
-        runs.append(run_inventory_command(command, INVENTORY_TEST_TIMEOUT))
+    # Leave room for the survey and receipt under a 900s remote execution limit.
+    try:
+        budget = int(os.environ.get("DUODISCOVER_INVENTORY_SECONDS", "780"))
+        if not 1 <= budget <= 780:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("DUODISCOVER_INVENTORY_SECONDS must be 1..780")
+    deadline = time.monotonic() + budget
+    go = ["go", "test", "-count=1", "./...", "-timeout", f"{INVENTORY_TEST_TIMEOUT}s"]
+    runs = []
+    for command in [go, *python_commands]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            runs.append({"command": command, "exit": None, "blocked": "inventory_deadline",
+                         "tail": "Not started: shared inventory test budget exhausted"})
+            continue
+        limit = INVENTORY_TEST_TIMEOUT + (30 if command is go else 0)
+        runs.append(run_inventory_command(command, min(limit, remaining)))
     failed = any(row.get("exit") != 0 for row in runs)
     return {
         "state": "FAILED" if failed else "PASSED",
+        "budget_seconds": budget,
         "go": "go test -count=1 ./...",
         "python_tests": [" ".join(command) for command in python_commands],
         "runs": runs,
@@ -7468,7 +7479,8 @@ def cmd_inventory(_args):
             "removed": payload["removed"],
             "ranked": shortlist,
             "after_disproof": payload["after_disproof"],
-            "failed_checks": [{"command": row.get("command"), "exit": row.get("exit")}
+            "failed_checks": [{"command": row.get("command"), "exit": row.get("exit"),
+                               **({"blocked": row["blocked"]} if row.get("blocked") else {})}
                               for row in survey_source_tests(payload).get("runs", [])
                               if row.get("exit") != 0][:5],
             "surfaces": [row["id"] for row in SEARCH_SURFACES],
