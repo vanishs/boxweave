@@ -403,7 +403,7 @@ def load_active_record(baseline=None):
     baseline = baseline or git("rev-parse", "HEAD")
     record = latest_record(baseline, digest)
     if record is None:
-        raise SystemExit("no started round for this baseline")
+        raise SystemExit(NO_STARTED_ROUND)
     bind_trace(record)
     return record
 
@@ -4474,6 +4474,7 @@ def last_handoff_payload():
 
 PENDING_HANDOFF = ("no matching terminal handoff for current round: use status for live progress "
                    "or bare handoff for history")
+NO_STARTED_ROUND = "no started round for this baseline"
 
 
 def cmd_handoff(args):
@@ -5455,6 +5456,10 @@ def recovered_inspect_patches(events):
         if event.get("kind") != "runner" or event.get("step") != "inspect-patch":
             continue
         if event.get("exit") not in (0, None):
+            # A checkout that is not the round baseline is an identity refusal,
+            # not evidence that the patch lacked a/ and b/ prefixes.
+            if event.get("error") == NO_STARTED_ROUND:
+                continue
             pending = True
         elif pending:
             recovered.append({"later_status": "ACCEPTED"})

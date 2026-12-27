@@ -17,6 +17,8 @@ This section applies only to the doubled trigger. Cursor or another agent perfor
 
 During a live round use `status` for progress and bare `handoff` for earlier history. Reserve `handoff --current` for a terminal record. A premature lookup still fails and stays in trace diagnostics. Only the specific live, absent-handoff refusal is excluded from runner repair proposals. Investigate wrong keys, broken terminal records and other failures separately.
 
+`inspect-patch` still refuses when the checkout is not the round baseline. That identity refusal stays in trace diagnostics. A later successful `inspect-patch` on the pinned baseline does not turn it into a patch-prefix repair. Keep proposing `recovered_inspect_patch` only after an apply or prefix refusal.
+
 Before choosing a topic, read `recent_lessons[].delivery` and `delivery_review` when present. They summarize matching closed confirmations with BoxWeave PR links among up to five recent local handoffs. PR state is unknown locally. Check the PR and the pinned tree when possible. If a failing test already has a pending fix, retain the failure in the survey, compare an independent lead and explain its feasibility. Never turn a red or skipped suite into a clean survey. If the fix has landed but the failure persists, reproduce it on the pinned revision.
 
 In recorded mode, choosing the exact last confirmed, closed topic again requires both `remeasured_remaining_cost: true` and a nonblank `revisit_reason` in the opportunity. Cite the new failing input, changed reader, or explicit verification request and what was remeasured. A pending merge alone gives no new evidence. Ordinary discovery keeps its existing remeasurement rule. Continue unresolved sibling work under the existing closure rules.

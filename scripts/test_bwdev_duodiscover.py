@@ -6093,6 +6093,21 @@ sys.exit(runner.main())
         self.assertNotIn("runner_commands_succeeded", [row["id"] for row in review["findings"]])
         self.assertIn("trace_failure_review", [row["id"] for row in review["findings"]])
 
+    def test_baseline_mismatch_inspect_patch_does_not_propose_prefix_repair(self):
+        mismatch = {"kind": "runner", "step": "inspect-patch", "exit": 1,
+                    "error": duodiscover_round.NO_STARTED_ROUND,
+                    "input": {"cmd": "inspect-patch"}}
+        accepted = {"kind": "runner", "step": "inspect-patch", "exit": 0,
+                    "input": {"cmd": "inspect-patch"}}
+        self.assertEqual(duodiscover_round.recovered_inspect_patches([mismatch, accepted]), [])
+        apply_fail = dict(mismatch, error="inspect-patch refuses a patch that does not apply")
+        self.assertEqual(
+            duodiscover_round.recovered_inspect_patches([apply_fail, accepted]),
+            [{"later_status": "ACCEPTED"}])
+        self.assertEqual(
+            duodiscover_round.recovered_inspect_patches([mismatch, apply_fail, accepted]),
+            [{"later_status": "ACCEPTED"}])
+
     def test_pending_handoff_exception_does_not_hide_other_refusals(self):
         from unittest.mock import patch
         event = {"kind": "runner", "step": "handoff", "exit": 1, "input": {"current": True},
