@@ -101,6 +101,12 @@ On completion, `report.prior_confirmation` identifies a matching nominated diff 
 
 ## Scan variants
 
+**Use a confirmed example when names alone produce noise.** For example, if a failing guard on line 42 of the pinned HEAD reads `if not eligible(item):`, run `round.py variants eligible --example scripts/reader.py:42` before and after the edit. Keep the same baseline and line even when the edit moves it. Omit the example for an exploratory scan.
+
+- Review `example_matches.now` first on each page. A different local name such as `eligible(row)` may still be the same rule. Check a contrasting consumer with the opposite contract before changing it. Compare counts and up to eight lines per side. Names can still match after a predicate was corrected. Zero residual examples cannot prove repair.
+- The single-line heuristic normalizes identifier spelling while retaining repeated-name relationships, callees, selectors, operators and most literals. It needs the same tracked identifier and language. It skips lines over 4096 characters and can miss multiline expressions, aliases and equivalent rewrites. Review the ordinary sites and search alternate signatures if warranted.
+- `test_hints` lists up to five tracked test files mentioning the identifier, including possible comments. Verify the assertion reaches the faulty branch. Reproduce on the baseline, check the repaired path and unaffected consumer, then run required surrounding checks. If no hint fits, build a minimal reproducer. Never infer coverage from a filename.
+
 For a shared identifier use `round.py variants IDENTIFIER` before freeze and again in the patched checkout before claiming closure. Pick the producer or field behind the failure. When callers use aliases or duplicate a predicate, search the alternate name or expression too. Inventory shows four sample paths per symbol and flags overflow. A decision probe can surface a caller beyond that preview.
 
 1. Check that the returned HEAD matches the round baseline. Follow `--offset N` using `next_offset` against a stable checkout. Each page examines up to 16 tracked Go or Python files in internal, cmd, scripts and the method scripts. It excludes conventional test files. New untracked files need separate review.

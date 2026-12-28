@@ -135,6 +135,19 @@ sys.exit(runner.main())
               "var s = `gate`\nvar f = gate\n")
         self.assertEqual(sites("a.go", go, "gate"), {"func run": [3], "<package>": [5]})
 
+    def test_variant_example_preserves_semantic_distinctions(self):
+        shape = duodiscover_round.variant_shape
+        for path, pattern in (("p.go", "if gate(x, x) == 0 {"), ("p.py", "if gate(x, x) == 0:")):
+            base = shape(path, pattern, "gate")
+            self.assertIsNotNone(base)
+            self.assertEqual(base, shape(path, pattern.replace("x", "item"), "gate"))
+            for changed in ("x, y", "x, x.value"):
+                self.assertNotEqual(base, shape(path, pattern.replace("x, x", changed), "gate"))
+            for changed in (pattern.replace("==", "!="), pattern.replace("0", "1")):
+                self.assertNotEqual(base, shape(path, changed, "gate"))
+        self.assertIsNone(shape("p.py", "# if gate(x, x) == 0:", "gate"))
+        self.assertIsNone(shape("p.go", "// if gate(x, x) == 0 {", "gate"))
+
     def test_variants_compare_cross_file_sites_and_bound_history(self):
         root = Path(self.tmp.name) / "repo"
         runner = root / ROUND.relative_to(ROOT)
@@ -172,6 +185,16 @@ sys.exit(runner.main())
         self.assertEqual(rows["scripts/right.py"]["previous"]["source"], "unchanged")
         self.assertEqual(rows["scripts/right.py"]["previous"]["reason"], "old probe")
         self.assertEqual(data["skipped"], ["scripts/bad.py"])
+        self.assertEqual(data["test_hints"], ["scripts/test_hidden.py"])
+        args = [sys.executable, str(runner), "variants", "shared", "--example"]
+        data = json.loads(subprocess.check_output(args + ["scripts/left.py:1"], env=self.env, cwd=root))
+        self.assertEqual(data["rows"][0]["path"], "scripts/right.py")
+        matches = {r["path"]: r["example_matches"]["counts"] for r in data["rows"]}
+        self.assertEqual(matches, {"scripts/left.py": [1, 0], "scripts/right.py": [1, 1],
+                                   "scripts/gone.py": [1, 0]})
+        for invalid in ("scripts/left.py:2", "../other.py:1"):
+            self.assertNotEqual(subprocess.run(args + [invalid], env=self.env, cwd=root,
+                                               capture_output=True).returncode, 0)
 
     def test_diagnostic_probe_is_read_only(self):
         src = Path(self.tmp.name) / "sample.py"

@@ -7836,7 +7836,7 @@ def variant_sites(path, text, token):
     return sites
 
 
-def variant_paths(token, revision=None):
+def variant_paths(token, revision=None, *, tests=None):
     try:
         raw = git("grep", "-lz", "-wF", "-e", token, *([revision] if revision else []),
                   "--", "internal", "cmd", "scripts", ".agents/skills/boxweave-duodiscover/scripts")
@@ -7845,8 +7845,65 @@ def variant_paths(token, revision=None):
             return set()
         raise
     paths = {p.removeprefix(revision + ":") if revision else p for p in raw.split("\0")}
-    return {p for p in paths if p.endswith((".go", ".py")) and not p.endswith("_test.go")
-            and not Path(p).name.startswith("test_") and not p.endswith("_test.py")}
+    sources = {p for p in paths if p.endswith((".go", ".py"))}
+    fixtures = {p for p in sources if p.endswith(("_test.go", "_test.py"))
+                or Path(p).name.startswith("test_")}
+    if tests is not None:
+        tests.extend(sorted(fixtures))
+    return sources - fixtures
+
+
+def variant_shape(path, line, token):
+    """Single-line heuristic. Keep constants, selectors, callees and alias relationships."""
+    import keyword
+    import tokenize
+
+    if len(line) > 4096:
+        return None
+    if path.endswith(".py"):
+        try:
+            parts = [t.string for t in tokenize.generate_tokens(io.StringIO(line.strip()).readline)
+                     if t.type not in (tokenize.COMMENT, tokenize.ENDMARKER, tokenize.NEWLINE, tokenize.NL)]
+        except (tokenize.TokenError, IndentationError):
+            return None
+        fixed = set(keyword.kwlist)
+    else:
+        parts = re.findall(r'''//.*|/\*.*?\*/|`[^`]*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\w+|==|!=|:=|<=|>=|&&|\|\||\S''', line)
+        parts = [p for p in parts if not p.startswith(("//", "/*"))]
+        fixed = set("if else for switch case return range var const func defer go nil true false".split())
+    if token not in parts or len(parts) < 4:
+        return None
+    names = {}
+    shape = []
+    for i, part in enumerate(parts):
+        if (part.isidentifier() and part != token and part not in fixed
+                and not (i and parts[i - 1] == ".") and parts[i + 1:i + 2] != ["("]):
+            part = names.setdefault(part, len(names))
+        shape.append(part)
+    return tuple(shape)
+
+
+def variant_example(spec, prior, head, token):
+    path, _, number = spec.rpartition(":")
+    if path not in prior or not number.isdecimal() or len(number) > 8:
+        raise SystemExit("example must be a matching tracked HEAD path:line")
+    if int(git("cat-file", "-s", head + ":" + path)) > 524288:
+        raise SystemExit("example exceeds scan size limit")
+    source = subprocess.check_output(["git", "show", head + ":" + path], cwd=ROOT).decode()
+    line = int(number)
+    if any(line in lines for lines in variant_sites(path, source, token).values()):
+        shape = variant_shape(path, source.splitlines()[line - 1], token)
+        if shape:
+            return Path(path).suffix, shape
+    raise SystemExit("choose a code line with the identifier and a complete expression")
+
+
+def matching_variants(path, source, sites, token, example):
+    if Path(path).suffix != example[0]:
+        return []
+    lines = source.decode().splitlines()
+    return sorted(i for group in sites.values() for i in group
+                  if variant_shape(path, lines[i - 1], token) == example[1])
 
 
 def cmd_variants(args):
@@ -7856,7 +7913,9 @@ def cmd_variants(args):
         raise SystemExit("expected a source identifier and nonnegative offset")
     head = resolve_commit("HEAD")
     prior = variant_paths(token, head)
-    current = variant_paths(token)
+    example = variant_example(args.example, prior, head, token) if args.example else None
+    tests = []
+    current = variant_paths(token, tests=tests)
     paths = sorted(prior | current)
     lessons = recent_lessons(limit=20, verified_only=True)
     rows, skipped = [], []
@@ -7880,6 +7939,11 @@ def cmd_variants(args):
         sites = [{"owner": name, "before": before.get(name, [])[:4], "now": after.get(name, [])[:4],
                   "counts": [len(before.get(name, [])), len(after.get(name, []))]} for name in owners[:12]]
         row = {"path": path, "sites": sites, "omitted_owners": len(owners) - len(sites)}
+        if example:
+            original = matching_variants(path, old, before, token, example)
+            live = original if old == new else matching_variants(path, new, after, token, example)
+            row["example_matches"] = {"before": original[:8], "now": live[:8],
+                                      "counts": [len(original), len(live)]}
         for lesson in lessons:
             checked = lesson.get("checked_blobs")
             if not isinstance(checked, dict) or not checked.get(path):
@@ -7889,8 +7953,11 @@ def cmd_variants(args):
             row["previous"]["source"] = "unchanged" if same else "recheck"
             break
         rows.append(row)
+    if example:
+        rows.sort(key=lambda row: not row["example_matches"]["now"])
     end = args.offset + 16
-    print(json.dumps({"baseline": head, "identifier": token, "rows": rows, "skipped": skipped,
+    print(json.dumps({"baseline": head, "identifier": token, "example": args.example, "rows": rows, "skipped": skipped,
+                      "test_hints": tests[:5], "omitted_tests": max(0, len(tests) - 5),
                       "next_offset": end if end < len(paths) else None,
                       "note": "Tracked lexical leads only. Verify callers, remaining uses and a passing control. Prior outcomes are not coverage."}))
 
@@ -7935,6 +8002,7 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("variants", help="compare tracked identifier sites and recall prior inspections")
     p.add_argument("token")
+    p.add_argument("--example", help="compare a single HEAD code line PATH:LINE across readers")
     p.add_argument("--offset", type=int, default=0)
     p.set_defaults(func=cmd_variants)
     p = sub.add_parser("diagnostic", help="isolated Python probe only, no round or delivery")

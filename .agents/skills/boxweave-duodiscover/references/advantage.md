@@ -17,6 +17,21 @@ These exercises used Python subsets, manual guidance, shared-host directory sepa
 
 Later 2026-12-26 labeled diagnostics also left advantage unproven. They were not rehearsals or pilots. Keep those process notes and round conclusions in the pull request comment thread, not in Git. Do not raise either historical score for a diagnostic, a probe or a documentation change.
 
+## Improve the method without a comparison
+
+When asked for engineering improvements only, do not launch paired workers, consume held-out tasks or change the comparative score. Select one observed source of waste or missed behavior. Preserve an executable regression that distinguishes the failure from an expected refusal. Use the following sequence for incomplete repairs.
+
+1. Localize the first reproduced rule and one independent consumer. If a broad name has many readers, use the [baseline example scan](round-details.md#scan-variants). Check the prior disproof and its retry condition before repeating expensive work.
+2. Run one cheap discriminating check on the actual failing input and one negative control. Record which decision the result changed. Stop expanding the search if further matches share the same verified path and no distinct consumer contract remains unresolved.
+3. Inspect residual matches after editing. An unchanged reader may already be repaired through a shared helper. Reproduce each distinct failure before widening scope. Keep the real evaluator and closeout gates intact. Report unresolved paths, skipped inputs and actual costs separately. Never report local checks as comparative evidence.
+
+### Research basis and limits
+
+- [DuoDiscover](https://arxiv.org/abs/2610.17184) motivates a cheap task-specific proxy plus true confirmation. A lexical match prioritizes investigation and cannot measure correctness.
+- [LASE](https://www.microsoft.com/en-us/research/publication/lase-locating-and-applying-systematic-edits-by-learning-from-examples/) learns systematic edits from multiple examples. Here one pinned line supplies a bounded search hint. No learned edit script or automatic propagation is implied.
+- [Agentless](https://arxiv.org/abs/2407.01489) separates localization, repair and validation. Keep the scan optional when a direct reproduction already narrows the issue.
+- [Test impact analysis in practice](https://www.martinfowler.com/articles/rise-test-impact-analysis.html) uses execution data to connect tests with changed code. Textual hints in this runner are weaker and cannot replace execution.
+
 ## Choose the next action
 
 - **Option 1 · [Independent paired evaluation](paired.md)** measures comparative advantage. Follow the coordinator steps below when authorized and equipped.
