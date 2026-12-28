@@ -7745,43 +7745,49 @@ def cmd_inventory(_args):
     write_pending_inventory(payload)
     write_last_inventory(payload)
     if focused:
-        # Keep full evidence on disk. Avoid sending duplicate surveys into model context.
-        note = "Check source and CI. Text matches are leads only. Compare an independent surface."
-        history = "FULL"
-        try:
-            if git("rev-parse", "--is-shallow-repository").strip() == "true":
-                history = "SHALLOW"
-                note = ("Shallow history can hide recent product changes. "
-                        "Inspect current source beyond this list, or fetch more history.")
-        except subprocess.CalledProcessError:
-            history = "UNOBSERVED"
-        payload = {
-            "baseline": payload["baseline"], "start_round": False,
-            "source_tests": payload["defect_survey"]["source_tests"]["state"],
-            "recent_lessons": [{k: v for k, v in lesson.items() if k != "checked_blobs"}
-                               for lesson in payload["recent_lessons"]],
-            "previous_files": dict(list(hints["previous_files"].items())[:12]),
-            "outside_recent": hints["outside_recent"],
-            **({"delivery_review": payload["delivery_review"]} if deliveries else {}),
-            **({"variant_scan": payload["variant_scan"]} if recurring else {}),
-            "removed": payload["removed"],
-            "ranked": shortlist,
-            **({"catalog_reminder": payload["catalog_reminder"]} if previous else {}),
-            "after_disproof": payload["after_disproof"],
-            "failed_checks": [{"command": row.get("command"), "exit": row.get("exit"),
-                               **({"blocked": row["blocked"]} if row.get("blocked") else {})}
-                              for row in survey_source_tests(payload).get("runs", [])
-                              if row.get("exit") != 0][:5],
-            "surfaces": [row["id"] for row in SEARCH_SURFACES],
-            "inspect": [{"path": row["path"], "recent_symbols": row["recent_symbols"],
-                         "possible_readers": row["sibling_readers"][:3]}
-                        for row in survey["recent_product_file_reads"]],
-            "history": history,
-            "details": str(last_inventory_path()),
-            "note": note,
-        }
+        payload = inventory_view(payload)
     print(json.dumps(payload, indent=2))
     return 0
+
+
+def inventory_view(payload):
+    survey = payload["survey"]
+    # Keep full evidence on disk. Avoid sending duplicate surveys into model context.
+    note = "Check source and CI. Text matches are leads only. Compare an independent surface."
+    history = "FULL"
+    try:
+        if git("rev-parse", "--is-shallow-repository").strip() == "true":
+            history = "SHALLOW"
+            note = ("Shallow history can hide recent product changes. "
+                    "Inspect current source beyond this list, or fetch more history.")
+    except subprocess.CalledProcessError:
+        history = "UNOBSERVED"
+    return {
+        "baseline": payload["baseline"], "start_round": False,
+        "source_tests": payload["defect_survey"]["source_tests"]["state"],
+        "recent_lessons": [{k: v for k, v in lesson.items() if k != "checked_blobs"}
+                           for lesson in payload["recent_lessons"]],
+        "previous_files": dict(list(payload["previous_files"].items())[:12]),
+        "outside_recent": payload["outside_recent"],
+        **({"delivery_review": payload["delivery_review"]} if "delivery_review" in payload else {}),
+        **({"variant_scan": payload["variant_scan"]} if "variant_scan" in payload else {}),
+        "removed": payload["removed"],
+        "ranked": payload["shortlist"],
+        **({"catalog_reminder": payload["catalog_reminder"]} if "catalog_reminder" in payload else {}),
+        "after_disproof": payload["after_disproof"],
+        "failed_checks": [{"command": row.get("command"), "exit": row.get("exit"),
+                           **({"blocked": row["blocked"]} if row.get("blocked") else {})}
+                          for row in survey_source_tests(payload).get("runs", [])
+                          if row.get("exit") != 0][:5],
+        "surfaces": [row["id"] for row in SEARCH_SURFACES],
+        "inspect": [{"path": row["path"], "recent_symbols": row["recent_symbols"],
+                     **({"decision_probe": row["decision_probe"]} if row.get("decision_probe") else {}),
+                     "possible_readers": row["sibling_readers"][:3]}
+                    for row in survey["recent_product_file_reads"]],
+        "history": history,
+        "details": str(last_inventory_path()),
+        "note": note,
+    }
 
 
 def cmd_n4_counterexample(_args):
@@ -7997,7 +8003,59 @@ def cmd_diagnostic(args):
     }))
 
 
-def main():
+def begin_round(args):
+    """Compose existing commands so debug traces keep both unabridged events."""
+    from contextlib import redirect_stdout
+
+    if not classify(args.query)["start_round"]:
+        return main(["start", "--query=" + args.query])
+    start = time.monotonic()
+    head = git("rev-parse", "HEAD")
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        code = main(["start", "--baseline", head, "--query", args.query])
+    if code:
+        return code
+    raw = json.loads(buffer.getvalue())
+    record = raw.get("record", raw)
+    result = {k: record[k] for k in ("round_key", "baseline", "phase", "debug")}
+    result["status"] = raw["status"]
+    expanded = len(buffer.getvalue().encode())
+    if result["status"] == "RESUMED":
+        if record.get("partial_trace"):
+            result["partial_trace"] = True
+        if args.signals:
+            result["signals_applied"] = False
+        result.update(route="resume", next_step=round_next_step(record), advice=search_advice(record),
+                      note="No survey replay. Check prior evidence and run only a missing or stale inventory.")
+    else:
+        result["route"] = "recorded" if record["debug"] else "focused"
+        command = ["inventory"] + ([] if record["debug"] else ["--focus"])
+        if args.signals:
+            command.extend(["--signals", str(args.signals)])
+        output = io.StringIO()
+        if git("rev-parse", "HEAD") != head:
+            code = 1
+        else:
+            with redirect_stdout(output):
+                code = main(command)
+        if code:
+            result["error"] = "Start saved. Check pinned HEAD and retry inventory only."
+        else:
+            payload = json.loads(output.getvalue())
+            expanded += len(output.getvalue().encode())
+            if payload.get("baseline") != head:
+                result["error"] = "Inventory baseline changed. Do not use it for this round."
+                code = 1
+            else:
+                result["inventory"] = inventory_view(payload) if record["debug"] else payload
+    result["entry_ms"] = round((time.monotonic() - start) * 1000)
+    result["underlying_stdout_bytes"] = expanded
+    print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+    return code
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("variants", help="compare tracked identifier sites and recall prior inspections")
@@ -8016,6 +8074,9 @@ def main():
     p.set_defaults(func=cmd_catalog)
     p = sub.add_parser("families")
     p.set_defaults(func=cmd_families)
+    p = sub.add_parser("begin", help="start and survey once, or return saved round advice")
+    p.add_argument("--query", required=True)
+    p.add_argument("--signals", type=Path)
     p = sub.add_parser("start")
     p.add_argument("--query", default="DuoDiscover")
     p.add_argument("--baseline")
@@ -8154,7 +8215,9 @@ def main():
                                       help="print the decision and retain full evidence in round state")
     p = sub.add_parser("n4-counterexample")
     p.set_defaults(func=cmd_n4_counterexample)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.cmd == "begin":
+        return begin_round(args)
     COMMAND_TRACE.set(None)
     captured = io.StringIO()
     real_out = sys.stdout

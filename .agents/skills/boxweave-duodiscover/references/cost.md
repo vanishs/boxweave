@@ -4,6 +4,10 @@
 
 Use when yield ties, repeated steps consume the budget or a new check is expensive. Collect a command sequence including failures, the outcome, remaining time, evaluation slots and final reserve. Record actual tool, model and review costs separately where available.
 
+## Entry accounting
+
+`begin` returns `route`, elapsed `entry_ms` and `underlying_stdout_bytes` for the successful nested commands. The latter counts UTF-8 stdout before the combined display, including formatting. Measure the emitted response in bytes separately. Neither number includes the agent prompt, tool wrappers, cache charges, subsequent reads or failed retries. Entry time excludes interpreter startup. Never convert bytes or calls into estimated tokens. Preserve the skipped-suite state and separate fresh runs from resumes.
+
 ## Locate the avoidable cost
 
 1. Separate setup, inventory, investigation, evaluator preparation, screening, final pair, closure and review. Identify the most expensive step that changed no decision. Check whether it protected a risk anyway. Do not remove a required check merely because it usually passes.

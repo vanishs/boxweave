@@ -441,6 +441,49 @@ sys.exit(runner.main())
         self.assertEqual(row["status"], "Explicit")
         self.assertEqual(row["canonical_path"], SKILL)
 
+    def test_begin_read_only_and_focused_resume(self):
+        for query in ("DuoDiscover status", "fix a known bug", "不要DuoDiscover"):
+            view = json.loads(self.run_round("begin", "--query", query).stdout)
+            self.assertEqual(view["status"], "NOT_STARTED")
+        self.assertFalse(self.state.exists())
+        args = ("begin", "--query", "DuoDiscover")
+        first = json.loads(self.run_round(*args).stdout)
+        self.assertEqual(first["route"], "focused")
+        self.assertEqual(first["inventory"]["source_tests"], "SKIPPED")
+        path = Path(first["inventory"]["details"])
+        saved = path.read_bytes()
+        resumed = json.loads(self.run_round(*args).stdout)
+        self.assertEqual(resumed["route"], "resume")
+        self.assertEqual(resumed["round_key"], first["round_key"])
+        self.assertEqual(resumed["next_step"]["state"], "in_progress")
+        self.assertNotIn("inventory", resumed)
+        self.assertEqual(saved, path.read_bytes())
+
+    def test_begin_keeps_full_recorded_trace(self):
+        proc = self.run_round("begin", "--query", "DuoDiscover DuoDiscover")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        view = json.loads(proc.stdout)
+        self.assertEqual(view["route"], "recorded")
+        self.assertGreater(view["underlying_stdout_bytes"], len(proc.stdout.encode()))
+        self.assertNotIn("survey", view["inventory"])
+        path = self.state / view["round_key"] / "debug" / "events.jsonl"
+        events = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual([e["step"] for e in events], ["start", "inventory"])
+        self.assertIn("survey", events[1]["output"])
+        self.assertFalse(events[1]["input"].get("focus"))
+        self.assertEqual(events[1]["output"]["baseline"], view["baseline"])
+
+    def test_begin_invalid_signals_preserves_start(self):
+        args = ("begin", "--query", "DuoDiscover")
+        signals = Path(self.tmp.name) / "signals.json"
+        signals.write_text(json.dumps(dict(sha="stale", counts=[])))
+        result = self.run_round(*args, "--signals", str(signals))
+        self.assertNotEqual(result.returncode, 0)
+        partial = json.loads(result.stdout)
+        self.assertIn("error", partial)
+        self.assertNotIn("inventory", partial)
+        self.assertEqual(json.loads(self.run_round(*args).stdout)["round_key"], partial["round_key"])
+
     def test_classify_start_resume_dedup_and_frozen_select(self):
         started = json.loads(self.run_round("classify", "--query", "DuoDiscover").stdout)
         self.assertTrue(started["start_round"])
