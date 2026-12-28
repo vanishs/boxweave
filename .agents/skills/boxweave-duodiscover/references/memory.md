@@ -22,3 +22,9 @@ Measure repeated work avoided, valid leads wrongly suppressed, reread time and r
 ## Handoff
 
 Record fact, revision, checked paths, prior decision, changed precondition, cheapest retry and remaining uncertainty. Give [D2](exploration.md) an independent path or [D4](acceptance.md) the new reproducer. Give [D5](cost.md) the actual restart cost. A historical pass never supplies the current final pair.
+
+## Reuse an inspection during a variant scan
+
+`round.py variants IDENTIFIER` links a matched path to the newest applicable local handoff among up to 20 identity-matched lessons (at most 60 recent records examined). It checks the round key against the filename and the handoff baseline against the record. Record eligible inspected files with `finish --checked PATH`. No match means unknown, including on a fresh checkout or a method script outside the product inspection scope.
+
+Read the reason and retry together. The outcome belongs to the whole round. An unchanged file can have a changed caller, input, build or dependency. Reuse a disproof only after checking its exact conditions against the current observation. If they hold, spend the next probe on another reader. If source differs, a symptom changed or the old attempt was blocked, reproduce before deciding. Never suppress an unresolved sibling or count an old check as a fresh pass.

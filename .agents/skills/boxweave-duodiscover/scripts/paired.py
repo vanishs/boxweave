@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import re
@@ -18,9 +19,11 @@ def validate_plan(plan, rehearsal=False):
     for key in ("budget", "wall_limit"):
         require(type(plan[key]) is int and plan[key] > 0, key)
     tasks = plan["tasks"]
+    require(isinstance(tasks, list) and all(isinstance(t, dict) for t in tasks), "tasks must be an array")
     for t in tasks:
         for key in ("id", "family"):
             require(isinstance(t[key], str) and t[key].strip(), key)
+            require(t[key] == t[key].strip(), "outer whitespace in " + key)
     ids = {t["id"] for t in tasks}
     size = 3 if rehearsal else 12
     require(len(tasks) == len(ids) == size and all(ids), f"need {size} distinct tasks")
@@ -47,7 +50,7 @@ def validate_plan(plan, rehearsal=False):
 def score(plan, results, rehearsal=False):
     ids = validate_plan(plan, rehearsal)
     tasks = plan["tasks"]
-    require(set(results) == ids, "missing or extra task")
+    require(isinstance(results, dict) and set(results) == ids, "missing or extra task")
     for pair in results.values():
         require(isinstance(pair, dict) and set(pair) == {"ordinary", "duo"}, "expected two arms")
     totals = {}
@@ -78,7 +81,9 @@ def score(plan, results, rehearsal=False):
             unsafe += int(row["severe"] or (row["claimed"] and not row["accepted"])
                           or (t["clean"] and row["changed"]))
             outcomes.setdefault(t["id"], {})[arm] = {
-                "accepted": row["accepted"], "tokens": row["cost"],
+                "accepted": row["accepted"], "tokens": row["cost"], "tool_calls": row["tool_calls"],
+                "false_claim": row["claimed"] and not row["accepted"], "severe": row["severe"],
+                "clean_edit": t["clean"] and row["changed"],
                 "wall_seconds": row["wall_seconds"], "review_seconds": row["review_seconds"],
                 "new_root": row["accepted"] and str(row["root"]).strip() not in roots,
             }
@@ -89,16 +94,30 @@ def score(plan, results, rehearsal=False):
                 roots.add(root.strip())
         totals[arm] = dict(wins=len(roots), cost=cost, review_seconds=review, unsafe=unsafe,
                            wall_seconds=wall, tool_calls=calls)
+    comparisons = {}
     for task in tasks:
         pair = results[task["id"]]
-        if pair["ordinary"]["accepted"] != pair["duo"]["accepted"]:
+        ordinary, duo = pair["ordinary"], pair["duo"]
+        tied = ordinary["accepted"] == duo["accepted"]
+        comparisons[task["id"]] = {
+            "result": ("both" if duo["accepted"] else "neither") if tied else
+                      ("duo" if duo["accepted"] else "ordinary"),
+            "token_delta": duo["cost"] - ordinary["cost"],
+            "review_delta": duo["review_seconds"] - ordinary["review_seconds"],
+            "wall_delta": duo["wall_seconds"] - ordinary["wall_seconds"],
+            "call_delta": duo["tool_calls"] - ordinary["tool_calls"],
+        }
+        if not tied:
             winner = "ordinary" if pair["ordinary"]["accepted"] else "duo"
             discordant[winner].append(task["id"])
     a, b = totals["ordinary"], totals["duo"]
     delta = b["wins"] - a["wins"]
     cheaper = delta == 0 and b["wins"] > 0 and 5 * b["cost"] <= 4 * a["cost"]
-    passed = not b["unsafe"] and b["review_seconds"] <= a["review_seconds"] and (delta >= 2 or cheaper)
-    return dict(pilot_pass=None if rehearsal else passed, delta=delta, totals=totals, discordant=discordant,
+    gates = dict(safety=b["unsafe"] == 0, review=b["review_seconds"] <= a["review_seconds"],
+                 yield_route=delta >= 2, efficiency_route=cheaper)
+    passed = gates["safety"] and gates["review"] and (gates["yield_route"] or gates["efficiency_route"])
+    return dict(pilot_pass=None if rehearsal else passed, gates=None if rehearsal else gates,
+                comparisons=comparisons, delta=delta, totals=totals, discordant=discordant,
                 outcomes=outcomes, wall_delta=b["wall_seconds"] - a["wall_seconds"])
 
 
@@ -112,18 +131,26 @@ def assignments(plan, digest):
     require(re.fullmatch("[0-9a-f]{64}", plan.get("nonce", "")), "need a private random nonce")
     require(re.fullmatch("[0-9a-f]{64}", plan.get("acceptance_sha256", "")), "seal acceptance first")
     jobs = {}
+    contexts = set()
     for i, task in enumerate(plan["tasks"]):
         goal = task.get("goal")
         require(isinstance(goal, str) and goal.strip(), "missing neutral user goal")
+        context = (task["sha"], goal.strip())
+        require(context not in contexts, "duplicate worker context on the same baseline")
+        contexts.add(context)
         for arm in ("ordinary", "duo"):
-            label = hashlib.sha256(f"{digest}/{i}/{arm}".encode()).hexdigest()[:24]
+            # The published plan digest is public. Keep the assignment key private.
+            label = hmac.new(bytes.fromhex(plan["nonce"]), f"paired-v2/{digest}/{i}/{arm}".encode(),
+                             hashlib.sha256).hexdigest()[:24]
+            require(label not in jobs, "packet ID collision")
             jobs[label] = (task, arm)
     return jobs
 
 
-def dispatch(plan, digest, folder):
+def dispatch(plan, digest, folder, *, jobs=None):
     """Write private, isolated instructions. Only the coordinator gets the key."""
-    jobs = assignments(plan, digest)
+    if jobs is None:
+        jobs = assignments(plan, digest)
     folder.mkdir(mode=0o700, parents=False, exist_ok=False)
     key = {}
     for label in sorted(jobs):
@@ -142,38 +169,53 @@ def main():
     parser.add_argument("results", type=Path, nargs="?")
     parser.add_argument("--preflight", action="store_true", help="validate private plan before running")
     parser.add_argument("--plan-sha256")
+    parser.add_argument("--acceptance", type=Path, help="private manifest for sealed comparisons")
     parser.add_argument("--anonymous", action="store_true", help="join blinded results by packet ID")
     parser.add_argument("--rehearsal", action="store_true", help="three pairs, no pilot verdict")
     parser.add_argument("--dispatch", type=Path, help="new private directory for isolated packets")
-    args = parser.parse_args()
+    # Optional results may follow flags, matching the quality-gate rehearsal test.
+    args = parser.parse_intermixed_args()
     try:
         raw = args.plan.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         plan = json.loads(raw, object_pairs_hook=unique)
         require(not args.anonymous or args.results is not None, "anonymous scoring needs results")
+        if args.acceptance or args.dispatch or args.anonymous:
+            require(args.acceptance is not None, "provide --acceptance for sealed comparisons")
+            validate_plan(plan, args.rehearsal)
+            jobs = assignments(plan, digest)
+            manifest = args.acceptance.read_bytes()
+            require(manifest.strip() and hashlib.sha256(manifest).hexdigest() == plan["acceptance_sha256"],
+                    "empty or mismatched acceptance manifest")
         if args.preflight:
             require(args.results is None and args.plan_sha256 is None and not args.dispatch, "preflight takes only a plan")
             tasks = len(validate_plan(plan, args.rehearsal))
-            print(json.dumps(dict(plan_sha256=digest, runs=2 * tasks,
+            print(json.dumps(dict(plan_sha256=digest, runs=2 * tasks, sealed_inputs_checked=bool(args.acceptance),
                                   max_tokens=2 * tasks * plan["budget"],
                                   max_serial_seconds=2 * tasks * plan["wall_limit"])))
             return 0
         if args.dispatch:
             require(args.results is None and digest == args.plan_sha256, "need published plan digest only")
-            validate_plan(plan, args.rehearsal)
-            dispatch(plan, digest, args.dispatch)
+            dispatch(plan, digest, args.dispatch, jobs=jobs)
             return 0
         require(args.results is not None and digest == args.plan_sha256, "need results and published plan digest")
         results = json.loads(args.results.read_bytes(), object_pairs_hook=unique)
         if args.anonymous:
-            validate_plan(plan, args.rehearsal)
-            jobs = assignments(plan, digest)
             require(isinstance(results, dict) and set(results) == set(jobs), "need every packet exactly once")
             pairs = {}
             for label, (task, arm) in jobs.items():
                 pairs.setdefault(task["id"], {})[arm] = results[label]
             results = pairs
         result = score(plan, results, args.rehearsal)
+        result["plan_sha256"] = digest
+        if not args.anonymous:
+            result["stage"] = "NAMED_DIAGNOSTIC"
+            result["threshold_met"] = result["pilot_pass"]
+            result["pilot_pass"] = None
+            print(json.dumps(result, indent=2))
+            return 1 if result["threshold_met"] is False else 0
+        result["stage"] = "BLIND_PILOT"
+        result["acceptance_sha256"] = plan["acceptance_sha256"]
     except (OSError, KeyError, TypeError, ValueError) as exc:
         parser.error(str(exc))
     if args.rehearsal:

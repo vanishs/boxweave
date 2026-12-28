@@ -17,6 +17,25 @@ These exercises used Python subsets, manual guidance, shared-host directory sepa
 
 Later 2026-12-26 labeled diagnostics also left advantage unproven. They were not rehearsals or pilots. Keep those process notes and round conclusions in the pull request comment thread, not in Git. Do not raise either historical score for a diagnostic, a probe or a documentation change.
 
+## Improve the method without a comparison
+
+When asked for engineering improvements only, do not launch paired workers, consume held-out tasks or change the comparative score. Select one observed source of waste or missed behavior. Preserve an executable regression that distinguishes the failure from an expected refusal. Use the following sequence for incomplete repairs.
+
+1. Localize the first reproduced rule and one independent consumer. If a broad name has many readers, use the [baseline example scan](round-details.md#scan-variants). Check the prior disproof and its retry condition before repeating expensive work.
+2. Run one cheap discriminating check on the actual failing input and one negative control. Record which decision the result changed. Stop expanding the search if further matches share the same verified path and no distinct consumer contract remains unresolved.
+3. Inspect residual matches after editing. An unchanged reader may already be repaired through a shared helper. Reproduce each distinct failure before widening scope. Keep the real evaluator and closeout gates intact. Report unresolved paths, skipped inputs and actual costs separately. Never report local checks as comparative evidence.
+
+### Research basis and limits
+
+- [DuoDiscover](https://arxiv.org/abs/2610.17184) motivates a cheap task-specific proxy plus true confirmation. A lexical match prioritizes investigation and cannot measure correctness.
+- [LASE](https://www.microsoft.com/en-us/research/publication/lase-locating-and-applying-systematic-edits-by-learning-from-examples/) learns systematic edits from multiple examples. Here one pinned line supplies a bounded search hint. No learned edit script or automatic propagation is implied.
+- [Agentless](https://arxiv.org/abs/2407.01489) separates localization, repair and validation. Keep the scan optional when a direct reproduction already narrows the issue.
+- [Test impact analysis in practice](https://www.martinfowler.com/articles/rise-test-impact-analysis.html) uses execution data to connect tests with changed code. Textual hints in this runner are weaker and cannot replace execution.
+
+## Accounting before any comparative claim
+
+Use the [cost reconciliation procedure](cost.md#reconcile-finished-rounds) for internal diagnostics. Include failed attempts, restarts, rechecks, human intervention and any missing runner time. Treat prevention of a false change separately from delivered patch yield. Keep matched judgments, task mix and caller-visible quality fixed before discussing relative cost. Internal receipts do not enter the paired scorer as wins. Only an authorized independent evaluation can change the comparative conclusion.
+
 ## Choose the next action
 
 - **Option 1 · [Independent paired evaluation](paired.md)** measures comparative advantage. Follow the coordinator steps below when authorized and equipped.
@@ -110,6 +129,15 @@ Join measured resource records to locked blinded judgments by opaque stem. Retai
 
 Example only: 5 versus 5 accepted roots and 80,000 guided versus 100,000 ordinary tokens meet the efficiency boundary if safety and review gates hold. At 80,001 guided tokens that route fails. Zero versus zero never qualifies. A 7 versus 5 guided lead with extra review time fails. No numeric score conversion is implied.
 
+## Diagnose a missed threshold before changing the method
+
+Use the [sealed commands](paired.md#private-dispatch-and-blinded-scoring) with the same private acceptance file at every stage. Keep plan bytes, nonce and role mapping out of reviewer inputs. Check the report stage and both digests against the coordinator record. An anonymous file format alone cannot demonstrate blind review.
+
+1. Check `gates.safety` and `gates.review` first. Locate `false_claim`, `clean_edit` and `severe` in each arm's outcomes. A single submission can trigger several flags but counts once in the unsafe total. Inspect every loss before optimizing token usage.
+2. Compare `discordant` task IDs with `new_root` and the locked cause mapping. The `comparisons` results `ordinary`, `duo`, `both` and `neither` describe task acceptance only. Both accepted may mean different causes. Neither accepted may include a correct abstention. Only unique accepted roots feed the yield difference.
+3. Sort ties by positive `token_delta` and inspect `call_delta`, `review_delta` and `wall_delta` (seconds for both times). All deltas are guided minus ordinary. Trace the largest avoidable spend to the exact decision. If the same evidence was read twice, replay the shorter path on the original and a changed-input control. Preserve any read that caught a regression. Do not infer token savings from fewer calls.
+4. Choose one intervention. For example, if the guided worker found no additional cause but repeated an unchanged inspection, predict fewer measured tokens with the same accepted roots and review time. Check the mechanism locally, then use fresh pairs to test the prediction. Never tune on a pilot and count it again.
+
 ## Test the efficiency route when yield ties
 
 Require the reviewer to inspect population selection, exclusions and unresolved members independently. A scoped partial result earns no completed repair. A closed scope and a later guard for the same cause count once per arm. Keep drift detection, prevention evidence and reviewer effort visible separately.
@@ -144,3 +172,11 @@ One decision worth changing / disconfirming check / next fresh validation:
 If yield ties and guided costs more, inspect the most expensive step that changed no decision. Test removing or batching it while preserving the contrasting case and required gates. If ordinary wins on compatibility, trace the missing caller or reader. If guided wins only on synthetic defects, seek fresh real cases before generalizing. If both saturate, improve task discrimination without selecting tasks after observing winners.
 
 Keep method changes, experiments and product fixes separate. Put dated diagnostic process and conclusions in the pull request comment thread. Update the [register](improvement.md) when evidence changes a recommendation. Preserve failed trials in that comment thread. Never optimize by weakening the ordinary prompt, leaking targets, changing a frozen rule or counting the same cause twice.
+
+## Isolated function diagnostics
+
+Only when the owner authorizes non-delivery diagnostics on a Python subset, give both arms identical source and scope. The guided arm uses `round.py diagnostic FILE FUNCTION` once in place of round orchestration. This is a reduced method comparison. Never use it to rescue a failed formal round or count it as paired evidence. Keep the protocol and hidden gates outside worker directories.
+
+The probe reads UTF-8 source without importing it. For longer functions read the indicated lines when source is null. Local edges are hints from bare function names, not a full call graph. Check actual callers and valid inputs before editing. Within budget batch the probe with relevant reads, reserve time for independent counterexamples and replay the same check on both revisions. Distinguish no reproduced issue from a missing environment. Record raw timings, setup cost and unsuccessful attempts. Score anonymous patches separately from workflow completion. Hold the protocol constant for causal comparisons.
+
+Regular checks must print one JSON object on stdout (logs on stderr), for example `print(json.dumps({"correct": bool(ok), "failure_kind": None if ok else "oracle"}))` after evaluating a real predicate. Add required contract metrics. Broken infrastructure is a harness error. Never turn skipped tests into passes.

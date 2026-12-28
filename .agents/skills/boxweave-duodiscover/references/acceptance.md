@@ -4,6 +4,8 @@
 
 Use before crediting a gain or changing the evaluator. Obtain the pinned baseline, candidate digest, authoritative rule, protected inputs, allowed product paths and required evidence tier. Preserve the original check and results when investigating a suspected false success.
 
+Before trusting a retest confirm it completed on the intended tree. Launching a true measurement clears earlier confirmation even if the new attempt stops before reporting. The proxy and true paths check the applied delta. Refused patches, partial output, failed setup and cleanup uncertainty cannot confirm a candidate.
+
 ## Build a discriminating check
 
 For a [scoped repair](round-details.md#freeze-the-repair-population), challenge the denominator first. Drop one adjacent member, reverse a previously passing control and try to close an explicitly deferred case. Each must fail at its own boundary. Recalculate membership separately from the oracle. An exhaustive key set does not certify that every check actually executed.

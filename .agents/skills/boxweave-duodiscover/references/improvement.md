@@ -2,6 +2,20 @@
 
 Use this page when asked to **improve the method itself**. Open the guide for the first decision that went wrong. For a product round follow [SKILL.md](../SKILL.md). Reading this page does not start a round, authorize delegation or publish anything. Keep the [paper transcription](duodiscover.md) intact. Identify BoxWeave adaptations explicitly.
 
+## Resource efficiency at equal quality
+
+The objective is lower total cost per accepted result at comparable correctness, scope, regression protection and delivery quality. A cheap failure or narrower fix is not a saving. Follow the [cost guide](cost.md) and keep comparative claims under [D8](advantage.md).
+
+| Stage | Work | Completion evidence |
+|---|---|---|
+| 1. Entry and recovery (P1, P4) | Keep ordinary targeted work direct. Route authorized rounds through one compact entry. Resume existing work without repeating inventory. | Trigger, failure, trace and resume tests. Measure visible bytes separately from total cost. |
+| 2. Search economics (P2, P3, remaining P4) | Use measured setup, probe and full-check cost to choose direct evaluation or a reusable proxy. Stop unproductive search and reuse valid evidence. | Bound screening by remaining budget after final reserve. Test misleading proxies, invalidated evidence, early stopping and expensive setup. |
+| 3. Cost and quality accounting (P5) | Account for setup, failed attempts, restarts, model use and verification. Report quality gates and missing data first. | Reconcile receipts with actual usage. Only claim savings with authorized matched evidence, including abstentions and regressions. |
+
+### Evaluate the three stages together
+
+Use the entry route and terminal [cost receipt](cost.md#reconcile-finished-rounds) alongside the actual acceptance outcome. For repeated or failed work identify which decision caused the expense before changing the method. Review setup overhead, usable measurements, retries and external usage separately. Do not transfer projected skips or response byte reductions into actual savings. If full usage or quality is missing, report the gap and keep D8 unchanged.
+
 ## Start from an outcome
 
 For “improve DuoDiscover”, inspect the latest authorized evidence first. If there is no stronger current failure, prioritize D8 and investigate why extra work has failed to change accepted outcomes. For a named dimension, follow its row. For a coordinated change trace the same outcome across dimensions. Give each intervention one falsifiable prediction, one primary measure and a competing risk. Keep comparisons separable. If the request only concerns assessment, return the evidence and proposed change without editing.
