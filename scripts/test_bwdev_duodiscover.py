@@ -3634,6 +3634,14 @@ sys.exit(runner.main())
             "--reason", "missing repaired behavior")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("repaired behavior", refused.stderr)
+        self.assertEqual(json.loads(dry.stdout)["freeze_blockers"], ["repaired_behavior"])
+        for bad in ([], {}, True, "   "):
+            self.assertFalse(duodiscover_round.has_repaired_behavior({"repaired_behavior": bad}))
+        contract["repaired_behavior"] = "Accept the intended behavior only with the frozen control."
+        path.write_text(json.dumps(contract))
+        reused = self.run_round("freeze", "--baseline", head, "--contract", str(path),
+                                "--reason", "supply only the missing acceptance description")
+        self.assertEqual(reused.returncode, 0, reused.stderr)
 
     def test_discovery_stop_records_independent_control_or_reports_missing_evidence(self):
         for mode in ("missing", "checked", "blocked", "deferred"):
@@ -7099,8 +7107,12 @@ sys.exit(runner.main())
         self.assertEqual(verdict["status"], "SUCCESS")
         self.assertEqual(verdict["next_step"]["state"], "unresolved_closeout")
         self.assertEqual(verdict["next_step"]["action"], "closeout")
-        closed = self.record_closeout(
-            head, fact="controlled report DUODISCOVER_READY_FINISH_MARKER")
+        guidance = verdict["next_step"]["closeout_inputs"]
+        self.assertEqual(guidance["fact"], "controlled report DUODISCOVER_READY_FINISH_MARKER")
+        self.assertEqual(guidance["tree"], "confirmed-candidate")
+        self.assertEqual(guidance["compared_readers"], ["createNameLineageOK", "issuesRenameChainReaches"])
+        self.assertNotIn("agrees", guidance)
+        closed = self.record_closeout(head, fact=guidance["fact"])
         self.assertEqual(closed["next_step"]["state"], "ready_for_finish")
         self.assertEqual(closed["next_step"]["action"], "finish")
         brief = json.loads(self.run_round(

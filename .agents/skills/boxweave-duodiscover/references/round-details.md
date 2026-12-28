@@ -14,6 +14,12 @@
 
 The source commands share 780 seconds by default. For a shorter executor set `DUODISCOVER_INVENTORY_SECONDS` (1–780) below its limit, leaving time for history, startup, teardown and saving evidence. This bounds test waits, not the whole command. Exit 124 means a timeout. A null exit with `inventory_deadline` means the command never started. Either keeps the survey FAILED. Inspect completed rows and target the remaining checks. Never use an incomplete survey to claim no defects. After an external interruption verify process state and persisted results before any retry.
 
+## Avoid retrying accepted work
+
+For a frozen check, supply a nonempty `repaired_behavior` string naming the observable behavior that must pass. A successful dry-run can still return `freeze_blockers`. If only this description was missing, add it and freeze the unchanged check without repeating the baseline run. The runner still verifies the check digest, scope and required evidence.
+
+When `next_step.action` is `closeout`, copy the exact `closeout_inputs.fact` and `tree`. Remeasure every listed reader on the confirmed candidate and check additional siblings. Supply actual evidence, agreement and remaining work yourself. These fields identify the target and never establish success.
+
 ## From discovery to a verified result
 
 Follow the [target and yardstick discussion](duodiscover.md#sec-2-2), [search loop](duodiscover.md#sec-2-3) and [fidelity checks](duodiscover.md#sec-2-4). These are local operating rules for BoxWeave. Paper benchmarks are not acceptance criteria.

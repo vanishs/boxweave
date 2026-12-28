@@ -3677,6 +3677,11 @@ def contract_check_digest(contract):
     ).hexdigest()
 
 
+def has_repaired_behavior(contract):
+    value = contract.get("repaired_behavior")
+    return isinstance(value, str) and bool(value.strip())
+
+
 def require_baseline_dry_run(record, contract):
     validate_repair_group(contract)
     validate_scope(contract)
@@ -3695,7 +3700,7 @@ def require_baseline_dry_run(record, contract):
     dry = record.get("baseline_dry_run") or {}
     if dry.get("digest") != contract_check_digest(contract):
         raise SystemExit("dry-run the discovered check on the baseline before freeze")
-    if not str(contract.get("repaired_behavior") or "").strip():
+    if not has_repaired_behavior(contract):
         raise SystemExit("frozen-check needs the repaired behavior the check will accept")
     if contract.get("decision") == "correctness":
         if dry.get("correct") is not False or dry.get("failure_kind") != "oracle":
@@ -3955,6 +3960,9 @@ def cmd_dry_run(args):
         result = dict(record["baseline_dry_run"])
         result.pop("scope_results", None)
         result["status"] = "DRY_RUN"
+        if not has_repaired_behavior(contract):
+            result["freeze_blockers"] = ["repaired_behavior"]
+            result["next_action"] = "Describe the accepted behavior before freeze. Reuse this dry-run if only that description changes."
         print(json.dumps(result, indent=2))
         return 0
 
@@ -5084,11 +5092,15 @@ def confirmed_next_step(record):
     closeout = closeout if isinstance(closeout, dict) else {}
     preserve = patch_advice(record)
     nominated = preserve["nominated_diff"]
+    opportunity = record.get("opportunity") or {}
+    inspection = opportunity.get("defect_inspection") or {}
+    required = dict(fact=opportunity.get("chosen") or record.get("original_fact"),
+                    tree="confirmed-candidate", compared_readers=named_strings(inspection.get("compared_readers")))
     if open_scope(record) and closeout.get("status") != "blocked":
-        return dict(preserve, state="unresolved_closeout", action="closeout",
+        return dict(preserve, state="unresolved_closeout", action="closeout", closeout_inputs=required,
                     reason="unresolved scope: record blocked closeout, preserve the patch and retry")
     if not closeout:
-        return dict(preserve, state="unresolved_closeout", action="closeout",
+        return dict(preserve, state="unresolved_closeout", action="closeout", closeout_inputs=required,
                     reason="confirmed candidate needs topic closeout before finish")
     if closeout.get("status") == "remaining":
         return dict(preserve, state="unresolved_closeout", action="continue_closure",
@@ -5099,7 +5111,7 @@ def confirmed_next_step(record):
                     reason=closeout.get("stop_reason") or "topic closeout is blocked",
                     retry="resolve the blocker and recheck the affected readers")
     if closeout.get("status") != "closed":
-        return dict(preserve, state="unresolved_closeout", action="closeout",
+        return dict(preserve, state="unresolved_closeout", action="closeout", closeout_inputs=required,
                     reason="unrecognized closeout status requires valid evidence")
     return dict(
         preserve,
