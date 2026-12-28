@@ -173,7 +173,8 @@ def main():
     parser.add_argument("--anonymous", action="store_true", help="join blinded results by packet ID")
     parser.add_argument("--rehearsal", action="store_true", help="three pairs, no pilot verdict")
     parser.add_argument("--dispatch", type=Path, help="new private directory for isolated packets")
-    args = parser.parse_args()
+    # Optional results may follow flags, matching the quality-gate rehearsal test.
+    args = parser.parse_intermixed_args()
     try:
         raw = args.plan.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
