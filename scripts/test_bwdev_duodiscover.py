@@ -604,6 +604,89 @@ sys.exit(runner.main())
             self.assertFalse(result["success"])
             self.assertEqual(result["status"], "NON_AUTHORITATIVE")
 
+    def screening_fixture(self):
+        budget = dict(wall_clock_seconds=600, true_evals=20, reserve_final_retests=2)
+        full = dict(ns=20000000000, calls=2)
+        fast = dict(ns=1000000000, calls=1)
+        return dict(started_at=int(__import__("time").time()), phase="SCREEN", status="STARTED",
+                    noise_model="a1", true_cost=full, usable_true_cost=full,
+                    contract=dict(decision="performance", expensive_evaluation=True, budget=budget),
+                    yardstick=dict(status="untested", cost=fast, usable_cost=fast, scores={}),
+                    evaluations=[dict(candidate_id=str(i), median_ns=i+1, correct=True) for i in range(6)])
+
+    def test_search_economics_reuse_and_strict_break_even(self):
+        r = duodiscover_round
+        record = self.screening_fixture()
+        advice = r.search_advice(record)
+        self.assertEqual(advice["action"], "calibrate")
+        self.assertEqual(advice["rescore_existing"], list("012345"))
+        self.assertEqual(advice["minimum_seconds"], 37)
+        self.assertEqual(advice["reserve_seconds"], 20)
+        # Four future probes plus six rescored states cost exactly one avoided call.
+        tie = r.screen_projection(record, advice, (4, 1, 0))
+        self.assertEqual(tie["minimum_skips"], 2)
+        self.assertEqual(tie["action"], "direct")
+        self.assertEqual(r.screen_projection(record, advice, (4, 2, 0))["action"], "calibrate")
+        self.assertEqual(r.screen_projection(record, advice, (4, 2, 11))["action"], "direct")
+        self.assertEqual(r.screen_projection(record, advice, (40, 2, 0))["action"], "reduce_scope")
+        with self.assertRaises(SystemExit):
+            r.screen_projection(record, advice, (4, 4, 0))
+        record["evaluations"].append(dict(candidate_id="0", correct=False))
+        advice = r.search_advice(record)
+        self.assertNotIn("0", advice["rescore_existing"])
+        self.assertEqual(advice["minimum_new_states"], 1)
+        self.assertEqual(r.screen_projection(record, advice, (4, 2, 0))["action"], "direct")
+
+    def test_search_economics_before_setup_and_cli(self):
+        r = duodiscover_round
+        record = self.screening_fixture()
+        record.pop("yardstick")
+        advice = r.search_advice(record)
+        self.assertEqual(r.screen_projection(record, advice, (4, 2, 20))["action"], "direct")
+        plan = r.screen_projection(record, advice, (4, 2, 5))
+        self.assertTrue(plan["lower_bound_only"])
+        self.assertEqual(plan["action"], "measure_costs")
+        self.assertNotIn("proxy_seconds", plan)
+        started = json.loads(self.run_round("start", "--baseline", "economics").stdout)
+        path = self.state / (started["round_key"] + ".json")
+        saved = path.read_bytes()
+        status = self.run_round("status", "--brief", "--baseline", "economics", "--screen-plan", "4", "2", "5")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertEqual(json.loads(status.stdout)["projection"]["action"], "inspect")
+        self.assertEqual(saved, path.read_bytes())
+
+    def test_search_economics_preserves_time_and_slot_reserves(self):
+        from unittest.mock import patch
+        r = duodiscover_round
+        record = self.screening_fixture()
+        contract = record["contract"]
+        record["round_budget"] = dict(contract["budget"], reserve_final_retests=3)
+        with patch.object(r, "remaining_seconds", return_value=30):
+            self.assertEqual(r.search_advice(record)["action"], "stop_screening")
+            with self.assertRaisesRegex(SystemExit, "final retest time"):
+                r.yardstick_timeout(record, contract)
+        with patch.object(r, "remaining_seconds", return_value=50):
+            self.assertEqual(r.yardstick_timeout(record, contract), 20)
+        record["check_restarts"] = [dict(true_evals_used=17)]
+        with self.assertRaisesRegex(SystemExit, "screening budget"):
+            r.yardstick_timeout(record, contract)
+        record["phase"] = "FINAL_RETEST"
+        self.assertTrue(r.budget_remaining(record, contract, final_retest=True)[0])
+        self.assertEqual(r.search_advice(record)["action"], "confirm")
+
+    def test_search_economics_does_not_promote_untrusted_scores(self):
+        r = duodiscover_round
+        record = self.screening_fixture()
+        yard = record["yardstick"]
+        yard.update(scores={str(i): i for i in range(6)}, status="validated")
+        self.assertEqual(r.search_advice(record)["action"], "proxy_screen")
+        yard["failed_streak"] = 2
+        self.assertEqual(r.search_advice(record)["action"], "direct")
+        yard.update(failed_streak=0, status="invalidated")
+        self.assertEqual(r.search_advice(record)["action"], "direct_or_rebuild")
+        record["contract"]["decision"] = "correctness"
+        self.assertEqual(r.search_advice(record)["action"], "direct")
+
     def test_proxy_rank_distortion_is_not_verified(self):
         pairs = {"pairs": [
             {"id": f"s{i}", "candidate_id": f"c{i}", "proxy": float(i),

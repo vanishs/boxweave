@@ -4309,6 +4309,22 @@ def cmd_register_yardstick(args):
         return 0
 
 
+def reject_yardstick(record, candidate_id, reason, **details):
+    yard = record["yardstick"]
+    yard.pop("last_elapsed_ns", None)
+    yard.pop("cost_ratio", None)
+    record.pop("cost_ratio", None)
+    record.pop("last_fidelity", None)
+    yard.setdefault("scores", {}).pop(candidate_id, None)
+    if yard.get("status") in {"validated", "recheck"}:
+        yard["status"] = "recheck"
+    yard["failed_streak"] = yard.get("failed_streak", 0) + 1
+    save_record(record)
+    print(json.dumps(dict(status="INVALID_EVIDENCE", reason=reason, yardstick_status=yard.get("status"),
+                          failed_streak=yard["failed_streak"], **details), indent=2))
+    return 2
+
+
 def cmd_yardstick(args):
     patch_bytes = b""
     if args.patch:
@@ -4331,6 +4347,8 @@ def cmd_yardstick(args):
                 print(json.dumps(inspect, indent=2))
                 return 2
             candidate_id = inspect["patch_digest"]
+        if not yardstick_timeout(record, contract):
+            return reject_yardstick(record, candidate_id, "wall clock budget exhausted")
         worktree = Path(tempfile.mkdtemp(prefix="dd-yard-"))
         try:
             subprocess.check_call(
@@ -4351,42 +4369,19 @@ def cmd_yardstick(args):
             if not oracle_ok:
                 print(json.dumps({"status": "REFUSED", "reason": "protected oracle file changed", "path": oracle_path}, indent=2))
                 return 2
-            # Failed and timed-out attempts still cost time but cannot measure speedup.
-            yardstick.pop("last_elapsed_ns", None)
-            record.pop("cost_ratio", None)
-            yardstick.pop("cost_ratio", None)
-            if remaining_seconds(record, contract) <= 0:
-                record.pop("last_fidelity", None)
-                scores = dict(yardstick.get("scores") or {})
-                scores.pop(candidate_id, None)
-                yardstick["scores"] = scores
-                if yardstick.get("status") in {"validated", "recheck"}:
-                    yardstick["status"] = "recheck"
-                record["yardstick"] = yardstick
-                save_record(record)
-                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "wall clock budget exhausted",
-                                  "yardstick_status": yardstick.get("status")}, indent=2))
-                return 2
+            timeout = yardstick_timeout(record, contract)
+            if not timeout:
+                return reject_yardstick(record, candidate_id, "wall clock budget exhausted")
             started = time.monotonic_ns()
             try:
                 proc = run_bounded(
                     [sys.executable, str(frozen)], cwd=worktree,
                     env=dict(frozen_env(), DUODISCOVER_WORKTREE=str(worktree)),
-                    timeout=remaining_seconds(record, contract),
+                    timeout=timeout,
                 )
             except subprocess.TimeoutExpired:
                 add_cost(yardstick, "cost", time.monotonic_ns() - started)
-                record.pop("last_fidelity", None)
-                scores = dict(yardstick.get("scores") or {})
-                scores.pop(candidate_id, None)
-                yardstick["scores"] = scores
-                if yardstick.get("status") in {"validated", "recheck"}:
-                    yardstick["status"] = "recheck"
-                record["yardstick"] = yardstick
-                save_record(record)
-                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick timed out",
-                                  "yardstick_status": yardstick.get("status")}, indent=2))
-                return 2
+                return reject_yardstick(record, candidate_id, "yardstick timed out")
             elapsed = time.monotonic_ns() - started
             add_cost(yardstick, "cost", elapsed)
             record.pop("last_fidelity", None)
@@ -4399,15 +4394,8 @@ def cmd_yardstick(args):
                     and any(row.get("candidate_id") == candidate_id for row in record.get("evaluations", []))):
                 yardstick["status"] = "recheck"
             if not valid:
-                scores.pop(candidate_id, None)
-                yardstick["scores"] = scores
-                if yardstick.get("status") in {"validated", "recheck"}:
-                    yardstick["status"] = "recheck"
-                record["yardstick"] = yardstick
-                save_record(record)
-                print(json.dumps({"status": "INVALID_EVIDENCE", "reason": "yardstick needs a correct score",
-                                  "exit": proc.returncode, "yardstick_status": yardstick.get("status")}, indent=2))
-                return 2
+                return reject_yardstick(record, candidate_id, "yardstick needs a correct score", exit=proc.returncode)
+            yardstick["failed_streak"] = 0
             add_cost(yardstick, "usable_cost", elapsed)
             yardstick["last_elapsed_ns"] = elapsed
             scores[candidate_id] = float(score)
@@ -4749,6 +4737,72 @@ def cmd_finish(args):
         return 0
 
 
+def screening_reserve(record, contract):
+    """Protect wall time for a final pair using current-cycle usable measurements."""
+    cost = record.get("usable_true_cost") or {}
+    if not cost.get("calls") or not cost.get("ns"):
+        return 0
+    budget = contract["budget"]
+    original = record.get("round_budget") or budget
+    reserve = max(int(b["reserve_final_retests"]) for b in (budget, original))
+    return math.ceil(reserve * cost["ns"] / cost["calls"] / 1e9)
+
+
+def yardstick_timeout(record, contract):
+    ok, reason = budget_remaining(record, contract)
+    if not ok:
+        if remaining_seconds(record, contract) <= 0:
+            return 0
+        raise SystemExit(reason)
+    if record.get("phase") == "FINAL_RETEST" or record.get("nominated_diff"):
+        raise SystemExit("confirm the nominated patch before any more screening")
+    left = remaining_seconds(record, contract)
+    if left <= 0:
+        return 0
+    available = left - screening_reserve(record, contract)
+    if available <= 0:
+        raise SystemExit("preserve measured final retest time")
+    return available
+
+
+def screen_projection(record, advice, plan):
+    """Forecast only. Costs already paid are sunk, never evidence of future savings."""
+    candidates, skips, setup = plan
+    if not (0 <= skips < candidates <= 1000000 and 0 <= setup <= 1000000000):
+        raise SystemExit("need 0 <= skips < candidates <= 1000000 and setup seconds in [0, 1000000000]")
+    result = dict(forecast_only=True, candidates=candidates, expected_skips=skips,
+                  remaining_setup_seconds=setup, action=advice["action"])
+    if advice["action"] not in {"calibrate", "proxy_screen", "measure_costs"}:
+        return dict(result, reason=advice.get("reason", "follow current runner advice"))
+    true = record.get("usable_true_cost")
+    if not true:
+        return dict(result, reason="measure the true check before building a proxy")
+    proxy = (record.get("yardstick") or {}).get("usable_cost")
+    full = true["ns"] / true["calls"]
+    # A zero-cost lower bound can reject a plan, never authorize proxy use.
+    fast = proxy["ns"] / proxy["calls"] if proxy else 0
+    result["lower_bound_only"] = not proxy
+    missing = advice["minimum_new_states"]
+    probes = max(0, 6 - advice["matched"]) + candidates
+    required = missing + candidates - skips
+    overhead = setup * 1e9 + probes * fast + missing * full
+    direct = candidates * full
+    projected = direct - skips * full + overhead
+    available = (advice["seconds_left"] - advice["reserve_seconds"]) * 1e9
+    result.update(minimum_skips=math.floor(overhead / full) + 1,
+                  direct_seconds=round(direct / 1e9, 6),
+                  direct_fits=candidates <= advice["screen_slots"] and direct <= available,
+                  required_screen_slots=required)
+    result["proxy_seconds" if proxy else "proxy_floor_seconds"] = round(projected / 1e9, 6)
+    if required > advice["screen_slots"] or projected > available:
+        return dict(result, action="direct" if result["direct_fits"] else "reduce_scope",
+                    reason="plan exceeds remaining screening budget")
+    if projected >= direct:
+        return dict(result, action="direct" if result["direct_fits"] else "reduce_scope",
+                    reason="no projected net saving")
+    return result
+
+
 def search_advice(record):
     """Conservative feasibility estimate. Only a real verdict can nominate."""
     contract = record.get("contract") or {}
@@ -4781,24 +4835,32 @@ def search_advice(record):
         return dict(result, action="stop")
     if record.get("phase") == "FINAL_RETEST" or record.get("nominated_diff"):
         return dict(result, action="confirm")
-    if not slots:
-        return dict(result, action="stop_screening")
+    result["reserve_seconds"] = screening_reserve(record, contract)
+    if not slots or seconds <= result["reserve_seconds"]:
+        return dict(result, action="stop_screening", reason="protect final retests")
+    measured = record.get("usable_true_cost") or {}
+    if measured.get("calls") and (seconds - result["reserve_seconds"]) * 1e9 < measured["ns"] / measured["calls"]:
+        return dict(result, action="stop_screening", reason="no measured true screen fits")
     if not contract.get("expensive_evaluation") or contract.get("decision") == "correctness":
         return dict(result, action="direct")
     true_cost = record.get("true_cost") or {}
     proxy_cost = yard.get("cost") or {}
-    matched = len(recorded_pairs(record))
+    paired = {row["candidate_id"] for row in recorded_pairs(record)}
+    matched = len(paired)
     latest = {row["candidate_id"]: row for row in record.get("evaluations", [])
               if row.get("candidate_id")}
-    reusable = sum(row.get("correct") is True and valid_score(row.get("median_ns"))
-                   and row["median_ns"] > 0 for row in latest.values())
-    missing = max(0, 6 - reusable)
+    reusable = [key for key, row in latest.items() if row.get("correct") is True
+                and valid_score(row.get("median_ns")) and row["median_ns"] > 0]
+    missing = max(0, 6 - len(reusable))
+    result["rescore_existing"] = [key for key in reusable if key not in paired][:max(0, 6 - matched)]
     result.update(matched=matched, minimum_new_states=missing,
                   true_cost=true_cost, proxy_cost=proxy_cost)
     if record.get("noise_model") != "a1":
         return dict(result, action="measure_baseline")
     if yard.get("status") == "invalidated":
         return dict(result, action="direct_or_rebuild")
+    if yard.get("failed_streak", 0) >= 2:
+        return dict(result, action="direct", reason="repeated invalid proxy attempts; diagnose before retry")
     if (matched >= 6 and yard.get("status") in {"recheck", "untested"}
             and (record.get("last_fidelity") or {}).get("pairs") != matched):
         return dict(result, action="check_fidelity")
@@ -4814,12 +4876,19 @@ def search_advice(record):
         return dict(result, action="measure_costs", reason="need usable timings on both paths")
     full = usable_true["ns"] / usable_true["calls"]
     fast = usable_proxy["ns"] / usable_proxy["calls"]
-    floor_ns = (reserve + missing + 1) * full + max(0, 6 - matched) * fast
+    floor_ns = result["reserve_seconds"] * 1e9 + (missing + 1) * full + (max(0, 6 - matched) + 1) * fast
     result.update(minimum_seconds=math.ceil(floor_ns / 1e9),
                   mean_cost_ratio=round(full / max(fast, 1), 2),
                   proxy_break_even_skips=math.ceil(proxy_cost["ns"] / max(full, 1)))
     if fast >= full or floor_ns > seconds * 1e9:
         return dict(result, action="direct", reason="cost or remaining time")
+    # Optimistic lower bound: one survivor, no extra setup and every other future
+    # candidate eliminated. Existing true measurements are not paid for twice.
+    calibration = missing * full + max(0, 6 - matched) * fast
+    minimum = math.floor((calibration + full) / (full - fast)) + 1
+    result["minimum_future_candidates"] = minimum
+    if floor_ns + (minimum - 1) * fast > seconds * 1e9:
+        return dict(result, action="direct", reason="even optimistic break-even exceeds remaining time")
     return dict(result, action="proxy_screen" if yard.get("status") == "validated" and matched >= 6 else "calibrate")
 
 
@@ -4982,14 +5051,15 @@ def cmd_status(args):
     report = canonical_round_report(record)
     next_step = report["next_step"]
     if getattr(args, "brief", False):
-        print(json.dumps({"baseline": record["baseline"], "round": record["round_key"],
-                          "status": record["status"], "advice": search_advice(record),
-                          "report": report, "next_step": next_step}))
+        payload = dict(baseline=record["baseline"], round=record["round_key"],
+                       status=record["status"], advice=search_advice(record),
+                       report=report, next_step=next_step)
     else:
-        payload = dict(record)
-        payload["report"] = report
-        payload["next_step"] = next_step
-        print(json.dumps(payload, indent=2))
+        payload = dict(record, report=report, next_step=next_step)
+    if getattr(args, "screen_plan", None):
+        payload["projection"] = screen_projection(record, payload.get("advice") or search_advice(record),
+                                                  args.screen_plan)
+    print(json.dumps(payload, indent=None if getattr(args, "brief", False) else 2))
     return 0
 
 
@@ -8181,6 +8251,8 @@ def main(argv=None):
     p.add_argument("--baseline")
     p.add_argument("--brief", action="store_true", help="show remaining budget and search advice")
     p.add_argument("--round-key", help="refuse if the latest round is not this key")
+    p.add_argument("--screen-plan", type=int, nargs=3, metavar=("CANDIDATES", "SKIPS", "SETUP_SECONDS"),
+                   help="forecast incremental screening costs without consuming budget")
     p.set_defaults(func=cmd_status)
     p = sub.add_parser("scope")
     p.add_argument("--selector", required=True)
