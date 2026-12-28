@@ -32,6 +32,10 @@ When asked for engineering improvements only, do not launch paired workers, cons
 - [Agentless](https://arxiv.org/abs/2407.01489) separates localization, repair and validation. Keep the scan optional when a direct reproduction already narrows the issue.
 - [Test impact analysis in practice](https://www.martinfowler.com/articles/rise-test-impact-analysis.html) uses execution data to connect tests with changed code. Textual hints in this runner are weaker and cannot replace execution.
 
+## Accounting before any comparative claim
+
+Use the [cost reconciliation procedure](cost.md#reconcile-finished-rounds) for internal diagnostics. Include failed attempts, restarts, rechecks, human intervention and any missing runner time. Treat prevention of a false change separately from delivered patch yield. Keep matched judgments, task mix and caller-visible quality fixed before discussing relative cost. Internal receipts do not enter the paired scorer as wins. Only an authorized independent evaluation can change the comparative conclusion.
+
 ## Choose the next action
 
 - **Option 1 · [Independent paired evaluation](paired.md)** measures comparative advantage. Follow the coordinator steps below when authorized and equipped.

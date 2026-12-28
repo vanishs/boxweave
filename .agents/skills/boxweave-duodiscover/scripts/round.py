@@ -676,6 +676,8 @@ def consume_eval(record, task, final_retest=False):
         update_cost_ratio(record)
         if record["yardstick"].get("status") == "validated":
             record["yardstick"]["status"] = "recheck"
+    if "meter" in record:
+        record["meter"]["true_started"] += 1
     record["true_evals_used"] = int(record.get("true_evals_used", 0)) + 1
     save_record(record)
 
@@ -732,6 +734,7 @@ def cmd_start(args):
             "harness_digest": harness_digest(),
             "started_at": int(time.time()),
             "started_at_ns": time.time_ns(),
+            "meter": {"true_started": 0},
             "families": [family["id"] for family in families["families"]],
             "helpers": [helper["id"] for helper in families.get("helpers", [])],
             "selected_task": None,
@@ -2247,6 +2250,8 @@ def note_true_evaluation(record, elapsed_ns, *, usable=True):
         add_cost(record, "true_cost", elapsed_ns)
         if usable:
             add_cost(record, "usable_true_cost", elapsed_ns)
+        elif "meter" in record:
+            add_cost(record["meter"], "unusable_true", elapsed_ns)
     if not usable:
         record.pop("last_true_eval_ns", None)
     yardstick = record.get("yardstick")
@@ -4380,7 +4385,10 @@ def cmd_yardstick(args):
                     timeout=timeout,
                 )
             except subprocess.TimeoutExpired:
-                add_cost(yardstick, "cost", time.monotonic_ns() - started)
+                elapsed = time.monotonic_ns() - started
+                add_cost(yardstick, "cost", elapsed)
+                if "meter" in record:
+                    add_cost(record["meter"], "unusable_proxy", elapsed)
                 return reject_yardstick(record, candidate_id, "yardstick timed out")
             elapsed = time.monotonic_ns() - started
             add_cost(yardstick, "cost", elapsed)
@@ -4394,6 +4402,8 @@ def cmd_yardstick(args):
                     and any(row.get("candidate_id") == candidate_id for row in record.get("evaluations", []))):
                 yardstick["status"] = "recheck"
             if not valid:
+                if "meter" in record:
+                    add_cost(record["meter"], "unusable_proxy", elapsed)
                 return reject_yardstick(record, candidate_id, "yardstick needs a correct score", exit=proc.returncode)
             yardstick["failed_streak"] = 0
             add_cost(yardstick, "usable_cost", elapsed)
@@ -4533,7 +4543,7 @@ def write_handoff(record, outcome, reason, retry, evidence=None):
         "true_cost": round_cost(record, "true_cost"),
         "proxy_cost": round_cost(record, "proxy_cost"),
         "round_budget": record.get("round_budget"),
-        "elapsed_seconds": int(time.time()) - int(record["started_at"]),
+        "elapsed_seconds": cost_receipt(record)["elapsed_seconds"],
         "outcome": outcome,
         "reason": reason,
         "retry": retry,
@@ -4898,6 +4908,114 @@ def add_cost(container, key, elapsed):
     cost["ns"] += int(elapsed)
 
 
+USAGE_FIELDS = ("tokens", "tool_calls", "model_calls", "billed_usd_micros")
+
+
+def cost_receipt(record):
+    """Counters are nested components of elapsed time, never additive to it."""
+    meter = record.get("meter")
+    full = round_cost(record, "true_cost") or {}
+    proxy = round_cost(record, "proxy_cost") or {}
+    start, end = record.get("started_at"), record.get("finished_at")
+    elapsed = end - start if type(start) is int and type(end) is int and end >= start else None
+    receipt = dict(elapsed_seconds=elapsed, true_slots=total_evals(record),
+                   restarts=len(record.get("check_restarts") or []),
+                   continuations=len(record.get("closure_history") or []),
+                   entry=(meter or {}).get("entry"), timed_true=full or None, timed_proxy=proxy or None,
+                   untimed_true=None, unusable_true=None, unusable_proxy=None)
+    if meter is not None:
+        receipt.update(untimed_true=max(0, meter.get("true_started", 0) - full.get("calls", 0)),
+                       unusable_true=meter.get("unusable_true", {"calls": 0, "ns": 0}),
+                       unusable_proxy=meter.get("unusable_proxy", {"calls": 0, "ns": 0}))
+    return receipt
+
+
+def read_usage(path, records):
+    """Only explicit, disjoint, whole-round counters. Never import raw transcripts."""
+    if path is None:
+        return {}
+
+    def unique(items):
+        data = dict(items)
+        if len(data) != len(items):
+            raise ValueError
+        return data
+
+    result = {}
+    try:
+        if not path.is_file():
+            raise ValueError
+        with path.open("rb") as stream:
+            raw = stream.read(65537)
+        if len(raw) > 65536:
+            raise ValueError
+        rows = json.loads(raw, object_pairs_hook=unique)
+        if not isinstance(rows, list):
+            raise ValueError
+        for row in rows:
+            if not isinstance(row, dict) or set(row) - {"round_key", "baseline", "scope", *USAGE_FIELDS}:
+                raise ValueError
+            key = row.get("round_key")
+            if (not isinstance(key, str) or key not in records or key in result
+                    or row.get("baseline") != records[key]["baseline"] or row.get("scope") != "whole_round"):
+                raise ValueError
+            values = {field: row.get(field) for field in USAGE_FIELDS}
+            if any(v is not None and (type(v) is not int or not 0 <= v <= 2**63 - 1) for v in values.values()):
+                raise ValueError
+            result[key] = values
+    except (OSError, ValueError, RecursionError):
+        raise SystemExit("invalid whole-round usage or mismatched identity") from None
+    return result
+
+
+def cmd_costs(args):
+    records = {}
+    for key in args.round_key:
+        if not re.fullmatch("[0-9a-f]{64}", key) or key in records:
+            raise SystemExit("expected distinct complete round keys")
+        path = state_path(key)
+        if path.is_symlink() or not path.is_file():
+            raise SystemExit("missing pinned round")
+        row = json.loads(path.read_text(encoding="utf-8"))
+        handoff = row.get("handoff") if isinstance(row, dict) else None
+        if (not isinstance(handoff, dict) or row.get("status") not in TERMINAL
+                or row.get("status") != handoff.get("outcome") or not row.get("baseline")
+                or row.get("baseline") != handoff.get("baseline")
+                or row.get("round_key") != key or handoff.get("round_key") != key):
+            raise SystemExit("need a matching terminal round and handoff for every key")
+        records[key] = row
+    usage = read_usage(args.usage, records)
+    rows, accepted = [], set()
+    for key, record in sorted(records.items(), key=lambda item: (item[1].get("finished_at") or 0, item[0])):
+        report = canonical_round_report(record)
+        delivery = delivered_patch(record, record["handoff"], key)
+        quality = report["disposition"]
+        if delivery and record.get("topic_closeout") == record["handoff"].get("topic_closeout"):
+            if record.get("prior_confirmation") or delivery["patch"] in accepted:
+                quality = "recheck"
+            else:
+                quality = "confirmed_delivery"
+                accepted.add(delivery["patch"])
+        elif report["confirmed_gain"]:
+            quality = "unverified_delivery"
+        rows.append(dict(round_key=key, baseline=record["baseline"], quality=quality,
+                         costs=cost_receipt(record), usage=usage.get(key)))
+    totals, missing, repeat = {}, {}, {}
+    for field in USAGE_FIELDS:
+        values = [usage.get(key, {}).get(field) for key in records]
+        missing[field] = values.count(None)
+        totals[field] = sum(values) if not missing[field] else None
+        repeat[field] = (sum(row["usage"][field] for row in rows if row["quality"] == "recheck")
+                         if not missing[field] else None)
+    elapsed = [row["costs"]["elapsed_seconds"] for row in rows]
+    per_result = {k: v / len(accepted) if accepted and v is not None else None for k, v in totals.items()}
+    print(json.dumps(dict(rounds=rows, distinct_confirmed_patches=len(accepted),
+                          sum_round_seconds=sum(elapsed) if None not in elapsed else None,
+                          reported_usage=totals, missing_rounds=missing, recheck_usage=repeat,
+                          usage_per_confirmed_patch=per_result,
+                          savings_proven=False, note="Selected local rounds only. External counters are supplied, not independently verified.")))
+
+
 def canonical_round_report(record):
     """Map runner state to a consumer disposition. Local checks never confirm."""
     status = record.get("status")
@@ -4924,6 +5042,7 @@ def canonical_round_report(record):
                               "partial" if candidate_confirmed(record) and open_scope(record) else
                               "local_confirmation" if candidate_confirmed(record) else "unconfirmed"),
             "prevention_verified": False} if scope_receipt(record) else {}),
+        **({"costs": cost_receipt(record)} if record.get("finished_at") else {}),
         "disposition": disposition,
         "outcome": status,
         "phase": phase,
@@ -8121,7 +8240,22 @@ def begin_round(args):
                 result["inventory"] = inventory_view(payload) if record["debug"] else payload
     result["entry_ms"] = round((time.monotonic() - start) * 1000)
     result["underlying_stdout_bytes"] = expanded
-    print(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+    visible = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
+    try:
+        with state_lock():
+            path = state_path(result["round_key"])
+            fresh = json.loads(path.read_text(encoding="utf-8"))
+            if ("meter" in fresh and fresh.get("round_key") == result["round_key"]
+                    and fresh.get("baseline") == head and fresh.get("status") not in TERMINAL):
+                entry = fresh["meter"].setdefault("entry", {})
+                for field, value in (("calls", 1), ("resumes", int(result["route"] == "resume")),
+                                     ("errors", int(bool(code))), ("ms", result["entry_ms"]),
+                                     ("stdout_bytes", len(visible.encode()) + 1)):
+                    entry[field] = entry.get(field, 0) + value
+                save_record(fresh)
+    except (OSError, ValueError, SystemExit) as exc:
+        print("entry counters unavailable: " + str(exc), file=sys.stderr)
+    print(visible)
     return code
 
 
@@ -8247,6 +8381,10 @@ def main(argv=None):
     p.add_argument("--product-paths", default="")
     p.add_argument("--product-extra-reason", default="")
     p.set_defaults(func=cmd_finish)
+    p = sub.add_parser("costs", help="read selected finished rounds without starting a comparison")
+    p.add_argument("--round-key", action="append", required=True)
+    p.add_argument("--usage", type=Path, help="optional whole-round aggregate counters")
+    p.set_defaults(func=cmd_costs)
     p = sub.add_parser("status")
     p.add_argument("--baseline")
     p.add_argument("--brief", action="store_true", help="show remaining budget and search advice")

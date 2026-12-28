@@ -7022,6 +7022,9 @@ sys.exit(runner.main())
         report = json.loads(finish.stdout)["handoff"]["report"]
         self.assertTrue(report["confirmed_gain"])
         self.assertEqual(report["prior_confirmation"]["round_key"], key)
+        repeated = json.loads(self.run_round("costs", "--round-key", started["round_key"]).stdout)
+        self.assertEqual(repeated["rounds"][0]["quality"], "recheck")
+        self.assertEqual(repeated["distinct_confirmed_patches"], 0)
         review = json.loads(self.run_round("self-review", "--round-key", started["round_key"]).stdout)
         self.assertIn("reconfirmed_patch", [row["id"] for row in review["findings"]])
         self.assertIn("reconfirmed_patch", review["maintenance_guides"]["D3"]["notes"])
@@ -7623,6 +7626,82 @@ def round_gain_confirmed(record):
             result = duodiscover_round.evaluation_object(proc)
             self.assertFalse(result["correct"])
             self.assertEqual(result["failure_kind"], "harness")
+
+    def test_costs_include_unsuccessful_rounds_and_deduplicate(self):
+        self.state.mkdir()
+        keys = [char * 64 for char in "abcd"]
+        args = ["costs"]
+        usage = []
+        for i, key in enumerate(keys):
+            row = dict(round_key=key, baseline="head", status="NO_CHANGE" if i == 1 else "COMPLETED",
+                       started_at=1, finished_at=9, nominated_diff="9" * 64, confirmed_final=True,
+                       last_verdict=dict(status="SUCCESS", success=True),
+                       topic_closeout=dict(status="closed", remaining=[]))
+            if i == 3:
+                row.update(nominated_diff="8" * 64, prior_confirmation={"round_key": "0" * 64})
+            row["handoff"] = dict(row, outcome=row["status"],
+                                  product_evidence={"product_pr": "https://github.com/vanishs/boxweave/pull/1"})
+            (self.state / (key + ".json")).write_text(json.dumps(row))
+            args.extend(["--round-key", key])
+            usage.append(dict(scope="whole_round", round_key=key, baseline="head", tokens=10 + i))
+        counters = Path(self.tmp.name) / "usage.json"
+        counters.write_text(json.dumps(usage))
+        result = self.run_round(*args, "--usage", str(counters))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual([r["quality"] for r in data["rounds"]],
+                         ["confirmed_delivery", "terminal_no_change", "recheck", "recheck"])
+        self.assertEqual(data["distinct_confirmed_patches"], 1)
+        self.assertEqual(data["usage_per_confirmed_patch"]["tokens"], 46)
+        self.assertEqual(data["recheck_usage"]["tokens"], 25)
+        self.assertEqual(data["sum_round_seconds"], 32)
+        self.assertEqual(data["missing_rounds"]["tokens"], 0)
+        self.assertIsNone(data["reported_usage"]["billed_usd_micros"])
+        self.assertFalse(data["savings_proven"])
+        counters.write_text(json.dumps(usage[:-1]))
+        partial = json.loads(self.run_round(*args, "--usage", str(counters)).stdout)
+        self.assertIsNone(partial["reported_usage"]["tokens"])
+        self.assertEqual(partial["missing_rounds"]["tokens"], 1)
+        self.assertIsNone(partial["recheck_usage"]["tokens"])
+        self.assertNotEqual(self.run_round(*args, "--round-key", keys[0]).returncode, 0)
+        for change in (dict(baseline="stale"), dict(scope="one_step"), dict(tokens=True),
+                       dict(tokens=-1), dict(raw_prompt="forbidden")):
+            counters.write_text(json.dumps([dict(usage[0], **change)]))
+            self.assertNotEqual(self.run_round(*args, "--usage", str(counters)).returncode, 0)
+
+    def test_costs_pin_entry_and_no_change_without_false_savings(self):
+        first = json.loads(self.run_round("begin", "--query", "DuoDiscover").stdout)
+        key = first["round_key"]
+        self.assertNotEqual(self.run_round("costs", "--round-key", key).returncode, 0)
+        self.run_round("begin", "--query", "DuoDiscover")
+        result = self.run_round("finish", "--outcome", "NO_CHANGE", "--reason", "fixture", "--retry", "new lead")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads(result.stdout)["handoff"]["report"]["costs"]
+        self.assertEqual(receipt["entry"]["calls"], 2)
+        self.assertEqual(receipt["entry"]["resumes"], 1)
+        self.assertGreater(receipt["entry"]["stdout_bytes"], 0)
+        data = json.loads(self.run_round("costs", "--round-key", key).stdout)
+        self.assertEqual(data["rounds"][0]["costs"], receipt)
+        self.assertEqual(data["distinct_confirmed_patches"], 0)
+        self.assertTrue(all(v is None for v in data["usage_per_confirmed_patch"].values()))
+        self.assertIsNone(data["rounds"][0]["usage"])
+
+    def test_costs_keep_unusable_and_untimed_after_restart(self):
+        r = duodiscover_round
+        row = dict(meter={"true_started": 3}, check_restarts=[{"true_evals_used": 1}],
+                   true_evals_used=1, started_at=1, finished_at=12)
+        r.note_true_evaluation(row, 500, usable=False)
+        r.archive_measurement_cost(row)
+        for key in r.CLOSURE_RESET_KEYS:
+            row.pop(key, None)
+        r.note_true_evaluation(row, 100)
+        receipt = r.cost_receipt(row)
+        self.assertEqual(receipt["timed_true"], dict(calls=2, ns=600))
+        self.assertEqual(receipt["unusable_true"], dict(calls=1, ns=500))
+        self.assertEqual(receipt["untimed_true"], 1)
+        self.assertEqual(receipt["true_slots"], 2)
+        self.assertEqual(receipt["elapsed_seconds"], 11)
+        self.assertIsNone(r.cost_receipt({})["unusable_proxy"])
 
     def test_restart_archives_cost_but_discards_calibration(self):
         r = duodiscover_round
