@@ -106,6 +106,73 @@ sys.exit(runner.main())
         self.assertEqual(result["failure_kind"], "harness")
         self.assertIn("JSON object", result["error"])
 
+    def test_decision_probe_can_promote_a_fifth_reader(self):
+        from unittest.mock import patch
+        r = duodiscover_round
+        root = Path(self.tmp.name)
+        origin = "internal/model/value.go"
+        (root / origin).parent.mkdir(parents=True)
+        (root / origin).write_text("package model\nfunc Allowed() bool { return true }\n")
+        paths = ["internal/api/r%d.go" % i for i in range(5)]
+        (root / paths[0]).parent.mkdir(parents=True)
+        for path in paths:
+            (root / path).write_text("package api\n// Allowed\n")
+        (root / paths[-1]).write_text('package api\nimport "github.com/vanishs/boxweave/internal/model"\n'
+                                      'func use() {\n if !model.Allowed() {\n return\n }\n}\n')
+        with patch.object(r, "ROOT", root), patch.object(r, "git", return_value="\n".join(paths)), \
+                patch.object(r, "touched_symbols", return_value=["Allowed"]):
+            row = r.read_recent_product_files(paths=[origin])[0]
+        self.assertEqual(row["decision_probe"]["caller"], paths[-1])
+        self.assertEqual(row["sibling_readers"][0]["paths"][0], paths[-1])
+        self.assertEqual(row["sibling_readers"][0]["omitted"], 1)
+
+    def test_variant_sites_distinguish_methods_and_ignore_literals(self):
+        sites = duodiscover_round.variant_sites
+        py = ("class A:\n    def run(self): return gate()\n"
+              "class B:\n    def run(self): return gate()\n# gate\nx = 'gate'\n")
+        self.assertEqual(sites("a.py", py, "gate"), {"A.run": [2], "B.run": [4]})
+        go = ("package p\n// gate\nfunc run() { gate() }\n"
+              "var s = `gate`\nvar f = gate\n")
+        self.assertEqual(sites("a.go", go, "gate"), {"func run": [3], "<package>": [5]})
+
+    def test_variants_compare_cross_file_sites_and_bound_history(self):
+        root = Path(self.tmp.name) / "repo"
+        runner = root / ROUND.relative_to(ROOT)
+        runner.parent.mkdir(parents=True)
+        shutil.copyfile(ROUND, runner)
+        src = root / "scripts"
+        src.mkdir()
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+        git("init", "-q")
+        for name in ("left", "right", "gone", "test_hidden"):
+            (src / (name + ".py")).write_text("def reader(): return shared()\n")
+        (src / "bad.py").write_text("def broken( shared\n")
+        git("add", "scripts")
+        git("-c", "user.name=fixture", "-c", "user.email=f@example.org", "commit", "-qm", "base")
+        head = git("rev-parse", "HEAD")
+        self.state.mkdir()
+        for key in ("a", "b"):
+            record = dict(round_key=key * 64, baseline=head)
+            handoff = dict(record, outcome="NO_CHANGE", reason="old probe", retry="new input",
+                           checked_blobs={"scripts/" + name + ".py": git("rev-parse", "HEAD:scripts/left.py")
+                                          for name in ("left", "right")})
+            if key == "b":
+                handoff.update(baseline="wrong", reason="unrelated")
+            (self.state / (key * 64 + ".json")).write_text(json.dumps(dict(record, handoff=handoff)))
+        (src / "gone.py").unlink()
+        (src / "left.py").write_text("def reader(): return shared() + 1\ndef extra(): return shared()\n")
+        data = json.loads(subprocess.check_output(
+            [sys.executable, str(runner), "variants", "shared"], env=self.env, cwd=root))
+        rows = {row["path"]: row for row in data["rows"]}
+        self.assertEqual(set(rows), {"scripts/left.py", "scripts/right.py", "scripts/gone.py"})
+        self.assertEqual(rows["scripts/gone.py"]["sites"][0]["counts"], [1, 0])
+        self.assertEqual(rows["scripts/left.py"]["sites"][0]["counts"], [0, 1])
+        self.assertEqual(rows["scripts/left.py"]["previous"]["source"], "recheck")
+        self.assertEqual(rows["scripts/right.py"]["previous"]["source"], "unchanged")
+        self.assertEqual(rows["scripts/right.py"]["previous"]["reason"], "old probe")
+        self.assertEqual(data["skipped"], ["scripts/bad.py"])
+
     def test_diagnostic_probe_is_read_only(self):
         src = Path(self.tmp.name) / "sample.py"
         src.write_text("raise RuntimeError()\ndef g(): return 1\ndef f(): return g()\ndef h(): return f()\n")

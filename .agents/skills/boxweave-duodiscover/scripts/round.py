@@ -1063,8 +1063,6 @@ def sibling_reader_hits(symbol, origin):
         path = line.strip()
         if path and path != origin and is_recent_product_file(path) and (ROOT / path).is_file():
             hits.append(path)
-        if len(hits) >= 4:
-            break
     return hits
 
 
@@ -1126,6 +1124,14 @@ def read_recent_product_files(limit=8, *, paths=None):
             if readers:
                 siblings.append({"name": symbol, "paths": readers})
         probe = changed_decision_probe(path, touched, siblings, caller_cache)
+        for hit in siblings:
+            paths_found = hit["paths"]
+            if probe and hit["name"] == probe["symbol"]:
+                paths_found.remove(probe["caller"])
+                paths_found.insert(0, probe["caller"])
+            if len(paths_found) > 4:
+                hit["omitted"] = len(paths_found) - 4
+                hit["paths"] = paths_found[:4]
         rows.append({
             **({"decision_probe": probe} if probe else {}),
             "path": path,
@@ -7427,7 +7433,7 @@ def prior_patch(record):
     return None
 
 
-def recent_lessons(limit=5):
+def recent_lessons(limit=5, *, verified_only=False):
     """Bounded local recall across intervening rounds, never authoritative."""
     paths = (path for path in STATE_DIR.glob("*.json") if re.fullmatch("[0-9a-f]{64}", path.stem))
     lessons = []
@@ -7447,8 +7453,11 @@ def recent_lessons(limit=5):
             continue
         delivery = delivered_patch(row, handoff, path.stem)
         selector = None
-        if (row.get("round_key") == handoff.get("round_key") == path.stem
-                and row.get("baseline") == handoff.get("baseline")):
+        identity_verified = (row.get("round_key") == handoff.get("round_key") == path.stem
+                and row.get("baseline") == handoff.get("baseline"))
+        if verified_only and not (identity_verified and row.get("baseline")):
+            continue
+        if identity_verified:
             selector = row.get("scope_selector")
             if not selector and delivery and MCP_PROSE in delivery.get("paths", []):
                 selector = "mcp-results"
@@ -7792,6 +7801,100 @@ def cmd_n4_counterexample(_args):
     return 0 if proc.returncode == 0 else proc.returncode
 
 
+def variant_sites(path, text, token):
+    """Group repeated uses by lexical owner. Never infer call resolution."""
+    if path.endswith(".py"):
+        import ast
+        import tokenize
+
+        tree = ast.parse(text)
+        defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+        lines = {t.start[0] for t in tokenize.generate_tokens(io.StringIO(text).readline)
+                 if t.type == tokenize.NAME and t.string == token}
+        def owner(line):
+            nodes = [n for n in defs if n.lineno <= line <= n.end_lineno]
+            return ".".join(n.name for n in sorted(nodes, key=lambda n: n.lineno)) or "<module>"
+    else:
+        code = GO_NON_CODE.sub(lambda m: " " + "\n" * m[0].count("\n"), text)
+        pattern = re.compile(r"\b" + re.escape(token) + r"\b")
+        lines = {}
+        scope = "<package>"
+        depth = 0
+        for i, line in enumerate(code.splitlines(), 1):
+            match = GO_FUNC_DEF.match(line)
+            if match:
+                scope = match[0].rstrip("(")
+            if pattern.search(line):
+                lines[i] = scope
+            depth += line.count("{") - line.count("}")
+            if depth == 0 and "}" in line:
+                scope = "<package>"
+        owner = lines.__getitem__
+    sites = {}
+    for line in sorted(lines):
+        sites.setdefault(owner(line), []).append(line)
+    return sites
+
+
+def variant_paths(token, revision=None):
+    try:
+        raw = git("grep", "-lz", "-wF", "-e", token, *([revision] if revision else []),
+                  "--", "internal", "cmd", "scripts", ".agents/skills/boxweave-duodiscover/scripts")
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1:
+            return set()
+        raise
+    paths = {p.removeprefix(revision + ":") if revision else p for p in raw.split("\0")}
+    return {p for p in paths if p.endswith((".go", ".py")) and not p.endswith("_test.go")
+            and not Path(p).name.startswith("test_") and not p.endswith("_test.py")}
+
+
+def cmd_variants(args):
+    """Read-only comparison of tracked source against HEAD, before and after editing."""
+    token = args.token
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", token) or args.offset < 0:
+        raise SystemExit("expected a source identifier and nonnegative offset")
+    head = resolve_commit("HEAD")
+    prior = variant_paths(token, head)
+    current = variant_paths(token)
+    paths = sorted(prior | current)
+    lessons = recent_lessons(limit=20, verified_only=True)
+    rows, skipped = [], []
+    for path in paths[args.offset:args.offset + 16]:
+        try:
+            target = ROOT / path
+            if target.resolve() != target or (path in current and target.stat().st_size > 524288):
+                raise ValueError("unsafe or large file")
+            if path in prior and int(git("cat-file", "-s", head + ":" + path)) > 524288:
+                raise ValueError("large baseline")
+            old = subprocess.check_output(["git", "show", head + ":" + path], cwd=ROOT) if path in prior else b""
+            new = target.read_bytes() if path in current else b""
+            before = variant_sites(path, old.decode(), token)
+            after = before if old == new else variant_sites(path, new.decode(), token)
+        except (OSError, ValueError, SyntaxError, RecursionError, subprocess.CalledProcessError):
+            skipped.append(path)
+            continue
+        if not before and not after:
+            continue
+        owners = sorted(set(before) | set(after))
+        sites = [{"owner": name, "before": before.get(name, [])[:4], "now": after.get(name, [])[:4],
+                  "counts": [len(before.get(name, [])), len(after.get(name, []))]} for name in owners[:12]]
+        row = {"path": path, "sites": sites, "omitted_owners": len(owners) - len(sites)}
+        for lesson in lessons:
+            checked = lesson.get("checked_blobs")
+            if not isinstance(checked, dict) or not checked.get(path):
+                continue
+            same = path in current and git("hash-object", "--no-filters", "--", path) == checked[path]
+            row["previous"] = {k: lesson[k] for k in ("round", "outcome", "reason", "retry")}
+            row["previous"]["source"] = "unchanged" if same else "recheck"
+            break
+        rows.append(row)
+    end = args.offset + 16
+    print(json.dumps({"baseline": head, "identifier": token, "rows": rows, "skipped": skipped,
+                      "next_offset": end if end < len(paths) else None,
+                      "note": "Tracked lexical leads only. Verify callers, remaining uses and a passing control. Prior outcomes are not coverage."}))
+
+
 def cmd_diagnostic(args):
     """Inspect a supplied Python surface without opening or changing a round."""
     import ast
@@ -7830,6 +7933,10 @@ def cmd_diagnostic(args):
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("variants", help="compare tracked identifier sites and recall prior inspections")
+    p.add_argument("token")
+    p.add_argument("--offset", type=int, default=0)
+    p.set_defaults(func=cmd_variants)
     p = sub.add_parser("diagnostic", help="isolated Python probe only, no round or delivery")
     p.add_argument("source")
     p.add_argument("symbol")

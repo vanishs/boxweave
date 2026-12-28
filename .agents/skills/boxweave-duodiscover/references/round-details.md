@@ -101,6 +101,13 @@ On completion, `report.prior_confirmation` identifies a matching nominated diff 
 
 ## Scan variants
 
+For a shared identifier use `round.py variants IDENTIFIER` before freeze and again in the patched checkout before claiming closure. Pick the producer or field behind the failure. When callers use aliases or duplicate a predicate, search the alternate name or expression too. Inventory shows four sample paths per symbol and flags overflow. A decision probe can surface a caller beyond that preview.
+
+1. Check that the returned HEAD matches the round baseline. Follow `--offset N` using `next_offset` against a stable checkout. Each page examines up to 16 tracked Go or Python files in internal, cmd, scripts and the method scripts. It excludes conventional test files. New untracked files need separate review.
+2. Compare each lexical owner’s baseline and working lines. Counts are matching lines, including declarations. Inspect beyond four sample lines or twelve owners manually. Resolve skipped files (including invalid syntax and files over 512 KiB) or report the gap. A zero count can mean a rename. A correct shared fix can leave every caller unchanged.
+3. For each distinct behavior record reproduced failure, unaffected control, unrelated rule or unresolved with a retry. Run the same failing and passing inputs after the patch. Check untouched readers as well as edited ones. Keep unrelated defects separate. Carry unresolved cases through the existing scope and closeout rules.
+4. Inspect `previous` using [history guidance](memory.md). Names, Go lexical owners and prior checks are hints. Dynamic calls, aliases, string keys, generated code and indirect dependencies require manual tracing. The command neither changes state nor certifies coverage.
+
 After reproducing a defect, before choosing the scope of the frozen check, spend one bounded search on the same failure mechanism. Inspect adjacent branches and search other files by the shared producer, copied predicate, field, or consumer. Compare with a known valid case. Stop when a further match needs another rule, permission, evidence tier, rollback decision or more than the remaining budget. Preserve the final replay reserve.
 
 Inventory may show `variant_scan.recurring_paths` across up to 16 first-parent commits and up to five local handoffs. Counts are separate. A merge can contain many edits, local history can be absent and identical diffs count once locally. These are search hints only. A different path can share the defect. A busy file can contain unrelated work. Do not rank by touch count or skip independent product leads. With shallow history use the current source and relevant prior PRs.
