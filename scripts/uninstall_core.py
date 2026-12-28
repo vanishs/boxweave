@@ -252,12 +252,23 @@ def file_fingerprint(path):
         os.close(fd)
 
 
+def _read_bounded(fd, cap):
+    """Stop at EOF or one byte past the cap, even when reads are short."""
+    data = bytearray()
+    while len(data) <= cap:
+        chunk = os.read(fd, min(65536, cap + 1 - len(data)))
+        if not chunk:
+            break
+        data.extend(chunk)
+    return bytes(data)
+
+
 def read_json(path, cap=1024 * 1024):
     if checked_file(path, "file", cap) is None:
         return None
     fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:
-        raw = os.read(fd, cap + 1)
+        raw = _read_bounded(fd, cap)
         if len(raw) > cap:
             raise UninstallError("oversized protected manifest")
         obj = json.loads(raw)
@@ -760,14 +771,14 @@ def lxc_retirement_policy():
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         current = os.fstat(fd)
-        data = os.read(fd, 4097)
+        data = _read_bounded(fd, 4096)
         after = os.fstat(fd)
         def stable(st):
             return (st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_gid,st.st_nlink,
                     st.st_size,st.st_mtime_ns,st.st_ctime_ns)
         if (stable(current) != stable(before) or stable(current) != stable(after)
                 or stable(path.lstat()) != stable(after)
-                or sha(data) not in LXC_SERVICE_DROPIN_SHAS):
+                or len(data) != current.st_size or sha(data) not in LXC_SERVICE_DROPIN_SHAS):
             raise UninstallError("LXC_EMPTY_RETIREMENT_POLICY_CHANGED_OR_UNKNOWN")
     finally:
         os.close(fd)
