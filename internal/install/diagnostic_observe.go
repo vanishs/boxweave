@@ -39,6 +39,7 @@ type DiagnosticInstallation struct {
 	Dependencies      string               `json:"dependencies"`
 	GuardUnit         string               `json:"guard_unit"`
 	LifecycleUnit     string               `json:"lifecycle_unit"`
+	LifecycleSocket   string               `json:"lifecycle_socket,omitempty"`
 	ServiceUnit       string               `json:"service_unit"`
 	Reason            string               `json:"reason,omitempty"`
 }
@@ -277,6 +278,11 @@ func ObserveDiagnosticInstallation(ctx context.Context, p Plan, db string) Diagn
 	o.ServiceUnit = diagnosticUnitState(svc)
 	o.GuardUnit = diagnosticUnitState(guard)
 	o.LifecycleUnit = diagnosticUnitState(helper)
+	if ObserveScopedLifecycleSocketReady() == nil {
+		o.LifecycleSocket = "READY"
+	} else {
+		o.LifecycleSocket = "UNAVAILABLE"
+	}
 	uid, _, e := ServiceIdentity(p)
 	if e != nil || p.Project != "user-"+strconv.Itoa(uid) {
 		o.Reason = "SERVICE_IDENTITY_UNVERIFIED"

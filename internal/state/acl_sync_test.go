@@ -106,7 +106,7 @@ func TestS4B2SynchronousACLNoIsolationRefusesSubmission(t *testing.T) {
 		t.Fatalf("unisolated ACL dispatch: %v", err)
 	}
 	got, err := s.Get(ctx, r.ID)
-	if err != nil || got.State != "ADMITTED" {
+	if err != nil || got.State != "FAILED" || got.ErrorClass != "CLAIM_BEFORE_DISPATCH_UNVERIFIED" {
 		t.Fatalf("unexpected state: %+v %v", got, err)
 	}
 }

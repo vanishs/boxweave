@@ -68,18 +68,18 @@ func (w Worker) SubmitArtifact(id string, data []byte) error {
 	var raw []byte
 	e := w.Store.db.QueryRow("SELECT action,layer,safe_intent FROM operations WHERE id=? AND state='ADMITTED'", id).Scan(&action, &project, &raw)
 	if e != nil {
-		return e
+		return w.settleSubmitLeftover(id, e)
 	}
 	var in ArtifactIntent
 	if json.Unmarshal(raw, &in) != nil || !in.valid(action) {
-		return ErrState
+		return w.settleSubmitLeftover(id, ErrState)
 	}
 	if action == "artifact_chunk" {
 		if int64(len(data)) != in.Size || hashTransferBytes(data) != in.SHA256 {
-			return ErrInvalid
+			return w.settleSubmitLeftover(id, ErrInvalid)
 		}
 	} else if len(data) != 0 {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	data = append([]byte(nil), data...)
 	go w.executeArtifact(id, project, action, in, data)
@@ -116,7 +116,9 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 			if e != nil {
 				return e
 			}
-			return s.finishArtifact(ctx, id, action, artifactStageEvidence+identity.Device+":"+identity.Inode)
+			return retryTerminalJournal(id, "SUCCEEDED", func() error {
+				return s.finishArtifact(ctx, id, action, artifactStageEvidence+identity.Device+":"+identity.Inode)
+			})
 		}
 		obj, e := s.Artifact(ctx, project, in.ArtifactID)
 		if e != nil {
@@ -130,7 +132,9 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 			if e = writePrivateStageRange(ctx, root, obj.ID, obj.identity, in.Offset, data, in.SHA256, obj.Size, ArtifactChunkBytes); e != nil {
 				return e
 			}
-			return s.finishArtifact(ctx, id, action, artifactRangeEvidence)
+			return retryTerminalJournal(id, "SUCCEEDED", func() error {
+				return s.finishArtifact(ctx, id, action, artifactRangeEvidence)
+			})
 		case "artifact_commit":
 			if obj.State != "OPEN" || obj.VerifiedBytes != obj.Size {
 				return ErrState
@@ -142,7 +146,9 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 			if e = f.Close(); e != nil {
 				return e
 			}
-			return s.finishArtifact(ctx, id, action, artifactSealEvidence)
+			return retryTerminalJournal(id, "SUCCEEDED", func() error {
+				return s.finishArtifact(ctx, id, action, artifactSealEvidence)
+			})
 		case "artifact_abort", "artifact_delete":
 			if (action == "artifact_abort" && obj.State != "OPEN") || (action == "artifact_delete" && obj.State != "SEALED") {
 				ok, relErr := artifactHasReleasedUnknown(ctx, s.db, project, in.ArtifactID)
@@ -172,12 +178,16 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 			if e = syncTransferDirectory(root); e != nil {
 				return e
 			}
-			return s.finishArtifact(ctx, id, action, artifactRemoveEvidence)
+			return retryTerminalJournal(id, "SUCCEEDED", func() error {
+				return s.finishArtifact(ctx, id, action, artifactRemoveEvidence)
+			})
 		}
 		return ErrState
 	}()
 	if e != nil {
-		_ = s.Unknown(context.Background(), id, "DISPATCHING", artifactFailureClass(ctx, e, false))
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return s.Unknown(context.Background(), id, "DISPATCHING", artifactFailureClass(ctx, e, false))
+		})
 	}
 }
 

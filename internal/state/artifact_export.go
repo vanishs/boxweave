@@ -170,14 +170,14 @@ func (w Worker) submitArtifactExport(id, action string, limit int64, effect Back
 }
 func (w Worker) submitArtifactExportValidated(id, action string, limit int64, effect BackupExportEffect, validate func(context.Context, io.ReadSeeker) (ImageExportProvenance, error)) error {
 	if w.Store == nil || effect == nil {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	r, e := w.Store.Get(context.Background(), id)
 	if e != nil {
-		return e
+		return w.settleSubmitLeftover(id, e)
 	}
 	if r.Action != action || r.State != "ADMITTED" {
-		return ErrState
+		return w.settleSubmitLeftover(id, ErrState)
 	}
 	go w.executeArtifactExport(id, action, limit, effect, validate)
 	return nil
@@ -286,7 +286,9 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 			return e
 		}
 		settling = true
-		e = s.finishArtifact(ctx, id, action, artifactExportEvidence+string(raw))
+		e = retryTerminalJournal(id, "SUCCEEDED", func() error {
+			return s.finishArtifact(ctx, id, action, artifactExportEvidence+string(raw))
+		})
 		// An explicit credential refusal precedes any settlement write.
 		// Permit exact stage discard for the existing read-only Volume
 		// cleanup paths, but keep ambiguous commit errors fail-closed.
@@ -296,6 +298,8 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 		return e
 	}()
 	if e != nil {
-		_ = s.Unknown(context.Background(), id, "DISPATCHING", artifactFailureClass(ctx, e, true))
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return s.Unknown(context.Background(), id, "DISPATCHING", artifactFailureClass(ctx, e, true))
+		})
 	}
 }

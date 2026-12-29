@@ -104,7 +104,7 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 		} else if errors.Is(e, ErrScopedPeerDirectionFull) {
 			detail = "SCOPED_PEER_V2_DIRECTION_CAPACITY"
 		}
-		_ = w.Store.transition(context.Background(), id, "ADMITTED", "FAILED", "", detail)
+		_ = w.Store.failAdmittedOriginal(id, detail)
 		return e
 	}
 	r, e := call(ctx, id)
@@ -114,7 +114,9 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 		e = ErrResourceLocked
 	}
 	if e != nil {
-		_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SCOPED_PEER_V2_ROOT_OUTCOME_UNVERIFIED")
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), id, "DISPATCHING", "SCOPED_PEER_V2_ROOT_OUTCOME_UNVERIFIED")
+		})
 		return e
 	}
 	return nil

@@ -93,15 +93,15 @@ func (w Worker) SubmitGuestDirectoryCreate(id string, box OwnedBox, effect func(
 }
 func (w Worker) submitGuestFileCreate(id string, box OwnedBox, effect func(context.Context) error, detail string) error {
 	if w.Store == nil || effect == nil {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	rec, err := w.Store.Get(context.Background(), id)
 	if err != nil {
-		return err
+		return w.settleSubmitLeftover(id, err)
 	}
 	if rec.State != "ADMITTED" || rec.Action != "box_file_apply" ||
 		rec.BoxUUID != box.UUID || rec.Incarnation != box.Incarnation {
-		return ErrState
+		return w.settleSubmitLeftover(id, ErrState)
 	}
 	go func() {
 		budget := w.Budget
@@ -118,16 +118,24 @@ func (w Worker) submitGuestFileCreate(id string, box OwnedBox, effect func(conte
 			if errors.As(err, &denied) && denied.Class != "" {
 				// Only proven exclusive-target-exists/no native write
 				// is a terminal failure. Never infer this from a timeout.
-				_ = w.Store.FailPreDispatch(context.Background(), id, denied.Class)
+				_ = retryTerminalJournal(id, "FAILED", func() error {
+					return w.Store.FailPreDispatch(context.Background(), id, denied.Class)
+				})
 				return
 			}
 			// A lost-response/partial-write is an unknown native effect.
 			reason := "SFTP_CREATE_OUTCOME_UNVERIFIED"
-			_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", reason)
+			_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), id, "DISPATCHING", reason)
+			})
 			return
 		}
-		if err := w.Store.finalizeVerifiedGuestFile(context.Background(), id, box, detail); err != nil {
-			_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SFTP_FILE_FINAL_RECEIPT_UNVERIFIED")
+		if err := retryTerminalJournal(id, "SUCCEEDED", func() error {
+			return w.Store.finalizeVerifiedGuestFile(context.Background(), id, box, detail)
+		}); err != nil {
+			_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), id, "DISPATCHING", "SFTP_FILE_FINAL_RECEIPT_UNVERIFIED")
+			})
 		}
 	}()
 	return nil

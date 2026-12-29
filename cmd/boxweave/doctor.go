@@ -159,7 +159,7 @@ func doctorCurrentScope(i install.DiagnosticInstallation) bool {
 		(i.Mode == "UNVERIFIED" && i.RootProof == "ROOT_AUTHORITY_REQUIRED" &&
 			i.Dependencies == "OBSERVED" && i.ScopedArtifacts == "PRESENT" &&
 			i.RootJournal == "PRESENT" && i.GuardUnit == "ACTIVE" &&
-			i.LifecycleUnit == "ACTIVE")
+			i.LifecycleUnit == "ACTIVE" && i.LifecycleSocket == "READY")
 }
 
 func doctorLedgerMode(i install.DiagnosticInstallation) string {
@@ -172,6 +172,7 @@ func doctorLedgerMode(i install.DiagnosticInstallation) string {
 func doctorPreflightReady(status control.HostStatus, r diagnostic.Report) bool {
 	return doctorCurrentScope(r.Installation) &&
 		r.Installation.GuardUnit == "ACTIVE" && r.Installation.LifecycleUnit == "ACTIVE" &&
+		r.Installation.LifecycleSocket == "READY" &&
 		status.SchemaVersion == state.SchemaVersion && status.MCPReady &&
 		status.Native.Ready && r.Database.State == "OBSERVED" &&
 		r.Ledger != nil && r.Ledger.ForeignRows == 0 && r.MCP.State == "OBSERVED"

@@ -253,10 +253,39 @@ func TestClaimAndSettleStorageErrorSettlesLeftoverAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.db.Close(); err != nil {
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err = s.ClaimAndSettle(cancelled, rec.ID); err == nil {
+		t.Fatal("cancelled claim unexpectedly succeeded")
+	}
+	got, err := s.Get(ctx, rec.ID)
+	if err != nil || got.State != "FAILED" || got.ErrorClass != "CLAIM_BEFORE_DISPATCH_UNVERIFIED" {
+		t.Fatalf("claim leftover: %+v %v", got, err)
+	}
+	if _, err = s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "claim-storage-error-0002", Action: "box_create", ResourceKey: "box:storage", SafeIntent: []byte(`{"name":"storage"}`), RequestID: "storage-2"}); err != nil {
+		t.Fatalf("settled claim leftover still locked the resource: %v", err)
+	}
+}
+
+func TestSubmitLeftoverSettlesUnclaimedAdmission(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, token, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.ClaimAndSettle(ctx, rec.ID); err == nil {
-		t.Fatal("closed ledger unexpectedly claimed")
+	rec, err := s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "submit-leftover-0001", Action: "box_create", ResourceKey: "box:submit", SafeIntent: []byte(`{"name":"submit"}`), RequestID: "submit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = (Worker{Store: s}).Submit(rec.ID, nil, nil); err == nil {
+		t.Fatal("unconfigured submit unexpectedly started")
+	}
+	got, err := s.Get(ctx, rec.ID)
+	if err != nil || got.State != "FAILED" || got.ErrorClass != "CLAIM_BEFORE_DISPATCH_UNVERIFIED" {
+		t.Fatalf("submit leftover: %+v %v", got, err)
+	}
+	if _, err = s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "submit-leftover-0002", Action: "box_create", ResourceKey: "box:submit", SafeIntent: []byte(`{"name":"submit"}`), RequestID: "submit-2"}); err != nil {
+		t.Fatalf("settled submit leftover still locked the resource: %v", err)
 	}
 }

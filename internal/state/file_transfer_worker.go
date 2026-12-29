@@ -82,17 +82,17 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 	s := w.Store
 	i, e := s.transferOriginalForWorker(context.Background(), id)
 	if e != nil {
-		return e
+		return w.settleSubmitLeftover(id, e)
 	}
 	r := i.Request
 	if r.Mode == "chunk" && (int64(len(data)) != r.Size || hashTransferBytes(data) != r.SHA256) {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	if r.Mode != "chunk" && len(data) != 0 {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	if (r.Mode == "copy" || r.Mode == "copy_tree") && copyEffect == nil || (r.Mode == "commit" || r.Mode == "from_artifact") && publishEffect == nil {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	data = append([]byte(nil), data...)
 	go func() {
@@ -108,13 +108,17 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		fail := func(e error) {
 			var denied PreDispatchError
 			if errors.As(e, &denied) && denied.Class != "" {
-				_ = s.FailPreDispatch(context.Background(), id, denied.Class)
+				_ = retryTerminalJournal(id, "FAILED", func() error {
+					return s.FailPreDispatch(context.Background(), id, denied.Class)
+				})
 			} else {
 				class := "FILE_TRANSFER_EFFECT_UNVERIFIED"
 				if errors.Is(e, context.DeadlineExceeded) || errors.Is(e, context.Canceled) || ctx.Err() != nil {
 					class = "FILE_TRANSFER_INTERRUPTED_EFFECT_UNVERIFIED"
 				}
-				_ = s.Unknown(context.Background(), id, "DISPATCHING", class)
+				_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+					return s.Unknown(context.Background(), id, "DISPATCHING", class)
+				})
 			}
 		}
 		t := transferRecord{}
@@ -219,7 +223,9 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 			fail(e)
 			return
 		}
-		if e = s.finishTransfer(context.Background(), id, i, t, identity, detail); e != nil {
+		if e = retryTerminalJournal(id, "SUCCEEDED", func() error {
+			return s.finishTransfer(context.Background(), id, i, t, identity, detail)
+		}); e != nil {
 			fail(e)
 			return
 		}

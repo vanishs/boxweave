@@ -11,13 +11,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/vanishs/boxweave/internal/endpoint"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/vanishs/boxweave/internal/endpoint"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -1057,7 +1059,9 @@ func (s *Store) ClaimAndSettle(ctx context.Context, id string) error {
 	if err == nil || errors.Is(err, ErrRevoked) || errors.Is(err, ErrState) {
 		return err
 	}
-	_ = s.settleUnclaimedAdmission(context.Background(), id)
+	if settleErr := s.settleUnclaimedAdmissionRetry(id); settleErr != nil {
+		log.Printf("ClaimAndSettle original %s claim failed: %v; settlement failed: %v", id, err, settleErr)
+	}
 	return err
 }
 

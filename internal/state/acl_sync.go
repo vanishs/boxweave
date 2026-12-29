@@ -45,40 +45,54 @@ func (w Worker) ExecuteSynchronousACL(id string, isolate SynchronousACLIsolation
 		return
 	}
 	if err = isolate(ctx); err != nil {
-		_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SYNC_ACL_ISOLATION_UNVERIFIED")
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), id, "DISPATCHING", "SYNC_ACL_ISOLATION_UNVERIFIED")
+		})
 		return
 	}
 	if err = effect(ctx); err != nil {
-		_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SYNC_ACL_NATIVE_OUTCOME_AMBIGUOUS")
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), id, "DISPATCHING", "SYNC_ACL_NATIVE_OUTCOME_AMBIGUOUS")
+		})
 		return
 	}
 	if err = w.Store.AckSynchronousACL(context.Background(), id); err != nil {
-		_ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SYNC_ACL_ACK_DURABILITY_UNVERIFIED")
-		_ = w.Store.Unknown(context.Background(), id, "VERIFYING", "SYNC_ACL_ACK_DURABILITY_UNVERIFIED")
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), id, "DISPATCHING", "SYNC_ACL_ACK_DURABILITY_UNVERIFIED")
+		})
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), id, "VERIFYING", "SYNC_ACL_ACK_DURABILITY_UNVERIFIED")
+		})
 		return
 	}
 	if err = verify(ctx); err != nil {
-		_ = w.Store.Unknown(context.Background(), id, "VERIFYING", "SYNC_ACL_POSTSTATE_UNVERIFIED")
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), id, "VERIFYING", "SYNC_ACL_POSTSTATE_UNVERIFIED")
+		})
 		return
 	}
-	if err = w.Store.Verified(context.Background(), id); err != nil {
-		_ = w.Store.Unknown(context.Background(), id, "VERIFYING", "SYNC_ACL_FINAL_DURABILITY_UNVERIFIED")
+	if err = retryTerminalJournal(id, "SUCCEEDED", func() error {
+		return w.Store.Verified(context.Background(), id)
+	}); err != nil {
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), id, "VERIFYING", "SYNC_ACL_FINAL_DURABILITY_UNVERIFIED")
+		})
 	}
 }
 
 func (w Worker) SubmitSynchronousACL(id string, isolate SynchronousACLIsolation, effect SynchronousACLEffect, verify VerifyEffect) error {
 	if w.Store == nil || isolate == nil || effect == nil || verify == nil {
-		return errors.New("ACL worker not configured")
+		return w.settleSubmitLeftover(id, errors.New("ACL worker not configured"))
 	}
 	r, err := w.Store.Get(context.Background(), id)
 	if err != nil {
-		return err
+		return w.settleSubmitLeftover(id, err)
 	}
 	if r.Action != "box_peer_set" && r.Action != "network_acl_reconcile" {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	if r.State != "ADMITTED" {
-		return ErrState
+		return w.settleSubmitLeftover(id, ErrState)
 	}
 	go w.ExecuteSynchronousACL(id, isolate, effect, verify)
 	return nil

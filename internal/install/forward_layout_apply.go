@@ -527,6 +527,9 @@ func executeForwardLayoutUpgrade(ctx context.Context, p Plan, command, reviewed 
 		if err = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); err != nil {
 			return r, err
 		}
+		if err = waitInstalledHealthy(forwardLegacyPlan(p), r.SourceManifest); err != nil {
+			return r, err
+		}
 		r.Phase = "CANCELLED_BEFORE_ACTIVATION"
 		return r, nil
 	}

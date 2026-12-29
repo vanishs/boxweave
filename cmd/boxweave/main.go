@@ -597,6 +597,9 @@ func run() error {
 		if err := install.CheckScopedServeMode(); err != nil {
 			return err
 		}
+		if err := install.WaitScopedLifecycleSocketReady(15 * time.Second); err != nil {
+			return err
+		}
 	}
 	if err := install.CheckScopedRetirementFence(); err != nil {
 		return err

@@ -24,6 +24,30 @@ func TestDialScopedLifecycleSocketDoesNotRetryTempPath(t *testing.T) {
 	}
 }
 
+func TestWaitScopedLifecycleSocketReadyAtRequiresModeAndConnect(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.Chmod(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitScopedLifecycleSocketReadyAt(path, 80*time.Millisecond); err == nil {
+		t.Fatal("0700 socket reported ready")
+	}
+	if err := os.Chmod(path, 0660); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitScopedLifecycleSocketReadyAt(path, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestWaitScopedLifecycleSocketReadyTimesOut(t *testing.T) {
 	if _, err := os.Lstat(scopedLifecycleSocket); err == nil {
 		if waitErr := WaitScopedLifecycleSocketReady(2 * time.Second); waitErr != nil {

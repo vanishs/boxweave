@@ -362,26 +362,44 @@ func dialScopedLifecycleSocket(ctx context.Context, socket string) (net.Conn, er
 // exists with the expected mode and accepts a connection. Type=simple marks
 // the unit active before NativeScopedLifecycleServe finishes listen/chmod.
 func WaitScopedLifecycleSocketReady(timeout time.Duration) error {
+	return waitScopedLifecycleSocketReadyAt(scopedLifecycleSocket, timeout)
+}
+
+func checkScopedLifecycleSocketReadyAt(path string) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSocket == 0 {
+		return errors.New("scoped lifecycle path is not a socket")
+	}
+	if st.Mode().Perm() != 0660 {
+		return errors.New("scoped lifecycle socket mode is not ready")
+	}
+	conn, dialErr := net.DialTimeout("unix", path, time.Second)
+	if dialErr != nil {
+		return dialErr
+	}
+	_ = conn.Close()
+	return nil
+}
+
+// ObserveScopedLifecycleSocketReady reports whether the installed helper
+// socket exists with mode 0660 and accepts a connection.
+func ObserveScopedLifecycleSocketReady() error {
+	return checkScopedLifecycleSocketReadyAt(scopedLifecycleSocket)
+}
+
+func waitScopedLifecycleSocketReadyAt(path string, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 	deadline := time.Now().Add(timeout)
 	var last error
 	for {
-		st, err := os.Lstat(scopedLifecycleSocket)
-		if err != nil {
-			last = err
-		} else if st.Mode()&os.ModeSocket == 0 {
-			last = errors.New("scoped lifecycle path is not a socket")
-		} else if st.Mode().Perm() != 0660 {
-			last = errors.New("scoped lifecycle socket mode is not ready")
-		} else {
-			conn, dialErr := net.DialTimeout("unix", scopedLifecycleSocket, time.Second)
-			if dialErr == nil {
-				_ = conn.Close()
-				return nil
-			}
-			last = dialErr
+		last = checkScopedLifecycleSocketReadyAt(path)
+		if last == nil {
+			return nil
 		}
 		if !time.Now().Before(deadline) {
 			if last == nil {

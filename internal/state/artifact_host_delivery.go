@@ -27,13 +27,17 @@ func (w Worker) executeHostArtifactDelivery(ctx context.Context, id, project str
 	// production delivery root. Fixtures call the private core directly.
 	if s.auditReadOnly || os.Geteuid() == 0 || os.Getuid() != os.Geteuid() ||
 		project != "user-"+strconv.Itoa(os.Geteuid()) || s.artifactDirectory() != localArtifactLedger+".artifact-stage" {
-		_ = s.FailPreDispatch(context.Background(), id, "ARTIFACT_DELIVERY_REFUSED")
+		_ = retryTerminalJournal(id, "FAILED", func() error {
+			return s.FailPreDispatch(context.Background(), id, "ARTIFACT_DELIVERY_REFUSED")
+		})
 		return
 	}
 	for _, p := range []string{"/", "/var", "/var/lib"} {
 		st, err := os.Lstat(p)
 		if err != nil || !trustedDeliveryParent(st, 0) {
-			_ = s.FailPreDispatch(context.Background(), id, "ARTIFACT_DELIVERY_REFUSED")
+			_ = retryTerminalJournal(id, "FAILED", func() error {
+				return s.FailPreDispatch(context.Background(), id, "ARTIFACT_DELIVERY_REFUSED")
+			})
 			return
 		}
 	}
@@ -52,7 +56,9 @@ func (w Worker) deliverArtifact(ctx context.Context, id, project string, in Arti
 		e = ErrState
 	}
 	if e != nil {
-		_ = s.Unknown(context.Background(), id, "DISPATCHING", "ARTIFACT_DELIVERY_PUBLICATION_UNCONFIRMED")
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return s.Unknown(context.Background(), id, "DISPATCHING", "ARTIFACT_DELIVERY_PUBLICATION_UNCONFIRMED")
+		})
 		return
 	}
 	check := func() error { return s.RequireActiveTokenID(ctx, token) }
@@ -62,10 +68,14 @@ func (w Worker) deliverArtifact(ctx context.Context, id, project string, in Arti
 			func() (Artifact, error) { return readReviewedArtifact(ctx, s, review) }, check)
 	}
 	if e == nil {
-		if e = s.finishArtifact(ctx, id, "artifact_export_local", artifactHostDeliveryEvidence); e == nil {
+		if e = retryTerminalJournal(id, "SUCCEEDED", func() error {
+			return s.finishArtifact(ctx, id, "artifact_export_local", artifactHostDeliveryEvidence)
+		}); e == nil {
 			return
 		}
-		_ = s.Unknown(context.Background(), id, "DISPATCHING", "ARTIFACT_DELIVERY_PUBLICATION_UNCONFIRMED")
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return s.Unknown(context.Background(), id, "DISPATCHING", "ARTIFACT_DELIVERY_PUBLICATION_UNCONFIRMED")
+		})
 		return
 	}
 	if errors.Is(e, ErrLocalArtifactUnconfirmed) || errors.Is(e, ErrLocalArtifactResidueUnconfirmed) {
@@ -73,7 +83,9 @@ func (w Worker) deliverArtifact(ctx context.Context, id, project string, in Arti
 		if errors.Is(e, ErrLocalArtifactResidueUnconfirmed) {
 			reason = "ARTIFACT_DELIVERY_RESIDUE_UNCONFIRMED"
 		}
-		_ = s.Unknown(context.Background(), id, "DISPATCHING", reason)
+		_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+			return s.Unknown(context.Background(), id, "DISPATCHING", reason)
+		})
 		return
 	}
 	// The shared core has proved no publication and removed its own stage.
@@ -87,5 +99,7 @@ func (w Worker) deliverArtifact(ctx context.Context, id, project string, in Arti
 	case LocalArtifactFailureClass(e) == "LOCAL_ARTIFACT_DESTINATION_EXISTS":
 		reason = "ARTIFACT_DELIVERY_DESTINATION_EXISTS"
 	}
-	_ = s.FailPreDispatch(context.Background(), id, reason)
+	_ = retryTerminalJournal(id, "FAILED", func() error {
+		return s.FailPreDispatch(context.Background(), id, reason)
+	})
 }
