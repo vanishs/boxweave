@@ -1052,14 +1052,15 @@ func (s *Store) Claim(ctx context.Context, id string) error {
 
 // ClaimAndSettle claims an admitted original for a live worker. A storage
 // failure that leaves the original ADMITTED is settled as FAILED so the
-// resource lock does not survive until process restart. Revocation and
-// already-claimed originals keep their existing Claim outcomes.
+// resource lock does not survive until process restart. A storage failure
+// after a possible claim is marked UNKNOWN. Revocation and already-claimed
+// originals keep their existing Claim outcomes.
 func (s *Store) ClaimAndSettle(ctx context.Context, id string) error {
 	err := s.Claim(ctx, id)
 	if err == nil || errors.Is(err, ErrRevoked) || errors.Is(err, ErrState) {
 		return err
 	}
-	if settleErr := s.settleUnclaimedAdmissionRetry(id); settleErr != nil {
+	if settleErr := s.SettleAmbiguousClaim(id, "CLAIM_BEFORE_DISPATCH_UNVERIFIED"); settleErr != nil {
 		log.Printf("ClaimAndSettle original %s claim failed: %v; settlement failed: %v", id, err, settleErr)
 	}
 	return err

@@ -110,6 +110,9 @@ func (s *Service) applyFileWorkflow(ctx context.Context, req *mcp.CallToolReques
 	if e != nil {
 		return nil, state.Receipt{}, e
 	}
+	if rec.Duplicate {
+		return &mcp.CallToolResult{}, rec, nil
+	}
 	effects := make([]func(context.Context) error, len(items))
 	for i, item := range items {
 		data := payloads[i]

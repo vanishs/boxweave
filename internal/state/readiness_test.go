@@ -214,3 +214,52 @@ func TestPR211ReadOnlyReadinessIndependentCreate(t *testing.T) {
 		t.Fatal("native probe protection changed", blocker, e)
 	}
 }
+
+func TestReadinessAckFallbackMarksVerifyingUnknown(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	st, e := Open(filepath.Join(dir, "state.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer st.Close()
+	_, tok, e := st.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	box := "22222222-2222-4222-8222-222222222222"
+	if e = st.RegisterOwnedBox(ctx, box, "user-1001", "bw-ack", box); e != nil {
+		t.Fatal(e)
+	}
+	i, e := NormalizeReadinessIntent(ReadinessIntent{BoxID: box, Checks: []string{"running", "exec"}, TimeoutSeconds: 60})
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, _ := json.Marshal(i)
+	a := Admission{Layer: "user-1001", ActorID: tok.ID, TokenID: tok.ID, Key: "readiness-ack-fallback-0001", Action: ReadinessAction, BoxUUID: box, Incarnation: box, ResourceKey: "box:bw-ack", SafeIntent: raw, RequestID: "ack-fallback"}
+	r, e := st.AdmitScoped(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = st.ClaimReadiness(ctx, r.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = st.NativeAck(ctx, r.ID, "native-ack-lost-reply"); e != nil {
+		t.Fatal(e)
+	}
+	if e = st.NativeAckUnknown(ctx, r.ID, "native-ack-lost-reply"); !errors.Is(e, ErrState) {
+		t.Fatalf("DISPATCHING-only unknown ACK: %v", e)
+	}
+	sample := NewReadinessSample(i)
+	sample.CheckedAt = time.Now().UnixNano()
+	if e = st.SaveReadiness(ctx, r.ID, "VERIFYING", "UNKNOWN", "NATIVE_ACK_DURABILITY_UNVERIFIED", sample); e != nil {
+		t.Fatal(e)
+	}
+	got, e := st.Get(ctx, r.ID)
+	if e != nil || got.State != "UNKNOWN" || got.NativeOperationID != "native-ack-lost-reply" {
+		t.Fatalf("VERIFYING fallback: %+v %v", got, e)
+	}
+}

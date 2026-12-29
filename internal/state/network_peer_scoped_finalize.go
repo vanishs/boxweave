@@ -104,7 +104,11 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 		} else if errors.Is(e, ErrScopedPeerDirectionFull) {
 			detail = "SCOPED_PEER_V2_DIRECTION_CAPACITY"
 		}
-		_ = w.Store.failAdmittedOriginal(id, detail)
+		if errors.Is(e, ErrState) || errors.Is(e, ErrRevoked) {
+			_ = w.Store.failAdmittedOriginal(id, detail)
+		} else {
+			_ = w.Store.SettleAmbiguousClaim(id, detail)
+		}
 		return e
 	}
 	r, e := call(ctx, id)

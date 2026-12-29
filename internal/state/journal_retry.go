@@ -62,6 +62,34 @@ func (s *Store) settleUnclaimedAdmissionRetry(id string) error {
 	return err
 }
 
+// SettleAmbiguousClaim re-reads an original after a storage-class claim
+// error. A still-queued original is settled FAILED. A claim that may have
+// committed DISPATCHING with no native receipt is marked UNKNOWN. Never
+// redispatch, and never label a possibly claimed original FAILED.
+func (s *Store) SettleAmbiguousClaim(id, admittedDetail string) error {
+	if admittedDetail == "" {
+		admittedDetail = "CLAIM_BEFORE_DISPATCH_UNVERIFIED"
+	}
+	err := retryBounded(func() error {
+		rec, getErr := s.Get(context.Background(), id)
+		if getErr != nil {
+			return getErr
+		}
+		switch {
+		case rec.State == "ADMITTED":
+			return s.transition(context.Background(), id, "ADMITTED", "FAILED", "", admittedDetail)
+		case rec.State == "DISPATCHING" && rec.NativeOperationID == "":
+			return s.Unknown(context.Background(), id, "DISPATCHING", "CLAIM_COMMIT_UNVERIFIED")
+		default:
+			return nil
+		}
+	})
+	if err != nil {
+		log.Printf("ambiguous claim original %s settlement failed: %v", id, err)
+	}
+	return err
+}
+
 func (s *Store) failAdmittedOriginal(id, detail string) error {
 	err := retryBounded(func() error {
 		rec, getErr := s.Get(context.Background(), id)

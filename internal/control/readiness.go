@@ -234,15 +234,16 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 						var unknownErr error
 						for i := 0; i < 5; i++ {
 							unknownErr = s.Store.NativeEffectErrorUnknown(context.Background(), rec.ID, id)
-							if unknownErr == nil {
+							if unknownErr == nil || errors.Is(unknownErr, state.ErrState) {
 								break
 							}
 							if i < 4 {
 								time.Sleep(20 * time.Millisecond)
 							}
 						}
-						if unknownErr != nil {
+						if unknownErr != nil && !errors.Is(unknownErr, state.ErrState) {
 							log.Printf("wait_ready original %s UNKNOWN receipt remained nonterminal: %v", rec.ID, unknownErr)
+							_ = saveTerminal("DISPATCHING", "UNKNOWN", "NATIVE_RECEIPT_RECORDING_UNVERIFIED")
 						}
 					} else {
 						saveTerminal("DISPATCHING", "UNKNOWN", "READINESS_PROBE_ACK_UNVERIFIED")
@@ -250,18 +251,25 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 					return
 				}
 				if e = s.Store.NativeAck(context.Background(), rec.ID, id); e != nil {
+					// NativeAck may have committed VERIFYING and then returned
+					// an error. Preserve the native receipt when still
+					// DISPATCHING, then fall back from either possible state.
 					var unknownErr error
 					for i := 0; i < 5; i++ {
 						unknownErr = s.Store.NativeAckUnknown(context.Background(), rec.ID, id)
-						if unknownErr == nil {
+						if unknownErr == nil || errors.Is(unknownErr, state.ErrState) {
 							break
 						}
 						if i < 4 {
 							time.Sleep(20 * time.Millisecond)
 						}
 					}
-					if unknownErr != nil {
+					if unknownErr != nil && !errors.Is(unknownErr, state.ErrState) {
 						log.Printf("wait_ready original %s UNKNOWN ack remained nonterminal: %v", rec.ID, unknownErr)
+					}
+					if unknownErr != nil {
+						_ = saveTerminal("DISPATCHING", "UNKNOWN", "NATIVE_ACK_DURABILITY_UNVERIFIED")
+						_ = saveTerminal("VERIFYING", "UNKNOWN", "NATIVE_ACK_DURABILITY_UNVERIFIED")
 					}
 					return
 				}
@@ -311,6 +319,13 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 					sample.BlockingOperationState = blocker.State
 				}
 			default:
+				// ClaimReadiness may have committed DISPATCHING and then
+				// returned a storage error. Re-read before labeling FAILED.
+				got, getErr := s.Store.Get(context.Background(), rec.ID)
+				if getErr == nil && got.State == "DISPATCHING" && got.NativeOperationID == "" {
+					saveTerminal("DISPATCHING", "UNKNOWN", "CLAIM_COMMIT_UNVERIFIED")
+					return
+				}
 				saveTerminal("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
 				return
 			}
