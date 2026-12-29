@@ -334,13 +334,71 @@ func nativeScopedRootCall(ctx context.Context, req NativePeerRootRequest) (Nativ
 	return nativeScopedRootCallAt(ctx, scopedLifecycleSocket, req)
 }
 
+func dialScopedLifecycleSocket(ctx context.Context, socket string) (net.Conn, error) {
+	var dial net.Dialer
+	deadline := time.Now().Add(8 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	for {
+		conn, err := dial.DialContext(ctx, "unix", socket)
+		if err == nil {
+			return conn, nil
+		}
+		if socket != scopedLifecycleSocket || ctx.Err() != nil || !time.Now().Before(deadline) {
+			return nil, err
+		}
+		timer := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+// WaitScopedLifecycleSocketReady waits until the installed Root helper socket
+// exists with the expected mode and accepts a connection. Type=simple marks
+// the unit active before NativeScopedLifecycleServe finishes listen/chmod.
+func WaitScopedLifecycleSocketReady(timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	var last error
+	for {
+		st, err := os.Lstat(scopedLifecycleSocket)
+		if err != nil {
+			last = err
+		} else if st.Mode()&os.ModeSocket == 0 {
+			last = errors.New("scoped lifecycle path is not a socket")
+		} else if st.Mode().Perm() != 0660 {
+			last = errors.New("scoped lifecycle socket mode is not ready")
+		} else {
+			conn, dialErr := net.DialTimeout("unix", scopedLifecycleSocket, time.Second)
+			if dialErr == nil {
+				_ = conn.Close()
+				return nil
+			}
+			last = dialErr
+		}
+		if !time.Now().Before(deadline) {
+			if last == nil {
+				last = errors.New("scoped lifecycle socket not ready")
+			}
+			return last
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func nativeScopedRootCallAt(ctx context.Context, socket string, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 	var zero NativePeerRootResponse
 	if err := nativePeerRootValidateRequest(req); err != nil {
 		return zero, err
 	}
-	var dial net.Dialer
-	conn, err := dial.DialContext(ctx, "unix", socket)
+	conn, err := dialScopedLifecycleSocket(ctx, socket)
 	if err != nil {
 		return zero, err
 	}

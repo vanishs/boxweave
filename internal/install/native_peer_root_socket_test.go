@@ -12,6 +12,30 @@ import (
 	"time"
 )
 
+func TestDialScopedLifecycleSocketDoesNotRetryTempPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.sock")
+	start := time.Now()
+	conn, err := dialScopedLifecycleSocket(t.Context(), path)
+	if err == nil || conn != nil {
+		t.Fatal("missing temp socket unexpectedly connected")
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("temp socket path retried")
+	}
+}
+
+func TestWaitScopedLifecycleSocketReadyTimesOut(t *testing.T) {
+	if _, err := os.Lstat(scopedLifecycleSocket); err == nil {
+		if waitErr := WaitScopedLifecycleSocketReady(2 * time.Second); waitErr != nil {
+			t.Fatal(waitErr)
+		}
+		return
+	}
+	if err := WaitScopedLifecycleSocketReady(80 * time.Millisecond); err == nil {
+		t.Fatal("missing production socket reported ready")
+	}
+}
+
 func s4b2RootSocketFixture(t *testing.T, allowedUID uint32, handler nativePeerRootHandler) (string, context.CancelFunc) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "root-peer.sock")

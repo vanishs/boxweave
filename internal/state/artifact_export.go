@@ -190,7 +190,7 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	if s.Claim(ctx, id) != nil {
+	if s.ClaimAndSettle(ctx, id) != nil {
 		return
 	}
 	defer s.lockArtifact(id)()

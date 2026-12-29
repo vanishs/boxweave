@@ -113,7 +113,7 @@ func (w Worker) SubmitGuestFileBatch(id string, box OwnedBox, effects []func(con
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if w.Store.Claim(ctx, id) != nil {
+		if w.Store.ClaimAndSettle(ctx, id) != nil {
 			return
 		}
 		markUnknown := func() { _ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SFTP_BATCH_OUTCOME_UNVERIFIED") }

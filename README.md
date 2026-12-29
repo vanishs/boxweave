@@ -84,7 +84,7 @@ The client can inspect the existing environment, perform the work inside Linux a
 | Check what your installed build can actually do | [Release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md) · [verified Stable distribution](CURRENT_STABLE_RELEASE.md) |
 | Run another BoxWeave controller inside a Box | [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md) |
 
-**Version note:** published stable [v1.9.0](CURRENT_STABLE_RELEASE.md) uses the `scoped-evolution-v1` clean-install lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.8.0 was the first published release of that lineage. v1.7.0 and earlier are outside it, even if their format numbers match. Future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
+**Version note:** published stable [v1.10.2](CURRENT_STABLE_RELEASE.md) uses the `scoped-evolution-v1` clean-install lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.8.0 was the first published release of that lineage. v1.7.0 and earlier are outside it, even if their format numbers match. Future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
 
 ## Why BoxWeave?
 

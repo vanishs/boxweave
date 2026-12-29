@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Real installed MCP peer acceptance in a disposable dedicated lab."""
+import os
 import select
+import socket
+import stat
 import subprocess
 import sys
 import time
@@ -8,6 +11,30 @@ import time
 from mcp_testkit import LoopbackMCP
 from n2_installed_lifecycle import op, token
 from pr178_n2_scoped_lifecycle import binding, verify, instance
+
+def wait_scoped_lifecycle_socket(seconds=30):
+    path = "/run/boxweave-scoped-lifecycle.sock"
+    deadline = time.monotonic() + seconds
+    last = "socket missing"
+    while time.monotonic() < deadline:
+        try:
+            st = os.stat(path)
+            if not stat.S_ISSOCK(st.st_mode):
+                last = "path is not a socket"
+            elif (st.st_mode & 0o777) != 0o660:
+                last = "socket mode is not ready"
+            else:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    sock.settimeout(1)
+                    sock.connect(path)
+                    return
+                finally:
+                    sock.close()
+        except OSError as exc:
+            last = str(exc)
+        time.sleep(0.05)
+    raise RuntimeError("scoped lifecycle socket not ready: " + last)
 
 def native(project, name, *args):
     return subprocess.check_output(["incus", "exec", name, "--project", project, "--", *args], text=True, timeout=15)
@@ -114,6 +141,7 @@ def main(project, receipt):
         subprocess.run(["/usr/local/bin/boxweave","native-scoped-guard-boot"],check=True,timeout=30)
         subprocess.run(["systemctl","restart","boxweave-scoped-lifecycle.service"],check=True,timeout=30)
         subprocess.run(["systemctl","is-active","--quiet","boxweave-scoped-lifecycle.service"],check=True,timeout=15)
+        wait_scoped_lifecycle_socket()
         subprocess.run(["/usr/local/bin/boxweave","native-scoped-guard-boot"],check=True,timeout=30)
         reachable("a","b",True);reachable("b","a",True);reachable("c","d",True)
         print("PR178_N3_BOOT_POLICY=PASS",flush=True)

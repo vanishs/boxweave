@@ -102,7 +102,7 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if s.Claim(ctx, id) != nil {
+		if s.ClaimAndSettle(ctx, id) != nil {
 			return
 		}
 		fail := func(e error) {

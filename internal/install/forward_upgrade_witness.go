@@ -685,5 +685,5 @@ func forwardHelperIdentity(ctx context.Context, digest string) error {
 	if !ok || owner.Uid != 0 || err != nil || hash != digest {
 		return errors.New("UPGRADE_HELPER_IDENTITY_MISMATCH")
 	}
-	return nil
+	return WaitScopedLifecycleSocketReady(15 * time.Second)
 }

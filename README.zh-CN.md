@@ -84,7 +84,7 @@ flowchart TB
 | 确认已安装版本真正支持哪些功能 | [版本兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md) · [已验证的 Stable 发行版](CURRENT_STABLE_RELEASE.md) |
 | 在 Box 内再运行一套 BoxWeave | [嵌套 BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md) |
 
-**版本提示：** 已发布的稳定版 [v1.9.0](CURRENT_STABLE_RELEASE.md) 使用 `scoped-evolution-v1` 全新安装谱系，采用 Schema 10 / Layout v2 和 Endpoint Forward。v1.8.0 是该谱系的首个正式发行版。v1.7.0 及以前版本不属于该谱系，即使数据格式编号一致。未来受支持的版本对须独立验证升级和降级。参见[发行版兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md)。
+**版本提示：** 已发布的稳定版 [v1.10.2](CURRENT_STABLE_RELEASE.md) 使用 `scoped-evolution-v1` 全新安装谱系，采用 Schema 10 / Layout v2 和 Endpoint Forward。v1.8.0 是该谱系的首个正式发行版。v1.7.0 及以前版本不属于该谱系，即使数据格式编号一致。未来受支持的版本对须独立验证升级和降级。参见[发行版兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md)。
 
 ## 为什么选择 BoxWeave？
 

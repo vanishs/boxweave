@@ -41,7 +41,7 @@ func (w Worker) ExecuteSynchronousACL(id string, isolate SynchronousACLIsolation
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), w.Budget)
 	defer cancel()
-	if err = w.Store.Claim(ctx, id); err != nil {
+	if err = w.Store.ClaimAndSettle(ctx, id); err != nil {
 		return
 	}
 	if err = isolate(ctx); err != nil {

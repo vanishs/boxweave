@@ -273,9 +273,8 @@ func (s *Service) Handler() http.Handler {
 			}
 			// Request-specific actor comes only from req.Extra.TokenInfo.
 			result := s.Status(ctx)
-			gpu := s.Native.ReadGPUInventory(ctx)
+			gpu, resources := s.Native.ReadHostInventory(ctx)
 			result.GPUInventory = &gpu
-			resources := s.Native.ReadHostResources(ctx)
 			result.HostResources = &resources
 			id, err := newTrackingID()
 			if err != nil {

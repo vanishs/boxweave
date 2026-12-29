@@ -25,7 +25,7 @@ The complete original A-/BH-/TC- case matrices, bounded owner substitutions, sig
 ## Historical native metadata work (PR #283)
 
 PR [#283](https://github.com/vanishs/boxweave/pull/283) is historical. Current
-acceptance is Schema 10 / published v1.9.0. The original
+acceptance is Schema 10 / published v1.10.2. The original
 [plan and evidence](../development/BOX_LABELS_PLAN.md) remain scoped to that
 revision. Current metadata behavior is in the
 [usage guide](../getting-started/USE_BOXWEAVE.md#organize-workspaces-with-user-metadata-matching-newer-build).

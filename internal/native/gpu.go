@@ -208,6 +208,31 @@ func (r Reader) ReadGPUInventory(ctx context.Context) GPUInventory {
 	return projectGPUInventory(cards, localRenderReason)
 }
 
+// ReadHostInventory observes GPU and redacted host resources from one
+// GetServerResources call. Each projection keeps its own unavailable result.
+func (r Reader) ReadHostInventory(ctx context.Context) (GPUInventory, HostResourceSummary) {
+	gpu := GPUInventory{State: "UNAVAILABLE", Cards: []GPUCard{}}
+	host := HostResourceSummary{State: "UNAVAILABLE"}
+	c, err := r.confined(ctx)
+	if err != nil {
+		return gpu, host
+	}
+	p, _, err := c.GetProject(r.Project)
+	gpuAllowed := err == nil && p != nil && p.Name == r.Project && p.Config["restricted"] == "true" && p.Config["restricted.devices.gpu"] == "allow"
+	if err == nil && p != nil && p.Name == r.Project && p.Config["restricted"] == "true" && p.Config["restricted.devices.gpu"] != "allow" {
+		gpu.State = "PROJECT_DENIED"
+	}
+	resources, err := c.GetServerResources()
+	if err != nil || resources == nil {
+		return gpu, host
+	}
+	host = projectHostResources(resources)
+	if gpuAllowed {
+		gpu = projectGPUInventory(resources.GPU.Cards, localRenderReason)
+	}
+	return gpu, host
+}
+
 // A reserved name alone is not ownership evidence. Compare local/effective
 // device shapes and the managed config marker, rejecting inherited/foreign
 // GPU or marker drift. Host administrators remain trusted.

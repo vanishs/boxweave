@@ -1047,6 +1047,28 @@ func (s *Store) Claim(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// ClaimAndSettle claims an admitted original for a live worker. A storage
+// failure that leaves the original ADMITTED is settled as FAILED so the
+// resource lock does not survive until process restart. Revocation and
+// already-claimed originals keep their existing Claim outcomes.
+func (s *Store) ClaimAndSettle(ctx context.Context, id string) error {
+	err := s.Claim(ctx, id)
+	if err == nil || errors.Is(err, ErrRevoked) || errors.Is(err, ErrState) {
+		return err
+	}
+	_ = s.settleUnclaimedAdmission(context.Background(), id)
+	return err
+}
+
+func (s *Store) settleUnclaimedAdmission(ctx context.Context, id string) error {
+	rec, err := s.Get(ctx, id)
+	if err != nil || rec.State != "ADMITTED" {
+		return err
+	}
+	return s.transition(ctx, id, "ADMITTED", "FAILED", "", "CLAIM_BEFORE_DISPATCH_UNVERIFIED")
+}
+
 func (s *Store) NativeAck(ctx context.Context, id, nativeID string) error {
 	if nativeID == "" {
 		return ErrInvalid

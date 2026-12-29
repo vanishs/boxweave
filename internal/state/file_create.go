@@ -110,7 +110,7 @@ func (w Worker) submitGuestFileCreate(id string, box OwnedBox, effect func(conte
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if err := w.Store.Claim(ctx, id); err != nil {
+		if err := w.Store.ClaimAndSettle(ctx, id); err != nil {
 			return
 		}
 		if err := effect(ctx); err != nil {

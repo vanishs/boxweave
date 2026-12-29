@@ -93,7 +93,7 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	if s.Claim(ctx, id) != nil {
+	if s.ClaimAndSettle(ctx, id) != nil {
 		return
 	}
 	artifactID := in.ArtifactID

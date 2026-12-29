@@ -335,6 +335,9 @@ func observeScopedInstalledForBuild(m Manifest, legacy bool) error {
 			return err
 		}
 	}
+	if err := WaitScopedLifecycleSocketReady(15 * time.Second); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	r, _, err := nativePeerFreshVerifiedPlan()

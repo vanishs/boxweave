@@ -71,7 +71,7 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		ctx, cancel = context.WithTimeout(context.Background(), w.Budget)
 	}
 	defer cancel()
-	if err := w.Store.Claim(ctx, operationID); err != nil {
+	if err := w.Store.ClaimAndSettle(ctx, operationID); err != nil {
 		return
 	}
 	if w.AfterExecute != nil {

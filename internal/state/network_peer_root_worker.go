@@ -103,7 +103,7 @@ func (w Worker) ExecuteRootPeerRevocation(original string, isolate SynchronousAC
 		return
 	}
 	if rec.State != "DISPATCHING" {
-		if err := w.Store.Claim(ctx, original); err != nil {
+		if err := w.Store.ClaimAndSettle(ctx, original); err != nil {
 			return
 		}
 	}
