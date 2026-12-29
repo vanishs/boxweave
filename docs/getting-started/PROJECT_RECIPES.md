@@ -11,7 +11,7 @@ scheduling services.
 Start with a verified installation and an authenticated client. Use
 [installed discovery and release compatibility](RELEASE_COMPATIBILITY.md)
 to choose available tools. Host Shares and the TCP/UDP/Unix Endpoint
-Forward examples are in published v1.9.0; confirm installed discovery.
+Forward examples are in published v1.10.2; confirm installed discovery.
 
 ## 1. Keep one development workspace across sessions
 

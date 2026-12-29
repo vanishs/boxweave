@@ -36,7 +36,7 @@ Use [go.mod](../../go.mod) for the actual checkout's Go and SDK versions. Compil
 
 The 2026-11-07 [SDK fit review](../history/research/OFFICIAL_SDK_FIT_2026-11-07.md) inspected released **Incus v7.6.0** (`github.com/lxc/incus/v7`) and **MCP Go SDK v1.8.0**. These are an engineering review baseline, **not** compiled v1 dependency pins. Use tagged modules and build against their supported Go toolchain before freezing release manifests.
 
-Incus `Operation.WaitContext` may request native cancellation when its context expires; its ordinary instance methods are name-addressed and many lack context parameters; native guest file writes do not provide hash-based atomic compare-and-swap. The local Incus admin socket is not a restricted Project identity. MCP 2026-07-28 requires SDK Stateless Streamable HTTP, while BoxWeave durable operations remain in SQLite independently of MCP sessions.
+On the pinned Incus SDK v7.7.0, a timed-out `Operation.WaitContext` disconnects the listener and does not cancel the native operation; do not use `WaitContext` for read-only timeout polling. Ordinary Incus instance methods are name-addressed and many lack context parameters; native guest file writes do not provide hash-based atomic compare-and-swap. The local Incus admin socket is not a restricted Project identity. MCP 2026-07-28 requires SDK Stateless Streamable HTTP, while BoxWeave durable operations remain in SQLite independently of MCP sessions.
 
 ## Tagged Go requirements and reusable upstream primitives
 

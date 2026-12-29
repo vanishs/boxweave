@@ -276,7 +276,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward is part of published v1.9.0; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward is part of published v1.10.2; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
 
 ### Data and workspace lifecycle
 

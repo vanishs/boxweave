@@ -276,7 +276,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-两条连接路径各有独立的授权和用途。Web Box → API Box → 数据库 Box 的箭头分别表示显式获准的 Peer 方向，并非默认私有连通或按端口 ACL。TCP / UDP / Unix Endpoint Forward 属于已发布的 v1.9.0，请检查已安装 Tools。可以让 Agent 连接私有控制器，而不对外发布应用；也可以对外提供 Box 内的某项服务，而不公开 MCP 端点。对于远程 MCP 客户端，应根据客户端实际运行的位置选择连接方式；对于 Box 内的服务，应单独配置 [应用端口映射](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside)。这两种情况都不需要向 Agent 提供通用宿主机 Shell。
+两条连接路径各有独立的授权和用途。Web Box → API Box → 数据库 Box 的箭头分别表示显式获准的 Peer 方向，并非默认私有连通或按端口 ACL。TCP / UDP / Unix Endpoint Forward 属于已发布的 v1.10.2，请检查已安装 Tools。可以让 Agent 连接私有控制器，而不对外发布应用；也可以对外提供 Box 内的某项服务，而不公开 MCP 端点。对于远程 MCP 客户端，应根据客户端实际运行的位置选择连接方式；对于 Box 内的服务，应单独配置 [应用端口映射](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside)。这两种情况都不需要向 Agent 提供通用宿主机 Shell。
 
 ### 数据与工作环境的生命周期
 

@@ -78,7 +78,7 @@ bounded to 32 keys; an unverified map is not an empty map. Start/Stop,
 Rebuild and disk-only Snapshot Restore retain current metadata; Clone/Import
 use only explicitly supplied metadata. See [exact constraints and coverage](../design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata)
 and [workflow examples](MCP_WORKFLOWS.md#find-and-organize-boxes-with-user-metadata-matching-newer-build).
-This section describes published v1.9.0. Confirm the installed discovery before relying on it.
+This section describes published v1.10.2. Confirm the installed discovery before relying on it.
 
 ### Develop a project
 
