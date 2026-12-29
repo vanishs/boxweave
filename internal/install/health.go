@@ -91,20 +91,28 @@ func waitInstalledHealthy(p Plan, m Manifest) error {
 }
 
 func waitInstalledHealthyExpected(p Plan, m Manifest, expected int) error {
+	// Serve waits up to 15s for the Type=simple helper socket before it
+	// advertises MCP. Health samples that start earlier fail at the MCP
+	// probe and never reach the in-sample 15s wait. Wait once for the
+	// socket first, then cheap-check later samples. Keep a deadline that
+	// covers serve's remaining bind/recovery after the socket is ready.
+	if m.ScopedPeerMode != "" {
+		if err := WaitScopedLifecycleSocketReady(15 * time.Second); err != nil {
+			return fmt.Errorf("installed runtime not continuously healthy: %w", err)
+		}
+	}
 	var last error
 	streak := 0
-	waitSocket := true
-	for i := 0; i < 20; i++ {
-		last = observeInstalledExpectedSocket(p, m, expected, waitSocket)
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		last = observeInstalledExpectedSocket(p, m, expected, false)
 		if last == nil {
-			waitSocket = false
 			streak++
 			if streak >= 3 {
 				return nil
 			}
 		} else {
 			streak = 0
-			waitSocket = false
 		}
 		time.Sleep(350 * time.Millisecond)
 	}
