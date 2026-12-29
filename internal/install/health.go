@@ -23,6 +23,10 @@ func observeInstalled(p Plan, m Manifest) error {
 }
 
 func observeInstalledExpected(p Plan, m Manifest, expected int) error {
+	return observeInstalledExpectedSocket(p, m, expected, true)
+}
+
+func observeInstalledExpectedSocket(p Plan, m Manifest, expected int, waitSocket bool) error {
 	if err := serviceActive(); err != nil {
 		return fmt.Errorf("systemd unit inactive: %w", err)
 	}
@@ -77,7 +81,7 @@ func observeInstalledExpected(p Plan, m Manifest, expected int) error {
 	if resp.StatusCode != expected {
 		return fmt.Errorf("actual bound MCP probe expected %d, got %d", expected, resp.StatusCode)
 	}
-	if err := observeScopedInstalledForBuild(m, p.legacyLANProbe); err != nil {
+	if err := observeScopedInstalled(m, p.legacyLANProbe, waitSocket); err != nil {
 		return err
 	}
 	return observeInstalledRetirement(p, m)
@@ -89,15 +93,18 @@ func waitInstalledHealthy(p Plan, m Manifest) error {
 func waitInstalledHealthyExpected(p Plan, m Manifest, expected int) error {
 	var last error
 	streak := 0
+	waitSocket := true
 	for i := 0; i < 20; i++ {
-		last = observeInstalledExpected(p, m, expected)
+		last = observeInstalledExpectedSocket(p, m, expected, waitSocket)
 		if last == nil {
+			waitSocket = false
 			streak++
 			if streak >= 3 {
 				return nil
 			}
 		} else {
 			streak = 0
+			waitSocket = false
 		}
 		time.Sleep(350 * time.Millisecond)
 	}

@@ -121,17 +121,17 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 	defer cancel()
 	sample := state.NewReadinessSample(intent)
 	exec := slices.Contains(intent.Checks, "exec")
-	save := func(from, to, reason string) error {
+	saveOnce := func(from, to, reason string) error {
 		// The durable verdict must survive even when the observation deadline
 		// expired; never reuse the cancelled native request context for SQLite.
 		c, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		return s.Store.SaveReadiness(c, rec.ID, from, to, reason, sample)
 	}
-	saveTerminal := func(from, to, reason string) error {
+	save := func(from, to, reason string) error {
 		var err error
 		for i := 0; i < 5; i++ {
-			err = save(from, to, reason)
+			err = saveOnce(from, to, reason)
 			if err == nil || errors.Is(err, state.ErrResourceLocked) || errors.Is(err, state.ErrState) {
 				return err
 			}
@@ -139,9 +139,10 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 				time.Sleep(20 * time.Millisecond)
 			}
 		}
-		log.Printf("wait_ready original %s terminal save %s remained nonterminal: %v", rec.ID, to, err)
+		log.Printf("wait_ready original %s save %s->%s remained nonterminal: %v", rec.ID, from, to, err)
 		return err
 	}
+	saveTerminal := save
 	for {
 		if ctx.Err() != nil {
 			saveTerminal("OBSERVING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED")

@@ -143,7 +143,7 @@ def observe_installed(expect_commit, expect_sha256):
             "/lib/systemd/system/boxweave-scoped-lifecycle.service").exists():
         services["boxweave-scoped-lifecycle.service"] = service_active(
             "boxweave-scoped-lifecycle.service")
-        services["boxweave-scoped-lifecycle.sock"] = scoped_lifecycle_socket_ready()
+        services["boxweave-scoped-lifecycle.sock"] = scoped_lifecycle_socket_ready(15)
     if not all(services.values()):
         identity["mismatches"] = list(identity.get("mismatches") or []) + ["service"]
         identity["verdict"] = "MISMATCH"

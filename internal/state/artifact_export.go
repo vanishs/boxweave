@@ -140,14 +140,14 @@ type BackupExportEffect func(context.Context, io.WriteSeeker) (int64, error)
 // Image export seals only after validation of the actual portable archive.
 func (w Worker) SubmitImageExport(id string, effect BackupExportEffect, validate func(context.Context, io.ReadSeeker) (ImageExportProvenance, error)) error {
 	if validate == nil {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	return w.submitArtifactExportValidated(id, "image_export", ArtifactMaxBytes, effect, validate)
 }
 
 func (w Worker) SubmitVolumeExport(id string, effect BackupExportEffect, validate func(context.Context, io.ReadSeeker) error) error {
 	if validate == nil {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	return w.submitArtifactExportValidated(id, "volume_export", ArtifactMaxBytes, effect, func(ctx context.Context, f io.ReadSeeker) (ImageExportProvenance, error) {
 		return ImageExportProvenance{}, validate(ctx, f)

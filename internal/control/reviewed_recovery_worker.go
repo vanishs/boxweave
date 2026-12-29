@@ -26,7 +26,9 @@ func (s *Service) submitReviewedDiscard(done <-chan struct{}, r state.RecoveryRe
 		select {
 		case <-done:
 		case <-ctx.Done():
-			_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_DISCARD_HANDOFF_UNVERIFIED")
+			_ = state.RetryTerminalJournal(receipt.ID, "UNKNOWN", func() error {
+				return s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_DISCARD_HANDOFF_UNVERIFIED")
+			})
 			return
 		}
 		call := s.reviewedDiscardCall
@@ -43,7 +45,9 @@ func (s *Service) submitReviewedDiscard(done <-chan struct{}, r state.RecoveryRe
 		}
 		// Lost reply, refused lock or uncertain native effect: preserve the
 		// exact receipt. A terminal commit cannot be overwritten here.
-		_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_DISCARD_EFFECT_UNVERIFIED")
+		_ = state.RetryTerminalJournal(receipt.ID, "UNKNOWN", func() error {
+			return s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_DISCARD_EFFECT_UNVERIFIED")
+		})
 	}()
 }
 
@@ -58,7 +62,9 @@ func (s *Service) submitReviewedProjectRepair(done <-chan struct{}, r state.Proj
 		select {
 		case <-done:
 		case <-ctx.Done():
-			_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_PROJECT_REPAIR_HANDOFF_UNVERIFIED")
+			_ = state.RetryTerminalJournal(receipt.ID, "UNKNOWN", func() error {
+				return s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_PROJECT_REPAIR_HANDOFF_UNVERIFIED")
+			})
 			return
 		}
 		call := s.reviewedProjectCall
@@ -77,6 +83,8 @@ func (s *Service) submitReviewedProjectRepair(done <-chan struct{}, r state.Proj
 				return
 			}
 		}
-		_ = s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_PROJECT_REPAIR_EFFECT_UNVERIFIED")
+		_ = state.RetryTerminalJournal(receipt.ID, "UNKNOWN", func() error {
+			return s.Store.Unknown(context.Background(), receipt.ID, "DISPATCHING", "REVIEWED_PROJECT_REPAIR_EFFECT_UNVERIFIED")
+		})
 	}()
 }
