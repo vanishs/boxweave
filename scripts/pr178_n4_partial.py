@@ -4,7 +4,6 @@ import os
 import re
 import socket
 import sqlite3
-import stat
 import subprocess
 import sys
 import threading
@@ -14,29 +13,24 @@ from pathlib import Path
 from pr178_n2_scoped_lifecycle import binding
 from pr178_n4_native import guest,UDP
 
-def wait_scoped_lifecycle_socket(seconds=30):
-    path = "/run/boxweave-scoped-lifecycle.sock"
-    deadline = time.monotonic() + seconds
-    last = "socket missing"
-    while time.monotonic() < deadline:
+def wait_mcp_listener(timeout=30):
+    """Wait for the restarted controller MCP listener.
+
+    Incomplete published-policy history can keep the Type=simple helper from
+    creating its socket. Serve still waits up to 15s, then continues so MCP
+    read/recovery remain available. This fixture must not treat helper-socket
+    readiness as proof that the degraded restart finished.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("restarted fixture MCP listener unavailable")
         try:
-            st = os.stat(path)
-            if not stat.S_ISSOCK(st.st_mode):
-                last = "path is not a socket"
-            elif (st.st_mode & 0o777) != 0o660:
-                last = "socket mode is not ready"
-            else:
-                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                try:
-                    sock.settimeout(1)
-                    sock.connect(path)
-                    return
-                finally:
-                    sock.close()
-        except OSError as exc:
-            last = str(exc)
-        time.sleep(0.05)
-    raise RuntimeError("scoped lifecycle socket not ready: " + last)
+            with socket.create_connection(("127.0.0.1", 18650), timeout=min(1, remaining)):
+                return
+        except ConnectionRefusedError:
+            time.sleep(min(.25, max(0, deadline - time.monotonic())))
 
 def main(project,testbin):
     assert os.geteuid()==0
@@ -75,7 +69,7 @@ def main(project,testbin):
         # Start the real services again. Incomplete published-policy
         # history must not be treated as a recoverable complete original.
         subprocess.run(["systemctl","start","boxweave.service"],timeout=30,check=False)
-        wait_scoped_lifecycle_socket()
+        wait_mcp_listener()
         time.sleep(5)
         with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
             phase=db.execute("SELECT state FROM operations WHERE id=?",(original,)).fetchone()[0]
