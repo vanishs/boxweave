@@ -103,14 +103,15 @@ func (w Worker) submitGuestFileCreate(id string, box OwnedBox, effect func(conte
 		rec.BoxUUID != box.UUID || rec.Incarnation != box.Incarnation {
 		return w.settleSubmitLeftover(id, ErrState)
 	}
-	go func() {
+	w.launchClaimSubmit(id, func() {
 		budget := w.Budget
 		if budget <= 0 {
 			budget = 2 * time.Minute
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if err := w.Store.ClaimAndSettle(ctx, id); err != nil {
+		defer w.holdClaimWorker(id)()
+		if err := w.claimOwned(ctx, id); err != nil {
 			return
 		}
 		if err := effect(ctx); err != nil {
@@ -137,6 +138,6 @@ func (w Worker) submitGuestFileCreate(id string, box OwnedBox, effect func(conte
 				return w.Store.Unknown(context.Background(), id, "DISPATCHING", "SFTP_FILE_FINAL_RECEIPT_UNVERIFIED")
 			})
 		}
-	}()
+	})
 	return nil
 }

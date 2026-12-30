@@ -82,7 +82,7 @@ func (w Worker) SubmitArtifact(id string, data []byte) error {
 		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	data = append([]byte(nil), data...)
-	go w.executeArtifact(id, project, action, in, data)
+	w.launchClaimSubmit(id, func() { w.executeArtifact(id, project, action, in, data) })
 	return nil
 }
 func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, data []byte) {
@@ -93,7 +93,8 @@ func (w Worker) executeArtifact(id, project, action string, in ArtifactIntent, d
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	if s.ClaimAndSettle(ctx, id) != nil {
+	defer w.holdClaimWorker(id)()
+	if w.claimOwned(ctx, id) != nil {
 		return
 	}
 	artifactID := in.ArtifactID

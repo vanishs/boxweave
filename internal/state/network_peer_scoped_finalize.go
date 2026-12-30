@@ -97,6 +97,7 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
+	defer w.holdClaimWorker(id)()
 	if e := w.Store.StageAndClaimScopedPeerOriginal(ctx, id); e != nil {
 		detail := "SCOPED_PEER_V2_PRE_DISPATCH_REFUSED"
 		if errors.Is(e, ErrScopedPeerHistoryFull) {
@@ -106,7 +107,7 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 		}
 		if errors.Is(e, ErrState) || errors.Is(e, ErrRevoked) {
 			_ = w.Store.failAdmittedOriginal(id, detail)
-		} else {
+		} else if w.Store.claimWorkerCount(id) == 1 {
 			_ = w.Store.SettleAmbiguousClaim(id, detail)
 		}
 		return e

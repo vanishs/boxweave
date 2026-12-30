@@ -71,7 +71,8 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		ctx, cancel = context.WithTimeout(context.Background(), w.Budget)
 	}
 	defer cancel()
-	if err := w.Store.ClaimAndSettle(ctx, operationID); err != nil {
+	defer w.holdClaimWorker(operationID)()
+	if err := w.claimOwned(ctx, operationID); err != nil {
 		return
 	}
 	if w.AfterExecute != nil {
@@ -268,6 +269,6 @@ func (w Worker) Submit(id string, effect NativeEffect, verify VerifyEffect) erro
 	if r.State != "ADMITTED" {
 		return w.settleSubmitLeftover(id, ErrState)
 	}
-	go w.Execute(id, effect, verify)
+	w.launchClaimSubmit(id, func() { w.Execute(id, effect, verify) })
 	return nil
 }

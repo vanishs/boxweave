@@ -390,9 +390,10 @@ func scopedPeerBootCurrentReleased(ctx context.Context, dir string, uid uint32, 
 }
 
 // Process-level snapshot of a fully verified boot-policy walk. A later
-// walk still re-reads every policy digest and re-checks every pending
-// journal. Compilation and lineage reconstruction are reused only when
-// the directory identity, initial guard and last policy digest match.
+// walk still re-reads every policy digest, recompiles every cached policy,
+// and re-checks lineage, journals, pending originals, root identity and
+// the initial digest. The snapshot skips directory listing only when the
+// directory identity, file list, initial guard and last policy digest match.
 type scopedPeerBootVerifiedSnapshot struct {
 	dir, lastDigest, initialDigest string
 	uid                            uint32

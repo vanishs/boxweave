@@ -106,14 +106,15 @@ func (w Worker) SubmitGuestFileBatch(id string, box OwnedBox, effects []func(con
 	if rec.State != "ADMITTED" || rec.Action != "box_file_apply" || rec.BoxUUID != box.UUID || rec.Incarnation != box.Incarnation {
 		return w.settleSubmitLeftover(id, ErrState)
 	}
-	go func() {
+	w.launchClaimSubmit(id, func() {
 		budget := w.Budget
 		if budget <= 0 {
 			budget = 2 * time.Minute
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if w.Store.ClaimAndSettle(ctx, id) != nil {
+		defer w.holdClaimWorker(id)()
+		if w.claimOwned(ctx, id) != nil {
 			return
 		}
 		markUnknown := func() {
@@ -165,6 +166,6 @@ func (w Worker) SubmitGuestFileBatch(id string, box OwnedBox, effects []func(con
 		}) != nil {
 			markUnknown()
 		}
-	}()
+	})
 	return nil
 }

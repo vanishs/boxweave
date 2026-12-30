@@ -43,7 +43,7 @@ func TestWaitScopedLifecycleSocketReadyAtRequiresModeAndConnect(t *testing.T) {
 	if err := waitScopedLifecycleSocketReadyAt(path, time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkScopedLifecycleSocketReadyAt(path); err != nil {
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -59,7 +59,7 @@ func TestCheckScopedLifecycleSocketReadyAtRejectsStaleAndNonSocket(t *testing.T)
 	if err := os.Chmod(path, 0660); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkScopedLifecycleSocketReadyAt(path); err != nil {
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
 	if err := ln.Close(); err != nil {
@@ -74,7 +74,7 @@ func TestCheckScopedLifecycleSocketReadyAtRejectsStaleAndNonSocket(t *testing.T)
 	if err := os.WriteFile(path, []byte("not-a-socket"), 0660); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkScopedLifecycleSocketReadyAt(path); err == nil {
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err == nil {
 		t.Fatal("non-socket path reported ready")
 	}
 }
@@ -89,8 +89,47 @@ func TestCheckScopedLifecycleSocketReadyAtRejectsWrongMode(t *testing.T) {
 	if err := os.Chmod(path, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkScopedLifecycleSocketReadyAt(path); err == nil {
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err == nil {
 		t.Fatal("wrong-mode listener reported ready")
+	}
+}
+
+func TestWaitScopedLifecycleSocketReadyDeadlineWithBlockedPIDLookup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.Chmod(path, 0660); err != nil {
+		t.Fatal(err)
+	}
+	origLookup := scopedLifecycleHelperMainPIDLookup
+	origCheck := scopedLifecycleTestCheckMainPID
+	scopedLifecycleTestCheckMainPID = true
+	scopedLifecycleHelperMainPIDLookup = func(ctx context.Context) int {
+		<-ctx.Done()
+		return 0
+	}
+	t.Cleanup(func() {
+		scopedLifecycleHelperMainPIDLookup = origLookup
+		scopedLifecycleTestCheckMainPID = origCheck
+	})
+	start := time.Now()
+	if err := waitScopedLifecycleSocketReadyAt(path, 120*time.Millisecond); err == nil {
+		t.Fatal("blocked PID lookup reported ready")
+	}
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("socket wait exceeded deadline with blocked PID lookup: %s", elapsed)
+	}
+	start = time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Millisecond)
+	defer cancel()
+	if _, err := scopedLifecycleHelperMainPID(ctx); err == nil {
+		t.Fatal("blocked PID lookup ignored its deadline")
+	}
+	if elapsed := time.Since(start); elapsed > 400*time.Millisecond {
+		t.Fatalf("PID lookup exceeded deadline: %s", elapsed)
 	}
 }
 

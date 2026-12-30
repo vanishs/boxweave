@@ -32,6 +32,7 @@ func (w Worker) ExecuteSynchronousACL(id string, isolate SynchronousACLIsolation
 	if w.Store == nil || isolate == nil || effect == nil || verify == nil {
 		return
 	}
+	defer w.holdClaimWorker(id)()
 	rec, err := w.Store.Get(context.Background(), id)
 	if err != nil || !(rec.Action == "box_peer_set" || rec.Action == "network_acl_reconcile") {
 		return
@@ -41,7 +42,7 @@ func (w Worker) ExecuteSynchronousACL(id string, isolate SynchronousACLIsolation
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), w.Budget)
 	defer cancel()
-	if err = w.Store.ClaimAndSettle(ctx, id); err != nil {
+	if err = w.claimOwned(ctx, id); err != nil {
 		return
 	}
 	if err = isolate(ctx); err != nil {
@@ -94,6 +95,6 @@ func (w Worker) SubmitSynchronousACL(id string, isolate SynchronousACLIsolation,
 	if r.State != "ADMITTED" {
 		return w.settleSubmitLeftover(id, ErrState)
 	}
-	go w.ExecuteSynchronousACL(id, isolate, effect, verify)
+	w.launchClaimSubmit(id, func() { w.ExecuteSynchronousACL(id, isolate, effect, verify) })
 	return nil
 }

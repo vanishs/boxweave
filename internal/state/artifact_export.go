@@ -179,7 +179,7 @@ func (w Worker) submitArtifactExportValidated(id, action string, limit int64, ef
 	if r.Action != action || r.State != "ADMITTED" {
 		return w.settleSubmitLeftover(id, ErrState)
 	}
-	go w.executeArtifactExport(id, action, limit, effect, validate)
+	w.launchClaimSubmit(id, func() { w.executeArtifactExport(id, action, limit, effect, validate) })
 	return nil
 }
 func (w Worker) executeArtifactExport(id, action string, limit int64, effect BackupExportEffect, validate func(context.Context, io.ReadSeeker) (ImageExportProvenance, error)) {
@@ -190,7 +190,8 @@ func (w Worker) executeArtifactExport(id, action string, limit int64, effect Bac
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	if s.ClaimAndSettle(ctx, id) != nil {
+	defer w.holdClaimWorker(id)()
+	if w.claimOwned(ctx, id) != nil {
 		return
 	}
 	defer s.lockArtifact(id)()

@@ -367,11 +367,27 @@ func dialScopedLifecycleSocket(ctx context.Context, socket string) (net.Conn, er
 // NativeScopedLifecycleServe finishes listen/chmod. This is a local
 // readiness check, not a substitute for the authenticated Root call or the
 // independent nativePeerFreshVerifiedPlan preflight used by install health.
+// The wait, dial and helper MainPID lookup share one deadline. If systemd
+// cannot report a MainPID, readiness keeps the transport and root-UID checks
+// only; that fallback is not a substitute for authenticated Root preflight.
 func WaitScopedLifecycleSocketReady(timeout time.Duration) error {
 	return waitScopedLifecycleSocketReadyAt(scopedLifecycleSocket, timeout)
 }
 
-func checkScopedLifecycleSocketReadyAt(path string) error {
+const scopedLifecycleObserveTimeout = 2 * time.Second
+
+var (
+	scopedLifecycleHelperMainPIDLookup = lookupScopedLifecycleHelperMainPID
+	scopedLifecycleTestCheckMainPID    bool
+)
+
+func checkScopedLifecycleSocketReadyAt(ctx context.Context, path string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	st, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -387,7 +403,8 @@ func checkScopedLifecycleSocketReadyAt(path string) error {
 			return err
 		}
 	}
-	conn, dialErr := net.DialTimeout("unix", path, time.Second)
+	dialer := net.Dialer{}
+	conn, dialErr := dialer.DialContext(ctx, "unix", path)
 	if dialErr != nil {
 		return dialErr
 	}
@@ -400,12 +417,27 @@ func checkScopedLifecycleSocketReadyAt(path string) error {
 		if err := nativePeerRootPeerUID(uc, 0); err != nil {
 			return err
 		}
-		if pid := scopedLifecycleHelperMainPID(); pid > 1 {
-			if err := nativePeerRootPeerIdentity(uc, 0, pid); err != nil {
-				return err
-			}
+		if err := checkScopedLifecycleHelperPeer(ctx, uc); err != nil {
+			return err
+		}
+	} else if scopedLifecycleTestCheckMainPID {
+		if err := checkScopedLifecycleHelperPeer(ctx, nil); err != nil {
+			return err
 		}
 	}
+	return ctx.Err()
+}
+
+func checkScopedLifecycleHelperPeer(ctx context.Context, uc *net.UnixConn) error {
+	pid, err := scopedLifecycleHelperMainPID(ctx)
+	if err != nil {
+		return err
+	}
+	if pid > 1 && uc != nil {
+		return nativePeerRootPeerIdentity(uc, 0, pid)
+	}
+	// MainPID unavailable: keep the already completed transport and, on the
+	// production path, root-UID checks. Do not treat this as Root preflight.
 	return nil
 }
 
@@ -425,8 +457,11 @@ func checkScopedLifecycleSocketIdentity(st os.FileInfo) error {
 	return nil
 }
 
-func scopedLifecycleHelperMainPID() int {
-	out, err := exec.Command("/usr/bin/systemctl", "show", "--property=MainPID", "--value", scopedLifecycleUnitName).Output()
+func lookupScopedLifecycleHelperMainPID(ctx context.Context) int {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=MainPID", "--value", scopedLifecycleUnitName).Output()
 	if err != nil {
 		return 0
 	}
@@ -437,32 +472,59 @@ func scopedLifecycleHelperMainPID() int {
 	return pid
 }
 
+func scopedLifecycleHelperMainPID(ctx context.Context) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	pid := scopedLifecycleHelperMainPIDLookup(ctx)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return pid, nil
+}
+
 // ObserveScopedLifecycleSocketReady reports whether the installed helper
 // socket has the expected identity and accepts a root-peer connection.
 // Authenticated Root requests and install health still perform their own
-// independent preflight.
+// independent preflight. Observation uses a short shared deadline so a
+// stalled helper PID lookup cannot hang Doctor or cheap health samples.
 func ObserveScopedLifecycleSocketReady() error {
-	return checkScopedLifecycleSocketReadyAt(scopedLifecycleSocket)
+	ctx, cancel := context.WithTimeout(context.Background(), scopedLifecycleObserveTimeout)
+	defer cancel()
+	return checkScopedLifecycleSocketReadyAt(ctx, scopedLifecycleSocket)
 }
 
 func waitScopedLifecycleSocketReadyAt(path string, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	deadline := time.Now().Add(timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	var last error
 	for {
-		last = checkScopedLifecycleSocketReadyAt(path)
+		last = checkScopedLifecycleSocketReadyAt(ctx, path)
 		if last == nil {
 			return nil
 		}
-		if !time.Now().Before(deadline) {
+		if ctx.Err() != nil {
 			if last == nil {
 				last = errors.New("scoped lifecycle socket not ready")
 			}
 			return last
 		}
-		time.Sleep(50 * time.Millisecond)
+		timer := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			if last == nil {
+				last = ctx.Err()
+			}
+			return last
+		case <-timer.C:
+		}
 	}
 }
 

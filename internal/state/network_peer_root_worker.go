@@ -86,6 +86,7 @@ func (w Worker) ExecuteRootPeerRevocation(original string, isolate SynchronousAC
 	if w.Store == nil || isolate == nil || call == nil || verify == nil {
 		return
 	}
+	defer w.holdClaimWorker(original)()
 	rec, err := w.Store.Get(context.Background(), original)
 	if err != nil || rec.Action != "box_peer_set" || rec.State != "ADMITTED" {
 		return
@@ -103,7 +104,7 @@ func (w Worker) ExecuteRootPeerRevocation(original string, isolate SynchronousAC
 		return
 	}
 	if rec.State != "DISPATCHING" {
-		if err := w.Store.ClaimAndSettle(ctx, original); err != nil {
+		if err := w.claimOwned(ctx, original); err != nil {
 			return
 		}
 	}
@@ -158,7 +159,7 @@ func (w Worker) SubmitRootPeerRevocation(original string, isolate SynchronousACL
 	if rec.Action != "box_peer_set" || rec.State != "ADMITTED" {
 		return w.settleSubmitLeftover(original, ErrState)
 	}
-	go w.ExecuteRootPeerRevocation(original, isolate, call, verify)
+	w.launchClaimSubmit(original, func() { w.ExecuteRootPeerRevocation(original, isolate, call, verify) })
 	return nil
 }
 

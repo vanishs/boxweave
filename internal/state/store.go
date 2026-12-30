@@ -49,6 +49,12 @@ type Store struct {
 	artifactLocksMu   sync.Mutex
 	artifactLocks     map[string]*artifactLockEntry // only in-flight IDs
 	artifactDirMu     sync.Mutex                    // serialize directory creation and parent fsync
+	claimHandoffMu    sync.Mutex
+	claimWorkers      map[string]int
+	claimSubmits      map[string]int
+	// Test-only claim seams. Production leaves these nil.
+	beforeClaimTestHook      func()
+	claimAfterCommitTestHook func() error
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
 	auditReadOnly  bool
@@ -1006,6 +1012,9 @@ func (s *Store) transitionWithDetail(ctx context.Context, id, expected, next, na
 // Claim atomically verifies current token revocation and writes dispatch intent.
 // Returning ErrRevoked means no native effect can be sent by this worker.
 func (s *Store) Claim(ctx context.Context, id string) error {
+	if s.beforeClaimTestHook != nil {
+		s.beforeClaimTestHook()
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1044,6 +1053,11 @@ func (s *Store) Claim(ctx context.Context, id string) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
+	if s.claimAfterCommitTestHook != nil {
+		if hookErr := s.claimAfterCommitTestHook(); hookErr != nil {
+			return hookErr
+		}
+	}
 	if !active {
 		return ErrRevoked
 	}
@@ -1058,6 +1072,11 @@ func (s *Store) Claim(ctx context.Context, id string) error {
 func (s *Store) ClaimAndSettle(ctx context.Context, id string) error {
 	err := s.Claim(ctx, id)
 	if err == nil || errors.Is(err, ErrRevoked) || errors.Is(err, ErrState) {
+		return err
+	}
+	// A live worker or submit handoff owns settlement for this original.
+	// A competing storage-class claim error must not mark that winner UNKNOWN.
+	if s.claimHandoffActive(id) {
 		return err
 	}
 	if settleErr := s.SettleAmbiguousClaim(id, "CLAIM_BEFORE_DISPATCH_UNVERIFIED"); settleErr != nil {

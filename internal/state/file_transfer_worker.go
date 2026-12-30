@@ -95,14 +95,15 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	data = append([]byte(nil), data...)
-	go func() {
+	w.launchClaimSubmit(id, func() {
 		budget := w.Budget
 		if budget <= 0 {
 			budget = 2 * time.Minute
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if s.ClaimAndSettle(ctx, id) != nil {
+		defer w.holdClaimWorker(id)()
+		if w.claimOwned(ctx, id) != nil {
 			return
 		}
 		fail := func(e error) {
@@ -233,6 +234,6 @@ func (w Worker) SubmitFileTransfer(id string, data []byte, copyEffect TransferCo
 		if r.Mode == "commit" || r.Mode == "abort" {
 			_ = s.releaseTerminalTransferStage(context.Background(), t.ID, i.Destination.Project)
 		}
-	}()
+	})
 	return nil
 }

@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -260,20 +261,25 @@ func TestClaimLostCommitRolledBackAndCommitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Claim(ctx, committed.ID); err != nil {
-		t.Fatal(err)
+	s.claimAfterCommitTestHook = func() error {
+		return errors.New("lost claim commit acknowledgement")
 	}
-	if err = s.SettleAmbiguousClaim(committed.ID, "CLAIM_BEFORE_DISPATCH_UNVERIFIED"); err != nil {
-		t.Fatal(err)
-	}
+	called := 0
+	(Worker{Store: s, Budget: 5 * time.Second}).Execute(committed.ID, func(context.Context) (string, error) {
+		called++
+		return "native", nil
+	}, func(context.Context) error { return nil })
+	s.claimAfterCommitTestHook = nil
 	got, err = s.Get(ctx, committed.ID)
 	if err != nil || got.State != "UNKNOWN" || got.ErrorClass != "CLAIM_COMMIT_UNVERIFIED" || got.NativeOperationID != "" || got.ID != committed.ID {
 		t.Fatalf("lost COMMIT claim settlement: %+v %v", got, err)
 	}
+	if called != 0 {
+		t.Fatal("native effect ran after committed-but-error claim")
+	}
 	if _, err = s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "claim-lost-commit-0002", Action: "box_create", ResourceKey: "box:lost-commit", SafeIntent: []byte(`{"name":"lost-commit"}`), RequestID: "lost-commit-2"}); err == nil {
 		t.Fatal("UNKNOWN lost-COMMIT leftover released the resource lock")
 	}
-	called := 0
 	if err = (Worker{Store: s}).Submit(committed.ID, func(context.Context) (string, error) {
 		called++
 		return "native", nil
@@ -348,6 +354,115 @@ func TestStaleSubmitDoesNotSettleLiveDispatch(t *testing.T) {
 	dup, err := s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "stale-submit-live-0001", Action: "box_create", ResourceKey: "box:live", SafeIntent: []byte(`{"name":"live"}`), RequestID: "live-replay"})
 	if err != nil || !dup.Duplicate || dup.ID != rec.ID {
 		t.Fatalf("idempotency receipt after stale submit: %+v %v", dup, err)
+	}
+}
+
+func TestInvalidSubmitDoesNotSettleAdmittedHandoff(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, token, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "invalid-submit-admitted-0001", Action: "box_create", ResourceKey: "box:admitted-handoff", SafeIntent: []byte(`{"name":"admitted-handoff"}`), RequestID: "admitted-handoff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	s.beforeClaimTestHook = func() {
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-release
+	}
+	var calls atomic.Int32
+	if err = (Worker{Store: s, Budget: 5 * time.Second}).Submit(rec.ID, func(context.Context) (string, error) {
+		calls.Add(1)
+		return "native-admitted", nil
+	}, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("valid worker did not reach claim")
+	}
+	got, err := s.Get(ctx, rec.ID)
+	if err != nil || got.State != "ADMITTED" || got.ID != rec.ID {
+		t.Fatalf("valid worker left ADMITTED before claim: %+v %v", got, err)
+	}
+	if err = (Worker{Store: s}).Submit(rec.ID, nil, nil); err == nil {
+		t.Fatal("invalid submit unexpectedly accepted")
+	}
+	got, err = s.Get(ctx, rec.ID)
+	if err != nil || got.State != "ADMITTED" || got.ID != rec.ID {
+		t.Fatalf("invalid submit settled the live ADMITTED handoff: %+v %v", got, err)
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err = s.Get(ctx, rec.ID)
+		if err == nil && got.State == "SUCCEEDED" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	s.beforeClaimTestHook = nil
+	if err != nil || got.State != "SUCCEEDED" || calls.Load() != 1 || got.ID != rec.ID {
+		t.Fatalf("valid worker outcome: %+v calls=%d err=%v", got, calls.Load(), err)
+	}
+	if _, err = s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "invalid-submit-admitted-0002", Action: "box_create", ResourceKey: "box:admitted-handoff", SafeIntent: []byte(`{"name":"admitted-handoff"}`), RequestID: "admitted-handoff-2"}); err != nil {
+		t.Fatalf("SUCCEEDED original stayed locked: %v", err)
+	}
+}
+
+func TestCompetingClaimStorageErrorDoesNotSettleLiveDispatch(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, token, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "competing-claim-live-0001", Action: "box_create", ResourceKey: "box:competing", SafeIntent: []byte(`{"name":"competing"}`), RequestID: "competing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(Worker{Store: s, Budget: 5 * time.Second}).Execute(rec.ID, func(context.Context) (string, error) {
+			if calls.Add(1) == 1 {
+				close(started)
+			}
+			<-release
+			return "native-competing", nil
+		}, func(context.Context) error { return nil })
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("healthy winner did not reach the native effect")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err = s.ClaimAndSettle(cancelled, rec.ID); err == nil {
+		t.Fatal("competing cancelled claim unexpectedly succeeded")
+	}
+	got, err := s.Get(ctx, rec.ID)
+	if err != nil || got.State != "DISPATCHING" || got.ID != rec.ID || got.NativeOperationID != "" {
+		t.Fatalf("competing storage-error loser settled the live winner: %+v %v", got, err)
+	}
+	close(release)
+	<-done
+	got, err = s.Get(ctx, rec.ID)
+	if err != nil || got.State != "SUCCEEDED" || calls.Load() != 1 {
+		t.Fatalf("healthy winner outcome: %+v calls=%d err=%v", got, calls.Load(), err)
 	}
 }
 
