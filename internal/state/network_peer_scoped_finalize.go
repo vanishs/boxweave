@@ -98,7 +98,9 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	defer w.holdClaimWorker(id)()
-	if e := w.Store.StageAndClaimScopedPeerOriginal(ctx, id); e != nil {
+	g := w.Store.lockClaimGate(id)
+	e := w.Store.StageAndClaimScopedPeerOriginal(ctx, id)
+	if e != nil {
 		detail := "SCOPED_PEER_V2_PRE_DISPATCH_REFUSED"
 		if errors.Is(e, ErrScopedPeerHistoryFull) {
 			detail = "SCOPED_PEER_V2_HISTORY_CAPACITY"
@@ -106,11 +108,24 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 			detail = "SCOPED_PEER_V2_DIRECTION_CAPACITY"
 		}
 		if errors.Is(e, ErrState) || errors.Is(e, ErrRevoked) {
+			if g != nil {
+				g.unlock()
+			}
 			_ = w.Store.failAdmittedOriginal(id, detail)
-		} else if w.Store.claimWorkerCount(id) == 1 {
-			_ = w.Store.SettleAmbiguousClaim(id, detail)
+		} else {
+			rec, getErr := w.Store.Get(context.Background(), id)
+			if g == nil || w.Store.maySettleAmbiguousLocked(g, true, rec, getErr) {
+				_ = w.Store.SettleAmbiguousClaim(id, detail)
+			}
+			if g != nil {
+				g.unlock()
+			}
 		}
 		return e
+	}
+	if g != nil {
+		g.claimed = true
+		g.unlock()
 	}
 	r, e := call(ctx, id)
 	if e == nil && r.OriginalID == id && !r.RecoveryOnly {

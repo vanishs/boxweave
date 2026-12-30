@@ -527,3 +527,132 @@ func TestConcurrentSubmitDispatchesOnce(t *testing.T) {
 		t.Fatalf("SUCCEEDED original stayed locked: %v", err)
 	}
 }
+
+func TestClaimSettlementGateBlocksContenderUntilOwnerSettles(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, token, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "claim-gate-window-0001", Action: "box_create", ResourceKey: "box:gate", SafeIntent: []byte(`{"name":"gate"}`), RequestID: "gate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.claimAfterCommitTestHook = func() error {
+		return errors.New("lost claim commit acknowledgement")
+	}
+	window := make(chan struct{})
+	release := make(chan struct{})
+	s.afterClaimStorageErrorTestHook = func() {
+		close(window)
+		<-release
+	}
+	var ownerCalls atomic.Int32
+	ownerDone := make(chan struct{})
+	go func() {
+		defer close(ownerDone)
+		(Worker{Store: s, Budget: 5 * time.Second}).Execute(rec.ID, func(context.Context) (string, error) {
+			ownerCalls.Add(1)
+			return "native-owner", nil
+		}, func(context.Context) error { return nil })
+	}()
+	select {
+	case <-window:
+	case <-time.After(2 * time.Second):
+		t.Fatal("owner did not reach the claim settlement window")
+	}
+	blocked := make(chan struct{})
+	var once sync.Once
+	s.claimGateLockTestHook = func() {
+		once.Do(func() { close(blocked) })
+	}
+	contenderDone := make(chan struct{})
+	var contenderCalls atomic.Int32
+	go func() {
+		defer close(contenderDone)
+		(Worker{Store: s, Budget: 5 * time.Second}).Execute(rec.ID, func(context.Context) (string, error) {
+			contenderCalls.Add(1)
+			return "native-contender", nil
+		}, func(context.Context) error { return nil })
+	}()
+	select {
+	case <-blocked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("contender did not reach the claim gate")
+	}
+	got, err := s.Get(ctx, rec.ID)
+	if err != nil || got.State != "DISPATCHING" || got.ID != rec.ID {
+		t.Fatalf("contender settled before the owner finished: %+v %v", got, err)
+	}
+	close(release)
+	<-ownerDone
+	<-contenderDone
+	s.claimAfterCommitTestHook = nil
+	s.afterClaimStorageErrorTestHook = nil
+	s.claimGateLockTestHook = nil
+	got, err = s.Get(ctx, rec.ID)
+	if err != nil || got.State != "UNKNOWN" || got.ErrorClass != "CLAIM_COMMIT_UNVERIFIED" || got.ID != rec.ID {
+		t.Fatalf("owner settlement after gated contender: %+v %v", got, err)
+	}
+	if ownerCalls.Load() != 0 || contenderCalls.Load() != 0 {
+		t.Fatalf("native effects owner=%d contender=%d", ownerCalls.Load(), contenderCalls.Load())
+	}
+	if _, err = s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "claim-gate-window-0002", Action: "box_create", ResourceKey: "box:gate", SafeIntent: []byte(`{"name":"gate"}`), RequestID: "gate-2"}); err == nil {
+		t.Fatal("UNKNOWN gated leftover released the resource lock")
+	}
+}
+
+func TestTwoWorkersPostCommitErrorSettlesOnce(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, token, err := s.IssueToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "two-workers-post-commit-0001", Action: "box_create", ResourceKey: "box:two-workers", SafeIntent: []byte(`{"name":"two-workers"}`), RequestID: "two-workers"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commits atomic.Int32
+	s.claimAfterCommitTestHook = func() error {
+		if commits.Add(1) == 1 {
+			return errors.New("lost claim commit acknowledgement")
+		}
+		return nil
+	}
+	var calls atomic.Int32
+	var wg sync.WaitGroup
+	wg.Add(2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			defer wg.Done()
+			(Worker{Store: s, Budget: 5 * time.Second}).Execute(rec.ID, func(context.Context) (string, error) {
+				calls.Add(1)
+				return "native-two", nil
+			}, func(context.Context) error { return nil })
+		}()
+	}
+	wg.Wait()
+	s.claimAfterCommitTestHook = nil
+	got, err := s.Get(ctx, rec.ID)
+	if err != nil || got.ID != rec.ID {
+		t.Fatalf("two-worker original: %+v %v", got, err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("native effect count %d", calls.Load())
+	}
+	if commits.Load() != 1 {
+		t.Fatalf("claim commit count %d", commits.Load())
+	}
+	if got.State != "UNKNOWN" || got.ErrorClass != "CLAIM_COMMIT_UNVERIFIED" {
+		t.Fatalf("two-worker post-commit settlement: %+v", got)
+	}
+	if _, err = s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "two-workers-post-commit-0002", Action: "box_create", ResourceKey: "box:two-workers", SafeIntent: []byte(`{"name":"two-workers"}`), RequestID: "two-workers-2"}); err == nil {
+		t.Fatal("UNKNOWN two-worker leftover released the resource lock")
+	}
+	dup, err := s.Admit(ctx, Admission{Layer: "L0", ActorID: token.ID, TokenID: token.ID, Key: "two-workers-post-commit-0001", Action: "box_create", ResourceKey: "box:two-workers", SafeIntent: []byte(`{"name":"two-workers"}`), RequestID: "two-workers-replay"})
+	if err != nil || !dup.Duplicate || dup.ID != rec.ID {
+		t.Fatalf("idempotency receipt: %+v %v", dup, err)
+	}
+}

@@ -55,13 +55,14 @@ func (s *Store) SettleUnclaimedAdmission(id string) error {
 }
 
 func (s *Store) settleUnclaimedAdmissionRetry(id string) error {
-	if s.claimHandoffActive(id) {
-		return nil
-	}
-	err := retryBounded(func() error {
-		if s.claimHandoffActive(id) {
+	g := s.lockClaimGate(id)
+	if g != nil {
+		defer g.unlock()
+		if s.liveClaimHandoffLocked(g) {
 			return nil
 		}
+	}
+	err := retryBounded(func() error {
 		return s.settleUnclaimedAdmission(context.Background(), id)
 	})
 	if err != nil {
@@ -117,9 +118,6 @@ func (s *Store) failAdmittedOriginal(id, detail string) error {
 
 func (w Worker) settleSubmitLeftover(id string, err error) error {
 	if err == nil || w.Store == nil || id == "" {
-		return err
-	}
-	if w.Store.claimHandoffActive(id) {
 		return err
 	}
 	_ = w.Store.settleUnclaimedAdmissionRetry(id)
