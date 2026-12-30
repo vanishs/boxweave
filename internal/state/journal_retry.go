@@ -57,7 +57,7 @@ func (s *Store) SettleUnclaimedAdmission(id string) error {
 func (s *Store) settleUnclaimedAdmissionRetry(id string) error {
 	g := s.lockClaimGate(id)
 	if g != nil {
-		defer g.unlock()
+		defer s.unlockClaimGate(id, g)
 		if s.liveClaimHandoffLocked(g) {
 			return nil
 		}
@@ -75,7 +75,22 @@ func (s *Store) settleUnclaimedAdmissionRetry(id string) error {
 // error. A still-queued original is settled FAILED. A claim that may have
 // committed DISPATCHING with no native receipt is marked UNKNOWN. Never
 // redispatch, and never label a possibly claimed original FAILED.
+// Production claim settlement must enter through ClaimAndSettle or a live
+// worker handoff, which already hold the per-original gate. This exported
+// helper takes that same gate so a direct caller cannot settle beside a
+// live claim. Tests may also use it on a quiescent store.
 func (s *Store) SettleAmbiguousClaim(id, admittedDetail string) error {
+	g := s.lockClaimGate(id)
+	if g != nil {
+		defer s.unlockClaimGate(id, g)
+		if g.claimed || s.liveClaimHandoffLocked(g) {
+			return nil
+		}
+	}
+	return s.settleAmbiguousClaimLocked(id, admittedDetail)
+}
+
+func (s *Store) settleAmbiguousClaimLocked(id, admittedDetail string) error {
 	if admittedDetail == "" {
 		admittedDetail = "CLAIM_BEFORE_DISPATCH_UNVERIFIED"
 	}

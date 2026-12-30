@@ -108,24 +108,20 @@ func (w Worker) ExecuteScopedPeerOriginal(id string, call ScopedPeerRootCall) er
 			detail = "SCOPED_PEER_V2_DIRECTION_CAPACITY"
 		}
 		if errors.Is(e, ErrState) || errors.Is(e, ErrRevoked) {
-			if g != nil {
-				g.unlock()
-			}
+			w.Store.unlockClaimGate(id, g)
 			_ = w.Store.failAdmittedOriginal(id, detail)
 		} else {
 			rec, getErr := w.Store.Get(context.Background(), id)
 			if g == nil || w.Store.maySettleAmbiguousLocked(g, true, rec, getErr) {
-				_ = w.Store.SettleAmbiguousClaim(id, detail)
+				_ = w.Store.settleAmbiguousClaimLocked(id, detail)
 			}
-			if g != nil {
-				g.unlock()
-			}
+			w.Store.unlockClaimGate(id, g)
 		}
 		return e
 	}
 	if g != nil {
 		g.claimed = true
-		g.unlock()
+		w.Store.unlockClaimGate(id, g)
 	}
 	r, e := call(ctx, id)
 	if e == nil && r.OriginalID == id && !r.RecoveryOnly {

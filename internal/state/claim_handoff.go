@@ -8,17 +8,19 @@ import (
 )
 
 // claimGate is the per-original exclusive claim/settlement lock. The Store
-// map mutex only creates or looks up a gate; it is never held across DB or
-// native I/O. The gate mutex serializes Claim, ambiguous settlement and
-// unclaimed leftover settlement for one original.
+// map mutex only creates, looks up or drops a gate; it is never held across
+// DB or native I/O. refs counts holders and waiters so a waiter cannot be
+// given a second gate for the same ID. workers/submits keep the gate, and
+// claimed ownership, until the live handoff finishes.
 type claimGate struct {
 	mu      sync.Mutex
+	refs    int
 	workers int
 	submits int
 	claimed bool
 }
 
-func (s *Store) claimGate(id string) *claimGate {
+func (s *Store) acquireClaimGate(id string) *claimGate {
 	if s == nil || id == "" {
 		return nil
 	}
@@ -32,52 +34,87 @@ func (s *Store) claimGate(id string) *claimGate {
 		g = &claimGate{}
 		s.claimGates[id] = g
 	}
+	g.refs++
 	return g
 }
 
-func (g *claimGate) lock() {
-	g.mu.Lock()
+func (s *Store) releaseClaimGate(id string, g *claimGate) {
+	if s == nil || g == nil || id == "" {
+		return
+	}
+	s.claimHandoffMu.Lock()
+	defer s.claimHandoffMu.Unlock()
+	g.refs--
+	if s.claimGates[id] != g {
+		return
+	}
+	// refs counts every holder, waiter and live handoff. Drop only when
+	// nobody can still observe this gate, so a waiter cannot be given a
+	// second gate for the same ID. workers/submits/claimed stay under g.mu.
+	if g.refs == 0 {
+		delete(s.claimGates, id)
+	}
 }
 
-func (g *claimGate) unlock() {
-	g.mu.Unlock()
+func (s *Store) claimGateCount() int {
+	if s == nil {
+		return 0
+	}
+	s.claimHandoffMu.Lock()
+	defer s.claimHandoffMu.Unlock()
+	return len(s.claimGates)
 }
 
 func (s *Store) lockClaimGate(id string) *claimGate {
-	g := s.claimGate(id)
+	g := s.acquireClaimGate(id)
 	if g == nil {
 		return nil
 	}
 	if s.claimGateLockTestHook != nil {
 		s.claimGateLockTestHook()
 	}
-	g.lock()
+	g.mu.Lock()
 	return g
 }
 
+func (s *Store) unlockClaimGate(id string, g *claimGate) {
+	if g == nil {
+		return
+	}
+	if g.workers == 0 && g.submits == 0 {
+		g.claimed = false
+	}
+	g.mu.Unlock()
+	s.releaseClaimGate(id, g)
+}
+
 func (s *Store) holdClaimRole(id string, submit bool) func() {
-	g := s.claimGate(id)
+	g := s.acquireClaimGate(id)
 	if g == nil {
 		return func() {}
 	}
 	if s.claimGateLockTestHook != nil {
 		s.claimGateLockTestHook()
 	}
-	g.lock()
+	g.mu.Lock()
 	if submit {
 		g.submits++
 	} else {
 		g.workers++
 	}
-	g.unlock()
+	g.mu.Unlock()
 	return func() {
-		g.lock()
+		g.mu.Lock()
 		if submit {
 			g.submits--
 		} else {
 			g.workers--
 		}
-		g.unlock()
+		if g.workers == 0 && g.submits == 0 {
+			g.claimed = false
+		}
+		g.mu.Unlock()
+		s.releaseClaimGate(id, g)
 	}
 }
 
@@ -137,7 +174,7 @@ func (s *Store) claimAndSettleGated(ctx context.Context, id string, owner bool, 
 	}
 	g := s.lockClaimGate(id)
 	if g != nil {
-		defer g.unlock()
+		defer s.unlockClaimGate(id, g)
 	}
 	err := s.Claim(ctx, id)
 	if err == nil {
@@ -156,7 +193,7 @@ func (s *Store) claimAndSettleGated(ctx context.Context, id string, owner bool, 
 	if g != nil && !s.maySettleAmbiguousLocked(g, owner, rec, getErr) {
 		return err
 	}
-	if settleErr := s.SettleAmbiguousClaim(id, admittedDetail); settleErr != nil {
+	if settleErr := s.settleAmbiguousClaimLocked(id, admittedDetail); settleErr != nil {
 		log.Printf("ClaimAndSettle original %s claim failed: %v; settlement failed: %v", id, err, settleErr)
 	}
 	return err
@@ -177,11 +214,11 @@ func (w Worker) settleOwnedAmbiguousClaim(id, detail string) {
 	}
 	g := w.Store.lockClaimGate(id)
 	if g != nil {
-		defer g.unlock()
+		defer w.Store.unlockClaimGate(id, g)
 	}
 	rec, getErr := w.Store.Get(context.Background(), id)
 	if g != nil && !w.Store.maySettleAmbiguousLocked(g, true, rec, getErr) {
 		return
 	}
-	_ = w.Store.SettleAmbiguousClaim(id, detail)
+	_ = w.Store.settleAmbiguousClaimLocked(id, detail)
 }

@@ -49,7 +49,7 @@ type Store struct {
 	artifactLocks     map[string]*artifactLockEntry // only in-flight IDs
 	artifactDirMu     sync.Mutex                    // serialize directory creation and parent fsync
 	claimHandoffMu    sync.Mutex
-	claimGates        map[string]*claimGate
+	claimGates        map[string]*claimGate // only in-flight IDs
 	// Test-only claim seams. Production leaves these nil.
 	beforeClaimTestHook            func()
 	claimAfterCommitTestHook       func() error
@@ -1011,6 +1011,9 @@ func (s *Store) transitionWithDetail(ctx context.Context, id, expected, next, na
 
 // Claim atomically verifies current token revocation and writes dispatch intent.
 // Returning ErrRevoked means no native effect can be sent by this worker.
+// Claim is the durable ledger primitive and does not take the process gate.
+// Production dispatch must use ClaimAndSettle or a live worker handoff so
+// claim and ambiguous settlement stay serialized for the original.
 func (s *Store) Claim(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
