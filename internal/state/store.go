@@ -11,13 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/vanishs/boxweave/internal/endpoint"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/vanishs/boxweave/internal/endpoint"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -47,6 +48,13 @@ type Store struct {
 	artifactLocksMu   sync.Mutex
 	artifactLocks     map[string]*artifactLockEntry // only in-flight IDs
 	artifactDirMu     sync.Mutex                    // serialize directory creation and parent fsync
+	claimHandoffMu    sync.Mutex
+	claimGates        map[string]*claimGate // only in-flight IDs
+	// Test-only claim seams. Production leaves these nil.
+	beforeClaimTestHook            func()
+	claimAfterCommitTestHook       func() error
+	afterClaimStorageErrorTestHook func()
+	claimGateLockTestHook          func()
 	// auditReadOnly is set only by the validated existing-owner,
 	// SQLite mode=ro / query_only root-side audit constructor.
 	auditReadOnly  bool
@@ -1003,6 +1011,9 @@ func (s *Store) transitionWithDetail(ctx context.Context, id, expected, next, na
 
 // Claim atomically verifies current token revocation and writes dispatch intent.
 // Returning ErrRevoked means no native effect can be sent by this worker.
+// Claim is the durable ledger primitive and does not take the process gate.
+// Production dispatch must use ClaimAndSettle or a live worker handoff so
+// claim and ambiguous settlement stay serialized for the original.
 func (s *Store) Claim(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1042,11 +1053,34 @@ func (s *Store) Claim(ctx context.Context, id string) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
+	if s.claimAfterCommitTestHook != nil {
+		if hookErr := s.claimAfterCommitTestHook(); hookErr != nil {
+			return hookErr
+		}
+	}
 	if !active {
 		return ErrRevoked
 	}
 	return nil
 }
+
+// ClaimAndSettle claims an admitted original for a live worker. A storage
+// failure that leaves the original ADMITTED is settled as FAILED so the
+// resource lock does not survive until process restart. A storage failure
+// after a possible claim is marked UNKNOWN. Revocation and already-claimed
+// originals keep their existing Claim outcomes.
+func (s *Store) ClaimAndSettle(ctx context.Context, id string) error {
+	return s.claimAndSettleGated(ctx, id, false, "CLAIM_BEFORE_DISPATCH_UNVERIFIED")
+}
+
+func (s *Store) settleUnclaimedAdmission(ctx context.Context, id string) error {
+	rec, err := s.Get(ctx, id)
+	if err != nil || rec.State != "ADMITTED" {
+		return err
+	}
+	return s.transition(ctx, id, "ADMITTED", "FAILED", "", "CLAIM_BEFORE_DISPATCH_UNVERIFIED")
+}
+
 func (s *Store) NativeAck(ctx context.Context, id, nativeID string) error {
 	if nativeID == "" {
 		return ErrInvalid

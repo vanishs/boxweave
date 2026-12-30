@@ -19,29 +19,53 @@ const attachedRestartPoll = 2 * time.Second
 // attempt after the worker has returned from its native effect/verifier;
 // the durable periodic scan is a fallback, not a replay of that worker.
 func (s *Service) reconcileRecentOriginal(id string) {
+	deadline := time.Now().Add(25 * time.Second)
+	for {
+		if s.tryReconcileRecentOriginal(id) {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// tryReconcileRecentOriginal reports whether the immediate attempt is finished.
+// False means the original is still eligible and the bounded retry loop should
+// try again. Periodic recovery remains the fallback after the grace window.
+func (s *Service) tryReconcileRecentOriginal(id string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	t, e := s.Store.ReadRecoveryTarget(ctx, s.Native.Project, id)
-	if e != nil || !state.AutomaticRecoveryEligible(t) {
-		return
+	if e != nil {
+		return false
+	}
+	if t.State != "UNKNOWN" {
+		return true
+	}
+	if !state.AutomaticRecoveryEligible(t) {
+		return true
 	}
 	switch t.Action {
 	case "box_exec", "box_start", "box_restart", "box_stop", "box_pause", "box_resume", "box_update", "box_rename":
 	default:
-		return // complete Root journals are handled by the slower scan
+		return true // complete Root journals are handled by the slower scan
 	}
 	release, e := install.AcquireForwardRequest()
 	if e != nil {
-		return
+		return false
 	}
 	defer release()
 	if install.CheckOfflineRetirementFence() != nil || install.CheckScopedRetirementFence() != nil {
-		return
+		return false
 	}
 	settled, e := s.recoveryObserver(s.Native.Project).AutomaticReconcile(ctx, id)
 	if e == nil && settled {
 		slog.InfoContext(ctx, "automatic_recovery_settled", "operation_id", id)
+		return true
 	}
+	return false
 }
 
 // Capture attached Exec terminal evidence while the Incus receipt still

@@ -427,6 +427,9 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 		if e = forwardSystemctl(ctx, "start", scopedLifecycleUnitName, serviceName); e != nil {
 			return r, fmt.Errorf("UPGRADE_CANCELLED_SOURCE_START_PENDING: %w; verify unchanged installed source and service health; do not replay upgrade", e)
 		}
+		if e = waitInstalledHealthy(p, r.SourceManifest); e != nil {
+			return r, fmt.Errorf("UPGRADE_CANCELLED_SOURCE_HEALTH_PENDING: %w; verify unchanged installed source and service health; do not replay upgrade", e)
+		}
 		return r, nil
 	}
 	if command != "upgrade-apply" && command != "upgrade-resume" {

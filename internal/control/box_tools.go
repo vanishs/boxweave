@@ -549,6 +549,9 @@ func (s *Service) submitNativeBudget(r state.Receipt, effect state.NativeEffect,
 	if err := w.Submit(r.ID, effect, verify); err != nil {
 		// Do not resubmit by creating a new native key if the first worker
 		// scheduling attempt is uncertain. The persisted receipt remains.
+		// If Submit failed before a worker claimed the original, settle a
+		// leftover ADMITTED row so the resource lock does not survive.
+		_ = s.Store.SettleUnclaimedAdmission(r.ID)
 		return r, err
 	}
 	return r, nil

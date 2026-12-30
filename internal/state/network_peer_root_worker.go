@@ -86,6 +86,7 @@ func (w Worker) ExecuteRootPeerRevocation(original string, isolate SynchronousAC
 	if w.Store == nil || isolate == nil || call == nil || verify == nil {
 		return
 	}
+	defer w.holdClaimWorker(original)()
 	rec, err := w.Store.Get(context.Background(), original)
 	if err != nil || rec.Action != "box_peer_set" || rec.State != "ADMITTED" {
 		return
@@ -103,13 +104,17 @@ func (w Worker) ExecuteRootPeerRevocation(original string, isolate SynchronousAC
 		return
 	}
 	if rec.State != "DISPATCHING" {
-		if err := w.Store.Claim(ctx, original); err != nil {
+		if err := w.claimOwned(ctx, original); err != nil {
 			return
 		}
 	}
 	unknown := func(reason string) {
-		_ = w.Store.Unknown(context.Background(), original, "DISPATCHING", reason)
-		_ = w.Store.Unknown(context.Background(), original, "VERIFYING", reason)
+		_ = retryTerminalJournal(original, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), original, "DISPATCHING", reason)
+		})
+		_ = retryTerminalJournal(original, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), original, "VERIFYING", reason)
+		})
 	}
 	if err := isolate(ctx); err != nil {
 		unknown("PEER_ROOT_QUARANTINE_UNVERIFIED")
@@ -145,16 +150,16 @@ func (w Worker) ExecuteRootPeerRevocation(original string, isolate SynchronousAC
 func (w Worker) SubmitRootPeerRevocation(original string, isolate SynchronousACLIsolation,
 	call RootPeerCall, verify RootPeerVerifier) error {
 	if w.Store == nil || isolate == nil || call == nil || verify == nil {
-		return errors.New("root peer controller missing isolation or native verifier")
+		return w.settleSubmitLeftover(original, errors.New("root peer controller missing isolation or native verifier"))
 	}
 	rec, err := w.Store.Get(context.Background(), original)
 	if err != nil {
-		return err
+		return w.settleSubmitLeftover(original, err)
 	}
 	if rec.Action != "box_peer_set" || rec.State != "ADMITTED" {
-		return ErrState
+		return w.settleSubmitLeftover(original, ErrState)
 	}
-	go w.ExecuteRootPeerRevocation(original, isolate, call, verify)
+	w.launchClaimSubmit(original, func() { w.ExecuteRootPeerRevocation(original, isolate, call, verify) })
 	return nil
 }
 
@@ -180,8 +185,12 @@ func (w Worker) ExecutePreparedRootPeerRevocation(original string, call RootPeer
 	ctx, cancel := context.WithTimeout(context.Background(), w.Budget)
 	defer cancel()
 	unknown := func(reason string) {
-		_ = w.Store.Unknown(context.Background(), original, "DISPATCHING", reason)
-		_ = w.Store.Unknown(context.Background(), original, "VERIFYING", reason)
+		_ = retryTerminalJournal(original, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), original, "DISPATCHING", reason)
+		})
+		_ = retryTerminalJournal(original, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), original, "VERIFYING", reason)
+		})
 	}
 	if err := w.Store.recordPreparedRootStage(ctx, original, "PEER_ROOT_H3B_REVIEW_STARTED"); err != nil {
 		return err

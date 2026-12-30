@@ -542,7 +542,7 @@ This observation-only compatibility does not change retirement approval.
 
 The published Schema 10 / Layout 2 lineage is `scoped-evolution-v1`.
 v1.8.0 was the first published release of that fresh-install boundary;
-v1.9.0 is the current stable. v1.7.0 and earlier are excluded. Only
+v1.10.2 is the current stable. v1.7.0 and earlier are excluded. Only
 explicitly recognized post-baseline source/target pairs are eligible for
 reviewed maintenance. A published version number alone does not qualify a pair.
 The migration framework and historical schema definitions remain available

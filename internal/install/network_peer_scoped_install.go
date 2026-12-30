@@ -324,6 +324,10 @@ func activateScopedGuard() error {
 	return nil
 }
 func observeScopedInstalledForBuild(m Manifest, legacy bool) error {
+	return observeScopedInstalled(m, legacy, true)
+}
+
+func observeScopedInstalled(m Manifest, legacy, waitSocket bool) error {
 	if m.ScopedPeerMode == "" {
 		return nil
 	}
@@ -334,6 +338,13 @@ func observeScopedInstalledForBuild(m Manifest, legacy bool) error {
 		if err := runLocal("systemctl", "is-active", "--quiet", name); err != nil {
 			return err
 		}
+	}
+	if waitSocket {
+		if err := WaitScopedLifecycleSocketReady(15 * time.Second); err != nil {
+			return err
+		}
+	} else if err := ObserveScopedLifecycleSocketReady(); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

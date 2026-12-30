@@ -8,9 +8,12 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"os/user"
 	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vanishs/boxweave/internal/hostshares"
@@ -334,13 +337,203 @@ func nativeScopedRootCall(ctx context.Context, req NativePeerRootRequest) (Nativ
 	return nativeScopedRootCallAt(ctx, scopedLifecycleSocket, req)
 }
 
+func dialScopedLifecycleSocket(ctx context.Context, socket string) (net.Conn, error) {
+	var dial net.Dialer
+	deadline := time.Now().Add(8 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	for {
+		conn, err := dial.DialContext(ctx, "unix", socket)
+		if err == nil {
+			return conn, nil
+		}
+		if socket != scopedLifecycleSocket || ctx.Err() != nil || !time.Now().Before(deadline) {
+			return nil, err
+		}
+		timer := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+// WaitScopedLifecycleSocketReady waits until the installed Root helper socket
+// exists with the expected owner, group and mode, and accepts a connection
+// from a root peer. Type=simple marks the unit active before
+// NativeScopedLifecycleServe finishes listen/chmod. This is a local
+// readiness check, not a substitute for the authenticated Root call or the
+// independent nativePeerFreshVerifiedPlan preflight used by install health.
+// The wait, dial and helper MainPID lookup share one deadline. If systemd
+// cannot report a MainPID, readiness keeps the transport and root-UID checks
+// only; that fallback is not a substitute for authenticated Root preflight.
+func WaitScopedLifecycleSocketReady(timeout time.Duration) error {
+	return waitScopedLifecycleSocketReadyAt(scopedLifecycleSocket, timeout)
+}
+
+const scopedLifecycleObserveTimeout = 2 * time.Second
+
+var (
+	scopedLifecycleHelperMainPIDLookup = lookupScopedLifecycleHelperMainPID
+	scopedLifecycleTestCheckMainPID    bool
+)
+
+func checkScopedLifecycleSocketReadyAt(ctx context.Context, path string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSocket == 0 {
+		return errors.New("scoped lifecycle path is not a socket")
+	}
+	if st.Mode().Perm() != 0660 {
+		return errors.New("scoped lifecycle socket mode is not ready")
+	}
+	if path == scopedLifecycleSocket {
+		if err := checkScopedLifecycleSocketIdentity(st); err != nil {
+			return err
+		}
+	}
+	dialer := net.Dialer{}
+	conn, dialErr := dialer.DialContext(ctx, "unix", path)
+	if dialErr != nil {
+		return dialErr
+	}
+	defer conn.Close()
+	if path == scopedLifecycleSocket {
+		uc, ok := conn.(*net.UnixConn)
+		if !ok {
+			return errors.New("unexpected scoped lifecycle socket transport")
+		}
+		if err := nativePeerRootPeerUID(uc, 0); err != nil {
+			return err
+		}
+		if err := checkScopedLifecycleHelperPeer(ctx, uc); err != nil {
+			return err
+		}
+	} else if scopedLifecycleTestCheckMainPID {
+		if err := checkScopedLifecycleHelperPeer(ctx, nil); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func checkScopedLifecycleHelperPeer(ctx context.Context, uc *net.UnixConn) error {
+	pid, err := scopedLifecycleHelperMainPID(ctx)
+	if err != nil {
+		return err
+	}
+	if pid > 1 && uc != nil {
+		return nativePeerRootPeerIdentity(uc, 0, pid)
+	}
+	// MainPID unavailable: keep the already completed transport and, on the
+	// production path, root-UID checks. Do not treat this as Root preflight.
+	return nil
+}
+
+func checkScopedLifecycleSocketIdentity(st os.FileInfo) error {
+	so, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || so.Uid != 0 {
+		return errors.New("scoped lifecycle socket owner is not root")
+	}
+	u, err := user.Lookup("boxweave")
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil || gid < 1 || so.Gid != uint32(gid) {
+		return errors.New("scoped lifecycle socket group mismatch")
+	}
+	return nil
+}
+
+func lookupScopedLifecycleHelperMainPID(ctx context.Context) int {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=MainPID", "--value", scopedLifecycleUnitName).Output()
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid < 2 {
+		return 0
+	}
+	return pid
+}
+
+func scopedLifecycleHelperMainPID(ctx context.Context) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	pid := scopedLifecycleHelperMainPIDLookup(ctx)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return pid, nil
+}
+
+// ObserveScopedLifecycleSocketReady reports whether the installed helper
+// socket has the expected identity and accepts a root-peer connection.
+// Authenticated Root requests and install health still perform their own
+// independent preflight. Observation uses a short shared deadline so a
+// stalled helper PID lookup cannot hang Doctor or cheap health samples.
+func ObserveScopedLifecycleSocketReady() error {
+	ctx, cancel := context.WithTimeout(context.Background(), scopedLifecycleObserveTimeout)
+	defer cancel()
+	return checkScopedLifecycleSocketReadyAt(ctx, scopedLifecycleSocket)
+}
+
+func waitScopedLifecycleSocketReadyAt(path string, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	var last error
+	for {
+		last = checkScopedLifecycleSocketReadyAt(ctx, path)
+		if last == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			if last == nil {
+				last = errors.New("scoped lifecycle socket not ready")
+			}
+			return last
+		}
+		timer := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			if last == nil {
+				last = ctx.Err()
+			}
+			return last
+		case <-timer.C:
+		}
+	}
+}
+
 func nativeScopedRootCallAt(ctx context.Context, socket string, req NativePeerRootRequest) (NativePeerRootResponse, error) {
 	var zero NativePeerRootResponse
 	if err := nativePeerRootValidateRequest(req); err != nil {
 		return zero, err
 	}
-	var dial net.Dialer
-	conn, err := dial.DialContext(ctx, "unix", socket)
+	conn, err := dialScopedLifecycleSocket(ctx, socket)
 	if err != nil {
 		return zero, err
 	}

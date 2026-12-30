@@ -23,6 +23,10 @@ func observeInstalled(p Plan, m Manifest) error {
 }
 
 func observeInstalledExpected(p Plan, m Manifest, expected int) error {
+	return observeInstalledExpectedSocket(p, m, expected, true)
+}
+
+func observeInstalledExpectedSocket(p Plan, m Manifest, expected int, waitSocket bool) error {
 	if err := serviceActive(); err != nil {
 		return fmt.Errorf("systemd unit inactive: %w", err)
 	}
@@ -77,7 +81,7 @@ func observeInstalledExpected(p Plan, m Manifest, expected int) error {
 	if resp.StatusCode != expected {
 		return fmt.Errorf("actual bound MCP probe expected %d, got %d", expected, resp.StatusCode)
 	}
-	if err := observeScopedInstalledForBuild(m, p.legacyLANProbe); err != nil {
+	if err := observeScopedInstalled(m, p.legacyLANProbe, waitSocket); err != nil {
 		return err
 	}
 	return observeInstalledRetirement(p, m)
@@ -87,10 +91,21 @@ func waitInstalledHealthy(p Plan, m Manifest) error {
 }
 
 func waitInstalledHealthyExpected(p Plan, m Manifest, expected int) error {
+	// Serve waits up to 15s for the Type=simple helper socket before it
+	// advertises MCP. Health samples that start earlier fail at the MCP
+	// probe and never reach the in-sample 15s wait. Wait once for the
+	// socket first, then cheap-check later samples. Keep a deadline that
+	// covers serve's remaining bind/recovery after the socket is ready.
+	if m.ScopedPeerMode != "" {
+		if err := WaitScopedLifecycleSocketReady(15 * time.Second); err != nil {
+			return fmt.Errorf("installed runtime not continuously healthy: %w", err)
+		}
+	}
 	var last error
 	streak := 0
-	for i := 0; i < 20; i++ {
-		last = observeInstalledExpected(p, m, expected)
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		last = observeInstalledExpectedSocket(p, m, expected, false)
 		if last == nil {
 			streak++
 			if streak >= 3 {

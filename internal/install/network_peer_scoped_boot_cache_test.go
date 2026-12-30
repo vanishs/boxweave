@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -98,5 +99,64 @@ func TestP2BootPolicyCompileCachePreservesProof(t *testing.T) {
 	plan, last, e := scopedPeerBootCurrentContext(ctx, dir, uid, r, want, "")
 	if !errors.Is(e, context.Canceled) || plan != (NativePeerGuardPlan{}) || last.Sequence != 0 {
 		t.Fatal("canceled scan returned evidence", e)
+	}
+}
+
+func TestScopedPeerBootVerifiedSnapshotRechecksJournals(t *testing.T) {
+	ctx := context.Background()
+	proof, nw, obs := pr178FourRootScopedFixture(t)
+	proof.Before = nil
+	proof.After = proof.After[1:]
+	r := nativePeerFreshJournalRecord{Schema: 1, Mode: nativePeerFreshMode, HostSHA256: strings.Repeat("b", 64), Project: proof.Intent.Project, Bridge: proof.Intent.Bridge, IPv4CIDR: nw.Config["ipv4.address"], IPv6CIDR: nw.Config["ipv6.address"]}
+	initial, e := nativePeerFreshInitialGuard(pr178GuardTarget(), nw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	dir := t.TempDir()
+	if e = os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	uid := uint32(os.Getuid())
+	got, last, e := scopedPeerBootCurrent(dir, uid, r, initial, "")
+	if e != nil || got != initial || last.Sequence != 0 {
+		t.Fatal(got, last, e)
+	}
+	got, last, e = scopedPeerBootCurrent(dir, uid, r, initial, "")
+	if e != nil || got != initial || last.Sequence != 0 {
+		t.Fatal("cached empty history drifted", got, last, e)
+	}
+	plan, e := NativePeerScopedRootTransitionFromEvidence(proof, nw, obs)
+	if e != nil {
+		t.Fatal(e)
+	}
+	scope := scopedPeerEffectJournalScope{HostSHA256: r.HostSHA256, LedgerSHA256: state.ScopedPeerProofSHA256(proof), NativeSHA256: strings.Repeat("c", 64)}
+	rec, e := nativeScopedPeerEffectsOnce(ctx, dir, uid, plan, scope, func(_ context.Context, i int) (string, error) {
+		return nativePrepareStateDigest("fixture-prefix", i), nil
+	}, func(context.Context, nativePeerScopedEffectStep) error { return nil })
+	if e != nil {
+		t.Fatal(e)
+	}
+	receipt := state.ScopedPeerRootReceipt{OriginalID: proof.OriginalID, Project: r.Project, Bridge: r.Bridge, Status: rec.Status, ProofSHA256: scope.LedgerSHA256, PlanSHA256: rec.PlanSHA256, FinalSHA256: rec.FinalSHA256, VerifiedSteps: rec.VerifiedSteps}
+	if e = scopedPeerBootPublish(ctx, dir, uid, r, initial, proof, receipt, func(_ context.Context, g NativePeerGuardPlan) error {
+		if g != plan.GuardAfter {
+			t.Fatal("wrong guard afterimage")
+		}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+	got, last, e = scopedPeerBootCurrent(dir, uid, r, initial, "")
+	if e != nil || got != plan.GuardAfter || last.Sequence != 1 {
+		t.Fatal(got, last, e)
+	}
+	got, last, e = scopedPeerBootCurrent(dir, uid, r, initial, "")
+	if e != nil || got != plan.GuardAfter || last.Sequence != 1 {
+		t.Fatal("cached published history drifted", got, last, e)
+	}
+	if e = os.Remove(filepath.Join(dir, "peer-"+proof.OriginalID, "complete.json")); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = scopedPeerBootCurrent(dir, uid, r, initial, ""); e == nil {
+		t.Fatal("cached walk skipped journal recheck")
 	}
 }

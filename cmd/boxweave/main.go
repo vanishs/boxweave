@@ -597,6 +597,12 @@ func run() error {
 		if err := install.CheckScopedServeMode(); err != nil {
 			return err
 		}
+		// Wait for the Type=simple helper socket before advertising MCP.
+		// Keep serving if the helper stays down so MCP read/recovery remain
+		// available; LAN mutations still fail closed at preflight.
+		if err := install.WaitScopedLifecycleSocketReady(15 * time.Second); err != nil {
+			fmt.Fprintf(os.Stderr, "scoped lifecycle socket not ready at serve: %v\n", err)
+		}
 	}
 	if err := install.CheckScopedRetirementFence(); err != nil {
 		return err

@@ -574,8 +574,10 @@ func nativeOriginalStillActive(id string, ops []api.Operation) bool {
 	return false
 }
 
-// ObserveUntilFinal only polls native GET, never WaitContext (which can send
-// Cancel on a timed-out context in the pinned Incus SDK).
+// ObserveUntilFinal only polls native GET, never WaitContext. On the pinned
+// Incus SDK v7.7.0 a timed-out WaitContext disconnects the listener and does
+// not cancel the native operation. Do not use WaitContext for read-only
+// timeout polling.
 func (r Reader) ObserveUntilFinal(ctx context.Context, id string) (*api.Operation, error) {
 	for {
 		op, err := r.NativeOperation(ctx, id)

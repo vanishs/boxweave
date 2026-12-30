@@ -108,7 +108,7 @@ An exact instance-owned non-NAT Incus proxy publishes an owned Box service to it
 | UDP | Not supported | Supported | Not supported |
 | Managed Unix stream | Supported | Supported | Supported |
 
-These are native supported endpoint pairs on published v1.9.0, not
+These are native supported endpoint pairs on published v1.10.2, not
 a promise that arbitrary applications understand the resulting transport.
 A compatible Host process can consume a managed Unix listener without
 requesting a user-chosen Host socket path. For a TCP browser preview,

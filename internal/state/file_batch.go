@@ -92,35 +92,42 @@ func (s *Store) recordGuestBatchEvent(ctx context.Context, id string, box OwnedB
 // Ambiguous effects or evidence persistence failures retain UNKNOWN.
 func (w Worker) SubmitGuestFileBatch(id string, box OwnedBox, effects []func(context.Context) error) error {
 	if w.Store == nil || len(effects) < 1 || len(effects) > 16 {
-		return ErrInvalid
+		return w.settleSubmitLeftover(id, ErrInvalid)
 	}
 	for _, f := range effects {
 		if f == nil {
-			return ErrInvalid
+			return w.settleSubmitLeftover(id, ErrInvalid)
 		}
 	}
 	rec, e := w.Store.Get(context.Background(), id)
 	if e != nil {
-		return e
+		return w.settleSubmitLeftover(id, e)
 	}
 	if rec.State != "ADMITTED" || rec.Action != "box_file_apply" || rec.BoxUUID != box.UUID || rec.Incarnation != box.Incarnation {
-		return ErrState
+		return w.settleSubmitLeftover(id, ErrState)
 	}
-	go func() {
+	w.launchClaimSubmit(id, func() {
 		budget := w.Budget
 		if budget <= 0 {
 			budget = 2 * time.Minute
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), budget)
 		defer cancel()
-		if w.Store.Claim(ctx, id) != nil {
+		defer w.holdClaimWorker(id)()
+		if w.claimOwned(ctx, id) != nil {
 			return
 		}
-		markUnknown := func() { _ = w.Store.Unknown(context.Background(), id, "DISPATCHING", "SFTP_BATCH_OUTCOME_UNVERIFIED") }
+		markUnknown := func() {
+			_ = retryTerminalJournal(id, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), id, "DISPATCHING", "SFTP_BATCH_OUTCOME_UNVERIFIED")
+			})
+		}
 		for i, effect := range effects {
 			if err := w.Store.recordGuestBatchEvent(ctx, id, box, i, "ATTEMPT"); err != nil {
 				if errors.Is(err, ErrRevoked) {
-					if w.Store.transition(context.Background(), id, "DISPATCHING", "FAILED", "", "SFTP_BATCH_AUTH_REVOKED_BEFORE_NEXT_ITEM") != nil {
+					if retryTerminalJournal(id, "FAILED", func() error {
+						return w.Store.transition(context.Background(), id, "DISPATCHING", "FAILED", "", "SFTP_BATCH_AUTH_REVOKED_BEFORE_NEXT_ITEM")
+					}) != nil {
 						markUnknown()
 					}
 					return
@@ -142,7 +149,9 @@ func (w Worker) SubmitGuestFileBatch(id string, box OwnedBox, effects []func(con
 				return
 			}
 			if phase == "REFUSED_NO_EFFECT" {
-				if w.Store.transition(context.Background(), id, "DISPATCHING", "FAILED", "", "SFTP_BATCH_STOPPED_AT_NO_EFFECT_ITEM") != nil {
+				if retryTerminalJournal(id, "FAILED", func() error {
+					return w.Store.transition(context.Background(), id, "DISPATCHING", "FAILED", "", "SFTP_BATCH_STOPPED_AT_NO_EFFECT_ITEM")
+				}) != nil {
 					markUnknown()
 				}
 				return
@@ -152,9 +161,11 @@ func (w Worker) SubmitGuestFileBatch(id string, box OwnedBox, effects []func(con
 				return
 			}
 		}
-		if w.Store.finalizeVerifiedGuestFile(context.Background(), id, box, "VERIFIED_SFTP_BATCH_CREATE_NO_NATIVE_OPERATION") != nil {
+		if retryTerminalJournal(id, "SUCCEEDED", func() error {
+			return w.Store.finalizeVerifiedGuestFile(context.Background(), id, box, "VERIFIED_SFTP_BATCH_CREATE_NO_NATIVE_OPERATION")
+		}) != nil {
 			markUnknown()
 		}
-	}()
+	})
 	return nil
 }

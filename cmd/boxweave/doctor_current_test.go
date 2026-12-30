@@ -15,7 +15,7 @@ func TestP3R2CurrentDoctorPreflight(t *testing.T) {
 	i := install.DiagnosticInstallation{
 		Candidate: "SCOPED_V2", Mode: "SCOPED_V2", Manifest: "VERIFIED", InstalledIdentity: "VERIFIED", Runtime: "VERIFIED",
 		RootProof: "VERIFIED", RootJournal: "PRESENT", ScopedArtifacts: "PRESENT", Dependencies: "OBSERVED",
-		ServiceUnit: "ACTIVE", GuardUnit: "ACTIVE", LifecycleUnit: "ACTIVE", StaticContract: "VERIFIED",
+		ServiceUnit: "ACTIVE", GuardUnit: "ACTIVE", LifecycleUnit: "ACTIVE", LifecycleSocket: "READY", StaticContract: "VERIFIED",
 	}
 	h := control.HostStatus{SchemaVersion: state.SchemaVersion, MCPReady: true, Native: native.Status{Ready: true}}
 	r := diagnostic.NewReport("user-1001")
@@ -43,6 +43,7 @@ func TestP3R2CurrentDoctorPreflight(t *testing.T) {
 		{"stale", func(i *install.DiagnosticInstallation) { i.Runtime = "UNVERIFIED" }},
 		{"foreign", func(i *install.DiagnosticInstallation) { i.InstalledIdentity = "UNVERIFIED" }},
 		{"missing guard", func(i *install.DiagnosticInstallation) { i.GuardUnit = "ABSENT" }},
+		{"missing socket", func(i *install.DiagnosticInstallation) { i.LifecycleSocket = "UNAVAILABLE" }},
 		{"missing proof", func(i *install.DiagnosticInstallation) { i.RootJournal = "UNVERIFIED" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -244,6 +244,9 @@ func (s *Service) registerFileTools(server *mcp.Server) {
 		if err != nil {
 			return nil, state.Receipt{}, err
 		}
+		if rec.Duplicate {
+			return &mcp.CallToolResult{}, rec, nil
+		}
 		// SFTP is synchronous and has no Incus Operation ID. Claim and
 		// finalization are durable; any lost reply/write is kept UNKNOWN.
 		effect := func(eCtx context.Context) error {

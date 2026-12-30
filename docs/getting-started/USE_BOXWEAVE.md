@@ -12,7 +12,7 @@ Starting from an empty host? Follow the [quick start](QUICK_START.md). If alread
 
 Tell the Agent the intended tasks and which resources it may manage. Ask it to retain a useful workspace or clean up disposable resources as appropriate. Installed tool discovery is authoritative; do not depend on memorizing parameters.
 
-For an existing installation, check the [published compatibility boundary](RELEASE_COMPATIBILITY.md#published-schema-10--layout-v2-lineage) before upgrading. The clean Schema 10 baseline is not a migration from earlier versions. Current guide examples describe published v1.9.0 unless installed discovery disagrees.
+For an existing installation, check the [published compatibility boundary](RELEASE_COMPATIBILITY.md#published-schema-10--layout-v2-lineage) before upgrading. The clean Schema 10 baseline is not a migration from earlier versions. Current guide examples describe published v1.10.2 unless installed discovery disagrees.
 
 ## Your first useful task
 
@@ -44,7 +44,7 @@ If you need an explicit local catalog alias, ask the authorized Incus operator t
 
 ### Before choosing an advanced capability
 
-This guide uses published v1.9.0 as its feature baseline. Independent Volume backups, archive export/import and detached Volume file access have been available since v1.3.0. Check the installed tool discovery and native capabilities before using a feature. For older controllers, use the [release compatibility guide](RELEASE_COMPATIBILITY.md) and the matching release's schemas.
+This guide uses published v1.10.2 as its feature baseline. Independent Volume backups, archive export/import and detached Volume file access have been available since v1.3.0. Check the installed tool discovery and native capabilities before using a feature. For older controllers, use the [release compatibility guide](RELEASE_COMPATIBILITY.md) and the matching release's schemas.
 
 | Goal | Useful tools |
 | --- | --- |
@@ -78,7 +78,7 @@ bounded to 32 keys; an unverified map is not an empty map. Start/Stop,
 Rebuild and disk-only Snapshot Restore retain current metadata; Clone/Import
 use only explicitly supplied metadata. See [exact constraints and coverage](../design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata)
 and [workflow examples](MCP_WORKFLOWS.md#find-and-organize-boxes-with-user-metadata-matching-newer-build).
-This section describes published v1.9.0. Confirm the installed discovery before relying on it.
+This section describes published v1.10.2. Confirm the installed discovery before relying on it.
 
 ### Develop a project
 

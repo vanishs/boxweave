@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"log"
 	"slices"
 	"time"
 
@@ -120,20 +121,35 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 	defer cancel()
 	sample := state.NewReadinessSample(intent)
 	exec := slices.Contains(intent.Checks, "exec")
-	save := func(from, to, reason string) error {
+	saveOnce := func(from, to, reason string) error {
 		// The durable verdict must survive even when the observation deadline
 		// expired; never reuse the cancelled native request context for SQLite.
 		c, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		return s.Store.SaveReadiness(c, rec.ID, from, to, reason, sample)
 	}
+	save := func(from, to, reason string) error {
+		var err error
+		for i := 0; i < 5; i++ {
+			err = saveOnce(from, to, reason)
+			if err == nil || errors.Is(err, state.ErrResourceLocked) || errors.Is(err, state.ErrState) {
+				return err
+			}
+			if i < 4 {
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		log.Printf("wait_ready original %s save %s->%s remained nonterminal: %v", rec.ID, from, to, err)
+		return err
+	}
+	saveTerminal := save
 	for {
 		if ctx.Err() != nil {
-			_ = save("OBSERVING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED")
+			saveTerminal("OBSERVING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED")
 			return
 		}
 		if e := s.Store.ReadinessActorActive(ctx, rec.ID); e != nil {
-			_ = save("OBSERVING", "FAILED", "READINESS_AUTH_OR_STATE_UNAVAILABLE")
+			saveTerminal("OBSERVING", "FAILED", "READINESS_AUTH_OR_STATE_UNAVAILABLE")
 			return
 		}
 		next, obs, e := s.observeReady(ctx, box, intent)
@@ -141,11 +157,11 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 			sample = next
 		}
 		if errors.Is(e, state.ErrNotFound) || errors.Is(e, native.ErrNotOwned) {
-			_ = save("OBSERVING", "FAILED", "EXACT_BOX_IDENTITY_LOST")
+			saveTerminal("OBSERVING", "FAILED", "EXACT_BOX_IDENTITY_LOST")
 			return
 		}
 		if errors.Is(e, native.ErrNativeUnsupported) || errors.Is(e, native.ErrUnsafeNetwork) {
-			_ = save("OBSERVING", "FAILED", "READINESS_NATIVE_UNSUPPORTED_OR_UNSAFE")
+			saveTerminal("OBSERVING", "FAILED", "READINESS_NATIVE_UNSUPPORTED_OR_UNSAFE")
 			return
 		}
 		reason := ""
@@ -160,18 +176,18 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 			confirmed, before, checkErr := s.observeReady(ctx, box, intent)
 			sample = confirmed
 			if errors.Is(checkErr, state.ErrNotFound) || errors.Is(checkErr, native.ErrNotOwned) {
-				_ = save("OBSERVING", "FAILED", "EXACT_BOX_IDENTITY_LOST")
+				saveTerminal("OBSERVING", "FAILED", "EXACT_BOX_IDENTITY_LOST")
 				return
 			}
 			if checkErr != nil || !readinessConditions(confirmed, before, false) {
 				reason = "READINESS_CHANGED_BEFORE_FINAL_OBSERVATION"
 			} else {
-				finalErr := save("OBSERVING", "SUCCEEDED", "")
+				finalErr := saveTerminal("OBSERVING", "SUCCEEDED", "")
 				if finalErr == nil {
 					return
 				}
 				if !errors.Is(finalErr, state.ErrResourceLocked) {
-					_ = save("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
+					saveTerminal("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
 					return
 				}
 				reason = "READINESS_WAITING_FOR_NATIVE_FENCE"
@@ -192,7 +208,7 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 				if checkErr != nil || !readinessConditions(confirmed, before, exec) {
 					sample = confirmed
 					if errors.Is(checkErr, state.ErrNotFound) || errors.Is(checkErr, native.ErrNotOwned) {
-						_ = save("DISPATCHING", "FAILED", "EXACT_BOX_IDENTITY_LOST")
+						saveTerminal("DISPATCHING", "FAILED", "EXACT_BOX_IDENTITY_LOST")
 						return
 					}
 					if e = save("DISPATCHING", "OBSERVING", "READINESS_CHANGED_BEFORE_PROBE"); e != nil {
@@ -202,11 +218,11 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 				}
 				sample = confirmed
 				if ctx.Err() != nil {
-					_ = save("DISPATCHING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED")
+					saveTerminal("DISPATCHING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED")
 					return
 				}
 				if e = s.Store.ReadinessActorActive(ctx, rec.ID); e != nil {
-					_ = save("DISPATCHING", "FAILED", "AUTH_REVOKED_BEFORE_PROBE")
+					saveTerminal("DISPATCHING", "FAILED", "AUTH_REVOKED_BEFORE_PROBE")
 					return
 				}
 				// No second probe is issued for this original: a lost or ambiguous
@@ -215,53 +231,85 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 				if dispatchErr != nil || id == "" {
 					sample.ExecReady = "unknown"
 					if id != "" {
-						_ = s.Store.NativeEffectErrorUnknown(context.Background(), rec.ID, id)
+						var unknownErr error
+						for i := 0; i < 5; i++ {
+							unknownErr = s.Store.NativeEffectErrorUnknown(context.Background(), rec.ID, id)
+							if unknownErr == nil || errors.Is(unknownErr, state.ErrState) {
+								break
+							}
+							if i < 4 {
+								time.Sleep(20 * time.Millisecond)
+							}
+						}
+						if unknownErr != nil && !errors.Is(unknownErr, state.ErrState) {
+							log.Printf("wait_ready original %s UNKNOWN receipt remained nonterminal: %v", rec.ID, unknownErr)
+							_ = saveTerminal("DISPATCHING", "UNKNOWN", "NATIVE_RECEIPT_RECORDING_UNVERIFIED")
+						}
 					} else {
-						_ = save("DISPATCHING", "UNKNOWN", "READINESS_PROBE_ACK_UNVERIFIED")
+						saveTerminal("DISPATCHING", "UNKNOWN", "READINESS_PROBE_ACK_UNVERIFIED")
 					}
 					return
 				}
 				if e = s.Store.NativeAck(context.Background(), rec.ID, id); e != nil {
-					_ = s.Store.NativeAckUnknown(context.Background(), rec.ID, id)
+					// NativeAck may have committed VERIFYING and then returned
+					// an error. Preserve the native receipt when still
+					// DISPATCHING, then fall back from either possible state.
+					var unknownErr error
+					for i := 0; i < 5; i++ {
+						unknownErr = s.Store.NativeAckUnknown(context.Background(), rec.ID, id)
+						if unknownErr == nil || errors.Is(unknownErr, state.ErrState) {
+							break
+						}
+						if i < 4 {
+							time.Sleep(20 * time.Millisecond)
+						}
+					}
+					if unknownErr != nil && !errors.Is(unknownErr, state.ErrState) {
+						log.Printf("wait_ready original %s UNKNOWN ack remained nonterminal: %v", rec.ID, unknownErr)
+					}
+					if unknownErr != nil {
+						_ = saveTerminal("DISPATCHING", "UNKNOWN", "NATIVE_ACK_DURABILITY_UNVERIFIED")
+						_ = saveTerminal("VERIFYING", "UNKNOWN", "NATIVE_ACK_DURABILITY_UNVERIFIED")
+					}
 					return
 				}
 				terminal, e := s.Native.ObserveUntilFinal(ctx, id)
 				if e != nil || terminal == nil || terminal.ID != id {
 					sample.ExecReady = "unknown"
-					_ = save("VERIFYING", "UNKNOWN", "READINESS_PROBE_TERMINAL_UNVERIFIED")
+					saveTerminal("VERIFYING", "UNKNOWN", "READINESS_PROBE_TERMINAL_UNVERIFIED")
 					return
 				}
 				exit, e := native.ReadinessProbeExit(terminal)
 				if e != nil {
 					sample.ExecReady = "unknown"
-					_ = save("VERIFYING", "UNKNOWN", "READINESS_PROBE_EXIT_UNVERIFIED")
+					saveTerminal("VERIFYING", "UNKNOWN", "READINESS_PROBE_EXIT_UNVERIFIED")
 					return
 				}
 				sample.GuestExit = &exit
 				if exit != 0 {
 					sample.ExecReady = "not_ready"
-					_ = save("VERIFYING", "FAILED", "READINESS_PROBE_NONZERO_OR_UNSUPPORTED")
+					saveTerminal("VERIFYING", "FAILED", "READINESS_PROBE_NONZERO_OR_UNSUPPORTED")
 					return
 				}
 				after, post, e := s.observeReady(ctx, box, intent)
 				if e != nil || !readinessConditions(after, post, true) || before.Started.IsZero() || !before.Started.Equal(post.Started) {
 					// Probe completed, but readiness must be for the same current boot.
 					sample.ExecReady = "unknown"
-					_ = save("VERIFYING", "FAILED", "READINESS_POSTCONDITION_CHANGED")
+					saveTerminal("VERIFYING", "FAILED", "READINESS_POSTCONDITION_CHANGED")
 					return
 				}
 				sample = after
 				sample.ExecReady = "ready"
 				sample.GuestExit = &exit
 				if ctx.Err() != nil {
-					_ = save("VERIFYING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED")
+					saveTerminal("VERIFYING", "TIMED_OUT", "READINESS_DEADLINE_ELAPSED")
 					return
 				}
 				if e = s.Store.ReadinessActorActive(ctx, rec.ID); e != nil {
-					_ = save("VERIFYING", "FAILED", "READINESS_AUTH_REVOKED")
+					saveTerminal("VERIFYING", "FAILED", "READINESS_AUTH_REVOKED")
 					return
 				}
-				_ = save("VERIFYING", "SUCCEEDED", "")
+				saveTerminal("VERIFYING", "SUCCEEDED", "")
 				return
 			case errors.Is(claimErr, state.ErrResourceLocked):
 				reason = "READINESS_WAITING_FOR_NATIVE_FENCE"
@@ -271,7 +319,11 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 					sample.BlockingOperationState = blocker.State
 				}
 			default:
-				_ = save("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
+				// ClaimReadiness may have committed DISPATCHING and then
+				// returned a storage error. Re-read before labeling FAILED.
+				// A persistent read failure leaves the original nonterminal
+				// so restart Recover can take over; never issue another probe.
+				settleReadinessClaimFailure(s.Store, rec.ID, saveTerminal)
 				return
 			}
 		}
@@ -285,4 +337,38 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 		case <-timer.C:
 		}
 	}
+}
+
+func settleReadinessClaimFailure(store *state.Store, id string, saveTerminal func(from, to, reason string) error) {
+	var last error
+	for i := 0; i < 5; i++ {
+		got, getErr := store.Get(context.Background(), id)
+		if getErr != nil {
+			last = getErr
+			if i < 4 {
+				time.Sleep(20 * time.Millisecond)
+			}
+			continue
+		}
+		var saveErr error
+		switch got.State {
+		case "OBSERVING":
+			saveErr = saveTerminal("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
+		case "DISPATCHING":
+			saveErr = saveTerminal("DISPATCHING", "UNKNOWN", "CLAIM_COMMIT_UNVERIFIED")
+		case "VERIFYING":
+			saveErr = saveTerminal("VERIFYING", "UNKNOWN", "CLAIM_COMMIT_UNVERIFIED")
+		default:
+			// Concurrent SUCCEEDED/FAILED/UNKNOWN/TIMED_OUT is already durable.
+			return
+		}
+		if saveErr == nil {
+			return
+		}
+		last = saveErr
+		if i < 4 {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	log.Printf("wait_ready original %s claim settlement remained nonterminal: %v", id, last)
 }

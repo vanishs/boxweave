@@ -84,7 +84,7 @@ The client can inspect the existing environment, perform the work inside Linux a
 | Check what your installed build can actually do | [Release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md) · [verified Stable distribution](CURRENT_STABLE_RELEASE.md) |
 | Run another BoxWeave controller inside a Box | [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md) |
 
-**Version note:** published stable [v1.9.0](CURRENT_STABLE_RELEASE.md) uses the `scoped-evolution-v1` clean-install lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.8.0 was the first published release of that lineage. v1.7.0 and earlier are outside it, even if their format numbers match. Future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
+**Version note:** published stable [v1.10.2](CURRENT_STABLE_RELEASE.md) uses the `scoped-evolution-v1` clean-install lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.8.0 was the first published release of that lineage. v1.7.0 and earlier are outside it, even if their format numbers match. Future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
 
 ## Why BoxWeave?
 
@@ -276,7 +276,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward is part of published v1.9.0; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward is part of published v1.10.2; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
 
 ### Data and workspace lifecycle
 

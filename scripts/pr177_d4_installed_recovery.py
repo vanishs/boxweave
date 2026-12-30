@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
@@ -38,6 +39,30 @@ def run(args, **kw):
 
 def pid():
     return subprocess.check_output(["systemctl","show",CTL,"-p","MainPID","--value"],text=True).strip()
+
+def wait_scoped_lifecycle_socket(seconds=30):
+    path = "/run/boxweave-scoped-lifecycle.sock"
+    deadline = time.monotonic() + seconds
+    last = "socket missing"
+    while time.monotonic() < deadline:
+        try:
+            st = os.stat(path)
+            if not stat.S_ISSOCK(st.st_mode):
+                last = "path is not a socket"
+            elif (st.st_mode & 0o777) != 0o660:
+                last = "socket mode is not ready"
+            else:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    sock.settimeout(1)
+                    sock.connect(path)
+                    return
+                finally:
+                    sock.close()
+        except OSError as exc:
+            last = str(exc)
+        time.sleep(0.05)
+    raise RuntimeError("scoped lifecycle socket not ready: " + last)
 
 def wait_mcp_listener(timeout=15):
     """Wait for the restarted fixture listener; never retry a tool mutation."""
@@ -184,6 +209,8 @@ def main(project, receipt, testbin, mode):
         if mode=="SCOPED_V2":
             run(base,env=dict(os.environ,**env,D4_TEST_PHASE="apply-native",D4_TEST_ORIGINAL=original))
         run(["systemctl","start",CTL])
+        if mode=="SCOPED_V2":
+            wait_scoped_lifecycle_socket()
         for _ in range(30):
             if db_state(original)[0][0]=="UNKNOWN" and int(pid())>1:
                 break

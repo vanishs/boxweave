@@ -105,7 +105,9 @@ def ack_cut(c, action, args, preserve_native=False):
             # The ACK event fault preserves the exact native Operation ID.
             # Automatic reconciliation can settle it while the fault is
             # still installed; do not require a permanently busy original.
-            deadline = time.monotonic() + 30
+            # Immediate recovery retries for about 25s. If that misses, the
+            # periodic scan waits a 2 minute grace plus a 1 minute tick.
+            deadline = time.monotonic() + 210
             while final["state"] == "UNKNOWN" and time.monotonic() < deadline:
                 time.sleep(0.2)
                 final = c.operation_get(oid)

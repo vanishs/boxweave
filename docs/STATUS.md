@@ -22,11 +22,11 @@ The stable record contains the verified asset names, digests and original candid
 
 ## Current published identity
 
-Published stable is [v1.9.0](../CURRENT_STABLE_RELEASE.md). v1.8.0 was the first published Schema 10 / Layout v2 release of lineage `scoped-evolution-v1`. Earlier PRs such as [#283](https://github.com/vanishs/boxweave/pull/283) and [#287](https://github.com/vanishs/boxweave/pull/287) are historical source work, not pending current-release evidence.
+Published stable is [v1.10.2](../CURRENT_STABLE_RELEASE.md). v1.8.0 was the first published Schema 10 / Layout v2 release of lineage `scoped-evolution-v1`. Earlier PRs such as [#283](https://github.com/vanishs/boxweave/pull/283) and [#287](https://github.com/vanishs/boxweave/pull/287) are historical source work, not pending current-release evidence.
 
 ## Readiness and limitations
 
-Published v1.9.0 is not universal host qualification. Nested BoxWeave depth and isolation limits are recorded in [nested test results](verification/NESTED_BOXWEAVE_RESULTS.md). Physical quota, physical/external network, arm64 installed target and target-specific host qualification remain separate. [Acceptance map](verification/ACCEPTANCE.md).
+Published v1.10.2 is not universal host qualification. Nested BoxWeave depth and isolation limits are recorded in [nested test results](verification/NESTED_BOXWEAVE_RESULTS.md). Physical quota, physical/external network, arm64 installed target and target-specific host qualification remain separate. [Acceptance map](verification/ACCEPTANCE.md).
 
 The first-stable #170 R2/R3/R4 evidence is historical; retain its exact scope and limitations. Do not restart first-stable preparation. The v1.0.2 [RC run](https://github.com/vanishs/boxweave/actions/runs/47443789818) and [Stable run](https://github.com/vanishs/boxweave/actions/runs/47447777449) are later historical native release evidence; consult the actual original jobs and artifacts for acceptance.
 

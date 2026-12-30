@@ -12,6 +12,139 @@ import (
 	"time"
 )
 
+func TestDialScopedLifecycleSocketDoesNotRetryTempPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.sock")
+	start := time.Now()
+	conn, err := dialScopedLifecycleSocket(t.Context(), path)
+	if err == nil || conn != nil {
+		t.Fatal("missing temp socket unexpectedly connected")
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("temp socket path retried")
+	}
+}
+
+func TestWaitScopedLifecycleSocketReadyAtRequiresModeAndConnect(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.Chmod(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitScopedLifecycleSocketReadyAt(path, 80*time.Millisecond); err == nil {
+		t.Fatal("0700 socket reported ready")
+	}
+	if err := os.Chmod(path, 0660); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitScopedLifecycleSocketReadyAt(path, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckScopedLifecycleSocketReadyAtRejectsStaleAndNonSocket(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.SetUnlinkOnClose(false)
+	if err := os.Chmod(path, 0660); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitScopedLifecycleSocketReadyAt(path, 80*time.Millisecond); err == nil {
+		t.Fatal("stale listener reported ready")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("not-a-socket"), 0660); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err == nil {
+		t.Fatal("non-socket path reported ready")
+	}
+}
+
+func TestCheckScopedLifecycleSocketReadyAtRejectsWrongMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(t.Context(), path); err == nil {
+		t.Fatal("wrong-mode listener reported ready")
+	}
+}
+
+func TestWaitScopedLifecycleSocketReadyDeadlineWithBlockedPIDLookup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.Chmod(path, 0660); err != nil {
+		t.Fatal(err)
+	}
+	origLookup := scopedLifecycleHelperMainPIDLookup
+	origCheck := scopedLifecycleTestCheckMainPID
+	scopedLifecycleTestCheckMainPID = true
+	scopedLifecycleHelperMainPIDLookup = func(ctx context.Context) int {
+		<-ctx.Done()
+		return 0
+	}
+	t.Cleanup(func() {
+		scopedLifecycleHelperMainPIDLookup = origLookup
+		scopedLifecycleTestCheckMainPID = origCheck
+	})
+	start := time.Now()
+	if err := waitScopedLifecycleSocketReadyAt(path, 120*time.Millisecond); err == nil {
+		t.Fatal("blocked PID lookup reported ready")
+	}
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("socket wait exceeded deadline with blocked PID lookup: %s", elapsed)
+	}
+	start = time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Millisecond)
+	defer cancel()
+	if _, err := scopedLifecycleHelperMainPID(ctx); err == nil {
+		t.Fatal("blocked PID lookup ignored its deadline")
+	}
+	if elapsed := time.Since(start); elapsed > 400*time.Millisecond {
+		t.Fatalf("PID lookup exceeded deadline: %s", elapsed)
+	}
+}
+
+func TestWaitScopedLifecycleSocketReadyTimesOut(t *testing.T) {
+	if _, err := os.Lstat(scopedLifecycleSocket); err == nil {
+		if waitErr := WaitScopedLifecycleSocketReady(2 * time.Second); waitErr != nil {
+			t.Fatal(waitErr)
+		}
+		return
+	}
+	if err := WaitScopedLifecycleSocketReady(80 * time.Millisecond); err == nil {
+		t.Fatal("missing production socket reported ready")
+	}
+}
+
 func s4b2RootSocketFixture(t *testing.T, allowedUID uint32, handler nativePeerRootHandler) (string, context.CancelFunc) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "root-peer.sock")

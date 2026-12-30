@@ -71,7 +71,8 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		ctx, cancel = context.WithTimeout(context.Background(), w.Budget)
 	}
 	defer cancel()
-	if err := w.Store.Claim(ctx, operationID); err != nil {
+	defer w.holdClaimWorker(operationID)()
+	if err := w.claimOwned(ctx, operationID); err != nil {
 		return
 	}
 	if w.AfterExecute != nil {
@@ -80,16 +81,26 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 	nativeID, err := effect(ctx)
 	if nativeID == "" && errors.Is(err, ErrVolumeSyncAck) {
 		if e := w.Store.RecordVolumeSyncAck(context.Background(), operationID); e != nil {
-			_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "VOLUME_SYNC_ACK_UNVERIFIED")
-			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_ACK_UNVERIFIED")
+			_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "VOLUME_SYNC_ACK_UNVERIFIED")
+			})
+			_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_ACK_UNVERIFIED")
+			})
 			return
 		}
 		if err := verify(ctx); err != nil {
-			_ = w.Store.unknownWithVerification(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_POSTCONDITION_UNVERIFIED", err)
+			_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.unknownWithVerification(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_POSTCONDITION_UNVERIFIED", err)
+			})
 			return
 		}
-		if w.Store.Verified(context.Background(), operationID) != nil {
-			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_FINAL_RECEIPT_UNVERIFIED")
+		if retryTerminalJournal(operationID, "SUCCEEDED", func() error {
+			return w.Store.Verified(context.Background(), operationID)
+		}) != nil {
+			_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), operationID, "VERIFYING", "VOLUME_SYNC_FINAL_RECEIPT_UNVERIFIED")
+			})
 		}
 		return
 	}
@@ -98,22 +109,32 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		// the request may have reached Incus. Preserve the original receipt,
 		// leave the resource claim locked and never send a second effect.
 		if nativeID != "" {
-			if recordErr := w.Store.NativeEffectErrorUnknown(context.Background(), operationID, nativeID); recordErr != nil {
-				_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "NATIVE_RECEIPT_RECORDING_UNVERIFIED")
+			if recordErr := retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.NativeEffectErrorUnknown(context.Background(), operationID, nativeID)
+			}); recordErr != nil {
+				_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+					return w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "NATIVE_RECEIPT_RECORDING_UNVERIFIED")
+				})
 			}
 			return
 		}
 		var pre PreDispatchError
 		if errors.As(err, &pre) {
-			_ = w.Store.FailPreDispatch(context.Background(), operationID, pre.Class)
+			_ = retryTerminalJournal(operationID, "FAILED", func() error {
+				return w.Store.FailPreDispatch(context.Background(), operationID, pre.Class)
+			})
 			return
 		}
 		if errors.Is(err, ErrNoNativeChange) {
 			if err := verify(ctx); err == nil {
-				_ = w.Store.CompleteWithoutNative(context.Background(), operationID)
+				_ = retryTerminalJournal(operationID, "SUCCEEDED", func() error {
+					return w.Store.CompleteWithoutNative(context.Background(), operationID)
+				})
 			} else {
-				_ = w.Store.unknownWithVerification(context.Background(), operationID,
-					"DISPATCHING", "NOOP_POSTCONDITION_UNVERIFIED", err)
+				_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+					return w.Store.unknownWithVerification(context.Background(), operationID,
+						"DISPATCHING", "NOOP_POSTCONDITION_UNVERIFIED", err)
+				})
 			}
 			return
 		}
@@ -123,11 +144,15 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		if errors.As(err, &partial) && (strings.HasPrefix(partial.Class, "DELETE_DEPENDENCY_") || strings.HasPrefix(partial.Class, "CLONE_PUBLICATION_")) && len(partial.Class) <= 100 && !strings.ContainsAny(partial.Class, "\x00\n\r") {
 			reason = partial.Class
 		}
-		_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", reason)
+		_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), operationID, "DISPATCHING", reason)
+		})
 		return
 	}
 	if nativeID == "" {
-		_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "NO_NATIVE_OPERATION_RECEIPT")
+		_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "NO_NATIVE_OPERATION_RECEIPT")
+		})
 		return
 	}
 	if err = w.Store.NativeAck(context.Background(), operationID, nativeID); err != nil {
@@ -135,14 +160,20 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 		// transaction may have rolled back, committed with a lost reply, or
 		// remained inaccessible. Best-effort mark either possible journal
 		// state UNKNOWN; NEVER retry the native effect or release its lock.
-		markErr := w.Store.NativeAckUnknown(context.Background(), operationID, nativeID)
+		markErr := retryTerminalJournal(operationID, "UNKNOWN", func() error {
+			return w.Store.NativeAckUnknown(context.Background(), operationID, nativeID)
+		})
 		if markErr != nil {
 			// A failed ACK and failed receipt-preserving fallback do NOT
 			// leave an apparently running operation indefinitely when a
 			// state-only UNKNOWN can still be committed. Race-safe against
 			// either prior commit outcome; no native effect is repeated.
-			_ = w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "NATIVE_ACK_DURABILITY_UNVERIFIED")
-			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "NATIVE_ACK_DURABILITY_UNVERIFIED")
+			_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), operationID, "DISPATCHING", "NATIVE_ACK_DURABILITY_UNVERIFIED")
+			})
+			_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), operationID, "VERIFYING", "NATIVE_ACK_DURABILITY_UNVERIFIED")
+			})
 		}
 		return
 	}
@@ -181,12 +212,16 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 				(wantAction == "box_exec" || ((wantAction == "image_import" || wantAction == "image_promote") && rec.BoxUUID == "" && rec.Incarnation == "") || (rec.BoxUUID != "" && rec.Incarnation != "")) {
 				return
 			}
-			_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", reason)
+			_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+				return w.Store.Unknown(context.Background(), operationID, "VERIFYING", reason)
+			})
 			return
 		}
 		var proved VerifiedEffectFailure
 		if errors.As(err, &proved) && proved.Class != "" {
-			if w.Store.VerifiedFailed(context.Background(), operationID, proved.Class) == nil {
+			if retryTerminalJournal(operationID, "FAILED", func() error {
+				return w.Store.VerifiedFailed(context.Background(), operationID, proved.Class)
+			}) == nil {
 				return
 			}
 		}
@@ -204,30 +239,36 @@ func (w Worker) Execute(operationID string, effect NativeEffect, verify VerifyEf
 				reason = uncertain.Class
 			}
 		}
-		_ = w.Store.unknownWithVerification(context.Background(), operationID, "VERIFYING", reason, err)
+		_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+			return w.Store.unknownWithVerification(context.Background(), operationID, "VERIFYING", reason, err)
+		})
 		return
 	}
-	if err = w.Store.Verified(context.Background(), operationID); err != nil {
+	if err = retryTerminalJournal(operationID, "SUCCEEDED", func() error {
+		return w.Store.Verified(context.Background(), operationID)
+	}); err != nil {
 		// A lost final SQLite COMMIT acknowledgment must not be reported as
 		// success without a durable receipt. If it did commit, this guarded
 		// transition cannot overwrite the terminal SUCCEEDED state.
-		_ = w.Store.Unknown(context.Background(), operationID, "VERIFYING", "FINAL_RECEIPT_DURABILITY_UNVERIFIED")
+		_ = retryTerminalJournal(operationID, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), operationID, "VERIFYING", "FINAL_RECEIPT_DURABILITY_UNVERIFIED")
+		})
 	}
 }
 
 func (w Worker) Submit(id string, effect NativeEffect, verify VerifyEffect) error {
 	if w.Store == nil || effect == nil || verify == nil {
-		return errors.New("worker not configured")
+		return w.settleSubmitLeftover(id, errors.New("worker not configured"))
 	}
 	// Only a previously admitted task can be submitted. Duplicate submits
 	// cannot trigger dispatch because Claim requires exactly ADMITTED.
 	r, err := w.Store.Get(context.Background(), id)
 	if err != nil {
-		return err
+		return w.settleSubmitLeftover(id, err)
 	}
 	if r.State != "ADMITTED" {
-		return ErrState
+		return w.settleSubmitLeftover(id, ErrState)
 	}
-	go w.Execute(id, effect, verify)
+	w.launchClaimSubmit(id, func() { w.Execute(id, effect, verify) })
 	return nil
 }

@@ -12,8 +12,11 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
+import stat
 import subprocess
 import sys
+import time
 
 from bob_candidate_pin import check_pin, load_pin
 from bob_lab_identity import SHA, check, observe
@@ -35,6 +38,27 @@ PLAN_KEYS = (
 def service_active(name):
     return subprocess.run(["systemctl", "is-active", "--quiet", name],
                           check=False).returncode == 0
+
+
+def scoped_lifecycle_socket_ready(seconds=0):
+    path = "/run/boxweave-scoped-lifecycle.sock"
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            st = os.stat(path)
+            if stat.S_ISSOCK(st.st_mode) and (st.st_mode & 0o777) == 0o660:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    sock.settimeout(1)
+                    sock.connect(path)
+                    return True
+                finally:
+                    sock.close()
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
 
 
 def build_commit(binary):
@@ -119,6 +143,7 @@ def observe_installed(expect_commit, expect_sha256):
             "/lib/systemd/system/boxweave-scoped-lifecycle.service").exists():
         services["boxweave-scoped-lifecycle.service"] = service_active(
             "boxweave-scoped-lifecycle.service")
+        services["boxweave-scoped-lifecycle.sock"] = scoped_lifecycle_socket_ready(15)
     if not all(services.values()):
         identity["mismatches"] = list(identity.get("mismatches") or []) + ["service"]
         identity["verdict"] = "MISMATCH"

@@ -13,6 +13,25 @@ from pathlib import Path
 from pr178_n2_scoped_lifecycle import binding
 from pr178_n4_native import guest,UDP
 
+def wait_mcp_listener(timeout=30):
+    """Wait for the restarted controller MCP listener.
+
+    Incomplete published-policy history can keep the Type=simple helper from
+    creating its socket. Serve still waits up to 15s, then continues so MCP
+    read/recovery remain available. This fixture must not treat helper-socket
+    readiness as proof that the degraded restart finished.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("restarted fixture MCP listener unavailable")
+        try:
+            with socket.create_connection(("127.0.0.1", 18650), timeout=min(1, remaining)):
+                return
+        except ConnectionRefusedError:
+            time.sleep(min(.25, max(0, deadline - time.monotonic())))
+
 def main(project,testbin):
     assert os.geteuid()==0
     with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
@@ -50,6 +69,7 @@ def main(project,testbin):
         # Start the real services again. Incomplete published-policy
         # history must not be treated as a recoverable complete original.
         subprocess.run(["systemctl","start","boxweave.service"],timeout=30,check=False)
+        wait_mcp_listener()
         time.sleep(5)
         with sqlite3.connect("file:/var/lib/boxweave/state/ledger.sqlite?mode=ro",uri=True) as db:
             phase=db.execute("SELECT state FROM operations WHERE id=?",(original,)).fetchone()[0]

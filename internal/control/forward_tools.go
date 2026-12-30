@@ -201,6 +201,7 @@ func (s *Service) registerForwardTools(server *mcp.Server) {
 		}
 		resolved, e := endpoint.ResolveRequest(r.ID, intent.Endpoints)
 		if e != nil {
+			_ = s.Store.SettleUnclaimedAdmission(r.ID)
 			return nil, r, e
 		}
 		spec := native.NewEndpointForwardSpec(r.ID, "bwpf-"+r.ID[:16], resolved, in.ConfirmExternalExposure)

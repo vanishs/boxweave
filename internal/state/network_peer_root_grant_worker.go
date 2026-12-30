@@ -147,8 +147,12 @@ func (w Worker) ExecutePreparedRootPeerGrant(original string, call RootPeerCall)
 	ctx, cancel := context.WithTimeout(context.Background(), w.Budget)
 	defer cancel()
 	unknown := func(reason string) {
-		_ = w.Store.Unknown(context.Background(), original, "DISPATCHING", reason)
-		_ = w.Store.Unknown(context.Background(), original, "VERIFYING", reason)
+		_ = retryTerminalJournal(original, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), original, "DISPATCHING", reason)
+		})
+		_ = retryTerminalJournal(original, "UNKNOWN", func() error {
+			return w.Store.Unknown(context.Background(), original, "VERIFYING", reason)
+		})
 	}
 	review, err := call(ctx, original, "")
 	if err != nil || review.Status != "REVIEW_ONLY" || len(review.PlanSHA256) != 64 ||

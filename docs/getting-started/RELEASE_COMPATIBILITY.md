@@ -15,7 +15,7 @@ During publication, public assets may become visible before metadata closeout up
 
 ## Current published baseline
 
-Published stable is [v1.9.0](../../CURRENT_STABLE_RELEASE.md). The first published release of the Schema 10 / Layout v2 / `scoped-evolution-v1` lineage was [v1.8.0](https://github.com/vanishs/boxweave/releases/tag/v1.8.0), which added LAN access with scoped Box isolation. v1.9.0 stays on that lineage and adds UNKNOWN unlock plus nested lab helpers. Both are clean-install baselines relative to v1.7.0 and earlier. Eligible later maintenance still requires the matching reviewed pair; a higher version number is not upgrade permission.
+Published stable is [v1.10.2](../../CURRENT_STABLE_RELEASE.md). The first published release of the Schema 10 / Layout v2 / `scoped-evolution-v1` lineage was [v1.8.0](https://github.com/vanishs/boxweave/releases/tag/v1.8.0), which added LAN access with scoped Box isolation. v1.9.0 stays on that lineage and adds UNKNOWN unlock plus nested lab helpers. Later published releases on that lineage, including v1.10.2, remain clean-install baselines relative to v1.7.0 and earlier. Eligible later maintenance still requires the matching reviewed pair; a higher version number is not upgrade permission.
 
 Current published capabilities include Endpoint Forward, Host Shares, instance-local user metadata, GPU configuration on eligible hosts, Volume portability, Artifact delivery, and nested BoxWeave on a suitable host. Confirm the installed `host_status` and tools/list. Nested depth and isolation limits are recorded in [nested test results](../verification/NESTED_BOXWEAVE_RESULTS.md).
 

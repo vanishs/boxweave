@@ -50,7 +50,7 @@ MCP transport
 
 ## Native SDK cancellation reality
 
-Passing `context.Context` throughout BoxWeave's own handlers, workers and adapters is still required, but many Incus `InstanceServer` methods do **not** take context arguments. Never claim that all native API calls are automatically cancelable or inherit request deadlines. Crucially, the Incus `Operation.WaitContext` event-listener path calls native `Cancel` on context cancellation. For `operation_get(wait_ms)`, use safe native status observation (`GetOperationWait`/`GetOperation`), not cancelable `WaitContext`. See [SDK fit review](../history/research/OFFICIAL_SDK_FIT_2026-11-07.md).
+Passing `context.Context` throughout BoxWeave's own handlers, workers and adapters is still required, but many Incus `InstanceServer` methods do **not** take context arguments. Never claim that all native API calls are automatically cancelable or inherit request deadlines. Crucially, the pinned Incus SDK v7.7.0 `Operation.WaitContext` event-listener path disconnects the listener on context cancellation and does not cancel the native operation. For `operation_get(wait_ms)`, use safe native status observation (`GetOperationWait`/`GetOperation`), not `WaitContext` for read-only timeout polling. See [SDK fit review](../history/research/OFFICIAL_SDK_FIT_2026-11-07.md).
 
 ## Data and output boundaries
 

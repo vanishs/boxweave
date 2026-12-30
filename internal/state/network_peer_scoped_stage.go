@@ -38,6 +38,9 @@ func (s *Store) StageScopedPeerOriginal(ctx context.Context, id string) error {
 
 // StageAndClaimScopedPeerOriginal closes the crash window between the
 // pending policy row and dispatch claim. No native effect is sent here.
+// This is the durable scoped ledger primitive and does not take the process
+// gate. Production scoped dispatch must use ExecuteScopedPeerOriginal, which
+// holds the per-original gate around this call and any ambiguous settlement.
 func (s *Store) StageAndClaimScopedPeerOriginal(ctx context.Context, id string) error {
 	if s == nil || s.db == nil || s.auditReadOnly || !validHexID(id) {
 		return ErrInvalid

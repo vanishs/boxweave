@@ -20,7 +20,7 @@ There is no automatic cross-layer orchestration. If you want to manage an inner 
 
 ## First nested controller
 
-On a published v1.9.0 controller, the common first step is:
+On a published v1.10.2 controller, the common first step is:
 
 1. Create a Box with `security.nesting=true`, enough CPU, memory and disk for Incus plus BoxWeave, internet access if the guest must download packages, and autostart off unless you need it.
 2. Wait until the Box is ready. Running is not the same as ready.
