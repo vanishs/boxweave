@@ -321,12 +321,9 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 			default:
 				// ClaimReadiness may have committed DISPATCHING and then
 				// returned a storage error. Re-read before labeling FAILED.
-				got, getErr := s.Store.Get(context.Background(), rec.ID)
-				if getErr == nil && got.State == "DISPATCHING" && got.NativeOperationID == "" {
-					saveTerminal("DISPATCHING", "UNKNOWN", "CLAIM_COMMIT_UNVERIFIED")
-					return
-				}
-				saveTerminal("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
+				// A persistent read failure leaves the original nonterminal
+				// so restart Recover can take over; never issue another probe.
+				settleReadinessClaimFailure(s.Store, rec.ID, saveTerminal)
 				return
 			}
 		}
@@ -340,4 +337,38 @@ func (s *Service) runReadiness(rec state.Receipt, box state.OwnedBox, intent sta
 		case <-timer.C:
 		}
 	}
+}
+
+func settleReadinessClaimFailure(store *state.Store, id string, saveTerminal func(from, to, reason string) error) {
+	var last error
+	for i := 0; i < 5; i++ {
+		got, getErr := store.Get(context.Background(), id)
+		if getErr != nil {
+			last = getErr
+			if i < 4 {
+				time.Sleep(20 * time.Millisecond)
+			}
+			continue
+		}
+		var saveErr error
+		switch got.State {
+		case "OBSERVING":
+			saveErr = saveTerminal("OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE")
+		case "DISPATCHING":
+			saveErr = saveTerminal("DISPATCHING", "UNKNOWN", "CLAIM_COMMIT_UNVERIFIED")
+		case "VERIFYING":
+			saveErr = saveTerminal("VERIFYING", "UNKNOWN", "CLAIM_COMMIT_UNVERIFIED")
+		default:
+			// Concurrent SUCCEEDED/FAILED/UNKNOWN/TIMED_OUT is already durable.
+			return
+		}
+		if saveErr == nil {
+			return
+		}
+		last = saveErr
+		if i < 4 {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	log.Printf("wait_ready original %s claim settlement remained nonterminal: %v", id, last)
 }

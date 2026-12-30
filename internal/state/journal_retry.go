@@ -33,7 +33,9 @@ func retryBounded(write func() error, stop ...error) error {
 
 // RetryTerminalJournal retries a FAILED/UNKNOWN/SUCCEEDED journal write.
 // A persistent failure leaves the original nonterminal; it never invents
-// success or replays a native effect.
+// success or replays a native effect. Restart Recover later maps leftover
+// ADMITTED/OBSERVING to FAILED and leftover DISPATCHING/VERIFYING/RUNNING
+// to UNKNOWN.
 func RetryTerminalJournal(id, op string, write func() error) error {
 	return retryTerminalJournal(id, op, write)
 }

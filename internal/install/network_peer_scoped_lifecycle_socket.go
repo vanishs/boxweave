@@ -8,9 +8,12 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"os/user"
 	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vanishs/boxweave/internal/hostshares"
@@ -359,8 +362,11 @@ func dialScopedLifecycleSocket(ctx context.Context, socket string) (net.Conn, er
 }
 
 // WaitScopedLifecycleSocketReady waits until the installed Root helper socket
-// exists with the expected mode and accepts a connection. Type=simple marks
-// the unit active before NativeScopedLifecycleServe finishes listen/chmod.
+// exists with the expected owner, group and mode, and accepts a connection
+// from a root peer. Type=simple marks the unit active before
+// NativeScopedLifecycleServe finishes listen/chmod. This is a local
+// readiness check, not a substitute for the authenticated Root call or the
+// independent nativePeerFreshVerifiedPlan preflight used by install health.
 func WaitScopedLifecycleSocketReady(timeout time.Duration) error {
 	return waitScopedLifecycleSocketReadyAt(scopedLifecycleSocket, timeout)
 }
@@ -376,16 +382,65 @@ func checkScopedLifecycleSocketReadyAt(path string) error {
 	if st.Mode().Perm() != 0660 {
 		return errors.New("scoped lifecycle socket mode is not ready")
 	}
+	if path == scopedLifecycleSocket {
+		if err := checkScopedLifecycleSocketIdentity(st); err != nil {
+			return err
+		}
+	}
 	conn, dialErr := net.DialTimeout("unix", path, time.Second)
 	if dialErr != nil {
 		return dialErr
 	}
-	_ = conn.Close()
+	defer conn.Close()
+	if path == scopedLifecycleSocket {
+		uc, ok := conn.(*net.UnixConn)
+		if !ok {
+			return errors.New("unexpected scoped lifecycle socket transport")
+		}
+		if err := nativePeerRootPeerUID(uc, 0); err != nil {
+			return err
+		}
+		if pid := scopedLifecycleHelperMainPID(); pid > 1 {
+			if err := nativePeerRootPeerIdentity(uc, 0, pid); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
+func checkScopedLifecycleSocketIdentity(st os.FileInfo) error {
+	so, ok := st.Sys().(*syscall.Stat_t)
+	if !ok || so.Uid != 0 {
+		return errors.New("scoped lifecycle socket owner is not root")
+	}
+	u, err := user.Lookup("boxweave")
+	if err != nil {
+		return err
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil || gid < 1 || so.Gid != uint32(gid) {
+		return errors.New("scoped lifecycle socket group mismatch")
+	}
+	return nil
+}
+
+func scopedLifecycleHelperMainPID() int {
+	out, err := exec.Command("/usr/bin/systemctl", "show", "--property=MainPID", "--value", scopedLifecycleUnitName).Output()
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid < 2 {
+		return 0
+	}
+	return pid
+}
+
 // ObserveScopedLifecycleSocketReady reports whether the installed helper
-// socket exists with mode 0660 and accepts a connection.
+// socket has the expected identity and accepts a root-peer connection.
+// Authenticated Root requests and install health still perform their own
+// independent preflight.
 func ObserveScopedLifecycleSocketReady() error {
 	return checkScopedLifecycleSocketReadyAt(scopedLifecycleSocket)
 }

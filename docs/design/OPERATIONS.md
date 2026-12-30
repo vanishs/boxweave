@@ -61,6 +61,8 @@ The [legacy main incident](../history/research/LEGACY_MAIN_INCUS_MCP_INCIDENT_20
 - Bounded stdout/stderr, paginated `operation_output_get`, expiration and retention; redact tokens, file bytes and private data. Preserve UNKNOWN original identities until reviewed resolution. An observed guest exit `!= 0` is **completed execution** with `command_success=false`, not an MCP timeout or UNKNOWN.
 - Define safe, case-specific compensation only for proven owned partial effects. No catch-all retry, force-delete or reset of a suspicious Box.
 - SQLite durability and crash recovery must be demonstrated under service kill, host reboot simulation and nested parent restart.
+- Bounded terminal journal retries may leave an original nonterminal if SQLite stays unavailable past the retry window. The live worker must not invent success or replay a native effect. Restart `Recover` then maps leftover `ADMITTED`/`OBSERVING` to `FAILED` and leftover `DISPATCHING`/`RUNNING`/`VERIFYING` to `UNKNOWN`.
+- Helper socket mode `0660` plus a successful Unix connect is transport readiness only. Production readiness also checks root ownership, the `boxweave` group and a root helper peer. Authenticated Root calls and `nativePeerFreshVerifiedPlan` remain independent. If the helper stays down, MCP reads and recovery stay available and LAN mutations fail closed.
 
 ## Incident-derived result and readiness invariants
 

@@ -263,3 +263,130 @@ func TestReadinessAckFallbackMarksVerifyingUnknown(t *testing.T) {
 		t.Fatalf("VERIFYING fallback: %+v %v", got, e)
 	}
 }
+
+func TestReadinessClaimCommitRecoverMarksUnknown(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	path := filepath.Join(dir, "state.sqlite")
+	st, e := Open(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, tok, e := st.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	box := "33333333-3333-4333-8333-333333333333"
+	if e = st.RegisterOwnedBox(ctx, box, "user-1001", "bw-claim", box); e != nil {
+		t.Fatal(e)
+	}
+	i, e := NormalizeReadinessIntent(ReadinessIntent{BoxID: box, Checks: []string{"running", "exec"}, TimeoutSeconds: 60})
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, _ := json.Marshal(i)
+	a := Admission{Layer: "user-1001", ActorID: tok.ID, TokenID: tok.ID, Key: "readiness-claim-recover-0001", Action: ReadinessAction, BoxUUID: box, Incarnation: box, ResourceKey: "box:bw-claim", SafeIntent: raw, RequestID: "claim-recover"}
+	observing, e := st.AdmitScoped(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = st.ClaimReadiness(ctx, observing.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = st.Close(); e != nil {
+		t.Fatal(e)
+	}
+	reopened, e := OpenExistingRecovery(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reopened.Close()
+	if _, e = reopened.Recover(ctx); e != nil {
+		t.Fatal(e)
+	}
+	got, e := reopened.Get(ctx, observing.ID)
+	if e != nil || got.State != "UNKNOWN" || got.NativeOperationID != "" || got.ID != observing.ID {
+		t.Fatalf("claimed readiness recover: %+v %v", got, e)
+	}
+	next := a
+	next.Key = "readiness-claim-recover-0002"
+	next.RequestID = "claim-recover-2"
+	if _, e = reopened.AdmitScoped(ctx, next); !errors.Is(e, ErrResourceLocked) {
+		t.Fatal("UNKNOWN claimed readiness released the resource lock")
+	}
+}
+
+func TestReadinessClaimRollbackAndLostCommit(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	st, e := Open(filepath.Join(dir, "state.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer st.Close()
+	_, tok, e := st.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	box := "66666666-6666-4666-8666-666666666666"
+	if e = st.RegisterOwnedBox(ctx, box, "user-1001", "bw-claim-fault", box); e != nil {
+		t.Fatal(e)
+	}
+	i, e := NormalizeReadinessIntent(ReadinessIntent{BoxID: box, Checks: []string{"running", "exec"}, TimeoutSeconds: 60})
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, _ := json.Marshal(i)
+	admit := func(key string) Receipt {
+		t.Helper()
+		rec, admitErr := st.AdmitScoped(ctx, Admission{Layer: "user-1001", ActorID: tok.ID, TokenID: tok.ID, Key: key, Action: ReadinessAction, BoxUUID: box, Incarnation: box, ResourceKey: "box:bw-claim-fault", SafeIntent: raw, RequestID: key})
+		if admitErr != nil {
+			t.Fatal(admitErr)
+		}
+		return rec
+	}
+	sample := NewReadinessSample(i)
+	sample.CheckedAt = time.Now().UnixNano()
+
+	rolled := admit("readiness-claim-rollback-0001")
+	if _, e = st.db.Exec(`CREATE TRIGGER readiness_claim_rollback BEFORE UPDATE ON operations
+		WHEN OLD.state='OBSERVING' AND NEW.state='DISPATCHING'
+		BEGIN SELECT RAISE(ABORT,'readiness claim rollback'); END`); e != nil {
+		t.Fatal(e)
+	}
+	if e = st.ClaimReadiness(ctx, rolled.ID); e == nil {
+		t.Fatal("rolled-back readiness claim unexpectedly succeeded")
+	}
+	got, e := st.Get(ctx, rolled.ID)
+	if e != nil || got.State != "OBSERVING" {
+		t.Fatalf("rolled-back readiness claim: %+v %v", got, e)
+	}
+	if e = st.SaveReadiness(ctx, rolled.ID, "OBSERVING", "FAILED", "READINESS_FENCE_OR_AUTH_UNAVAILABLE", sample); e != nil {
+		t.Fatal(e)
+	}
+	got, e = st.Get(ctx, rolled.ID)
+	if e != nil || got.State != "FAILED" || got.ID != rolled.ID {
+		t.Fatalf("rolled-back readiness settlement: %+v %v", got, e)
+	}
+	if _, e = st.db.Exec("DROP TRIGGER readiness_claim_rollback"); e != nil {
+		t.Fatal(e)
+	}
+
+	committed := admit("readiness-claim-lost-commit-0001")
+	if e = st.ClaimReadiness(ctx, committed.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = st.SaveReadiness(ctx, committed.ID, "DISPATCHING", "UNKNOWN", "CLAIM_COMMIT_UNVERIFIED", sample); e != nil {
+		t.Fatal(e)
+	}
+	got, e = st.Get(ctx, committed.ID)
+	if e != nil || got.State != "UNKNOWN" || got.ErrorClass != "CLAIM_COMMIT_UNVERIFIED" || got.ID != committed.ID {
+		t.Fatalf("lost COMMIT readiness settlement: %+v %v", got, e)
+	}
+}

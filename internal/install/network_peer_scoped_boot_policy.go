@@ -436,6 +436,9 @@ func scopedPeerBootVerifiedHit(ctx context.Context, d *os.File, dir string, uid 
 
 	policies := make([]scopedPeerBootPolicy, 0, len(cachedFiles))
 	prev := initial.DigestSHA256
+	current := initial
+	var walked scopedPeerBootPolicy
+	var projections peerGuardGroupCache
 	for i, name := range cachedFiles {
 		if e := ctx.Err(); e != nil {
 			return zero, last, false, e
@@ -444,14 +447,23 @@ func scopedPeerBootVerifiedHit(ctx context.Context, d *os.File, dir string, uid 
 			return zero, last, false, errors.New("noncontiguous boot policy history")
 		}
 		p, digest, e := scopedPeerBootReadDigest(d, uid, name)
-		if e != nil || p.Sequence != i+1 || p.PreviousSHA256 != prev {
+		if e != nil || p.Sequence != i+1 || p.PreviousSHA256 != prev || p.BeforeSHA256 != current.DigestSHA256 {
 			return zero, last, false, errors.New("boot policy lineage mismatch")
 		}
 		if !pending[p.OriginalID] {
 			return zero, last, false, errors.New("boot policy lineage mismatch")
 		}
+		next, e := scopedPeerBootCompile(r, p)
+		if e != nil || next.DigestSHA256 != p.AfterSHA256 || projections.validate(current, next) != nil || !scopedPeerBootDelta(walked.Active, p) {
+			return zero, last, false, errors.New("untrusted boot policy direction delta")
+		}
 		policies = append(policies, p)
 		prev = digest
+		current = next
+		walked = p
+	}
+	if current.DigestSHA256 != cachedPlan.DigestSHA256 {
+		return zero, last, false, nil
 	}
 	if prev != cachedDigest {
 		scopedPeerBootVerified.mu.Lock()
@@ -483,7 +495,10 @@ func scopedPeerBootVerifiedHit(ctx context.Context, d *os.File, dir string, uid 
 	if e := ctx.Err(); e != nil {
 		return zero, last, false, e
 	}
-	return cachedPlan, cachedLast, true, nil
+	if len(cachedFiles) > 0 {
+		cachedLast = walked
+	}
+	return current, cachedLast, true, nil
 }
 
 func scopedPeerBootDelta(before []state.PeerGrantBinding, p scopedPeerBootPolicy) bool {

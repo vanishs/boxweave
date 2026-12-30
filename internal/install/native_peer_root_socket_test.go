@@ -48,6 +48,52 @@ func TestWaitScopedLifecycleSocketReadyAtRequiresModeAndConnect(t *testing.T) {
 	}
 }
 
+func TestCheckScopedLifecycleSocketReadyAtRejectsStaleAndNonSocket(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.SetUnlinkOnClose(false)
+	if err := os.Chmod(path, 0660); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitScopedLifecycleSocketReadyAt(path, 80*time.Millisecond); err == nil {
+		t.Fatal("stale listener reported ready")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("not-a-socket"), 0660); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(path); err == nil {
+		t.Fatal("non-socket path reported ready")
+	}
+}
+
+func TestCheckScopedLifecycleSocketReadyAtRejectsWrongMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lifecycle.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScopedLifecycleSocketReadyAt(path); err == nil {
+		t.Fatal("wrong-mode listener reported ready")
+	}
+}
+
 func TestWaitScopedLifecycleSocketReadyTimesOut(t *testing.T) {
 	if _, err := os.Lstat(scopedLifecycleSocket); err == nil {
 		if waitErr := WaitScopedLifecycleSocketReady(2 * time.Second); waitErr != nil {
