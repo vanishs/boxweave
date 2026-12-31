@@ -7,6 +7,7 @@ import (
 	"github.com/vanishs/boxweave/internal/hostshares"
 	"github.com/vanishs/boxweave/internal/peerscope"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -224,7 +225,9 @@ func nicProfilePrivate(devices api.DevicesMap) bool {
 // per-Box "internet" capability is represented by a local allow action.
 // The inbound default reject and MAC/IPv4/IPv6 anti-spoof are preserved.
 func ownedPrivateNICEgress(local, effective api.DevicesMap, enabled bool) (api.DevicesMap, error) {
-	if !nicPrivate(effective) {
+	var observed api.Instance
+	observed.Devices, observed.ExpandedDevices = local, effective
+	if _, ok := deviceInventory(&observed); !ok || !nicPrivate(effective) {
 		return nil, ErrUnsafeNetwork
 	}
 	out := api.DevicesMap{}
@@ -466,7 +469,7 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	if err != nil {
 		return "", err
 	}
-	if !nicProfilePrivate(p.Devices) {
+	if !nicProfilePrivate(p.Devices) || DeviceOptIn(projectConfig) && !DevicePolicy(projectConfig, p.Devices["eth0"]["network"]) {
 		return "", ErrUnsafeNetwork
 	}
 	if p.Config[gpuIntentKey] != "" {
@@ -658,6 +661,19 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 	if !nativePowerAllows(action, inst.Status) {
 		return "", ErrNativeUnsupported
 	}
+	var initial map[string]map[string]string
+	var ids map[string]uint64
+	if action != "stop" {
+		var ok bool
+		initial, ok = deviceInventory(inst)
+		if !ok {
+			return "", errDeviceObservation
+		}
+		ids, err = sourceIDs(initial)
+		if err != nil {
+			return "", err
+		}
+	}
 	// Preserve a second exact-identity/native-state check close to dispatch,
 	// now against the SAME operation-local confined SDK connection.
 	fresh, _, err := c.GetInstance(name)
@@ -678,35 +694,21 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 			return "", fmt.Errorf("Host Shares preflight: %v: %w", err, ErrNativeUnsupported)
 		}
 		inv, ok := deviceInventory(fresh)
-		if !ok {
-			return "", ErrNativeUnsupported
+		if !ok || !maps.EqualFunc(initial, inv, maps.Equal[map[string]string, map[string]string]) {
+			return "", errDeviceConflict
 		}
-		if len(inv) > 0 {
+		if len(inv) == 0 {
 			project, _, e := c.GetProject(r.Project)
 			if e != nil || project == nil || project.Name != r.Project {
-				return "", ErrNativeUnsupported
+				return "", errDeviceObservation
 			}
-			bridge := fresh.ExpandedDevices["eth0"]["network"]
-			userNS := HostInUserNS()
-			var blocked map[string]bool
-			for _, d := range inv {
-				if !granted(project.Config, bridge, d) {
-					return "", ErrNativeUnsupported
-				}
-				if userNS && unixCharUserNSBlocked(d) {
-					return "", ErrNativeUnsupported
-				}
-				if d["type"] == "nic" {
-					if blocked == nil {
-						blocked, e = ObservedManagementParents(bridge)
-						if e != nil {
-							return "", ErrNativeUnsupported
-						}
-					}
-					if blocked[d["parent"]] {
-						return "", ErrNativeUnsupported
-					}
-				}
+			if DeviceOptIn(project.Config) && !DevicePolicy(project.Config, fresh.ExpandedDevices["eth0"]["network"]) {
+				return "", errDeviceGrant
+			}
+		}
+		if len(inv) > 0 {
+			if err := verifyDeviceDispatch(c, r.Project, fresh, inv, ids); err != nil {
+				return "", err
 			}
 		}
 		if err := checkGPUStart(c, r.Project, fresh); err != nil {
@@ -766,10 +768,16 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	}
 	status, c := r.readConfined(ctx)
 	if err := strictStatus(status); err != nil {
+		if changes.Device != nil {
+			return "", errDeviceObservation
+		}
 		return "", err
 	}
 	first, etag, err := c.GetInstance(name)
 	if err != nil {
+		if changes.Device != nil {
+			return "", errDeviceObservation
+		}
 		return "", err
 	}
 	if first == nil || first.Name != name || first.Config["volatile.uuid"] != uuid || first.Project != "" && first.Project != r.Project {
@@ -779,7 +787,13 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	// immediately before modifying the same SDK-scoped native resource.
 	inst, etag2, err := c.GetInstance(name)
 	if err != nil {
+		if changes.Device != nil {
+			return "", errDeviceObservation
+		}
 		return "", err
+	}
+	if changes.Device != nil && etag2 != etag {
+		return "", errDeviceConflict
 	}
 	if inst == nil || inst.Name != name || etag2 != etag || changes.UserMetadata != nil && etag == "" || inst.Config["volatile.uuid"] != uuid || inst.Project != "" && inst.Project != r.Project {
 		return "", ErrNotOwned
@@ -830,6 +844,9 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 			return "", e
 		}
 	}
+	if changes.Device == nil && (changes.Internet != nil || DeviceOptIn(status.projectConfig)) && !PhysicalGrantsMatch(inst, status.projectConfig, inst.ExpandedDevices["eth0"]["network"]) {
+		return "", ErrUnsafeNetwork
+	}
 	if changes.Internet != nil {
 		// Modify only this owned instance NIC. The shared ACL/rules and
 		// immutable native identity are unchanged; ETag protects the merge.
@@ -879,27 +896,19 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 	}
 	if p := changes.Device; p != nil {
 		if etag == "" {
-			return "", ErrNativeUnsupported
+			return "", errDeviceObservation
 		}
 		if e := p.apply(inst, &w, status.projectConfig); e != nil {
 			return "", e
 		}
-		if next, e := p.next(p.Before); e == nil && next != nil && next["type"] == "nic" {
-			if e := refuseManagementParent(next["parent"], inst.ExpandedDevices["eth0"]["network"]); e != nil {
+		if next := w.Devices[devicePrefix+p.Name]; next != nil {
+			target := map[string]map[string]string{p.Name: next}
+			ids, e := sourceIDs(target)
+			if e != nil {
 				return "", e
 			}
-		}
-		if p.Action == "add" && p.Config["type"] == "nic" {
-			all, e := c.GetInstances(api.InstanceTypeAny)
-			if e != nil {
-				return "", ErrNativeUnsupported
-			}
-			for _, other := range all {
-				for _, d := range other.ExpandedDevices {
-					if d["type"] == "nic" && d["parent"] == p.Config["parent"] {
-						return "", ErrNativeDependents
-					}
-				}
+			if e = verifyDeviceDispatch(c, r.Project, inst, target, ids); e != nil {
+				return "", e
 			}
 		}
 	}
@@ -907,6 +916,9 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		return "", err
 	}
 	op, err := c.UpdateInstance(name, w, etag)
+	if changes.Device != nil && err != nil {
+		return "", deviceWriteError(err)
+	}
 	if err != nil {
 		return "", err
 	}

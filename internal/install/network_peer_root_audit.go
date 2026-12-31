@@ -99,7 +99,7 @@ func nativePeerBridgeAuditScoped(ctx context.Context, root incus.InstanceServer,
 		return out, err
 	}
 	if project == nil || project.Config["restricted"] != "true" ||
-		!native.ProjectNICPolicy(project.Config, t.Bridge) {
+		!native.DevicePolicy(project.Config, t.Bridge) {
 		return out, errors.New("native Project may attach unmanaged or foreign network devices")
 	}
 	profile, pftag, err := own.GetProfile("default")

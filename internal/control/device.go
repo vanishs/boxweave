@@ -33,32 +33,37 @@ func (s *Service) registerDeviceTools(server *mcp.Server) {
 		if e != nil {
 			return nil, deviceResult{}, e
 		}
-		ds := b.DeviceInventory
-		if ds == nil {
-			return nil, deviceResult{}, native.ErrUnverified
-		}
-		if in.Name != "" {
-			d, ok := ds[in.Name]
-			if !ok {
-				return nil, deviceResult{}, state.ErrInvalid
-			}
-			if in.Key != "" {
-				v, ok := d[in.Key]
-				if !ok {
-					return nil, deviceResult{}, state.ErrInvalid
-				}
-				d = map[string]string{in.Key: v}
-			}
-			ds = map[string]map[string]string{in.Name: d}
-		} else if in.Key != "" {
-			return nil, deviceResult{}, state.ErrInvalid
+		ds, e := in.selectDevices(b.DeviceInventory)
+		if e != nil {
+			return nil, deviceResult{}, e
 		}
 		return &mcp.CallToolResult{}, deviceResult{ds}, nil
 	})
-	addStrictTool(server, &mcp.Tool{Name: "box_device_apply", Description: "Stopped Box only. action=add with config including type (unix-char, unix-block, unix-hotplug or nic with nictype=physical). For set (config), unset (keys) or remove, pass exact before from box_device_get. Requires host grant. Raw devices expose host data and physical NICs bypass managed networking. Returns a box_update Operation.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in deviceRequest) (*mcp.CallToolResult, state.Receipt, error) {
-		if !in.Valid() {
-			return nil, state.Receipt{}, inputFieldFailure("action", "Invalid device operation, configuration or before image.")
-		}
+	addStrictTool(server, &mcp.Tool{Name: "box_device_apply", Description: "Stopped non-stateful container only. Project grants required except for remove. Use unix-char (omit mode/uid/gid when nested), unix-hotplug or nic with nictype=physical. unix-block is detach-only pending host storage proof. Devices expose host data and physical NICs bypass managed networking. Poll the box_update Operation. Success proves configuration only.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in deviceRequest) (*mcp.CallToolResult, state.Receipt, error) {
 		return s.updateBox(ctx, req, updateBoxInput{BoxID: in.BoxID, IdempotencyKey: in.IdempotencyKey, WorkRef: in.WorkRef, AgentRef: in.AgentRef}, &in.DeviceChange)
 	})
+}
+
+func (in deviceQuery) selectDevices(ds map[string]map[string]string) (map[string]map[string]string, error) {
+
+	if ds == nil {
+		return nil, native.ErrUnverified
+	}
+	if in.Name != "" {
+		d, ok := ds[in.Name]
+		if !ok {
+			return nil, inputFieldFailure("name", "No configured device with this name.")
+		}
+		if in.Key != "" {
+			v, ok := d[in.Key]
+			if !ok {
+				return nil, inputFieldFailure("key", "No such configured property.")
+			}
+			d = map[string]string{in.Key: v}
+		}
+		ds = map[string]map[string]string{in.Name: d}
+	} else if in.Key != "" {
+		return nil, inputFieldFailure("name", "A key requires a device name.")
+	}
+	return ds, nil
 }

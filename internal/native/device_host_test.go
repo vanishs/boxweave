@@ -2,50 +2,91 @@ package native
 
 import (
 	"os"
+	"strings"
+	"syscall"
 	"testing"
 )
 
-func TestParseDefaultRoutes(t *testing.T) {
-	v4 := []byte("Iface\tDestination\tGateway\neth0\t00000000\t01001EAC\nenp0s3\t00001EAC\t00000000\n")
-	got := parseIPv4DefaultRoutes(v4)
-	if len(got) != 1 || got[0] != "eth0" {
-		t.Fatalf("ipv4 default routes: %v", got)
-	}
-	v6 := []byte("00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000000 00000000 00000001 eth0\n")
-	got = parseIPv6DefaultRoutes(v6)
-	if len(got) != 1 || got[0] != "eth0" {
-		t.Fatalf("ipv6 default routes: %v", got)
+const routeFixture = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\neth0 00000000 01001EAC 0003 0 0 0 00000000 0 0 0\n"
+const route6Fixture = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000000 00000000 00000001 wan6\n"
+
+func TestManagementTopology(t *testing.T) {
+	for _, fault := range []string{"", "ipv6", "directory", "member", "scan", "malformed"} {
+		read := func(p string) ([]byte, error) {
+			if p == "/proc/net/route" {
+				if fault == "scan" {
+					return []byte(routeFixture + strings.Repeat("a", 70000)), nil
+				}
+				return []byte(routeFixture), nil
+			}
+			if fault == "ipv6" {
+				return nil, os.ErrPermission
+			}
+			if fault == "malformed" {
+				return []byte("truncated"), nil
+			}
+			return []byte(route6Fixture), nil
+		}
+		dir := func(p string) ([]os.DirEntry, error) {
+			switch p {
+			case "/sys/class/net/eth0":
+				return []os.DirEntry{fakeDirEntry("brif")}, nil
+			case "/sys/class/net/eth0/brif":
+				if fault == "member" {
+					return nil, os.ErrPermission
+				}
+				return []os.DirEntry{fakeDirEntry("bond")}, nil
+			case "/sys/class/net/bond":
+				if fault == "directory" {
+					return nil, os.ErrNotExist
+				}
+				return []os.DirEntry{fakeDirEntry("lower_eno1")}, nil
+			}
+			return nil, nil
+		}
+		blocked, e := observedManagementParents("br0", read, dir)
+		if fault != "" {
+			if e == nil {
+				t.Fatal(fault)
+			}
+			continue
+		}
+		for _, name := range []string{"lo", "br0", "eth0", "wan6", "bond", "eno1"} {
+			if e != nil || !blocked[name] || blocked["eno2"] {
+				t.Fatal(name, e, blocked)
+			}
+		}
 	}
 }
 
-func TestObservedManagementParentsIncludesBridgeMembersAndDefaultRoute(t *testing.T) {
-	readFile := func(path string) ([]byte, error) {
-		switch path {
-		case "/proc/net/route":
-			return []byte("Iface Destination Gateway\neth0 00000000 01001EAC\n"), nil
-		case "/proc/net/ipv6_route":
-			return nil, os.ErrNotExist
-		default:
-			return nil, os.ErrNotExist
-		}
+func TestSourceEvidence(t *testing.T) {
+	d := map[string]string{"type": "unix-char", "source": "/dev/test"}
+	var st syscall.Stat_t
+	var err error
+	stat := func(_ string, out *syscall.Stat_t) error { *out = st; return err }
+	if _, e := sourceID(d, stat); e == nil {
+		t.Fatal("non-device")
 	}
-	readDir := func(path string) ([]os.DirEntry, error) {
-		if path == "/sys/class/net/br0/brif" {
-			return []os.DirEntry{fakeDirEntry("eno0")}, nil
-		}
-		return nil, os.ErrNotExist
+	st.Mode = syscall.S_IFCHR
+	st.Rdev = 123
+	if id, e := sourceID(d, stat); e != nil || id != 123 {
+		t.Fatal(id, e)
 	}
-	blocked, err := observedManagementParents("br0", readFile, readDir)
-	if err != nil {
-		t.Fatal(err)
+	err = os.ErrNotExist
+	if _, e := sourceID(d, stat); e == nil {
+		t.Fatal("required")
 	}
-	for _, name := range []string{"lo", "br0", "eno0", "eth0"} {
-		if !blocked[name] {
-			t.Fatalf("missing management parent %s in %v", name, blocked)
-		}
+	d["required"] = "false"
+	if id, e := sourceID(d, stat); e != nil || id != 0 {
+		t.Fatal(id, e)
 	}
-	if blocked["eno2"] {
-		t.Fatal("spare parent blocked")
+	err = os.ErrPermission
+	if _, e := sourceID(d, stat); e == nil {
+		t.Fatal("permission")
+	}
+	d["type"] = "unix-block"
+	if _, e := sourceID(d, stat); e != errDeviceStorage {
+		t.Fatal(e)
 	}
 }
 

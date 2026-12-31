@@ -27,6 +27,16 @@ type ToolFailure struct {
 
 func capabilityDenialMessage(code string) string {
 	switch code {
+	case "DEVICE_CONFLICT":
+		return "Read box_device_get again. Check the before image, reserved interfaces and parent ownership."
+	case "DEVICE_GRANT_DENIED":
+		return "Ask the Host operator to verify the restricted Project and exact device grants."
+	case "DEVICE_OBSERVATION_UNVERIFIED":
+		return "Check the device type, availability, host topology and Project visibility."
+	case "DEVICE_STORAGE_UNVERIFIED":
+		return "Raw block safety is unverified. Only removal is available."
+	case "DEVICE_STOPPED_CONTAINER_REQUIRED":
+		return "Device changes require a stopped non-stateful container."
 	case "PROJECT_NESTING_DENIED":
 		return "This Project does not allow nested containers. Read host_status.native.project_permissions[\"restricted.containers.nesting\"]. Do not weaken Host protection to work around it."
 	case "PROJECT_LOWLEVEL_DENIED":

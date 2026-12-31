@@ -210,3 +210,29 @@ func TestRuntimeRestrictedProjectScopeAcceptsDocumentedNICGrant(t *testing.T) {
 		t.Fatal("mismatched NIC parent list accepted")
 	}
 }
+
+func TestRuntimeUnixPolicyPreservesPreparation(t *testing.T) {
+	base := baselineProjectPreparationPolicy().prepare(api.ProjectPut{Config: scopedProjectScope("br0")})
+	for _, mode := range []string{"unix-char", "unix-hotplug", "unix-block"} {
+		p := baselineProjectPreparationPolicy().prepare(base)
+		p.Config["restricted.devices."+mode] = "allow"
+		if runtimeRestrictedProjectScopeMatches(p.Config, "br0") {
+			t.Fatal("partial", mode)
+		}
+		id := "/dev/fixture"
+		if mode == "unix-hotplug" {
+			id = "1a86:7523"
+		}
+		p.Config["user.boxweave."+mode] = id
+		if runtimeRestrictedProjectScopeMatches(p.Config, "br0") != (mode != "unix-block") {
+			t.Fatal(mode)
+		}
+		p.Config["restricted.devices.pci"] = "allow"
+		if runtimeRestrictedProjectScopeMatches(p.Config, "br0") {
+			t.Fatal("unrelated drift", mode)
+		}
+		if base.Config["restricted.devices."+mode] != "" {
+			t.Fatal("changed historical policy")
+		}
+	}
+}

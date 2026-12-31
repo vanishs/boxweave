@@ -1067,6 +1067,11 @@ func (s *Service) updateBox(ctx context.Context, req *mcp.CallToolRequest, in up
 	if already {
 		return &mcp.CallToolResult{}, original, nil
 	}
+	if device != nil {
+		if field := device.InvalidField(); field != "" {
+			return nil, state.Receipt{}, inputFieldFailure(field, "Invalid device field for this action. Use the complete before image for changes and removal.")
+		}
+	}
 	// Reject impossible native dimensions before admitting a durable
 	// operation. Replay precedes this check so historical originals
 	// (including failed ones) retain their exact idempotency receipt.
@@ -1090,7 +1095,7 @@ func (s *Service) updateBox(ctx context.Context, req *mcp.CallToolRequest, in up
 		}
 		if e = device.CheckAdmission(current); e != nil {
 			if errors.Is(e, native.ErrInvalidDevice) {
-				return nil, state.Receipt{}, inputFieldFailure("config", "Duplicate guest NIC name or management parent is not allowed.")
+				return nil, state.Receipt{}, inputFieldFailure("config", "Device source, guest path or NIC name conflicts with another device.")
 			}
 			return nil, state.Receipt{}, e
 		}

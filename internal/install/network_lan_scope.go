@@ -47,7 +47,7 @@ func (b nativeLANBoundary) readScope(ctx context.Context, root, tenant lanProjec
 		return s, errors.New("default LAN network namespace unverified")
 	}
 	if projectErr != nil || s.tenantTag == "" || project == nil || project.Name != b.Project ||
-		project.Config["features.networks"] != "false" || project.Config["restricted"] != "true" || !native.ProjectNICPolicy(project.Config, b.Owner.Name) {
+		project.Config["features.networks"] != "false" || project.Config["restricted"] != "true" || !native.DevicePolicy(project.Config, b.Owner.Name) {
 		return s, errors.New("unverified LAN project network scope")
 	}
 	if networkErr != nil || s.nwTag == "" || !b.matchesBridge(s.network) {

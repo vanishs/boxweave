@@ -45,10 +45,7 @@ func scopedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
 // widens restricted.networks.access to the managed bridge plus granted parents.
 // Upgrade, repair and retirement keep the exact recorded Project policy.
 func runtimeRestrictedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
-	if config["restricted"] != "true" || config["features.networks"] != "false" {
-		return false
-	}
-	return native.ProjectNICPolicy(config, bridge)
+	return native.DevicePolicy(config, bridge)
 }
 
 func projectPolicySettings(config api.ConfigMap, bridge string) ([]ProjectPolicySetting, bool, bool) {
@@ -336,6 +333,11 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 			return
 		}
 		policy = operationalProjectPolicy(pr.Config)
+	}
+	if native.DeviceOptIn(pr.Config) {
+		out.review.State = "DRIFT"
+		out.review.Reason = "DETACH_DEVICES_AND_RESTORE_PROJECT_GRANTS"
+		return
 	}
 	settings, drift, unsafe := projectPolicySettingsFor(pr.Config, r.Bridge, policy)
 	out.review.Settings = settings

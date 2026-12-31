@@ -59,6 +59,13 @@ func addStrictTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler mcp.
 		profile.Enum = []any{"unset", "unchanged", "generated"}
 		dropSchemaProperty(schema, "security.privileged")
 	}
+	if tool.Name == "box_device_apply" {
+		schema.Properties["action"].Enum = []any{"add", "set", "unset", "remove"}
+		schema.Properties["before"].Description = "Complete devices[name] from box_device_get for set, unset and remove. Omit for add."
+		schema.Properties["config"].Description = "Full configuration including type for add or nonempty patch for set. Type and source identity cannot change. Omit otherwise."
+		schema.Properties["keys"].Description = "Unset only. Nonempty list of distinct optional properties. Preserve order on retry."
+		schema.Properties["name"].Description = "Local device name without bwdev- prefix. eth0 and root are reserved."
+	}
 	if tool.Name == "box_snapshot_apply" {
 		schema.Properties["action"].Enum = []any{"create", "delete", "restore", "update"}
 	}

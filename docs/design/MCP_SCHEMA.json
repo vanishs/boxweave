@@ -3596,11 +3596,17 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Stopped Box only. action=add with config including type (unix-char, unix-block, unix-hotplug or nic with nictype=physical). For set (config), unset (keys) or remove, pass exact before from box_device_get. Requires host grant. Raw devices expose host data and physical NICs bypass managed networking. Returns a box_update Operation. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Stopped non-stateful container only. Project grants required except for remove. Use unix-char (omit mode/uid/gid when nested), unix-hotplug or nic with nictype=physical. unix-block is detach-only pending host storage proof. Devices expose host data and physical NICs bypass managed networking. Poll the box_update Operation. Success proves configuration only. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "action": {
+            "enum": [
+              "add",
+              "set",
+              "unset",
+              "remove"
+            ],
             "type": "string"
           },
           "agent_ref": {
@@ -3610,6 +3616,7 @@
             "additionalProperties": {
               "type": "string"
             },
+            "description": "Complete devices[name] from box_device_get for set, unset and remove. Omit for add.",
             "type": "object"
           },
           "box_id": {
@@ -3619,6 +3626,7 @@
             "additionalProperties": {
               "type": "string"
             },
+            "description": "Full configuration including type for add or nonempty patch for set. Type and source identity cannot change. Omit otherwise.",
             "type": "object"
           },
           "idempotency_key": {
@@ -3628,6 +3636,7 @@
             "type": "string"
           },
           "keys": {
+            "description": "Unset only. Nonempty list of distinct optional properties. Preserve order on retry.",
             "items": {
               "type": "string"
             },
@@ -3637,6 +3646,7 @@
             ]
           },
           "name": {
+            "description": "Local device name without bwdev- prefix. eth0 and root are reserved.",
             "type": "string"
           },
           "work_ref": {

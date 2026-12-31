@@ -200,3 +200,32 @@ func TestS5A4GenericReleaseAuditDoesNotOverrideNetworkBarrier(t *testing.T) {
 		})
 	}
 }
+
+func TestDeviceRemovalRecovery(t *testing.T) {
+	for _, fault := range []string{"", "missing receipt", "recreated", "inventory drift", "still present", "active", "private NIC drift"} {
+		target, w := original("box_update"), known()
+		target.SafeIntent = `{"box_id":"` + bu + `","changes":{"Device":{"action":"remove","name":"wan","before":{"type":"nic","nictype":"physical","name":"wan","parent":"eno2"}}}}`
+		w.box.Type = "container"
+		w.box.Stateful = new(bool)
+		w.box.ManagedBridge = "br0"
+		w.box.DeviceInventory = map[string]map[string]string{}
+		switch fault {
+		case "missing receipt":
+			target.NativeID = ""
+		case "recreated":
+			w.box.UUID = nu
+		case "inventory drift":
+			w.box.DeviceInventory = nil
+		case "still present":
+			w.box.DeviceInventory["wan"] = map[string]string{"type": "nic", "nictype": "physical", "name": "wan", "parent": "eno2"}
+		case "active":
+			w.op.StatusCode = api.Running
+		case "private NIC drift":
+			w.privateErr = native.ErrUnsafeNetwork
+		}
+		view, proof := (Service{Native: w, Layer: "layer"}).observe(context.Background(), target, "")
+		if (proof.Kind == state.RecoverySettle) != (fault == "") || view.ClaimProtection != "RETAINED" {
+			t.Fatalf("%s: %+v", fault, proof)
+		}
+	}
+}

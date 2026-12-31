@@ -256,6 +256,9 @@ func (r Reader) updateOwnedForward(ctx context.Context, name, uuid string, f For
 	if inst.Status != "Running" && inst.Status != "Ready" && (create || inst.Status != "Stopped") {
 		return "", ErrNativeUnsupported
 	}
+	if create && !PhysicalGrantsMatch(inst, project.Config, inst.ExpandedDevices["eth0"]["network"]) {
+		return "", ErrUnsafeNetwork
+	}
 	devices, err := forwardInstanceDeviceChange(inst.Devices, inst.ExpandedDevices, f, create)
 	if err != nil {
 		return "", err

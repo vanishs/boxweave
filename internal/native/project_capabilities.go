@@ -33,6 +33,11 @@ func CapabilityDenialClass(err error) string {
 		err   error
 		class string
 	}{
+		{errDeviceObservation, "DEVICE_OBSERVATION_UNVERIFIED"},
+		{errDeviceStorage, "DEVICE_STORAGE_UNVERIFIED"},
+		{errDeviceGrant, "DEVICE_GRANT_DENIED"},
+		{errDeviceState, "DEVICE_STOPPED_CONTAINER_REQUIRED"},
+		{errDeviceConflict, "DEVICE_CONFLICT"},
 		{ErrNetworkAddressCapacityExhausted, "NETWORK_ADDRESS_CAPACITY_EXHAUSTED"},
 		{ErrRootDiskGrowthRequired, "ROOT_DISK_GROWTH_REQUIRED"},
 		{ErrVolumeGrowthRequired, "VOLUME_GROWTH_REQUIRED"},

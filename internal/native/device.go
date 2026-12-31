@@ -2,14 +2,18 @@ package native
 
 import (
 	"errors"
+	"fmt"
 	"maps"
+	"net/http"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
 )
 
 type DeviceChange struct {
@@ -28,7 +32,7 @@ var invalidDevice = errors.New("invalid or unauthorized device change")
 var ErrInvalidDevice = invalidDevice
 
 func validNode(s string) bool {
-	return strings.HasPrefix(s, "/dev/") && len(s) <= 256 && path.Clean(s) == s && !strings.ContainsAny(s, "\x00\n\r,")
+	return strings.TrimSpace(s) == s && strings.HasPrefix(s, "/dev/") && len(s) <= 256 && path.Clean(s) == s && !strings.ContainsAny(s, "\x00\n\r,")
 }
 
 func deviceIdentity(d map[string]string) string {
@@ -144,43 +148,96 @@ func (p *DeviceChange) Valid() bool {
 	return err == nil
 }
 
-// CheckAdmission refuses duplicate guest NIC names and management parents
-// against the current owned inventory. Observation failures stay native errors.
-func (p *DeviceChange) CheckAdmission(b BoxState) error {
-	next, err := p.next(p.Before)
-	if err != nil {
-		return ErrInvalidDevice
+var (
+	errDeviceObservation = fmt.Errorf("device observation unavailable: %w", ErrNativeUnsupported)
+	errDeviceStorage     = fmt.Errorf("host storage safety unverified: %w", ErrNativeUnsupported)
+	errDeviceGrant       = fmt.Errorf("device grant denied: %w", ErrNativeUnsupported)
+	errDeviceState       = fmt.Errorf("requires a stopped non-stateful container: %w", ErrNativeUnsupported)
+	errDeviceConflict    = fmt.Errorf("device configuration changed or in use: %w", ErrNativeUnsupported)
+)
+
+func (p *DeviceChange) InvalidField() string {
+	if !deviceName.MatchString(p.Name) || p.Name == "eth0" || p.Name == "root" {
+		return "name"
 	}
-	var blocked map[string]bool
-	if next != nil && next["type"] == "nic" {
-		blocked, err = ObservedManagementParents(b.ManagedBridge)
-		if err != nil {
-			return ErrNativeUnsupported
+	switch p.Action {
+	case "add":
+		if p.Before != nil {
+			return "before"
 		}
+	case "set", "unset", "remove":
+		if deviceIdentity(p.Before) == "" {
+			return "before"
+		}
+	default:
+		return "action"
 	}
-	return p.checkAdmission(b, blocked)
+	if p.Action != "unset" && p.Keys != nil {
+		return "keys"
+	}
+	if (p.Action == "remove" || p.Action == "unset") && p.Config != nil {
+		return "config"
+	}
+	if !p.Valid() {
+		if p.Action == "unset" {
+			return "keys"
+		}
+		return "config"
+	}
+	return ""
+}
+
+func (p *DeviceChange) CheckAdmission(b BoxState) error {
+	return p.checkAdmission(b, nil)
 }
 
 func (p *DeviceChange) checkAdmission(b BoxState, blocked map[string]bool) error {
 	if b.DeviceInventory == nil {
 		return ErrUnverified
 	}
-	next, err := p.next(p.Before)
-	if err != nil {
+	next, e := p.next(p.Before)
+	if e != nil {
 		return ErrInvalidDevice
 	}
-	if next == nil || next["type"] != "nic" {
+	if !maps.Equal(b.DeviceInventory[p.Name], p.Before) {
+		return errDeviceConflict
+	}
+	if next == nil {
 		return nil
 	}
 	for name, d := range b.DeviceInventory {
-		if name != p.Name && d["type"] == "nic" && d["name"] == next["name"] {
+		if name != p.Name && deviceCollision(d, next) {
 			return ErrInvalidDevice
 		}
 	}
-	if blocked[next["parent"]] {
-		return ErrInvalidDevice
+	if next["type"] == "nic" {
+		if blocked == nil {
+			blocked, e = ObservedManagementParents(b.ManagedBridge)
+			if e != nil {
+				return errDeviceObservation
+			}
+			if e = checkParent(next["parent"], blocked); e != nil {
+				return e
+			}
+		}
+		if blocked[next["parent"]] {
+			return errDeviceConflict
+		}
 	}
 	return nil
+}
+
+func deviceCollision(d, next map[string]string) bool {
+	if d["type"] == next["type"] && deviceIdentity(d) == deviceIdentity(next) {
+		return true
+	}
+	switch next["type"] {
+	case "nic":
+		return d["parent"] == next["parent"] || d["name"] == next["name"]
+	case "unix-char", "unix-block":
+		return passthroughType(d) && deviceTarget(d) == deviceTarget(next)
+	}
+	return false
 }
 
 // PhysicalDevice recognizes only the reserved local device shape.
@@ -194,7 +251,7 @@ func ProjectNICPolicy(c map[string]string, bridge string) bool {
 	mode := c["restricted.devices.nic"]
 	access := c["restricted.networks.access"]
 	if PeerManagedNICPolicy(mode) {
-		return access == bridge
+		return bridge != "" && access == bridge && c["user.boxweave.nic"] == ""
 	}
 	parents := c["user.boxweave.nic"]
 	if mode != "allow" || access != bridge+","+parents || bridge == "" {
@@ -206,6 +263,66 @@ func ProjectNICPolicy(c map[string]string, bridge string) bool {
 			return false
 		}
 		seen[s] = true
+	}
+	return true
+}
+
+// DeviceOptIn also detects partial and revoked grants for maintenance.
+func DeviceOptIn(c map[string]string) bool {
+	for _, t := range []string{"nic", "unix-char", "unix-block", "unix-hotplug"} {
+		if c["restricted.devices."+t] == "allow" || c["user.boxweave."+t] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func DevicePolicy(c map[string]string, bridge string) bool {
+	if DeviceOptIn(c) {
+		// Opt-in must not silently broaden unrelated device or container grants.
+		for _, key := range []string{"restricted.devices.usb", "restricted.devices.pci", "restricted.devices.infiniband", "restricted.containers.lowlevel", "restricted.virtual-machines.lowlevel", "restricted.cluster.target"} {
+			if c[key] != "" && c[key] != "block" {
+				return false
+			}
+		}
+		switch c["restricted.containers.privilege"] {
+		case "", "unprivileged", "isolated":
+		default:
+			return false
+		}
+		if c["restricted.idmap.uid"] != "" || c["restricted.idmap.gid"] != "" || c[hostshares.DiskPolicyKey] != "" && !hostshares.PolicySupported(c) {
+			return false
+		}
+	}
+	if c["restricted"] != "true" || c["features.networks"] != "false" || !ProjectNICPolicy(c, bridge) {
+		return false
+	}
+	for _, t := range []string{"unix-char", "unix-block", "unix-hotplug"} {
+		mode, list := c["restricted.devices."+t], c["user.boxweave."+t]
+		if list == "" {
+			if mode != "" && mode != "block" {
+				return false
+			}
+			continue
+		}
+		if mode != "allow" || t == "unix-block" {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, id := range strings.Split(list, ",") {
+			if seen[id] {
+				return false
+			}
+			seen[id] = true
+			if t == "unix-hotplug" {
+				v, p, _ := strings.Cut(id, ":")
+				if !deviceHex.MatchString(v) || !deviceHex.MatchString(p) {
+					return false
+				}
+			} else if !validNode(id) {
+				return false
+			}
+		}
 	}
 	return true
 }
@@ -228,8 +345,13 @@ func deviceInventory(i *api.Instance) (map[string]map[string]string, bool) {
 				continue
 			}
 			n := strings.TrimPrefix(k, devicePrefix)
-			if !deviceName.MatchString(n) || deviceIdentity(d) == "" || !maps.Equal(i.Devices[k], i.ExpandedDevices[k]) {
+			if n == "root" || n == "eth0" || !deviceName.MatchString(n) || deviceIdentity(d) == "" || !maps.Equal(i.Devices[k], i.ExpandedDevices[k]) {
 				return nil, false
+			}
+			for other, existing := range out {
+				if other != n && deviceCollision(existing, d) {
+					return nil, false
+				}
 			}
 			out[n] = maps.Clone(d)
 		}
@@ -239,7 +361,7 @@ func deviceInventory(i *api.Instance) (map[string]map[string]string, bool) {
 
 // PhysicalGrantsMatch checks the Project allowlist independently of eth0 ACLs.
 func PhysicalGrantsMatch(i *api.Instance, c map[string]string, bridge string) bool {
-	if i == nil {
+	if i == nil || !DevicePolicy(c, bridge) {
 		return false
 	}
 	inv, ok := deviceInventory(i)
@@ -255,7 +377,7 @@ func PhysicalGrantsMatch(i *api.Instance, c map[string]string, bridge string) bo
 }
 
 func (p *DeviceChange) matches(b BoxState) bool {
-	if b.DeviceInventory == nil {
+	if b.DeviceInventory == nil || b.Type != "container" || b.Stateful == nil || *b.Stateful || b.ManagedBridge == "" {
 		return false
 	}
 	want, e := p.next(p.Before)
@@ -264,8 +386,14 @@ func (p *DeviceChange) matches(b BoxState) bool {
 
 func (p *DeviceChange) apply(i *api.Instance, w *api.InstancePut, c map[string]string) error {
 	inv, ok := deviceInventory(i)
-	if !ok || i.Status != "Stopped" || i.Type != "container" || i.Stateful || !maps.Equal(inv[p.Name], p.Before) || !nicPrivate(i.ExpandedDevices) {
-		return ErrNativeUnsupported
+	if !ok || !nicPrivate(i.ExpandedDevices) {
+		return errDeviceObservation
+	}
+	if i.Status != "Stopped" || i.Type != "container" || i.Stateful {
+		return errDeviceState
+	}
+	if !maps.Equal(inv[p.Name], p.Before) {
+		return errDeviceConflict
 	}
 	next, e := p.next(p.Before)
 	if e != nil {
@@ -277,23 +405,15 @@ func (p *DeviceChange) apply(i *api.Instance, w *api.InstancePut, c map[string]s
 		delete(w.Devices, k)
 		return nil
 	}
+	if next["type"] == "unix-block" {
+		return errDeviceStorage
+	}
 	if !granted(c, i.ExpandedDevices["eth0"]["network"], next) {
-		return ErrNativeUnsupported
+		return errDeviceGrant
 	}
 	for name, d := range i.ExpandedDevices {
-		if name == k {
-			continue
-		}
-		if next["type"] == "unix-char" || next["type"] == "unix-block" {
-			if passthroughType(d) && deviceTarget(d) == deviceTarget(next) {
-				return ErrNativeUnsupported
-			}
-		}
-		if next["type"] == "nic" && (d["parent"] == next["parent"] || d["name"] == next["name"]) {
-			return ErrNativeUnsupported
-		}
-		if d["type"] == next["type"] && deviceIdentity(d) == deviceIdentity(next) {
-			return ErrNativeUnsupported
+		if name != k && deviceCollision(d, next) {
+			return errDeviceConflict
 		}
 	}
 	if w.Devices == nil {
@@ -318,4 +438,81 @@ func deviceTarget(d map[string]string) string {
 		return d["path"]
 	}
 	return d["source"]
+}
+
+// Check current Project siblings before the final Project read. The instance
+// ETag protects only the instance, never the grants or the host topology.
+func verifyDeviceDispatch(c incus.InstanceServer, project string, i *api.Instance, inv map[string]map[string]string, ids map[string]uint64) error {
+	bridge := i.ExpandedDevices["eth0"]["network"]
+	parents := map[string]bool{}
+	for _, d := range inv {
+		if d["type"] == "nic" {
+			parents[d["parent"]] = true
+		}
+		if unixCharUserNSBlocked(d) && HostInUserNS() {
+			return ErrNativeUnsupported
+		}
+	}
+	if len(parents) > 0 {
+		all, e := c.GetInstances(api.InstanceTypeAny)
+		if e != nil {
+			return errDeviceObservation
+		}
+		for _, other := range all {
+			if other.Name == i.Name {
+				if other.Config["volatile.uuid"] != i.Config["volatile.uuid"] {
+					return errDeviceConflict
+				}
+				continue
+			}
+			for _, d := range other.ExpandedDevices {
+				if d["type"] == "nic" && parents[d["parent"]] {
+					return errDeviceConflict
+				}
+			}
+		}
+		blocked, e := ObservedManagementParents(bridge)
+		if e != nil {
+			return errDeviceObservation
+		}
+		for parent := range parents {
+			if blocked[parent] {
+				return errDeviceConflict
+			}
+			if i.Status == "Stopped" {
+				if e := checkParent(parent, blocked); e != nil {
+					return e
+				}
+			}
+		}
+	}
+	pr, _, e := c.GetProject(project)
+	if e != nil || pr == nil || pr.Name != project {
+		return errDeviceObservation
+	}
+	if !hostshares.PolicySupported(pr.Config) || !PhysicalGrantsMatch(i, pr.Config, bridge) {
+		return errDeviceGrant
+	}
+	for _, d := range inv {
+		if !granted(pr.Config, bridge, d) {
+			return errDeviceGrant
+		}
+	}
+	final, e := sourceIDs(inv)
+	if e != nil {
+		return e
+	}
+	if !maps.Equal(ids, final) {
+		return errDeviceConflict
+	}
+	return nil
+}
+
+// Only a definitive failed precondition proves the conditional PUT did
+// not run. Preserve transport errors for the worker's UNKNOWN handling.
+func deviceWriteError(err error) error {
+	if api.StatusErrorCheck(err, http.StatusPreconditionFailed) {
+		return errDeviceConflict
+	}
+	return err
 }
