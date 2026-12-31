@@ -35,7 +35,7 @@ func watchFingerprints(raw, root string) map[string]string {
 			continue
 		}
 		path := mountPathUnescape.Replace(f[4])
-		for _, prefix := range []string{root + "/input/", root + "/views/"} {
+		for _, prefix := range []string{root + "/input/", root + "/rw/", root + "/views/"} {
 			rest, ok := strings.CutPrefix(path, prefix)
 			if !ok {
 				continue
@@ -221,7 +221,20 @@ func WatchViews(ctx context.Context, authorize func([]string) error, enter func(
 				stamps = watchFingerprints(raw, hostlayout.V2SharesDir)
 				lastRaw = raw
 			}
-			err = w.coordinatedStep(ctx, stamps, time.Now(), enter,
+			// Ordinary top-level entries change without mount events.
+			current := maps.Clone(stamps)
+			for name := range stamps {
+				v, e := ForBox(name)
+				if e != nil {
+					continue
+				}
+				for _, path := range []string{v.Writable(), v.Input()} {
+					if info, e := os.Lstat(path); e == nil {
+						current[name] += fmt.Sprintf("/%d", info.ModTime().UnixNano())
+					}
+				}
+			}
+			err = w.coordinatedStep(ctx, current, time.Now(), enter,
 				func() ([]string, error) { return requiredViews(hostlayout.V2SharesDir, authorize) },
 				func(name string, known map[string]identity) error {
 					v, e := ForBox(name)

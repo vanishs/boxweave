@@ -52,7 +52,7 @@ func (v View) Published() string { return filepath.Join(v.root, "views", v.uuid)
 // operator. No historical pathname or receipt is adopted by a new Create.
 func (v View) RequireFresh() error {
 	record := filepath.Join(v.root, "records", v.uuid+".json")
-	for _, path := range []string{v.Input(), v.Published(), record, record + ".tmp"} {
+	for _, path := range []string{v.Input(), v.Writable(), v.Published(), record, record + ".tmp"} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			return errors.New("SHARES_CREATE_GENERATION_CONFLICT")
 		}
@@ -113,11 +113,11 @@ func ensureDirectory(parent int, name string, mode uint32) (int, error) {
 }
 
 type directories struct {
-	root, inputs, views, source int
+	root, inputs, views, source, rw int
 }
 
 func (d directories) close() {
-	for _, fd := range []int{d.source, d.views, d.inputs, d.root} {
+	for _, fd := range []int{d.rw, d.source, d.views, d.inputs, d.root} {
 		if fd >= 0 {
 			_ = unix.Close(fd)
 		}
@@ -161,7 +161,7 @@ func (v View) open(create bool) (directories, error) {
 }
 
 func (v View) openWithBootWait(create bool, ctx context.Context, reauthorize func() error) (d directories, err error) {
-	d = directories{-1, -1, -1, -1}
+	d = directories{-1, -1, -1, -1, -1}
 	if os.Geteuid() != 0 || !uuidPattern.MatchString(v.uuid) || v.root == "" {
 		return d, errors.New("SHARES_LOCAL_ROOT_AND_UUID_REQUIRED")
 	}
@@ -224,7 +224,19 @@ func (v View) openWithBootWait(create bool, ctx context.Context, reauthorize fun
 	if d.source, err = get(d.inputs, v.uuid, inputMode); err != nil {
 		return d, err
 	}
-	return d, nil
+	rw, e := get(d.root, "rw", 0700)
+	if !create && errors.Is(e, unix.ENOENT) {
+		return d, nil
+	}
+	if e != nil {
+		return d, e
+	}
+	defer unix.Close(rw)
+	d.rw, err = get(rw, v.uuid, inputMode)
+	if !create && errors.Is(err, unix.ENOENT) {
+		d.rw, err = -1, nil
+	}
+	return d, err
 }
 
 type identity struct{ dev, ino, mount, unique uint64 }
@@ -344,7 +356,7 @@ func (v View) Prepare() error {
 }
 
 // Publish creates a readonly root with an independent shared peer group.
-// Descendants are separately cloned readonly before one-way publication.
+// Descendants are separately cloned with per-mount policy before one-way publication.
 // No writable input mount is itself connected to the guest's peer group.
 func (v View) Publish() error {
 	return v.publish(nil, nil)
@@ -398,6 +410,28 @@ func (v View) publish(ctx context.Context, reauthorize func() error) error {
 	return v.syncChildren(d, fd, map[string]identity{}, false)
 }
 
+// requirePublished proves the generation root is the exact live view.
+// Child inventory is checked separately so an invalid operator entry can
+// refuse publication without treating the root itself as missing.
+func (v View) requirePublished() error {
+	d, err := v.open(false)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	fd, ok, err := v.check(d)
+	if fd >= 0 {
+		unix.Close(fd)
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("SHARES_VIEW_NOT_PUBLISHED")
+	}
+	return nil
+}
+
 // Verify checks a live mount rather than a directory's mere existence.
 // Verify checks safety of the currently published tree; an independent
 // convergence observation also requires every input child to be published.
@@ -431,7 +465,7 @@ func (v View) Device() (map[string]string, error) {
 }
 
 // Withdraw is called only after verified native detach or Box deletion.
-// Remove only verified readonly publication mounts, deepest first. Never
+// Remove only verified publication mounts, deepest first. Never
 // lazily detach a busy view or touch operator input data.
 func (v View) Withdraw() error {
 	d, err := v.open(false)

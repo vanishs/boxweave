@@ -89,7 +89,7 @@ func (v View) continuity(raw, rows string) (continuityView, error) {
 	if err = verifyShareMounts(raw, v.Published(), view.mount, true); err != nil {
 		return out, err
 	}
-	src, err := observedChildren(raw, v.Input(), d.source)
+	src, _, err := v.sources(raw, d)
 	if err != nil {
 		return out, err
 	}
@@ -99,6 +99,9 @@ func (v View) continuity(raw, rows string) (continuityView, error) {
 	}
 	if len(src) != len(pub) {
 		return out, errors.New("SHARES_CONTINUITY_CHILD_INVENTORY_MISMATCH")
+	}
+	if err = v.verifyCurrentChildren(d, fd, true); err != nil {
+		return out, err
 	}
 	out.Children = map[string]continuityEntry{}
 	for rel, id := range src {

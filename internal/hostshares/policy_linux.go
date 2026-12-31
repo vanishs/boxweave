@@ -140,6 +140,21 @@ func verifyFreshNamespaceAt(path string, retained bool) error {
 	if err = modeCheck(root, 0755); err != nil {
 		return err
 	}
+	rw, e := openDirectory(root, "rw", false)
+	if e == nil {
+		defer unix.Close(rw)
+		if e = modeCheck(rw, 0700); e != nil {
+			return e
+		}
+		if retained {
+			e = verifyRetainedInputs(path, rw)
+		} else {
+			e = emptyDirectory(rw)
+		}
+	}
+	if e != nil && !errors.Is(e, unix.ENOENT) {
+		return e
+	}
 	i, err := openDirectory(root, "input", false)
 	if err != nil {
 		return err
@@ -417,6 +432,9 @@ func VerifyRegisteredViews(authorize func([]string) error) error {
 // RecoverRegisteredViews is the normal Root lifecycle startup path. It
 // may reconcile children of a verified existing publication, but never
 // creates a missing root under an already running Incus daemon.
+// Invalid child inventory is deferred the same way the live watcher
+// defers it: the Root service stays up, publication stays refused, and
+// a later exact observation retries after the operator repairs the input.
 func RecoverRegisteredViews(authorize func([]string) error) error {
 	names, err := requiredViews(hostlayout.V2SharesDir, authorize)
 	if err != nil {
@@ -427,9 +445,22 @@ func RecoverRegisteredViews(authorize func([]string) error) error {
 		if err != nil {
 			return err
 		}
-		if err = v.reconcileChildren(map[string]identity{}); err != nil {
-			return fmt.Errorf("SHARES_STARTUP_RECONCILE: %w", err)
+		if err = recoverRegisteredView(v); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func recoverRegisteredView(v View) error {
+	if err := v.requirePublished(); err != nil {
+		return fmt.Errorf("SHARES_STARTUP_RECONCILE: %w", err)
+	}
+	if err := v.reconcileChildren(map[string]identity{}); err != nil {
+		if pubErr := v.requirePublished(); pubErr != nil {
+			return fmt.Errorf("SHARES_STARTUP_RECONCILE: %w", pubErr)
+		}
+		fmt.Fprintln(os.Stderr, "SHARES_CHILD_SYNC_DEFERRED:", v.uuid, err)
 	}
 	return nil
 }
@@ -532,7 +563,7 @@ func ViewsEmpty() error {
 func (v View) Spec() map[string]string {
 	return map[string]string{
 		"type": "disk", "source": v.Published(), "path": GuestPath,
-		// Incus rejects recursive+readonly; readonly is imposed and verified
+		// Incus rejects recursive+readonly; policy is imposed and verified
 		// on every Host mount before attachment instead.
 		"readonly": "false", "recursive": "true", "propagation": "rslave", "required": "true",
 	}
@@ -634,7 +665,7 @@ func (v View) VerifyPublished() error {
 		return errors.New("SHARES_VIEW_FLAGS_UNVERIFIED")
 	}
 	// The confined systemd service has a separate slave mount namespace.
-	// Check every readonly descendant, not Host peer-group flags.
+	// Check every descendant against its grant, not Host peer-group flags.
 	raw, err := mountSnapshot()
 	if err != nil {
 		return err
