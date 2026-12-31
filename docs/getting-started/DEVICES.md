@@ -17,6 +17,7 @@ comma-separated parent list without spaces in both settings.
 
 ```sh
 incus project set "$PROJECT" restricted.devices.unix-char=allow user.boxweave.unix-char=/dev/ttyUSB0,/dev/apex_0
+incus project set "$PROJECT" restricted.devices.unix-block=allow user.boxweave.unix-block=/dev/disk/by-id/REPLACE
 incus project set "$PROJECT" restricted.devices.unix-hotplug=allow user.boxweave.unix-hotplug=1a86:7523
 incus project set "$PROJECT" restricted.devices.nic=allow restricted.networks.access=br0,eno2,eno3,eno4,eno5,eno6 user.boxweave.nic=eno2,eno3,eno4,eno5,eno6
 ```
@@ -27,13 +28,12 @@ Names may be reused after unplug or reboot. Prefer stable paths where
 supported. Hotplug matches every device with the given USB IDs. Confirm
 the actual dongle IDs locally. Host drivers must already expose device nodes.
 
-**Raw block devices are detach-only.** The controller cannot establish host-wide
-storage safety from its mount namespace, including active swap, system disks,
-dependent devices and other filesystem users. It refuses unix-block changes
-except removal and refuses managed startup with any such device. Do not grant
-the class. Existing entries can be queried and removed without opening them.
+**The operator must reserve raw storage exclusively for the intended Box.**
+Check all host layers for mounts, swap, LVM, RAID, ZFS, storage pools and
+other consumers before granting access and before reuse. BoxWeave does
+not verify storage ownership or reserve block devices across Boxes.
 
-For unix-char, the controller checks the resolved node type and compares
+For unix-char and unix-block, the controller checks the resolved node type and compares
 kernel device numbers during each apply and managed start. Only an explicit
 `required=false` permits a missing node. Neither this check nor a VID/PID
 pins a serial number between calls or after dispatch. Operators control
@@ -61,7 +61,7 @@ box_device_apply with a real Box UUID and one of these configurations.
 
 | Type | Required string properties | Optional string properties |
 | --- | --- | --- |
-| unix-char | source under /dev | path under /dev, uid, gid, mode, required |
+| unix-char, unix-block | source under /dev | path under /dev, uid, gid, mode, required |
 | unix-hotplug | vendorid and productid, each four lowercase hex digits | uid, gid, mode, required |
 | nic | nictype=physical, parent=eno2, name=wan | none |
 

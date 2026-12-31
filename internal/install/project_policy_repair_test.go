@@ -224,7 +224,7 @@ func TestRuntimeUnixPolicyPreservesPreparation(t *testing.T) {
 			id = "1a86:7523"
 		}
 		p.Config["user.boxweave."+mode] = id
-		if runtimeRestrictedProjectScopeMatches(p.Config, "br0") != (mode != "unix-block") {
+		if !runtimeRestrictedProjectScopeMatches(p.Config, "br0") {
 			t.Fatal(mode)
 		}
 		p.Config["restricted.devices.pci"] = "allow"

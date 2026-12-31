@@ -3596,7 +3596,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Stopped non-stateful container only. Project grants required except for remove. Use unix-char (omit mode/uid/gid when nested), unix-hotplug or nic with nictype=physical. unix-block is detach-only pending host storage proof. Devices expose host data and physical NICs bypass managed networking. Poll the box_update Operation. Success proves configuration only. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "description": "Stopped non-stateful container only. Project grants required except for remove. Use unix-char (omit mode/uid/gid when nested), unix-block, unix-hotplug or nic with nictype=physical. Raw block access can corrupt host storage. Devices expose host data and physical NICs bypass managed networking. Poll the box_update Operation. Success proves configuration only. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

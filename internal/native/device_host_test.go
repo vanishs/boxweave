@@ -85,7 +85,16 @@ func TestSourceEvidence(t *testing.T) {
 		t.Fatal("permission")
 	}
 	d["type"] = "unix-block"
-	if _, e := sourceID(d, stat); e != errDeviceStorage {
+	err = nil
+	if _, e := sourceID(d, stat); e != errDeviceObservation {
+		t.Fatal("accepted character node as block")
+	}
+	st.Mode = syscall.S_IFBLK
+	if id, e := sourceID(d, stat); e != nil || id != 123 {
+		t.Fatal(id, e)
+	}
+	d["type"] = "unix-char"
+	if _, e := sourceID(d, stat); e != errDeviceObservation {
 		t.Fatal(e)
 	}
 }

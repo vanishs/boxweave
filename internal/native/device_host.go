@@ -134,9 +134,11 @@ func checkParent(parent string, blocked map[string]bool) error {
 // block device is unused by the host, including swap and stacked filesystems.
 func sourceID(d map[string]string, stat func(string, *syscall.Stat_t) error) (uint64, error) {
 	switch d["type"] {
-	case "unix-block":
-		return 0, errDeviceStorage
-	case "unix-char":
+	case "unix-char", "unix-block":
+		want := uint32(syscall.S_IFCHR)
+		if d["type"] == "unix-block" {
+			want = syscall.S_IFBLK
+		}
 		var st syscall.Stat_t
 		if e := stat(d["source"], &st); e != nil {
 			if os.IsNotExist(e) && d["required"] == "false" {
@@ -144,7 +146,7 @@ func sourceID(d map[string]string, stat func(string, *syscall.Stat_t) error) (ui
 			}
 			return 0, errDeviceObservation
 		}
-		if st.Mode&syscall.S_IFMT != syscall.S_IFCHR || st.Rdev == 0 {
+		if uint32(st.Mode)&syscall.S_IFMT != want || st.Rdev == 0 {
 			return 0, errDeviceObservation
 		}
 		return uint64(st.Rdev), nil

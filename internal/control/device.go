@@ -39,7 +39,7 @@ func (s *Service) registerDeviceTools(server *mcp.Server) {
 		}
 		return &mcp.CallToolResult{}, deviceResult{ds}, nil
 	})
-	addStrictTool(server, &mcp.Tool{Name: "box_device_apply", Description: "Stopped non-stateful container only. Project grants required except for remove. Use unix-char (omit mode/uid/gid when nested), unix-hotplug or nic with nictype=physical. unix-block is detach-only pending host storage proof. Devices expose host data and physical NICs bypass managed networking. Poll the box_update Operation. Success proves configuration only.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in deviceRequest) (*mcp.CallToolResult, state.Receipt, error) {
+	addStrictTool(server, &mcp.Tool{Name: "box_device_apply", Description: "Stopped non-stateful container only. Project grants required except for remove. Use unix-char (omit mode/uid/gid when nested), unix-block, unix-hotplug or nic with nictype=physical. Raw block access can corrupt host storage. Devices expose host data and physical NICs bypass managed networking. Poll the box_update Operation. Success proves configuration only.", Annotations: mutationAnnotations(true)}, func(ctx context.Context, req *mcp.CallToolRequest, in deviceRequest) (*mcp.CallToolResult, state.Receipt, error) {
 		return s.updateBox(ctx, req, updateBoxInput{BoxID: in.BoxID, IdempotencyKey: in.IdempotencyKey, WorkRef: in.WorkRef, AgentRef: in.AgentRef}, &in.DeviceChange)
 	})
 }

@@ -150,7 +150,6 @@ func (p *DeviceChange) Valid() bool {
 
 var (
 	errDeviceObservation = fmt.Errorf("device observation unavailable: %w", ErrNativeUnsupported)
-	errDeviceStorage     = fmt.Errorf("host storage safety unverified: %w", ErrNativeUnsupported)
 	errDeviceGrant       = fmt.Errorf("device grant denied: %w", ErrNativeUnsupported)
 	errDeviceState       = fmt.Errorf("requires a stopped non-stateful container: %w", ErrNativeUnsupported)
 	errDeviceConflict    = fmt.Errorf("device configuration changed or in use: %w", ErrNativeUnsupported)
@@ -305,7 +304,7 @@ func DevicePolicy(c map[string]string, bridge string) bool {
 			}
 			continue
 		}
-		if mode != "allow" || t == "unix-block" {
+		if mode != "allow" {
 			return false
 		}
 		seen := map[string]bool{}
@@ -404,9 +403,6 @@ func (p *DeviceChange) apply(i *api.Instance, w *api.InstancePut, c map[string]s
 	if next == nil {
 		delete(w.Devices, k)
 		return nil
-	}
-	if next["type"] == "unix-block" {
-		return errDeviceStorage
 	}
 	if !granted(c, i.ExpandedDevices["eth0"]["network"], next) {
 		return errDeviceGrant

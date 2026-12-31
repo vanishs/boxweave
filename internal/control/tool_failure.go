@@ -33,8 +33,6 @@ func capabilityDenialMessage(code string) string {
 		return "Ask the Host operator to verify the restricted Project and exact device grants."
 	case "DEVICE_OBSERVATION_UNVERIFIED":
 		return "Check the device type, availability, host topology and Project visibility."
-	case "DEVICE_STORAGE_UNVERIFIED":
-		return "Raw block safety is unverified. Only removal is available."
 	case "DEVICE_STOPPED_CONTAINER_REQUIRED":
 		return "Device changes require a stopped non-stateful container."
 	case "PROJECT_NESTING_DENIED":

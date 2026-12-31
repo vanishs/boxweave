@@ -700,7 +700,6 @@ recovery. Physical changes also reserve the parent across concurrent Boxes.
 protected parent before admission. Caller field errors use `INVALID_INPUT`.
 Stale configuration, grant denial and missing host evidence are separate
 preflight failures. Removal needs the full before image but no active grant.
-Only stopped non-stateful containers can change configuration. Raw block
-devices are query/remove only. Configuration success gives no I/O proof.
+Only stopped non-stateful containers can change configuration. Unix-block supports all four actions with operator-managed storage safety. Configuration success gives no I/O proof.
 When Incus runs in a user namespace, applying or starting a unix-char device
 that sets `mode`, `uid` or `gid` is a determinate native preflight refusal.

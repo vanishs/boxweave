@@ -18,7 +18,7 @@ func deviceFixture() *api.Instance {
 func TestDeviceRoundTrip(t *testing.T) {
 	for _, d := range []map[string]string{
 		{"type": "unix-char", "source": "/dev/ttyUSB0"},
-
+		{"type": "unix-block", "source": "/dev/disk/by-id/lab"},
 		{"type": "unix-hotplug", "vendorid": "1a86", "productid": "7523"},
 		{"type": "nic", "parent": "eno2", "name": "wan", "nictype": "physical"},
 	} {
@@ -261,23 +261,6 @@ func TestDispatchEvidence(t *testing.T) {
 	other.ExpandedDevices["foreign"] = inv["a"]
 	client.siblings = []api.Instance{*other}
 	if e := verify(); e != errDeviceConflict {
-		t.Fatal(e)
-	}
-}
-
-func TestBlockDetachOnly(t *testing.T) {
-	i := deviceFixture()
-	w := i.InstancePut
-	d := map[string]string{"type": "unix-block", "source": "/dev/disk/by-id/lab"}
-	p := DeviceChange{Name: "lab", Action: "add", Config: d}
-	c := map[string]string{"restricted": "true", "restricted.devices.unix-block": "allow", "user.boxweave.unix-block": d["source"]}
-	if e := p.apply(i, &w, c); e != errDeviceStorage {
-		t.Fatal(e)
-	}
-	i.Devices["bwdev-lab"] = d
-	i.ExpandedDevices = maps.Clone(i.Devices)
-	p = DeviceChange{Name: "lab", Action: "remove", Before: d}
-	if e := p.apply(i, &w, nil); e != nil || w.Devices["bwdev-lab"] != nil {
 		t.Fatal(e)
 	}
 }
