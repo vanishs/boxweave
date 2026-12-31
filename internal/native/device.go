@@ -289,7 +289,7 @@ func DevicePolicy(c map[string]string, bridge string) bool {
 		default:
 			return false
 		}
-		if c["restricted.idmap.uid"] != "" || c["restricted.idmap.gid"] != "" || c[hostshares.DiskPolicyKey] != "" && !hostshares.PolicySupported(c) {
+		if c[hostshares.DiskPolicyKey] != "" && !hostshares.PolicySupported(c) {
 			return false
 		}
 	}

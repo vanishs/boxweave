@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
+	"github.com/vanishs/boxweave/internal/hostshares"
 	"io"
 	"maps"
 	"testing"
@@ -137,6 +138,13 @@ func TestUnixCharUserNSBlocked(t *testing.T) {
 	}
 	if unixCharUserNSBlocked(map[string]string{"type": "unix-block", "source": "/dev/loop0", "mode": "0660"}) {
 		t.Fatal("unix-block product change")
+	}
+}
+
+func TestDevicePolicyAllowsScopedIdmap(t *testing.T) {
+	base := map[string]string{"restricted": "true", "features.networks": "false", "restricted.networks.access": "br0", "restricted.devices.unix-char": "allow", "user.boxweave.unix-char": "/dev/pts/1", "restricted.idmap.uid": "1001", "restricted.idmap.gid": "990", "restricted.devices.disk": "allow", "restricted.devices.disk.paths": hostshares.ViewPrefix}
+	if !DevicePolicy(base, "br0") {
+		t.Fatal("confined Project idmap and supported disk policy must remain valid after device opt-in")
 	}
 }
 
