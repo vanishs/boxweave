@@ -1083,6 +1083,18 @@ func (s *Service) updateBox(ctx context.Context, req *mcp.CallToolRequest, in up
 	if err = s.refusePausedBox(ctx, box); err != nil {
 		return nil, state.Receipt{}, err
 	}
+	if device != nil {
+		current, _, e := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+		if e != nil {
+			return nil, state.Receipt{}, e
+		}
+		if e = device.CheckAdmission(current); e != nil {
+			if errors.Is(e, native.ErrInvalidDevice) {
+				return nil, state.Receipt{}, inputFieldFailure("config", "Duplicate guest NIC name or management parent is not allowed.")
+			}
+			return nil, state.Receipt{}, e
+		}
+	}
 	r, err := s.admitNative(ctx, req, "box_update", in.IdempotencyKey, box.UUID, box.Incarnation,
 		"box:"+box.Name, in.WorkRef, in.AgentRef, struct {
 			BoxID   string                 `json:"box_id"`

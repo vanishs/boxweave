@@ -696,3 +696,7 @@ follow the existing versioning and acceptance policy.
 [Device configuration](../getting-started/DEVICES.md) describes box_device_get
 and box_device_apply. Mutations reuse box_update identity, claims and
 recovery. Physical changes also reserve the parent across concurrent Boxes.
+`box_device_apply` refuses a duplicate physical guest NIC name or a
+management uplink/bridge-member parent as `INVALID_INPUT` before admission.
+When Incus runs in a user namespace, managed start of a unix-char device
+that sets `mode`, `uid` or `gid` is a determinate native preflight refusal.

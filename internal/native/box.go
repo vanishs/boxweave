@@ -86,6 +86,7 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 
 type BoxState struct {
 	DeviceInventory      map[string]map[string]string `json:"-"`
+	ManagedBridge        string                       `json:"-"`
 	HasProxy             bool                         `json:"-"`
 	UserMetadata         *map[string]string           `json:"user_metadata,omitempty"`
 	UserMetadataCoverage string                       `json:"user_metadata_coverage,omitempty"`
@@ -279,6 +280,9 @@ func (r Reader) CheckBootstrap(ctx context.Context) error {
 // false and even caused correctly created native Boxes to become UNKNOWN.
 func observeBoxEffectiveDevices(out *BoxState, devices api.DevicesMap) {
 	for name, d := range devices {
+		if name == "eth0" && d["type"] == "nic" {
+			out.ManagedBridge = d["network"]
+		}
 		if !PhysicalDevice(name, d) && d["type"] == "nic" {
 			out.Internet = d["security.acls.default.egress.action"] == "allow"
 		}
@@ -682,9 +686,26 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 			if e != nil || project == nil || project.Name != r.Project {
 				return "", ErrNativeUnsupported
 			}
+			bridge := fresh.ExpandedDevices["eth0"]["network"]
+			userNS := HostInUserNS()
+			var blocked map[string]bool
 			for _, d := range inv {
-				if !granted(project.Config, fresh.ExpandedDevices["eth0"]["network"], d) {
+				if !granted(project.Config, bridge, d) {
 					return "", ErrNativeUnsupported
+				}
+				if userNS && unixCharUserNSBlocked(d) {
+					return "", ErrNativeUnsupported
+				}
+				if d["type"] == "nic" {
+					if blocked == nil {
+						blocked, e = ObservedManagementParents(bridge)
+						if e != nil {
+							return "", ErrNativeUnsupported
+						}
+					}
+					if blocked[d["parent"]] {
+						return "", ErrNativeUnsupported
+					}
 				}
 			}
 		}
@@ -862,6 +883,11 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		}
 		if e := p.apply(inst, &w, status.projectConfig); e != nil {
 			return "", e
+		}
+		if next, e := p.next(p.Before); e == nil && next != nil && next["type"] == "nic" {
+			if e := refuseManagementParent(next["parent"], inst.ExpandedDevices["eth0"]["network"]); e != nil {
+				return "", e
+			}
 		}
 		if p.Action == "add" && p.Config["type"] == "nic" {
 			all, e := c.GetInstances(api.InstanceTypeAny)

@@ -103,3 +103,37 @@ func TestDeviceRestrictions(t *testing.T) {
 		t.Fatal("inherited")
 	}
 }
+
+func TestDeviceAdmissionRefusesDuplicateNameAndManagementParent(t *testing.T) {
+	inv := map[string]map[string]string{
+		"wan0": {"type": "nic", "nictype": "physical", "parent": "eno2", "name": "wan"},
+	}
+	blocked := map[string]bool{"eth0": true, "br0": true, "eno0": true}
+	dup := DeviceChange{Action: "add", Name: "wan1", Config: map[string]string{"type": "nic", "nictype": "physical", "parent": "eno3", "name": "wan"}}
+	if err := dup.checkAdmission(BoxState{DeviceInventory: inv, ManagedBridge: "br0"}, blocked); err != ErrInvalidDevice {
+		t.Fatalf("duplicate guest name: %v", err)
+	}
+	uplink := DeviceChange{Action: "add", Name: "wan1", Config: map[string]string{"type": "nic", "nictype": "physical", "parent": "eth0", "name": "wan1"}}
+	if err := uplink.checkAdmission(BoxState{DeviceInventory: inv, ManagedBridge: "br0"}, blocked); err != ErrInvalidDevice {
+		t.Fatalf("management parent: %v", err)
+	}
+	ok := DeviceChange{Action: "add", Name: "wan1", Config: map[string]string{"type": "nic", "nictype": "physical", "parent": "eno3", "name": "wan1"}}
+	if err := ok.checkAdmission(BoxState{DeviceInventory: inv, ManagedBridge: "br0"}, blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := dup.checkAdmission(BoxState{}, blocked); err != ErrUnverified {
+		t.Fatalf("unverified inventory: %v", err)
+	}
+}
+
+func TestUnixCharUserNSBlocked(t *testing.T) {
+	if unixCharUserNSBlocked(map[string]string{"type": "unix-char", "source": "/dev/pts/1"}) {
+		t.Fatal("plain unix-char blocked")
+	}
+	if !unixCharUserNSBlocked(map[string]string{"type": "unix-char", "source": "/dev/pts/1", "mode": "0660"}) {
+		t.Fatal("mode allowed")
+	}
+	if unixCharUserNSBlocked(map[string]string{"type": "unix-block", "source": "/dev/loop0", "mode": "0660"}) {
+		t.Fatal("unix-block product change")
+	}
+}

@@ -58,6 +58,13 @@ after editing. Incus owns physical transfer and return. The controller
 checks grants again at managed start. Native autostart can happen outside
 the controller. Revoking a setting does not detach existing hardware.
 
+When this controller's Incus runs in a user namespace, Incus refuses
+unix-char `mode`, `uid` and `gid` at start. Omit those properties there.
+Managed start then fails closed before dispatch instead of becoming
+UNKNOWN. Duplicate physical guest NIC names and a management uplink,
+managed bridge or bridge-member parent are refused at `box_device_apply`
+admission.
+
 ## Lifecycle and upgrade
 
 Stop and remove devices before snapshots, portable backup, rebuild or
