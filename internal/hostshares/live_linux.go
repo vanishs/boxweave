@@ -83,8 +83,21 @@ func verifyShareMounts(raw, root string, rootID uint64, host bool) error {
 		return errors.New("SHARES_VIEW_MOUNT_UNVERIFIED")
 	}
 	groups := map[uint64]bool{}
-	for _, m := range mounts {
-		if !readonlyMount(m) {
+	for rel, m := range mounts {
+		flags := strings.Split(m.options, ",")
+		if slices.Contains(flags, "rw") {
+			if slices.Contains(flags, "ro") || !slices.Contains(flags, "nosuid") || !slices.Contains(flags, "nodev") {
+				return errors.New("SHARES_VIEW_FLAGS_UNVERIFIED")
+			}
+			if err := verifyWriteGrant(root, rel, m); err != nil {
+				return err
+			}
+			for other := range mounts {
+				if strings.HasPrefix(other, rel+"/") {
+					return errors.New("SHARES_WRITE_NESTING_REFUSED")
+				}
+			}
+		} else if !readonlyMount(m) {
 			return errors.New("SHARES_VIEW_FLAGS_UNVERIFIED")
 		}
 		// The Host publication has its own peer group and no incoming
@@ -243,7 +256,7 @@ func (v View) verifyCurrentChildren(d directories, viewFD int, complete bool) er
 }
 
 // Reconcile fixed directory and regular-file submounts. Each is cloned detached,
-// made readonly/nosuid/nodev, then attached below the shared publication.
+// made nosuid/nodev and readonly unless explicitly granted, then attached below the shared publication.
 // Never propagate the original writable source mount. Parent-first attachment
 // and child-first removal implement recursive trees without a writable window.
 func (v View) syncChildren(d directories, viewFD int, known map[string]identity, withdraw bool) error {
@@ -316,6 +329,27 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 	if withdraw {
 		return nil
 	}
+	// Validate the entire source topology before adding anything. In
+	// particular never resolve a new target beneath a guest-writable parent.
+	writes := map[string]bool{}
+	for rel, id := range src {
+		if !grantName.MatchString(rel) {
+			continue
+		}
+		fd, kind, err := openMountEntry(d.source, rel)
+		if err != nil {
+			return err
+		}
+		unix.Close(fd)
+		rw, err := v.writable(rel, id, kind)
+		if err != nil {
+			return err
+		}
+		if rw && !writableLeaf(rel, src) {
+			return errors.New("SHARES_WRITE_NESTING_REFUSED")
+		}
+		writes[rel] = rw
+	}
 	for _, rel := range childOrder(src, false) {
 		if _, exists := pub[rel]; exists {
 			continue
@@ -347,7 +381,7 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 			unix.Close(target)
 			return errors.New("SHARES_SUBMOUNT_TARGET_CHANGED")
 		}
-		tree, err := cloneReadonlyMount(source, false)
+		tree, err := cloneShareMount(source, false, writes[rel])
 		unix.Close(source)
 		if err != nil {
 			unix.Close(target)
