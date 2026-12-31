@@ -410,6 +410,28 @@ func (v View) publish(ctx context.Context, reauthorize func() error) error {
 	return v.syncChildren(d, fd, map[string]identity{}, false)
 }
 
+// requirePublished proves the generation root is the exact live view.
+// Child inventory is checked separately so an invalid operator entry can
+// refuse publication without treating the root itself as missing.
+func (v View) requirePublished() error {
+	d, err := v.open(false)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	fd, ok, err := v.check(d)
+	if fd >= 0 {
+		unix.Close(fd)
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("SHARES_VIEW_NOT_PUBLISHED")
+	}
+	return nil
+}
+
 // Verify checks a live mount rather than a directory's mere existence.
 // Verify checks safety of the currently published tree; an independent
 // convergence observation also requires every input child to be published.

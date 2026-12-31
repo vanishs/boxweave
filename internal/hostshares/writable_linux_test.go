@@ -78,6 +78,54 @@ func TestWritableDualInput(t *testing.T) {
 	}
 }
 
+func TestRecoverRegisteredViewDefersNameConflict(t *testing.T) {
+	if os.Getenv("BW_TEST_RECURSIVE_MOUNTS") != "1" {
+		t.Skip("requires disposable native mount fixture")
+	}
+	v, err := newView(filepath.Join(t.TempDir(), "shares"), testUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	check(v.Prepare())
+	if err = recoverRegisteredView(v); err == nil || err.Error() != "SHARES_STARTUP_RECONCILE: SHARES_VIEW_NOT_PUBLISHED" {
+		t.Fatal("unpublished root accepted", err)
+	}
+	ro := filepath.Join(v.Input(), "reference")
+	rw := filepath.Join(v.Writable(), "media")
+	check(os.Mkdir(ro, 0755))
+	check(os.WriteFile(filepath.Join(ro, "ro.txt"), []byte("original"), 0644))
+	check(os.Mkdir(rw, 0755))
+	check(os.WriteFile(filepath.Join(rw, "note.txt"), []byte("media"), 0644))
+	check(v.Publish())
+	defer func() { check(v.Withdraw()) }()
+	check(v.reconcileChildren(map[string]identity{}))
+	conflict := filepath.Join(v.Writable(), "reference")
+	check(os.Mkdir(conflict, 0755))
+	if err = v.reconcileChildren(map[string]identity{}); err == nil || err.Error() != "SHARES_NAME_CONFLICT" {
+		t.Fatal("duplicate name accepted", err)
+	}
+	if err = recoverRegisteredView(v); err != nil {
+		t.Fatal("startup refused a published root with invalid child inventory", err)
+	}
+	if err = v.requirePublished(); err != nil {
+		t.Fatal("conflict withdrew the generation root", err)
+	}
+	data, err := os.ReadFile(filepath.Join(ro, "ro.txt"))
+	if err != nil || string(data) != "original" {
+		t.Fatal("operator data changed", err)
+	}
+	check(os.Remove(conflict))
+	check(recoverRegisteredView(v))
+	check(v.reconcileChildren(map[string]identity{}))
+	check(v.verify(true))
+}
+
 func TestWritableDetachedDirectory(t *testing.T) {
 	if os.Getenv("BW_TEST_RECURSIVE_MOUNTS") != "1" {
 		t.Skip("requires disposable native mount fixture")

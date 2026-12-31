@@ -169,8 +169,10 @@ Each writable name reserves a matching tagged empty mount target in input.
 Leave these targets and BW user xattrs untouched. The Shares filesystem
 must support user xattrs for RW. Do not use duplicate names, symlinks,
 special files or nested mounts in rw. Invalid inventory blocks publication
-and can withdraw other writable entries for that generation. Use a directory
-for applications that replace files by rename, since the guest root is RO.
+and can withdraw other writable entries for that generation. The Root
+lifecycle service stays running, including across restart, and retries
+after the operator repairs the input. Use a directory for applications
+that replace files by rename, since the guest root is RO.
 
 To revoke, stop the Box, unmount any external bind from rw, then move the
 ordinary entry outside rw or remove the empty mountpoint with rmdir.
