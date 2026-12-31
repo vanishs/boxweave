@@ -49,7 +49,7 @@ func nativeScopedLifecycleRecover(ctx context.Context, db *state.Store, id, acti
 		if e = nativeScopedRecoveryIdle(ctx, own, rec.NativeID); e != nil {
 			return zero, e
 		}
-		_, _, nw, e := nativePeerFreshQuarantineRead(ctx, c, r, "")
+		_, _, nw, e := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 		if e != nil {
 			return zero, e
 		}

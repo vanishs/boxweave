@@ -51,7 +51,7 @@ func nativeScopedPeerGlobal(ctx context.Context, c incus.InstanceServer, db *sta
 	if c == nil || db == nil || proof.Intent.Project != r.Project || proof.Intent.Bridge != r.Bridge {
 		return "", errors.New("wrong scoped Root scope")
 	}
-	pf, pr, nw, e := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	pf, pr, nw, e := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 	if e != nil || nw == nil || pf == nil || pr == nil {
 		return "", errors.New("scoped root quarantine scope unverified")
 	}
