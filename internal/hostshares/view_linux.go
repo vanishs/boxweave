@@ -344,7 +344,7 @@ func (v View) Prepare() error {
 }
 
 // Publish creates a readonly root with an independent shared peer group.
-// Descendants are separately cloned readonly before one-way publication.
+// Descendants are separately cloned with per-mount policy before one-way publication.
 // No writable input mount is itself connected to the guest's peer group.
 func (v View) Publish() error {
 	return v.publish(nil, nil)
@@ -431,7 +431,7 @@ func (v View) Device() (map[string]string, error) {
 }
 
 // Withdraw is called only after verified native detach or Box deletion.
-// Remove only verified readonly publication mounts, deepest first. Never
+// Remove only verified publication mounts, deepest first. Never
 // lazily detach a busy view or touch operator input data.
 func (v View) Withdraw() error {
 	d, err := v.open(false)

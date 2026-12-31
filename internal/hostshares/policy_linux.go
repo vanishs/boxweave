@@ -532,7 +532,7 @@ func ViewsEmpty() error {
 func (v View) Spec() map[string]string {
 	return map[string]string{
 		"type": "disk", "source": v.Published(), "path": GuestPath,
-		// Incus rejects recursive+readonly; readonly is imposed and verified
+		// Incus rejects recursive+readonly; policy is imposed and verified
 		// on every Host mount before attachment instead.
 		"readonly": "false", "recursive": "true", "propagation": "rslave", "required": "true",
 	}
@@ -634,7 +634,7 @@ func (v View) VerifyPublished() error {
 		return errors.New("SHARES_VIEW_FLAGS_UNVERIFIED")
 	}
 	// The confined systemd service has a separate slave mount namespace.
-	// Check every readonly descendant, not Host peer-group flags.
+	// Check every descendant against its grant, not Host peer-group flags.
 	raw, err := mountSnapshot()
 	if err != nil {
 		return err
