@@ -52,7 +52,7 @@ def read(b,p,**kw):
 def detail(a):return call('artifact_read',{'mode':'detail','artifact_id':a})['artifacts'][0]
 try:
  h=call('host_status',{}); assert h['ready'] and 'pr208' in h['version'],h
- tools=rpc('tools/list',{})['tools'];assert len(tools)==37
+ tools=rpc('tools/list',{})['tools'];assert len(tools)==39
  print('C4_DISCOVERY',h['version'],h['commit'],len(tools),flush=True)
  transfer=next(t for t in tools if t['name']=='box_file_transfer')['inputSchema']
  begin_schema=next(x for x in transfer['oneOf'] if x['properties']['mode'].get('enum')==['begin'])

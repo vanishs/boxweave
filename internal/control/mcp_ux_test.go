@@ -24,7 +24,7 @@ func TestMCPUXExecBoundsAndRedaction(t *testing.T) {
 	}
 	defer client.Close()
 	tools, err := client.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 37 {
+	if err != nil || len(tools.Tools) != 39 {
 		t.Fatalf("discovery: %v", err)
 	}
 	var found bool

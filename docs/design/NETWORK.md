@@ -116,3 +116,11 @@ prefer a loopback network listener and verify the actual application.
 Use a directional Peer grant, rather than a Host forward, when two
 owned Boxes need private communication. See [examples and result
 verification](../getting-started/PROJECT_RECIPES.md#2-preview-a-multi-box-application).
+
+## Physical interfaces
+
+[Operator-granted physical devices](../getting-started/DEVICES.md) belong to
+the guest network administrator. ACL, Forward, Peer and internet status
+cover the managed eth0 path only. An OpenWrt guest can route between its
+ports. Treat all its reachable networks as exposed. The operator must
+reserve unused interfaces and verify their return after stopping the Box.

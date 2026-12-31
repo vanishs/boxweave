@@ -50,7 +50,7 @@ func stablePowerNIC(pin *PowerNIC, first, last *api.Instance) bool {
 		}
 		for _, devices := range []api.DevicesMap{inst.Devices, inst.ExpandedDevices} {
 			for name, dev := range devices {
-				if name != "eth0" && dev["type"] == "nic" {
+				if name != "eth0" && dev["type"] == "nic" && !PhysicalDevice(name, dev) {
 					return false
 				}
 			}

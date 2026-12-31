@@ -690,3 +690,9 @@ The client must still enforce the actual authorization and tool contract.
 Do not use prose to introduce capabilities, imply implicit approval, hide
 uncertainty or replay native work. For tool changes beyond presentation,
 follow the existing versioning and acceptance policy.
+
+## Box devices
+
+[Device configuration](../getting-started/DEVICES.md) describes box_device_get
+and box_device_apply. Mutations reuse box_update identity, claims and
+recovery. Physical changes also reserve the parent across concurrent Boxes.

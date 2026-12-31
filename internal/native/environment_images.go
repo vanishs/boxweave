@@ -398,6 +398,9 @@ func (r Reader) PrepareRebuild(ctx context.Context, name, uuid string) (string, 
 	if !nicPrivate(inst.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
 	}
+	if inv, ok := deviceInventory(inst); !ok || len(inv) != 0 {
+		return "", ErrNativeDependents
+	}
 	if err := CheckGPUFree(inst); err != nil {
 		return "", err
 	}
@@ -421,6 +424,9 @@ func (r Reader) RebuildExactBoxFromImage(ctx context.Context, name, uuid, policy
 	}
 	if !nicPrivate(inst.ExpandedDevices) {
 		return "", ErrUnsafeNetwork
+	}
+	if inv, ok := deviceInventory(inst); !ok || len(inv) != 0 {
+		return "", ErrNativeDependents
 	}
 	if err := CheckGPUFree(inst); err != nil {
 		return "", err
@@ -452,6 +458,9 @@ func (r Reader) RebuildExactBoxFromImage(ctx context.Context, name, uuid, policy
 	if fresh == nil || fresh.Config["volatile.uuid"] != uuid || freshETag != etag ||
 		fresh.Status != "Stopped" || rebuildPolicyDigest(fresh) != policyDigest {
 		return "", ErrNotOwned
+	}
+	if inv, ok := deviceInventory(fresh); !ok || len(inv) != 0 {
+		return "", ErrNativeDependents
 	}
 	if err := CheckGPUFree(fresh); err != nil {
 		return "", err

@@ -37,6 +37,15 @@
     "box_create": [
       "default"
     ],
+    "box_device_apply": [
+      "add",
+      "set",
+      "unset",
+      "remove"
+    ],
+    "box_device_get": [
+      "default"
+    ],
     "box_delete": [
       "default"
     ],

@@ -30,8 +30,8 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 	}
 	defer s.Close()
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 37 {
-		t.Fatalf("all 37 typed MCP tools must be discoverable: %v", err)
+	if err != nil || len(tools.Tools) != 39 {
+		t.Fatalf("all 39 typed MCP tools must be discoverable: %v", err)
 	}
 	for _, tool := range tools.Tools {
 		raw, err := json.Marshal(tool.InputSchema)
@@ -58,7 +58,7 @@ func TestS2AllPublicToolSchemasRejectUnknownArguments(t *testing.T) {
 	// Assert the complete discovered surface, not only the changed tools.
 	readers := map[string]bool{
 		"artifact_read": true, "box_activity_get": true, "box_file_list": true,
-		"box_file_read": true, "box_file_search": true, "box_get": true,
+		"box_file_read": true, "box_file_search": true, "box_get": true, "box_device_get": true,
 		"box_list": true, "box_log_read": true, "host_status": true,
 		"image_list": true, "operation_get": true, "operation_list": true,
 		"operation_output_get": true, "endpoint_forward_list": true, "volume_list": true,

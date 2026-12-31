@@ -122,6 +122,9 @@ func peerACLCheckBox(inst *api.Instance, project, bridge, acl string, b PeerACLB
 		len(inst.Profiles) != 1 || inst.Profiles[0] != "default" {
 		return ErrNotOwned
 	}
+	if _, ok := deviceInventory(inst); !ok {
+		return ErrUnsafeNetwork
+	}
 	nic, ok := inst.ExpandedDevices["eth0"]
 	if !ok || nic["type"] != "nic" || nic["network"] != bridge ||
 		nic["security.acls"] != acl || nic["security.acls.default.ingress.action"] != "reject" {

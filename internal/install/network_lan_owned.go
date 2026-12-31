@@ -2,6 +2,7 @@ package install
 
 import (
 	"errors"
+	"github.com/vanishs/boxweave/internal/native"
 	"maps"
 	"net/netip"
 
@@ -29,7 +30,7 @@ func (b nativeLANBoundary) matchesBridge(nw *api.Network) bool {
 // A local override must not hide a tagged or separately routed NIC.
 func lanNICOverride(inst *api.Instance) bool {
 	for name, dev := range inst.Devices {
-		if name != "eth0" && dev["type"] == "nic" {
+		if name != "eth0" && dev["type"] == "nic" && (!native.PhysicalDevice(name, dev) || !maps.Equal(dev, inst.ExpandedDevices[name])) {
 			return true
 		}
 		if name == "eth0" && (dev["vlan"] != "" || dev["vlan.tagged"] != "" || lanHasExtraRoutes(dev)) {
@@ -54,7 +55,7 @@ func (b nativeLANBoundary) ownedNames(owned []api.Instance) (map[string]string, 
 		seen[uuid] = true
 		names[inst.Name] = uuid
 		for name, d := range inst.ExpandedDevices {
-			if d["type"] == "nic" && name != "eth0" {
+			if d["type"] == "nic" && name != "eth0" && (!native.PhysicalDevice(name, d) || !maps.Equal(d, inst.Devices[name])) {
 				return nil, errors.New("unexpected additional LAN NIC")
 			}
 		}

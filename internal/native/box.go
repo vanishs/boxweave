@@ -56,6 +56,7 @@ type InstanceAction struct {
 }
 
 type InstanceChanges struct {
+	Device       *DeviceChange       `json:",omitempty"`
 	UserMetadata *usermetadata.Patch `json:",omitempty"`
 	GPUDevices   *[]GPUSelection     `json:",omitempty"`
 	Description  *string             `json:",omitempty"`
@@ -70,6 +71,9 @@ type InstanceChanges struct {
 // InstanceChangesMatch is the shared typed Update postcondition. Recovery
 // may use it only with the original durable intent and exact native receipt.
 func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
+	if c.Device != nil {
+		return c.Device.matches(actual)
+	}
 	if c.UserMetadata == nil && c.GPUDevices == nil && c.Description == nil && c.CPU == nil && c.MemoryMiB == nil && c.DiskGiB == nil && c.Nesting == nil && c.Internet == nil && c.Options.IsZero() {
 		return false
 	}
@@ -81,32 +85,33 @@ func InstanceChangesMatch(c InstanceChanges, actual BoxState) bool {
 }
 
 type BoxState struct {
-	HasProxy             bool               `json:"-"`
-	UserMetadata         *map[string]string `json:"user_metadata,omitempty"`
-	UserMetadataCoverage string             `json:"user_metadata_coverage,omitempty"`
-	GPUDevices           []GPUSelection     `json:"gpu_devices,omitempty"`
-	GPUConfigState       string             `json:"gpu_config_state,omitempty"`
-	Type                 string             `json:"type,omitempty"`
-	Ephemeral            *bool              `json:"ephemeral,omitempty"`
-	Stateful             *bool              `json:"stateful,omitempty"`
-	Description          string             `json:"description"`
-	Architecture         string             `json:"architecture,omitempty"`
-	NativeStatusCode     int                `json:"native_status_code,omitempty"`
-	CreatedAt            *time.Time         `json:"created_at,omitempty"`
-	LastUsedAt           *time.Time         `json:"last_used_at,omitempty"`
-	Name                 string             `json:"name"`
-	UUID                 string             `json:"box_id"`
-	Project              string             `json:"project"`
-	NativeState          string             `json:"native_state"`
-	GuestReady           *bool              `json:"guest_ready"`
-	CPU                  string             `json:"cpu"`
-	Memory               string             `json:"memory"`
-	RootDiskSize         string             `json:"root_disk_size"`
-	Nesting              bool               `json:"nesting"`
-	Internet             bool               `json:"internet"`
-	NativeOptions        map[string]string  `json:"native_options,omitempty"`
-	AppArmorProfile      string             `json:"apparmor_profile"`
-	AppArmorAllowNesting *bool              `json:"apparmor_allow_nesting,omitempty"`
+	DeviceInventory      map[string]map[string]string `json:"-"`
+	HasProxy             bool                         `json:"-"`
+	UserMetadata         *map[string]string           `json:"user_metadata,omitempty"`
+	UserMetadataCoverage string                       `json:"user_metadata_coverage,omitempty"`
+	GPUDevices           []GPUSelection               `json:"gpu_devices,omitempty"`
+	GPUConfigState       string                       `json:"gpu_config_state,omitempty"`
+	Type                 string                       `json:"type,omitempty"`
+	Ephemeral            *bool                        `json:"ephemeral,omitempty"`
+	Stateful             *bool                        `json:"stateful,omitempty"`
+	Description          string                       `json:"description"`
+	Architecture         string                       `json:"architecture,omitempty"`
+	NativeStatusCode     int                          `json:"native_status_code,omitempty"`
+	CreatedAt            *time.Time                   `json:"created_at,omitempty"`
+	LastUsedAt           *time.Time                   `json:"last_used_at,omitempty"`
+	Name                 string                       `json:"name"`
+	UUID                 string                       `json:"box_id"`
+	Project              string                       `json:"project"`
+	NativeState          string                       `json:"native_state"`
+	GuestReady           *bool                        `json:"guest_ready"`
+	CPU                  string                       `json:"cpu"`
+	Memory               string                       `json:"memory"`
+	RootDiskSize         string                       `json:"root_disk_size"`
+	Nesting              bool                         `json:"nesting"`
+	Internet             bool                         `json:"internet"`
+	NativeOptions        map[string]string            `json:"native_options,omitempty"`
+	AppArmorProfile      string                       `json:"apparmor_profile"`
+	AppArmorAllowNesting *bool                        `json:"apparmor_allow_nesting,omitempty"`
 }
 
 // MetadataMap returns the verified local label map, or nil for an unavailable observation.
@@ -168,8 +173,8 @@ func validSize(cpu int, memory, disk int64) bool {
 
 func nicPrivate(devices api.DevicesMap) bool {
 	count := 0
-	for _, d := range devices {
-		if d["type"] != "nic" {
+	for name, d := range devices {
+		if PhysicalDevice(name, d) || d["type"] != "nic" {
 			continue
 		}
 		count++
@@ -193,15 +198,15 @@ func nicPrivate(devices api.DevicesMap) bool {
 // egress only after a reviewed box_create(internet=true) or box_update.
 func nicProfilePrivate(devices api.DevicesMap) bool {
 	for name, d := range devices {
-		if d["type"] == "gpu" || name == gpuDeviceName {
+		if passthroughType(d) || d["type"] == "gpu" || name == gpuDeviceName {
 			return false
 		}
 	}
 	if !nicPrivate(devices) {
 		return false
 	}
-	for _, d := range devices {
-		if d["type"] != "nic" {
+	for name, d := range devices {
+		if PhysicalDevice(name, d) || d["type"] != "nic" {
 			continue
 		}
 		egress := d["security.acls.default.egress.action"]
@@ -230,7 +235,7 @@ func ownedPrivateNICEgress(local, effective api.DevicesMap, enabled bool) (api.D
 		out[k] = copyDevice
 	}
 	for name, d := range effective {
-		if d["type"] != "nic" {
+		if PhysicalDevice(name, d) || d["type"] != "nic" {
 			continue
 		}
 		// Prefer fully verified effective configuration rather than a
@@ -273,8 +278,8 @@ func (r Reader) CheckBootstrap(ctx context.Context) error {
 // may be visited later. The earlier break made internet=true randomly read
 // false and even caused correctly created native Boxes to become UNKNOWN.
 func observeBoxEffectiveDevices(out *BoxState, devices api.DevicesMap) {
-	for _, d := range devices {
-		if d["type"] == "nic" {
+	for name, d := range devices {
+		if !PhysicalDevice(name, d) && d["type"] == "nic" {
 			out.Internet = d["security.acls.default.egress.action"] == "allow"
 		}
 		if d["type"] == "disk" && d["path"] == "/" {
@@ -339,6 +344,7 @@ func observedBoxState(project, name, uuid string, inst *api.Instance) BoxState {
 	} else {
 		out.UserMetadata = &metadata
 	}
+	out.DeviceInventory, _ = deviceInventory(inst)
 	observeBoxEffectiveDevices(&out, inst.ExpandedDevices)
 	if gpus, ok := observedGPU(inst); !ok {
 		out.GPUConfigState = "UNVERIFIED"
@@ -667,6 +673,21 @@ func (r Reader) SetPowerWithForwards(ctx context.Context, name, uuid, action str
 		if err := hostshares.VerifyInstance(fresh); err != nil {
 			return "", fmt.Errorf("Host Shares preflight: %v: %w", err, ErrNativeUnsupported)
 		}
+		inv, ok := deviceInventory(fresh)
+		if !ok {
+			return "", ErrNativeUnsupported
+		}
+		if len(inv) > 0 {
+			project, _, e := c.GetProject(r.Project)
+			if e != nil || project == nil || project.Name != r.Project {
+				return "", ErrNativeUnsupported
+			}
+			for _, d := range inv {
+				if !granted(project.Config, fresh.ExpandedDevices["eth0"]["network"], d) {
+					return "", ErrNativeUnsupported
+				}
+			}
+		}
 		if err := checkGPUStart(c, r.Project, fresh); err != nil {
 			return "", err
 		}
@@ -834,6 +855,27 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		}
 		devices[key]["size"] = fmt.Sprintf("%dGiB", *changes.DiskGiB)
 		w.Devices = devices
+	}
+	if p := changes.Device; p != nil {
+		if etag == "" {
+			return "", ErrNativeUnsupported
+		}
+		if e := p.apply(inst, &w, status.projectConfig); e != nil {
+			return "", e
+		}
+		if p.Action == "add" && p.Config["type"] == "nic" {
+			all, e := c.GetInstances(api.InstanceTypeAny)
+			if e != nil {
+				return "", ErrNativeUnsupported
+			}
+			for _, other := range all {
+				for _, d := range other.ExpandedDevices {
+					if d["type"] == "nic" && d["parent"] == p.Config["parent"] {
+						return "", ErrNativeDependents
+					}
+				}
+			}
+		}
 	}
 	if err := applyGPUChange(c, r.Project, inst, &w, changes.GPUDevices); err != nil {
 		return "", err

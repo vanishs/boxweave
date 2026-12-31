@@ -70,7 +70,7 @@ func ProjectPermissions(config map[string]string) map[string]string {
 		"restricted.devices.proxy", "restricted.containers.nesting", "restricted.snapshots", "restricted.backups",
 		"restricted.containers.interception", "restricted.containers.lowlevel",
 		"restricted.containers.privilege", "restricted.devices.disk",
-		"restricted.devices.gpu", "restricted.devices.nic",
+		"restricted.devices.unix-char", "restricted.devices.unix-block", "restricted.devices.unix-hotplug", "restricted.devices.gpu", "restricted.devices.nic",
 	} {
 		switch v := config[key]; v {
 		case "":

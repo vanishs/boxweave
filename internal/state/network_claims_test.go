@@ -92,3 +92,11 @@ func TestS4B2NetworkClaimGuardRejectsUnboundedAndBadKeys(t *testing.T) {
 		t.Fatal("unbounded resource fanout was accepted")
 	}
 }
+
+func TestPhysicalParentClaim(t *testing.T) {
+	a := Admission{Action: "box_update", ResourceKey: "box:alpha", SafeIntent: []byte(`{"changes":{"Device":{"action":"add","config":{"type":"nic","parent":"eno2"}}}}`)}
+	keys, e := normalizeAdmissionResourceKeys(a)
+	if e != nil || len(keys) != 2 || keys[1] != "nic:physical/eno2" {
+		t.Fatal(keys, e)
+	}
+}

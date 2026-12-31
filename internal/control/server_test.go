@@ -202,7 +202,7 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 		mutations := map[string]bool{
 			"box_create": true, "box_start": true, "box_stop": true,
 			"image_apply": true, "box_clone": true, "box_rebuild": true, "volume_apply": true, "artifact_apply": true, "box_snapshot_apply": true, "box_backup_apply": true, "box_import": true,
-			"box_update": true, "box_delete": true, "box_exec": true,
+			"box_device_apply": true, "box_update": true, "box_delete": true, "box_exec": true,
 			"box_file_apply": true, "box_file_transfer": true, "box_peer_set": true, "operation_cancel": true, "operation_recover": true,
 			"endpoint_forward_create": true, "endpoint_forward_delete": true, "box_wait_ready": true,
 		}
@@ -245,18 +245,18 @@ func TestOfficialMCPHandshakeAndS2ReadTools(t *testing.T) {
 				hinted++
 			}
 		}
-		if hinted != 22 {
-			t.Fatalf("want 22 mutating tools with compact hints, got %d", hinted)
+		if hinted != 23 {
+			t.Fatalf("want 23 mutating tools with compact hints, got %d", hinted)
 		}
 		expected := []string{
-			"host_status", "box_create", "box_list", "box_get", "box_log_read", "box_update", "image_list", "image_apply", "box_clone", "box_rebuild", "volume_list", "volume_apply", "artifact_read", "artifact_apply", "box_snapshot_apply", "box_backup_apply", "box_import",
+			"host_status", "box_create", "box_list", "box_get", "box_device_get", "box_device_apply", "box_log_read", "box_update", "image_list", "image_apply", "box_clone", "box_rebuild", "volume_list", "volume_apply", "artifact_read", "artifact_apply", "box_snapshot_apply", "box_backup_apply", "box_import",
 			"box_start", "box_stop", "box_delete", "box_exec", "box_peer_set",
 			"operation_get", "operation_list", "box_activity_get", "operation_output_get", "operation_cancel", "operation_recover",
 			"box_file_list", "box_file_read", "box_file_apply", "box_file_search", "box_file_transfer",
 			"endpoint_forward_list", "endpoint_forward_create", "endpoint_forward_delete", "box_wait_ready",
 		}
 		if len(gotNames) != len(expected) {
-			t.Fatalf("v1 requires exact 37-tool inventory: %+v", tools.Tools)
+			t.Fatalf("v1 requires exact 39-tool inventory: %+v", tools.Tools)
 		}
 		for _, name := range expected {
 			if !gotNames[name] {

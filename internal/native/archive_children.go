@@ -78,6 +78,9 @@ func archiveRootShape(inst *api.Instance) bool {
 	}
 	roots := 0
 	for name, d := range inst.ExpandedDevices {
+		if passthroughType(d) {
+			return false
+		}
 		if name == hostshares.DeviceName {
 			continue
 		}
