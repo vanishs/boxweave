@@ -3,35 +3,78 @@ package hostshares
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
 )
 
-func TestWriteGrantScope(t *testing.T) {
-	id := identity{dev: 45, ino: 123}
-	const good = "rw-v1 45:123\n"
-	if !grantMatches(good, id, unix.S_IFDIR) || grantMatches(good, id, unix.S_IFREG) {
-		t.Fatal("write grants must select directories only")
+func TestWritableInputPath(t *testing.T) {
+	v, err := ForBox(testUUID)
+	if err != nil || v.Writable() != filepath.Join(filepath.Dir(filepath.Dir(v.Input())), "rw", testUUID) {
+		t.Fatal(v, err)
 	}
-	for _, raw := range []string{"", "rw", "rw-v1 45:124\n", "rw-v1 46:123\n", good + good} {
-		if grantMatches(raw, id, unix.S_IFDIR) {
-			t.Fatal("accepted invalid grant", raw)
-		}
+	if witnessKey("a") == witnessKey("b") {
+		t.Fatal("witness alias")
 	}
-	children := map[string]identity{"media": id, "media2/sub": id}
-	if !writableLeaf("media", children) {
-		t.Fatal("unrelated sibling blocked")
+	if err = verifyWriteGrant(v.Published(), ".", shareMount{}); err == nil {
+		t.Fatal("writable root accepted")
 	}
-	children["media/sub"] = id
-	for _, rel := range []string{".", "..", "media", "media/sub", "/media", strings.Repeat("x", 129)} {
-		if writableLeaf(rel, children) {
-			t.Fatal("unsafe writable mount", rel)
-		}
+	if err = verifyWriteGrant(v.Published(), "a/b", shareMount{}); err == nil {
+		t.Fatal("nested write accepted")
 	}
 	if fd, err := cloneShareMount(-1, true, true); fd != -1 || err == nil || err.Error() != "SHARES_RECURSIVE_WRITE_REFUSED" {
 		t.Fatal("recursive writable clone reached syscall")
+	}
+}
+
+func TestWritableDualInput(t *testing.T) {
+	if os.Getenv("BW_TEST_RECURSIVE_MOUNTS") != "1" {
+		t.Skip("requires disposable native mount fixture")
+	}
+	v, err := newView(filepath.Join(t.TempDir(), "shares"), testUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	check(v.Prepare())
+	ro := filepath.Join(v.Input(), "reference")
+	rw := filepath.Join(v.Writable(), "media")
+	file := filepath.Join(v.Writable(), "file")
+	check(os.WriteFile(ro, []byte("original"), 0644))
+	check(os.Mkdir(rw, 0755))
+	check(os.WriteFile(file, []byte("initial"), 0644))
+	check(v.Publish())
+	defer func() { check(v.Withdraw()) }()
+	check(v.Verify())
+	if os.WriteFile(filepath.Join(v.Published(), "reference"), nil, 0644) == nil {
+		t.Fatal("read-only sibling writable")
+	}
+	for _, name := range []string{"media/new", "file"} {
+		check(os.WriteFile(filepath.Join(v.Published(), name), []byte("changed"), 0644))
+		data, e := os.ReadFile(filepath.Join(v.Writable(), name))
+		if e != nil || string(data) != "changed" {
+			t.Fatal(name, e)
+		}
+	}
+	conflict := filepath.Join(v.Writable(), "reference")
+	check(os.Mkdir(conflict, 0755))
+	if v.Publish() == nil {
+		t.Fatal("collision accepted")
+	}
+	check(os.Remove(conflict))
+	check(os.Remove(file))
+	check(v.Publish())
+	if _, e := os.Stat(filepath.Join(v.Published(), "file")); !os.IsNotExist(e) {
+		t.Fatal("stale target", e)
+	}
+	data, err := os.ReadFile(ro)
+	if err != nil || string(data) != "original" {
+		t.Fatal("operator data changed", err)
 	}
 }
 

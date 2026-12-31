@@ -226,21 +226,33 @@ func childOrder(m map[string]identity, reverse bool) []string {
 	return keys
 }
 
-func (v View) childInventory(d directories, viewFD int) (map[string]identity, map[string]identity, error) {
+func (v View) childInventory(d directories, viewFD int) (map[string]identity, map[string]identity, map[string]bool, error) {
 	raw, err := mountSnapshot()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	src, err := observedChildren(raw, v.Input(), d.source)
+	src, writes, err := v.sources(raw, d)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	pub, err := observedChildren(raw, v.Published(), viewFD)
-	return src, pub, err
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	mounts, err := shareMounts(raw, v.Published())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for name, id := range pub {
+		if s, ok := src[name]; ok && sameObject(s, id) && writes[name] == readonlyMount(mounts[name]) {
+			return nil, nil, nil, errors.New("SHARES_CHILD_MODE_CHANGED")
+		}
+	}
+	return src, pub, writes, nil
 }
 
 func (v View) verifyCurrentChildren(d directories, viewFD int, complete bool) error {
-	src, pub, err := v.childInventory(d, viewFD)
+	src, pub, _, err := v.childInventory(d, viewFD)
 	if err != nil {
 		return err
 	}
@@ -260,9 +272,29 @@ func (v View) verifyCurrentChildren(d directories, viewFD int, complete bool) er
 // Never propagate the original writable source mount. Parent-first attachment
 // and child-first removal implement recursive trees without a writable window.
 func (v View) syncChildren(d directories, viewFD int, known map[string]identity, withdraw bool) error {
-	src, pub, err := v.childInventory(d, viewFD)
-	if err != nil {
-		return err
+	src, pub, writes, inventoryErr := v.childInventory(d, viewFD)
+	if inventoryErr != nil {
+		// A bad input must not pin a previously writable publication.
+		// Retire only journal-proven writable mounts. Leave RO untouched
+		// unless the whole generation is being withdrawn.
+		raw, e := mountSnapshot()
+		if e != nil {
+			return e
+		}
+		pub, e = observedChildren(raw, v.Published(), viewFD)
+		if e != nil {
+			return e
+		}
+		mounts, e := shareMounts(raw, v.Published())
+		if e != nil {
+			return e
+		}
+		src = map[string]identity{}
+		for name, id := range pub {
+			if readonlyMount(mounts[name]) && !withdraw {
+				src[name] = id
+			}
+		}
 	}
 	root, err := fileIdentity(viewFD)
 	if err != nil {
@@ -272,13 +304,20 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 	// Older kernels can still use ordinary files in the empty root view.
 	if root.unique == 0 && len(src) == 0 && len(pub) == 0 {
 		clear(known)
-		return nil
+		return inventoryErr
 	}
 	journal, err := v.openChildJournal(d, root)
 	if err != nil {
 		return err
 	}
 	defer journal.close()
+	if inventoryErr != nil {
+		for name, id := range pub {
+			if journal.record.Children[name] != proofFor(id) {
+				return inventoryErr
+			}
+		}
+	}
 	if err = journal.reconcileKnown(src, pub, known); err != nil {
 		return err
 	}
@@ -316,8 +355,19 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		if err != nil || id != remove[rel] {
 			return errors.New("SHARES_SUBMOUNT_CHANGED")
 		}
+		var buf [64]byte
+		n, e := unix.Fgetxattr(d.source, witnessKey(rel), buf[:])
+		wasWrite := e == nil && string(buf[:n]) == witnessValue(id)
 		if err = unix.Unmount(filepath.Join(v.Published(), rel), 0); err != nil {
 			return fmt.Errorf("SHARES_CHILD_WITHDRAW: %w", err)
+		}
+		if wasWrite {
+			if err = placeholder(d.source, rel, 0, "remove"); err != nil {
+				return err
+			}
+			if err = unix.Fremovexattr(d.source, witnessKey(rel)); err != nil {
+				return err
+			}
 		}
 		delete(pub, rel)
 		delete(known, rel)
@@ -329,32 +379,18 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 	if withdraw {
 		return nil
 	}
-	// Validate the entire source topology before adding anything. In
-	// particular never resolve a new target beneath a guest-writable parent.
-	writes := map[string]bool{}
-	for rel, id := range src {
-		if !grantName.MatchString(rel) {
-			continue
-		}
-		fd, kind, err := openMountEntry(d.source, rel)
-		if err != nil {
-			return err
-		}
-		unix.Close(fd)
-		rw, err := v.writable(rel, id, kind)
-		if err != nil {
-			return err
-		}
-		if rw && !writableLeaf(rel, src) {
-			return errors.New("SHARES_WRITE_NESTING_REFUSED")
-		}
-		writes[rel] = rw
+	if inventoryErr != nil {
+		return inventoryErr
 	}
 	for _, rel := range childOrder(src, false) {
 		if _, exists := pub[rel]; exists {
 			continue
 		}
-		source, sourceKind, err := openMountEntry(d.source, rel)
+		parent := d.source
+		if writes[rel] {
+			parent = d.rw
+		}
+		source, sourceKind, err := openMountEntry(parent, rel)
 		if err != nil {
 			return err
 		}
@@ -362,6 +398,15 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		if err != nil || id != src[rel] {
 			unix.Close(source)
 			return errors.New("SHARES_SOURCE_SUBMOUNT_CHANGED")
+		}
+		if writes[rel] {
+			if err = placeholder(d.source, rel, sourceKind, "create"); err == nil {
+				err = unix.Fsetxattr(d.source, witnessKey(rel), []byte(witnessValue(id)), 0)
+			}
+			if err != nil {
+				unix.Close(source)
+				return err
+			}
 		}
 		target, targetKind, err := openMountEntry(viewFD, rel)
 		if err != nil {
@@ -431,7 +476,7 @@ func (v View) syncChildren(d directories, viewFD int, known map[string]identity,
 		pub[rel] = newID
 	}
 	// Reobserve the source and publication to detect concurrent changes.
-	actual, published, err := v.childInventory(d, viewFD)
+	actual, published, _, err := v.childInventory(d, viewFD)
 	if err != nil {
 		return err
 	}

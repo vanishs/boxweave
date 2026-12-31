@@ -52,7 +52,7 @@ func (v View) Published() string { return filepath.Join(v.root, "views", v.uuid)
 // operator. No historical pathname or receipt is adopted by a new Create.
 func (v View) RequireFresh() error {
 	record := filepath.Join(v.root, "records", v.uuid+".json")
-	for _, path := range []string{v.Input(), v.Published(), record, record + ".tmp"} {
+	for _, path := range []string{v.Input(), v.Writable(), v.Published(), record, record + ".tmp"} {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			return errors.New("SHARES_CREATE_GENERATION_CONFLICT")
 		}
@@ -113,11 +113,11 @@ func ensureDirectory(parent int, name string, mode uint32) (int, error) {
 }
 
 type directories struct {
-	root, inputs, views, source int
+	root, inputs, views, source, rw int
 }
 
 func (d directories) close() {
-	for _, fd := range []int{d.source, d.views, d.inputs, d.root} {
+	for _, fd := range []int{d.rw, d.source, d.views, d.inputs, d.root} {
 		if fd >= 0 {
 			_ = unix.Close(fd)
 		}
@@ -161,7 +161,7 @@ func (v View) open(create bool) (directories, error) {
 }
 
 func (v View) openWithBootWait(create bool, ctx context.Context, reauthorize func() error) (d directories, err error) {
-	d = directories{-1, -1, -1, -1}
+	d = directories{-1, -1, -1, -1, -1}
 	if os.Geteuid() != 0 || !uuidPattern.MatchString(v.uuid) || v.root == "" {
 		return d, errors.New("SHARES_LOCAL_ROOT_AND_UUID_REQUIRED")
 	}
@@ -224,7 +224,19 @@ func (v View) openWithBootWait(create bool, ctx context.Context, reauthorize fun
 	if d.source, err = get(d.inputs, v.uuid, inputMode); err != nil {
 		return d, err
 	}
-	return d, nil
+	rw, e := get(d.root, "rw", 0700)
+	if !create && errors.Is(e, unix.ENOENT) {
+		return d, nil
+	}
+	if e != nil {
+		return d, e
+	}
+	defer unix.Close(rw)
+	d.rw, err = get(rw, v.uuid, inputMode)
+	if !create && errors.Is(err, unix.ENOENT) {
+		d.rw, err = -1, nil
+	}
+	return d, err
 }
 
 type identity struct{ dev, ino, mount, unique uint64 }

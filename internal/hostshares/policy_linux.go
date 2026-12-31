@@ -140,6 +140,21 @@ func verifyFreshNamespaceAt(path string, retained bool) error {
 	if err = modeCheck(root, 0755); err != nil {
 		return err
 	}
+	rw, e := openDirectory(root, "rw", false)
+	if e == nil {
+		defer unix.Close(rw)
+		if e = modeCheck(rw, 0700); e != nil {
+			return e
+		}
+		if retained {
+			e = verifyRetainedInputs(path, rw)
+		} else {
+			e = emptyDirectory(rw)
+		}
+	}
+	if e != nil && !errors.Is(e, unix.ENOENT) {
+		return e
+	}
 	i, err := openDirectory(root, "input", false)
 	if err != nil {
 		return err

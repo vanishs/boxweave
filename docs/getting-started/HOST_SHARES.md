@@ -32,14 +32,15 @@ For example, an operator can publish a reviewed reference dataset into the input
 
 ## Publish selected data
 
-The local Host operator owns publication. The three fixed paths for an
+The local Host operator owns publication. The fixed paths for an
 exact Box generation are:
 
 | Path | Purpose |
 | --- | --- |
 | `/var/lib/boxweave/shares/input/UUID` | Root-controlled writable input, private parent |
-| `/var/lib/boxweave/shares/views/UUID` | BW-managed readonly publication; never write or mount here |
-| `/mnt/shares` | Read-only view inside that Box |
+| `/var/lib/boxweave/shares/rw/UUID` | Private operator input for writable children |
+| `/var/lib/boxweave/shares/views/UUID` | BW-managed publication, read-only root; never write or mount here |
+| `/mnt/shares` | Read-only root with optional writable children |
 
 Obtain the exact current UUID from the owned Box inventory, not the name.
 Use the input only for that generation. Ordinary files and directories
@@ -48,7 +49,7 @@ operator can also bind a selected directory or regular file onto a
 matching entry **below** the input root. Existing filesystem permissions
 still apply. Do not change owner/mode of the generation root, mount over
 the root, use symlinks as mount targets, stack mounts, or mount directly
-into the view. Only publish data that the intended Box is allowed to
+into the view. Only publish input data that the intended Box is allowed to
 read. A nested Host is relative to its controller, not an inherited
 grant from the outer Host.
 
@@ -62,7 +63,7 @@ corresponding published child after synchronization; any underlying
 placeholder is visible again. Previously opened handles or copied data
 cannot be recalled by unmounting.
 
-The view is not a writable Volume, a backup destination or an IPC sandbox.
+The view is not a managed Volume, a backup destination or an IPC sandbox.
 Do not expose sensitive Host paths, privileged sockets or credentials.
 Pathname Unix sockets can carry live IPC despite readonly mounting. The
 native Project prefix grant is not per-Box isolation against a native
@@ -127,62 +128,56 @@ deleting the Shares tree to satisfy a check.
 [Development evidence](../development/FILESYSTEM_LAYOUT_V2_HOST_SHARES_PLAN.md#current-delivery-status)
 records the actual installed nested acceptance and its scope.
 
-## Optional writable directory bind
+## Writable entries under the same guest root
 
-The read-only defaults above remain unchanged. On a build with this extension,
-a trusted local administrator can grant write access to one top-level directory
-bind for the current Box UUID. The root, plain input files and other mounts
-stay read-only by default. No MCP permission or host pathname argument is added.
-Anyone able to Exec in that Box can potentially modify or delete shared data.
-Root snapshots do not protect it. Back it up independently.
+The local administrator selects the access mode by placing each top-level
+entry in exactly one private input. The existing input is always read-only
+in the Box. A regular file, directory or top-level bind in rw/UUID appears
+at /mnt/shares under its original name with write access subject to native
+permissions. No separate guest path, grant file or MCP tool is needed.
 
-Use an ordinary dedicated directory without nested mounts or privileged sockets.
-Check the target Box has Shares using shares-status. Stop it before changing
-access. Inspect the actual guest service UID/GID and its host mapping in the
-instance init process's /proc/PID/uid_map and gid_map. For each matching row,
-host ID = outside start + guest ID - inside start. Give that mapped account
-the required traversal, existing-file and directory permissions, for example
-with a targeted ACL and default ACL for new entries. The grant never overrides
-DAC, changes ownership, shifts IDs or makes a read-only source writable.
-
-Run in a root shell on the controller host, replacing the example values.
-Use a fresh empty mountpoint and a reviewed source. Names must match
-`[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}`. Use one grant per directory.
+Example in a root shell with a verified current generation and a dedicated
+ordinary source directory. Stop the Box before making access changes.
 
 ```bash
 set -eu
-uuid=REPLACE_WITH_CURRENT_UUID
-src=/srv/media
-name=media
-input=/var/lib/boxweave/shares/input/$uuid
-view=/var/lib/boxweave/shares/views/$uuid
-grants=/run/boxweave-shares-rw
-test -d "$input" && test -d "$src" || exit 1
-test ! -L "$src"
-mkdir -m 0755 "$input/$name"
-if [ ! -e "$grants" ]; then mkdir -m 0755 "$grants"; fi
-test ! -L "$grants"
-test "$(stat -c '%u:%g:%a' "$grants")" = 0:0:755
-grant=$grants/$uuid.$name
-(umask 022; set -C; stat -c 'rw-v1 %d:%i' "$src" > "$grant")
-mount --bind "$src" "$input/$name"
+uuid=REPLACE_WITH_VERIFIED_UUID
+base=/var/lib/boxweave/shares
+test -d "$base/input/$uuid"
+# For existing Shares generations only, create missing private roots once.
+if [ ! -e "$base/rw" ]; then mkdir -m 0700 "$base/rw"; fi
+if [ ! -e "$base/rw/$uuid" ]; then mkdir -m 0755 "$base/rw/$uuid"; fi
+mkdir -m 0755 "$base/input/$uuid/reference"
+mkdir -m 0755 "$base/rw/$uuid/media"
+mount --bind /srv/media "$base/rw/$uuid/media"
 ```
 
-Wait for shares-status convergence and check the exact published child with
-`findmnt --mountpoint "$view/$name" -o TARGET,VFS-OPTIONS` for rw,nosuid,nodev.
-Start the Box and verify create, edit, rename and delete using a disposable
-file as the intended account in /mnt/shares/media. Check the same file on
-the Host. An existing read-only publication is never promoted in place.
+Wait for shares-status convergence. Check the exact published child with
+`findmnt --mountpoint "$base/views/$uuid/media" -o TARGET,VFS-OPTIONS`.
+Verify rw,nosuid,nodev and the intended source before starting the Box.
+Check /mnt/shares/reference rejects writes. Verify edits as the actual
+application account. Map its UID/GID using the instance init process's
+uid_map and gid_map. Grant only the necessary ACLs on the source and
+default ACLs for new files. BW never changes source ownership or mode.
+Any actor able to execute inside the Box may be able to alter or delete
+shared data. Back it up separately. Do not share privileged sockets,
+credentials or aliases of read-only data.
 
-To revoke, stop the Box, run `umount "$input/$name"`, wait for shares-status
-and independently verify the child is absent from the Host view. Only then
-run `rm -- "$grant"` and optionally rebind read-only by default. Never edit
-a live grant. Removing it alone does not unmount a publication, invalidates
-verification and can block withdrawal. If removed prematurely, stop guest
-activity, recheck the exact original source and restore the original grant
-before withdrawal. Busy mounts must be resolved without lazy unmount.
-The grant selects device and inode, which can be reused. Remove it before
-replacing or deleting the source. Keep the source stable throughout binding.
-Grants in /run expire at Host reboot. Restore the grant before the operator
-input bind if access is needed again. Withdraw before downgrade to a build
-which requires all children to be read-only.
+Keep both generation roots root-owned and mode 0755 beneath private 0700
+parents. Never mount over them. New generations have both inputs.
+Each writable name reserves a matching tagged empty mount target in input.
+Leave these targets and BW user xattrs untouched. The Shares filesystem
+must support user xattrs for RW. Do not use duplicate names, symlinks,
+special files or nested mounts in rw. Invalid inventory blocks publication
+and can withdraw other writable entries for that generation. Use a directory
+for applications that replace files by rename, since the guest root is RO.
+
+To revoke, stop the Box, unmount any external bind from rw, then move the
+ordinary entry outside rw or remove the empty mountpoint with rmdir.
+An underlying entry left behind is itself a writable input. Wait for
+shares-status and verify withdrawal before reusing a name. Open handles
+are not recalled by unmount. Changes are asynchronous. Ordinary entries
+persist on disk. Restore external binds through Host configuration before
+Box startup. Verify the actual source after reboot. Deletion retains both
+inputs and a new generation does not inherit them. Withdraw RW entries
+before moving to a build that requires all children to be read-only.
