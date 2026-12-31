@@ -24,6 +24,9 @@ var deviceName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$")
 var deviceHex = regexp.MustCompile("^[0-9a-f]{4}$")
 var invalidDevice = errors.New("invalid or unauthorized device change")
 
+// ErrInvalidDevice is a caller device change that can be refused before admission.
+var ErrInvalidDevice = invalidDevice
+
 func validNode(s string) bool {
 	return strings.HasPrefix(s, "/dev/") && len(s) <= 256 && path.Clean(s) == s && !strings.ContainsAny(s, "\x00\n\r,")
 }
@@ -139,6 +142,45 @@ const devicePrefix = "bwdev-"
 func (p *DeviceChange) Valid() bool {
 	_, err := p.next(p.Before)
 	return err == nil
+}
+
+// CheckAdmission refuses duplicate guest NIC names and management parents
+// against the current owned inventory. Observation failures stay native errors.
+func (p *DeviceChange) CheckAdmission(b BoxState) error {
+	next, err := p.next(p.Before)
+	if err != nil {
+		return ErrInvalidDevice
+	}
+	var blocked map[string]bool
+	if next != nil && next["type"] == "nic" {
+		blocked, err = ObservedManagementParents(b.ManagedBridge)
+		if err != nil {
+			return ErrNativeUnsupported
+		}
+	}
+	return p.checkAdmission(b, blocked)
+}
+
+func (p *DeviceChange) checkAdmission(b BoxState, blocked map[string]bool) error {
+	if b.DeviceInventory == nil {
+		return ErrUnverified
+	}
+	next, err := p.next(p.Before)
+	if err != nil {
+		return ErrInvalidDevice
+	}
+	if next == nil || next["type"] != "nic" {
+		return nil
+	}
+	for name, d := range b.DeviceInventory {
+		if name != p.Name && d["type"] == "nic" && d["name"] == next["name"] {
+			return ErrInvalidDevice
+		}
+	}
+	if blocked[next["parent"]] {
+		return ErrInvalidDevice
+	}
+	return nil
 }
 
 // PhysicalDevice recognizes only the reserved local device shape.
