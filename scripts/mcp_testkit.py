@@ -23,7 +23,7 @@ PROTOCOL = "2025-11-25"
 RECOVERY_READ_MODES = ("inspect", "gc_release_plan", "project_repair_plan", "discard_create_plan")
 
 MUTATIONS = frozenset({
-    "box_create", "box_start", "box_stop", "box_update", "box_delete",
+    "box_create", "box_start", "box_stop", "box_update", "box_device_apply", "box_delete",
     "box_exec", "box_file_apply", "box_peer_set", "operation_cancel",
     "endpoint_forward_create", "endpoint_forward_delete", "box_wait_ready",
     "artifact_apply", "box_backup_apply", "box_clone", "box_file_transfer",
@@ -83,6 +83,7 @@ def _admission_diagnostic(result: Mapping[str, Any]) -> dict[str, Any]:
     if (body.get("code"), body.get("category"), body.get("admission")) in (
         ("IDEMPOTENCY_CONFLICT", "CALLER_INPUT", "NOT_ADMITTED"),
         ("FILE_TEXT_INVALID", "CALLER_INPUT", "NOT_ADMITTED"),
+        ("INVALID_INPUT", "CALLER_INPUT", "NOT_ADMITTED"),
         ("DEPENDENCY_REVIEW_REQUIRED", "RESOURCE_PRECONDITION", "NOT_ADMITTED"),
     ):
         return {k: body[k] for k in ("code", "category", "admission")}

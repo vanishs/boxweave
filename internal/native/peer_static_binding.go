@@ -116,7 +116,7 @@ func (r Reader) ObserveOriginalCreateStaticPeerBinding(ctx context.Context, name
 	if err != nil {
 		return zero, err
 	}
-	if pt == "" || project == nil || project.Config["restricted"] != "true" || !PeerManagedNICPolicy(project.Config["restricted.devices.nic"]) || project.Config["restricted.networks.access"] != bridge {
+	if pt == "" || project == nil || project.Config["restricted"] != "true" || !ProjectNICPolicy(project.Config, bridge) {
 		return zero, ErrUnsafeNetwork
 	}
 	leases, err := c.GetNetworkLeases(bridge)
@@ -177,7 +177,7 @@ type createPeerInventory struct {
 func readCreatePeerInventory(c incus.InstanceServer, project string, proj *api.Project, devices api.DevicesMap) (createPeerInventory, error) {
 	var zero createPeerInventory
 	nic := devices["eth0"]
-	if !nicPrivate(devices) || nic["type"] != "nic" || nic["name"] != "eth0" || nic["ipv4.address"] != "" || nic["ipv6.address"] != "" || nic["hwaddr"] != "" || proj == nil || proj.Config["restricted"] != "true" || !PeerManagedNICPolicy(proj.Config["restricted.devices.nic"]) || proj.Config["restricted.networks.access"] != nic["network"] || !c.HasExtension("network_leases") {
+	if !nicPrivate(devices) || nic["type"] != "nic" || nic["name"] != "eth0" || nic["ipv4.address"] != "" || nic["ipv6.address"] != "" || nic["hwaddr"] != "" || proj == nil || proj.Config["restricted"] != "true" || !ProjectNICPolicy(proj.Config, nic["network"]) || !c.HasExtension("network_leases") {
 		return zero, ErrUnsafeNetwork
 	}
 	nw, etag, err := c.GetNetwork(nic["network"])

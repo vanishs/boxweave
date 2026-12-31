@@ -3593,6 +3593,363 @@
       "annotations": {
         "destructiveHint": true,
         "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Stopped non-stateful container only. Project grants required except for remove. Use unix-char (omit mode/uid/gid when nested), unix-block, unix-hotplug or nic with nictype=physical. Raw block access can corrupt host storage. Devices expose host data and physical NICs bypass managed networking. Poll the box_update Operation. Success proves configuration only. Reuse idempotency_key only for exact retries. Unsure? Use operation_get on the original Operation.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "set",
+              "unset",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "agent_ref": {
+            "type": "string"
+          },
+          "before": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Complete devices[name] from box_device_get for set, unset and remove. Omit for add.",
+            "type": "object"
+          },
+          "box_id": {
+            "type": "string"
+          },
+          "config": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Full configuration including type for add or nonempty patch for set. Type and source identity cannot change. Omit otherwise.",
+            "type": "object"
+          },
+          "idempotency_key": {
+            "description": "16..128 UTF-8 bytes; reuse only for exact retries.",
+            "maxLength": 128,
+            "minLength": 16,
+            "type": "string"
+          },
+          "keys": {
+            "description": "Unset only. Nonempty list of distinct optional properties. Preserve order on retry.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "name": {
+            "description": "Local device name without bwdev- prefix. eth0 and root are reserved.",
+            "type": "string"
+          },
+          "work_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "box_id",
+          "idempotency_key",
+          "action",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "box_device_apply",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "agent_ref": {
+            "type": "string"
+          },
+          "artifact_delivery": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "observed_at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "artifact_id",
+              "size",
+              "sha256",
+              "path",
+              "observed_at"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "backup_id": {
+            "type": "string"
+          },
+          "box_id": {
+            "type": "string"
+          },
+          "box_uuid": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "created_at_ns": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "endpoints": {
+            "additionalProperties": false,
+            "properties": {
+              "connect": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "listen": {
+                "additionalProperties": false,
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "listen",
+              "connect"
+            ],
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "error_class": {
+            "type": "string"
+          },
+          "forward_id": {
+            "type": "string"
+          },
+          "image_id": {
+            "type": "string"
+          },
+          "incarnation": {
+            "type": "string"
+          },
+          "native_operation_id": {
+            "type": "string"
+          },
+          "next_action": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "operation_id": {
+                "type": "string"
+              },
+              "stream": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "wait_ms": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "box_id": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "incarnation": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "id",
+                "role"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "snapshot_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "tracking_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer"
+          },
+          "updated_at_ns": {
+            "type": "string"
+          },
+          "volume_id": {
+            "type": "string"
+          },
+          "work_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "tracking_id",
+          "state",
+          "next_action"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List configured Box passthrough devices. Supply name to show one or name and key to get a property. Configuration does not prove hardware availability.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "box_id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "box_id"
+        ],
+        "type": "object"
+      },
+      "name": "box_device_get",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "devices": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "devices"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false
       },

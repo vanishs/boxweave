@@ -457,7 +457,7 @@ func classifiedStartFailureReason(op *api.Operation, fallback string) string {
 // marker and effective ACL. A native operation that left a same-name but
 // differently sized/resourced guest is NOT considered a complete Create.
 func exactCreateNativeShape(g native.BoxState, in createBoxInput) bool {
-	return g.GPUConfigState == "NONE" && len(g.GPUDevices) == 0 &&
+	return len(g.DeviceInventory) == 0 && g.GPUConfigState == "NONE" && len(g.GPUDevices) == 0 &&
 		(in.Description == nil || g.Description == *in.Description) && g.CPU == strconv.Itoa(in.CPU) &&
 		g.Memory == fmt.Sprintf("%dMiB", in.MemoryMiB) &&
 		g.RootDiskSize == fmt.Sprintf("%dGiB", in.DiskGiB) &&
@@ -579,6 +579,7 @@ func (s *Service) observeLifecyclePin(ctx context.Context, id string, box state.
 	return observed, nil
 }
 func (s *Service) registerBoxTools(server *mcp.Server) {
+	s.registerDeviceTools(server)
 	addStrictTool(server, &mcp.Tool{Name: "box_create",
 		Description: "Create a Box from a local/official catalog image, owned image_id or sealed artifact_id. Choose at most one; omit all for the default image. Keep secrets out of user_metadata. After startup use box_wait_ready. Never disable Host AppArmor for nesting. For nesting, try default settings first. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
 		Annotations: effectAnnotations(true, true)},
@@ -675,97 +676,7 @@ func (s *Service) registerBoxTools(server *mcp.Server) {
 		Description: "Patch typed Box options, rename a stopped Box, or set/remove user_metadata; omission preserves, explicit false changes. Rename keeps the UUID, requires a stopped Box, and cannot combine with other update fields. Root disk grows only. GPU changes require stopped Box and exact PCI selection (empty list removes). Mapping, AppArmor and interception changes require safe stopped-instance capability; no privileged/raw config fallback. Do not set lxc.apparmor.profile=unchanged unless the user confirmed that experimental path.",
 		Annotations: mutationAnnotations(true)},
 		func(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput) (*mcp.CallToolResult, state.Receipt, error) {
-			if _, err := s.requestPrincipal(req); err != nil {
-				return nil, state.Receipt{}, err
-			}
-			if in.Name != nil {
-				return s.operateBoxRename(ctx, req, in)
-			}
-			if in.UserMetadata == nil && in.GPUDevices == nil && in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
-				in.DiskGiB == nil && in.Nesting == nil && in.InstanceOptions.IsZero() {
-				return nil, state.Receipt{}, native.ErrNativeUnsupported
-			}
-			if !in.UserMetadata.Valid() {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			if in.UserMetadata != nil {
-				slices.Sort(in.UserMetadata.Remove)
-			}
-			changes := native.InstanceChanges{UserMetadata: in.UserMetadata, GPUDevices: in.GPUDevices, Description: in.Description, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
-				Nesting: in.Nesting, Internet: in.Internet, Options: in.InstanceOptions}
-			intent := struct {
-				BoxID   string                 `json:"box_id"`
-				Changes native.InstanceChanges `json:"changes"`
-			}{in.BoxID, changes}
-			original, already, err := s.replayNative(ctx, req, "box_update", in.IdempotencyKey,
-				in.BoxID, in.WorkRef, in.AgentRef, intent)
-			if err != nil {
-				return nil, state.Receipt{}, err
-			}
-			if already {
-				return &mcp.CallToolResult{}, original, nil
-			}
-			// Reject impossible native dimensions before admitting a durable
-			// operation. Replay precedes this check so historical originals
-			// (including failed ones) retain their exact idempotency receipt.
-			if field, reason := resourcepolicy.BoxInputIssue(in.CPU, in.MemoryMiB, in.DiskGiB); field != "" {
-				return nil, state.Receipt{}, inputFieldFailure(field, reason)
-			}
-			if !in.UserMetadata.Valid() || in.InstanceOptions.ValidateTuning() != nil || native.ValidateGPUSelection(in.GPUDevices) != nil || in.Description != nil && len(*in.Description) > 512 {
-				return nil, state.Receipt{}, state.ErrInvalid
-			}
-			box, err := s.readOwned(ctx, req, in.BoxID)
-			if err != nil {
-				return nil, state.Receipt{}, err
-			}
-			if err = s.refusePausedBox(ctx, box); err != nil {
-				return nil, state.Receipt{}, err
-			}
-			r, err := s.admitNative(ctx, req, "box_update", in.IdempotencyKey, box.UUID, box.Incarnation,
-				"box:"+box.Name, in.WorkRef, in.AgentRef, struct {
-					BoxID   string                 `json:"box_id"`
-					Changes native.InstanceChanges `json:"changes"`
-				}{in.BoxID, changes})
-			if err != nil {
-				return nil, state.Receipt{}, err
-			}
-			var nativeID string
-			effect := func(ctx context.Context) (string, error) {
-				if e := s.verifyLifecyclePin(ctx, r.ID, box); e != nil {
-					return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
-				}
-				if in.Internet != nil && *in.Internet {
-					if e := install.NativeLANPreflight(ctx, r.ID); e != nil {
-						return "", state.PreDispatchError{Class: "LAN_EGRESS_PREFLIGHT_UNVERIFIED"}
-					}
-				}
-				id, e := s.Native.UpdateBox(ctx, box.Name, box.UUID, changes)
-				nativeID = id
-				return id, preflightNative(e)
-			}
-			verify := func(ctx context.Context) error {
-				if err := nativeDone(ctx, s.Native, nativeID); err != nil {
-					return err
-				}
-				actual, _, err := s.Native.GetExactBox(ctx, box.Name, box.UUID)
-				if err != nil {
-					return state.VerificationObservation{Reason: "VERIFY_RESOURCE_POSTREAD_UNVERIFIED", Cause: err}
-				}
-				if !native.InstanceChangesMatch(changes, actual) {
-					return state.VerificationObservation{Reason: "VERIFY_REQUESTED_POSTSTATE_MISMATCH", Cause: native.ErrUnverified}
-				}
-				if err := s.verifyLifecyclePin(ctx, r.ID, box); err != nil {
-					return err
-				}
-				if changes.Internet != nil && !*changes.Internet {
-					if err := install.NativeLANDisableFlows(ctx, r.ID); err != nil {
-						return state.VerificationObservation{Reason: "VERIFY_LAN_FLOWS_UNVERIFIED", Cause: err}
-					}
-				}
-				return nil
-			}
-			r, err = s.submitNative(r, effect, verify)
-			return &mcp.CallToolResult{}, r, err
+			return s.updateBox(ctx, req, in, nil)
 		})
 
 	addStrictTool(server, &mcp.Tool{Name: "box_delete",
@@ -1123,4 +1034,115 @@ func (s *Service) createEnvironmentBox(ctx context.Context, req *mcp.CallToolReq
 		internet = *in.Internet
 	}
 	return s.admitScopedCreate(ctx, req, in, start, internet)
+}
+
+func (s *Service) updateBox(ctx context.Context, req *mcp.CallToolRequest, in updateBoxInput, device *native.DeviceChange) (*mcp.CallToolResult, state.Receipt, error) {
+	if _, err := s.requestPrincipal(req); err != nil {
+		return nil, state.Receipt{}, err
+	}
+	if in.Name != nil {
+		return s.operateBoxRename(ctx, req, in)
+	}
+	if device == nil && in.UserMetadata == nil && in.GPUDevices == nil && in.Description == nil && in.Internet == nil && in.CPU == nil && in.MemoryMiB == nil &&
+		in.DiskGiB == nil && in.Nesting == nil && in.InstanceOptions.IsZero() {
+		return nil, state.Receipt{}, native.ErrNativeUnsupported
+	}
+	if !in.UserMetadata.Valid() {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	if in.UserMetadata != nil {
+		slices.Sort(in.UserMetadata.Remove)
+	}
+	changes := native.InstanceChanges{Device: device, UserMetadata: in.UserMetadata, GPUDevices: in.GPUDevices, Description: in.Description, CPU: in.CPU, MemoryMiB: in.MemoryMiB, DiskGiB: in.DiskGiB,
+		Nesting: in.Nesting, Internet: in.Internet, Options: in.InstanceOptions}
+	intent := struct {
+		BoxID   string                 `json:"box_id"`
+		Changes native.InstanceChanges `json:"changes"`
+	}{in.BoxID, changes}
+	original, already, err := s.replayNative(ctx, req, "box_update", in.IdempotencyKey,
+		in.BoxID, in.WorkRef, in.AgentRef, intent)
+	if err != nil {
+		return nil, state.Receipt{}, err
+	}
+	if already {
+		return &mcp.CallToolResult{}, original, nil
+	}
+	if device != nil {
+		if field := device.InvalidField(); field != "" {
+			return nil, state.Receipt{}, inputFieldFailure(field, "Invalid device field for this action. Use the complete before image for changes and removal.")
+		}
+	}
+	// Reject impossible native dimensions before admitting a durable
+	// operation. Replay precedes this check so historical originals
+	// (including failed ones) retain their exact idempotency receipt.
+	if field, reason := resourcepolicy.BoxInputIssue(in.CPU, in.MemoryMiB, in.DiskGiB); field != "" {
+		return nil, state.Receipt{}, inputFieldFailure(field, reason)
+	}
+	if !in.UserMetadata.Valid() || in.InstanceOptions.ValidateTuning() != nil || native.ValidateGPUSelection(in.GPUDevices) != nil || in.Description != nil && len(*in.Description) > 512 {
+		return nil, state.Receipt{}, state.ErrInvalid
+	}
+	box, err := s.readOwned(ctx, req, in.BoxID)
+	if err != nil {
+		return nil, state.Receipt{}, err
+	}
+	if err = s.refusePausedBox(ctx, box); err != nil {
+		return nil, state.Receipt{}, err
+	}
+	if device != nil {
+		current, _, e := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+		if e != nil {
+			return nil, state.Receipt{}, e
+		}
+		if e = device.CheckAdmission(current); e != nil {
+			if errors.Is(e, native.ErrInvalidDevice) {
+				return nil, state.Receipt{}, inputFieldFailure("config", "Device source, guest path or NIC name conflicts with another device.")
+			}
+			return nil, state.Receipt{}, e
+		}
+	}
+	r, err := s.admitNative(ctx, req, "box_update", in.IdempotencyKey, box.UUID, box.Incarnation,
+		"box:"+box.Name, in.WorkRef, in.AgentRef, struct {
+			BoxID   string                 `json:"box_id"`
+			Changes native.InstanceChanges `json:"changes"`
+		}{in.BoxID, changes})
+	if err != nil {
+		return nil, state.Receipt{}, err
+	}
+	var nativeID string
+	effect := func(ctx context.Context) (string, error) {
+		if e := s.verifyLifecyclePin(ctx, r.ID, box); e != nil {
+			return "", state.PreDispatchError{Class: "LIFECYCLE_PIN_UNVERIFIED"}
+		}
+		if in.Internet != nil && *in.Internet {
+			if e := install.NativeLANPreflight(ctx, r.ID); e != nil {
+				return "", state.PreDispatchError{Class: "LAN_EGRESS_PREFLIGHT_UNVERIFIED"}
+			}
+		}
+		id, e := s.Native.UpdateBox(ctx, box.Name, box.UUID, changes)
+		nativeID = id
+		return id, preflightNative(e)
+	}
+	verify := func(ctx context.Context) error {
+		if err := nativeDone(ctx, s.Native, nativeID); err != nil {
+			return err
+		}
+		actual, _, err := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+		if err != nil {
+			return state.VerificationObservation{Reason: "VERIFY_RESOURCE_POSTREAD_UNVERIFIED", Cause: err}
+		}
+		if !native.InstanceChangesMatch(changes, actual) {
+			return state.VerificationObservation{Reason: "VERIFY_REQUESTED_POSTSTATE_MISMATCH", Cause: native.ErrUnverified}
+		}
+		if err := s.verifyLifecyclePin(ctx, r.ID, box); err != nil {
+			return err
+		}
+		if changes.Internet != nil && !*changes.Internet {
+			if err := install.NativeLANDisableFlows(ctx, r.ID); err != nil {
+				return state.VerificationObservation{Reason: "VERIFY_LAN_FLOWS_UNVERIFIED", Cause: err}
+			}
+		}
+		return nil
+	}
+	r, err = s.submitNative(r, effect, verify)
+	return &mcp.CallToolResult{}, r, err
 }

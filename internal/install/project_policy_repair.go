@@ -41,6 +41,13 @@ func scopedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
 	return true
 }
 
+// Runtime create/delete must accept the documented physical-NIC opt-in, which
+// widens restricted.networks.access to the managed bridge plus granted parents.
+// Upgrade, repair and retirement keep the exact recorded Project policy.
+func runtimeRestrictedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
+	return native.DevicePolicy(config, bridge)
+}
+
 func projectPolicySettings(config api.ConfigMap, bridge string) ([]ProjectPolicySetting, bool, bool) {
 	return projectPolicySettingsFor(config, bridge, currentProjectPreparationPolicy())
 }
@@ -326,6 +333,11 @@ func observeProjectRepairForRequest(ctx context.Context, p Plan, request *state.
 			return
 		}
 		policy = operationalProjectPolicy(pr.Config)
+	}
+	if native.DeviceOptIn(pr.Config) {
+		out.review.State = "DRIFT"
+		out.review.Reason = "DETACH_DEVICES_AND_RESTORE_PROJECT_GRANTS"
+		return
 	}
 	settings, drift, unsafe := projectPolicySettingsFor(pr.Config, r.Bridge, policy)
 	out.review.Settings = settings

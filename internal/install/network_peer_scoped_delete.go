@@ -94,7 +94,7 @@ func nativeScopedDeleteReview(ctx context.Context, c incus.InstanceServer, db *s
 	if _, _, err = own.GetInstance(p.Box.Name); !api.StatusErrorCheck(err, http.StatusNotFound) {
 		return zero, errors.New("scoped Delete instance absence unverified")
 	}
-	_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	_, _, nw, err := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 	if err != nil {
 		return zero, err
 	}
@@ -180,7 +180,7 @@ func nativeScopedDeleteApply(ctx context.Context, db *state.Store, id string) (s
 		if _, _, err = c.UseProject(r.Project).GetInstance(rec.Name); !api.StatusErrorCheck(err, http.StatusNotFound) {
 			return rec, errors.New("scoped Delete instance absence changed")
 		}
-		_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+		_, _, nw, err := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 		if err != nil {
 			return rec, err
 		}

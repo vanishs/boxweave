@@ -98,9 +98,8 @@ func nativePeerBridgeAuditScoped(ctx context.Context, root incus.InstanceServer,
 	if err != nil {
 		return out, err
 	}
-	if project.Config["restricted"] != "true" ||
-		!native.PeerManagedNICPolicy(project.Config["restricted.devices.nic"]) ||
-		project.Config["restricted.networks.access"] != t.Bridge {
+	if project == nil || project.Config["restricted"] != "true" ||
+		!native.DevicePolicy(project.Config, t.Bridge) {
 		return out, errors.New("native Project may attach unmanaged or foreign network devices")
 	}
 	profile, pftag, err := own.GetProfile("default")
@@ -144,6 +143,9 @@ func nativePeerBridgeAuditScoped(ctx context.Context, root incus.InstanceServer,
 		inst, _, err := own.GetInstance(b.Name)
 		if err != nil {
 			return out, err
+		}
+		if !native.PhysicalGrantsMatch(inst, project.Config, t.Bridge) {
+			return out, errors.New("unverified physical NIC grant")
 		}
 		if err = native.ValidatePeerACLBox(inst, t.Project, t.Bridge, t.ACL, b, false); err != nil {
 			return out, fmt.Errorf("instance %q native identity drift: %w", b.Name, err)

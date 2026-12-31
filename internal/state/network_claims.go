@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -22,6 +23,28 @@ func normalizeAdmissionResourceKeys(a Admission) ([]string, error) {
 		return nil, ErrInvalid
 	}
 	keys := make([]string, 0, len(a.ResourceKeys)+1)
+	// The parent is already bound by the original safe intent. Derive the
+	// cross-Box claim without changing historical single-resource digests.
+	if a.Action == "box_update" {
+		var in struct {
+			Changes struct {
+				Device *struct{ Before, Config map[string]string }
+			}
+		}
+		if json.Unmarshal(a.SafeIntent, &in) == nil && in.Changes.Device != nil {
+			d := in.Changes.Device.Before
+			if d == nil {
+				d = in.Changes.Device.Config
+			}
+			if d["type"] == "nic" {
+				key := "nic:physical/" + d["parent"]
+				if d["parent"] == "" || !validInternalClaimKey(key) {
+					return nil, ErrInvalid
+				}
+				keys = append(keys, key)
+			}
+		}
+	}
 	if a.ResourceKey != "" {
 		keys = append(keys, a.ResourceKey)
 	}

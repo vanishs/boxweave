@@ -227,7 +227,7 @@ func observeDiscardCreateForRequest(ctx context.Context, p Plan, id, knownUUID s
 	if e != nil || !reflect.DeepEqual(again, orig) {
 		return out, discardBlock("DISCARD_ORIGINAL_OR_IDENTITY_CHANGED")
 	}
-	pf, _, nw, e := nativePeerFreshQuarantineRead(ctx, c, r, pending)
+	pf, _, nw, e := nativePeerFreshQuarantineReadRuntime(ctx, c, r, pending)
 	if e != nil || nativeScopedLifecycleInventory(ctx, c, db, r, nw, pending, "", "") != nil {
 		return out, discardBlock("DISCARD_PROJECT_POLICY_OR_NATIVE_TOPOLOGY_UNVERIFIED")
 	}

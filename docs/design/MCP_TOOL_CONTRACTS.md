@@ -690,3 +690,16 @@ The client must still enforce the actual authorization and tool contract.
 Do not use prose to introduce capabilities, imply implicit approval, hide
 uncertainty or replay native work. For tool changes beyond presentation,
 follow the existing versioning and acceptance policy.
+
+## Box devices
+
+[Device configuration](../getting-started/DEVICES.md) describes box_device_get
+and box_device_apply. Mutations reuse box_update identity, claims and
+recovery. Physical changes also reserve the parent across concurrent Boxes.
+`box_device_apply` refuses a duplicate physical guest NIC name or a
+protected parent before admission. Caller field errors use `INVALID_INPUT`.
+Stale configuration, grant denial and missing host evidence are separate
+preflight failures. Removal needs the full before image but no active grant.
+Only stopped non-stateful containers can change configuration. Unix-block supports all four actions with operator-managed storage safety. Configuration success gives no I/O proof.
+When Incus runs in a user namespace, applying or starting a unix-char device
+that sets `mode`, `uid` or `gid` is a determinate native preflight refusal.

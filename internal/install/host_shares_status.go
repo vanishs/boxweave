@@ -96,7 +96,7 @@ func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStat
 		return HostSharesStatus{}, e
 	}
 	c = c.UseProject("default")
-	_, p, nw, e := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	_, p, nw, e := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 	if e != nil {
 		return HostSharesStatus{}, e
 	}
@@ -147,7 +147,7 @@ func NativeHostSharesStatus(ctx context.Context, project string) (HostSharesStat
 	if e != nil {
 		return HostSharesStatus{}, e
 	}
-	_, again, _, e := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	_, again, _, e := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 	if e != nil || !reflect.DeepEqual(p.Writable(), again.Writable()) {
 		return HostSharesStatus{}, errors.New("SHARES_PROJECT_CHANGED")
 	}

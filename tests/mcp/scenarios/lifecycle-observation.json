@@ -64,6 +64,47 @@
       }
     },
     {
+      "id": "devices",
+      "tool": "box_device_get",
+      "args": {
+        "box_id": "${box}"
+      },
+      "assert": [
+        {
+          "path": "/devices",
+          "equals": {}
+        }
+      ],
+      "coverage": [
+        "box-device-inventory"
+      ]
+    },
+    {
+      "id": "reject-bridge",
+      "tool": "box_device_apply",
+      "args": {
+        "box_id": "${box}",
+        "name": "other",
+        "action": "add",
+        "config": {
+          "type": "nic",
+          "nictype": "bridged",
+          "parent": "br0",
+          "name": "wan0"
+        },
+        "idempotency_key": "${run_id}-reject-bridge",
+        "work_ref": "${run_id}"
+      },
+      "expect_error": {
+        "code": "INVALID_INPUT",
+        "category": "CALLER_INPUT",
+        "admission": "NOT_ADMITTED"
+      },
+      "coverage": [
+        "box-device-denied"
+      ]
+    },
+    {
       "id": "list-exact",
       "tool": "box_list",
       "args": {

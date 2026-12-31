@@ -92,3 +92,45 @@ func TestS4B2NetworkClaimGuardRejectsUnboundedAndBadKeys(t *testing.T) {
 		t.Fatal("unbounded resource fanout was accepted")
 	}
 }
+
+func TestPhysicalParentClaim(t *testing.T) {
+	a := Admission{Action: "box_update", ResourceKey: "box:alpha", SafeIntent: []byte(`{"changes":{"Device":{"action":"add","config":{"type":"nic","parent":"eno2"}}}}`)}
+	keys, e := normalizeAdmissionResourceKeys(a)
+	if e != nil || len(keys) != 2 || keys[1] != "nic:physical/eno2" {
+		t.Fatal(keys, e)
+	}
+}
+
+func TestPhysicalParentUnknownRecovery(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	_, tok, e := s.IssueToken(ctx, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	a := Admission{Layer: "user-1001", ActorID: tok.ID, TokenID: tok.ID, Key: "physical-parent-first-01", RequestID: "request-first", Action: "box_update", ResourceKey: "box:alpha", SafeIntent: []byte(`{"changes":{"Device":{"action":"remove","before":{"type":"nic","parent":"eno2"}}}}`)}
+	first, e := s.AdmitScoped(ctx, a)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b := a
+	b.ResourceKey, b.Key, b.RequestID = "box:beta", "physical-parent-second-02", "request-second"
+	b.SafeIntent = []byte(`{"changes":{"Device":{"action":"add","config":{"type":"nic","parent":"eno2"}}}}`)
+	blocked := func() {
+		t.Helper()
+		if _, e := s.AdmitScoped(ctx, b); !errors.Is(e, ErrResourceLocked) {
+			t.Fatal(e)
+		}
+	}
+	blocked()
+	if e = s.Claim(ctx, first.ID); e != nil {
+		t.Fatal(e)
+	}
+	if n, e := s.Recover(ctx); e != nil || n != 1 {
+		t.Fatal(n, e)
+	}
+	blocked()
+	if got, e := s.AdmitScoped(ctx, a); e != nil || !got.Duplicate || got.ID != first.ID {
+		t.Fatal(got, e)
+	}
+}

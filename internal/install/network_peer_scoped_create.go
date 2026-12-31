@@ -422,7 +422,7 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 	if err != nil {
 		return zero, err
 	}
-	_, pr, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, p.Intent.Name)
+	_, pr, nw, err := nativePeerFreshQuarantineReadRuntime(ctx, c, r, p.Intent.Name)
 	if err == nil {
 		pre, e := scopedForwardPreimageRead(r)
 		if e != nil || pre.defaultShares() != hostshares.Enabled(pr.Config) {
@@ -469,7 +469,7 @@ func nativeScopedCreateReview(ctx context.Context, c incus.InstanceServer, db *s
 }
 
 func nativeScopedCreateAttached(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, p scopedCreateNativeProof, boot, egress, shares bool) (*api.Instance, string, error) {
-	_, pr, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	_, pr, nw, err := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 	if err != nil {
 		return nil, "", err
 	}
@@ -614,7 +614,7 @@ func nativeScopedCreateApply(ctx context.Context, db *state.Store, id string) (s
 		if _, _, err = nativeScopedCreateAttached(ctx, c, r, p, rec.BootAutostart, rec.Internet, rec.Shares); err != nil {
 			return rec, err
 		}
-		_, _, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+		_, _, nw, err := nativePeerFreshQuarantineReadRuntime(ctx, c, r, "")
 		if err != nil {
 			return rec, err
 		}

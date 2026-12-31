@@ -70,6 +70,9 @@ func archiveRootShape(inst *api.Instance) bool {
 	if inst == nil || inst.Type != "container" || inst.Stateful || !nicPrivate(inst.ExpandedDevices) {
 		return false
 	}
+	if inv, ok := deviceInventory(inst); !ok || len(inv) > 0 {
+		return false
+	}
 	if hostshares.VerifyInstance(inst) != nil {
 		return false
 	}

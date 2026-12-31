@@ -658,3 +658,9 @@ verified; activation records the exact new unit digest before startup.
 Other unit changes are not authorized. Delivered data is intentionally
 outside controller retirement and purge inventory. See
 [Artifact handoff](ARTIFACT_HANDOFF.md).
+
+### Optional hardware grants
+
+Follow [device opt-in and upgrade preparation](DEVICES.md) after install.
+Before upgrade restore the exact recorded Project policy. Hardware grants
+are never automatically enabled or migrated.

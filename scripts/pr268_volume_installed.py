@@ -116,7 +116,7 @@ def run(project, receipt, image, attachment, named_zstd):
     with connect() as c:
         status = c.host_status()
         assert status["ready"] and status["native"]["project"] == project
-        assert len(c.all_tools()) == 37
+        assert len(c.all_tools()) == 39
         source = mutate(c, "volume_apply", "source", action="create", name=prefix + "-source", size_gib=1)
         mutate(c, "volume_apply", "file", action="file_create", volume_id=source,
                file={"path": "/fixture.txt", "content_text": payload, "permissions": 420})

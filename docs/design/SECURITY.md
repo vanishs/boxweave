@@ -52,3 +52,11 @@ The confined nonroot incus-only service uses the per-user socket. Verify exact r
 Test foreign Box UUID/host file, raw Incus settings, old IP/name reuse, unsafe guest file symlink/hardlink, unauthenticated/expired/revoked Token Exec/write, revoked queued/active operations, uncontrolled IPv4/IPv6 paths, foreign port listener, public bind authorization, nested parent/sibling privilege, duplicate idempotency and UNKNOWN. Refusals must have independent no-side-effect evidence.
 
 See [scope](../product/SCOPE.md), [MCP tool contracts](MCP_TOOL_CONTRACTS.md), [network](NETWORK.md), [operations](OPERATIONS.md).
+
+## Operator-granted devices
+
+[Device grants](../getting-started/DEVICES.md) explicitly delegate Host
+hardware to trusted Box administrators. A Unix device can expose Host data,
+kernel drivers or raw storage. Physical interfaces can reach external
+networks regardless of managed egress. Never enable grants on an untrusted
+tenant. Keep the restricted Project, with exact per-class source grants.
