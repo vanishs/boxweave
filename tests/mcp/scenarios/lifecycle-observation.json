@@ -89,7 +89,8 @@
         "config": {
           "type": "nic",
           "nictype": "bridged",
-          "parent": "br0"
+          "parent": "br0",
+          "name": "wan0"
         },
         "idempotency_key": "${run_id}-reject-bridge",
         "work_ref": "${run_id}"
