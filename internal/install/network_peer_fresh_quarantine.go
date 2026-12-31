@@ -34,10 +34,21 @@ func nativePeerFreshQuarantineRead(ctx context.Context, c incus.InstanceServer, 
 	return nativePeerFreshQuarantineReadPolicy(ctx, c, r, pendingName, nil)
 }
 
+// Runtime create, delete, recovery, discard, Peer and Shares status may
+// observe the documented physical-NIC opt-in. Upgrade, repair and retirement
+// keep the exact recorded Project policy via nativePeerFreshQuarantineRead.
+func nativePeerFreshQuarantineReadRuntime(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, pendingName string) (*api.Profile, *api.Project, *api.Network, error) {
+	return nativePeerFreshQuarantineReadMode(ctx, c, r, pendingName, nil, true)
+}
+
 // Only the local reviewed Project repair may supply an exact observed
 // Project preimage instead of the current capability policy. Scope, guard,
 // profile and quarantine checks remain mandatory in either case.
 func nativePeerFreshQuarantineReadPolicy(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, pendingName string, reviewed *api.ProjectPut) (*api.Profile, *api.Project, *api.Network, error) {
+	return nativePeerFreshQuarantineReadMode(ctx, c, r, pendingName, reviewed, false)
+}
+
+func nativePeerFreshQuarantineReadMode(ctx context.Context, c incus.InstanceServer, r nativePeerFreshJournalRecord, pendingName string, reviewed *api.ProjectPut, runtime bool) (*api.Profile, *api.Project, *api.Network, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
 	}
@@ -51,7 +62,14 @@ func nativePeerFreshQuarantineReadPolicy(ctx context.Context, c incus.InstanceSe
 		return nil, nil, nil, err
 	}
 	pr, _, err := own.GetProject(r.Project)
-	if err != nil || pr == nil || pr.Name != r.Project || !scopedProjectScopeMatches(pr.Config, r.Bridge) ||
+	scopeOK := false
+	if pr != nil {
+		scopeOK = scopedProjectScopeMatches(pr.Config, r.Bridge)
+		if runtime && reviewed == nil {
+			scopeOK = runtimeRestrictedProjectScopeMatches(pr.Config, r.Bridge)
+		}
+	}
+	if err != nil || pr == nil || pr.Name != r.Project || !scopeOK ||
 		(reviewed == nil && !reflect.DeepEqual(pr.Writable(), operationalProject(pr.Writable()))) ||
 		(reviewed != nil && !reflect.DeepEqual(pr.Writable(), *reviewed)) {
 		return nil, nil, nil, errors.New("scoped restricted project changed")
