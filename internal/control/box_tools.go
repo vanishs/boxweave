@@ -381,7 +381,7 @@ func nativeDone(ctx context.Context, r native.Reader, nativeID string) error {
 	return nativeTerminalObservation(op, err, nativeID)
 }
 
-func nativeStartDone(ctx context.Context, r native.Reader, nativeID string) error {
+func nativeStartDone(ctx context.Context, r native.Reader, nativeID string, verifyMissing func(*api.Operation) bool) error {
 	op, err := r.ObserveUntilFinal(ctx, nativeID)
 	obs := nativeTerminalObservation(op, err, nativeID)
 	if obs == nil {
@@ -390,6 +390,9 @@ func nativeStartDone(ctx context.Context, r native.Reader, nativeID string) erro
 	var observation state.VerificationObservation
 	if !errors.As(obs, &observation) || observation.Reason != "VERIFY_NATIVE_TERMINAL_FAILURE" {
 		return obs
+	}
+	if verifyMissing(op) {
+		return state.VerifiedEffectFailure{Class: "DEVICE_REQUIRED_HOTPLUG_MISSING"}
 	}
 	observation.Reason = classifiedStartFailureReason(op, observation.Reason)
 	return observation
@@ -864,6 +867,7 @@ func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequ
 	}
 	var nativeID string
 	var retained []native.ForwardSpec
+	var prior native.BoxState
 	effect := func(ctx context.Context) (string, error) {
 		pin, e := s.observeLifecyclePin(ctx, r.ID, box)
 		if e != nil {
@@ -894,6 +898,10 @@ func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequ
 			forced, seconds = true, 0
 		}
 		if power != "stop" {
+			prior = boxStatus
+			if e = s.Native.CheckPowerDeviceGrants(ctx, prior); e != nil {
+				return "", preflightNative(e)
+			}
 			if e = install.NativeLANPreflight(ctx, r.ID); e != nil {
 				return "", state.PreDispatchError{Class: "LAN_POWER_PREFLIGHT_UNVERIFIED"}
 			}
@@ -912,11 +920,19 @@ func (s *Service) operateBoxPowerStop(ctx context.Context, req *mcp.CallToolRequ
 				return state.VerificationObservation{Reason: "VERIFY_RESTART_PROOF_UNVERIFIED", Cause: native.ErrUnverified}
 			}
 		} else if nativeID != "" {
-			observe := nativeDone
 			if power == "start" {
-				observe = nativeStartDone
-			}
-			if err := observe(ctx, s.Native, nativeID); err != nil {
+				err := nativeStartDone(ctx, s.Native, nativeID, func(op *api.Operation) bool {
+					if len(retained) != 0 || len(prior.DeviceInventory) == 0 {
+						return false
+					}
+					current, _, e := s.Native.GetExactBox(ctx, box.Name, box.UUID)
+					return e == nil && native.MissingRequiredHotplug(op, nativeID, prior, current) &&
+						s.verifyLifecyclePin(ctx, r.ID, box) == nil
+				})
+				if err != nil {
+					return err
+				}
+			} else if err := nativeDone(ctx, s.Native, nativeID); err != nil {
 				return err
 			}
 		}
