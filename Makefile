@@ -76,6 +76,9 @@ ci-module:
 ci-vet:
 	$(GO) vet ./...
 
+# Avoid the race runtime's default one-second exit delay per test binary.
+# Keep instrumentation, fresh executions and the normal race exit code.
+ci-race: export GORACE := $(GORACE) atexit_sleep_ms=0
 ci-race: test-race
 	CGO_ENABLED=1 $(GO) test -tags=s1lab -count=1 ./internal/install
 	CGO_ENABLED=1 $(GO) test -tags=boxweave_lab -race -count=1 ./internal/state ./cmd/boxweave -run '^TestUnknownLab'
