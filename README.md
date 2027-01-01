@@ -126,6 +126,7 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
 | Host Shares (Layout v2) | Trusted Host operators can publish selected files or mounted directories into a new Box's read-only `/mnt/shares`; no arbitrary Host path is accepted from MCP. [Guide](docs/getting-started/HOST_SHARES.md). |
 | Connectivity | Control guest internet access and grant directional Peer access. On the new baseline, Endpoint Forward maps an owned guest TCP/UDP/Unix service to an approved Host listener or managed private Unix socket. [Network guide](docs/design/NETWORK.md#native-forwarding). |
+| [Device passthrough](docs/getting-started/DEVICES.md) | Connect a serial adapter, USB sensor, dedicated block device or spare network port to a Linux Box with operator-approved sources. |
 | GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices, run nested containers, or install another BoxWeave controller inside a Box. Verify the actual workload and nesting limits. [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md). |
 | Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |
 
@@ -222,6 +223,18 @@ Where the controller's native environment supports it, configure an eligible sto
 GPU models, drivers, nested environments and native permissions vary. GPU sharing is not an exclusive reservation or guaranteed GPU isolation. See the [GPU usage guide](docs/getting-started/USE_BOXWEAVE.md#use-a-shared-gpu-matching-gpu-capable-build) and [nesting design](docs/design/NESTING.md).
 
 For more operational detail, see [Use BoxWeave](docs/getting-started/USE_BOXWEAVE.md).
+
+### 10. Connect a Box to real hardware
+
+Give a home automation service a Zigbee adapter at a predictable guest path.
+Run a network appliance lab with a dedicated Ethernet port while keeping
+the Host management interface separate. Test storage software against a
+disposable file-backed loop device. An agent can configure the device,
+start the Box and check that the workload actually sees it.
+
+Passthrough is opt-in for the entire Project. Raw storage permits writes
+to Host data and a dedicated NIC has its own network path. Start with the
+[device guide and first safe experiment](docs/getting-started/DEVICES.md#first-experiment).
 
 ## How it works
 
