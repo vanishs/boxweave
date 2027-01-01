@@ -1,9 +1,61 @@
 # Box passthrough devices
 
+Connect a Linux container to resources on its Host. Use the device tools
+when the application needs a kernel device node or an interface. For
+ordinary files, see [Host Shares](HOST_SHARES.md).
+
+| Workload | Choose | Verify inside the Box |
+| --- | --- | --- |
+| Serial console or Zigbee gateway | `unix-char` with a known Host path | Check the character node and open it as the service user. |
+| USB adapter that may arrive later | `unix-hotplug` filtered by USB vendor and product | Observe the expected node appear and disappear, then test the application. |
+| Storage integration test | `unix-block` on an exclusive disposable loop device | Check major/minor and capacity before bounded I/O. |
+| Router or packet lab | `nic` with `nictype=physical` on a spare parent | Check the guest interface, then ping a lab peer using that interface. |
+
+A configuration edit requires a stopped Box. Once it is running, Incus
+can react to device arrival or removal under an existing rule. USB matching
+selects eligible Unix nodes, not a whole USB controller. A USB ID pair can
+match several adapters. Use a fixed path when selection by ID is too broad.
+
+## Trust boundary
+
 The Host operator grants exact sources to the whole BoxWeave Project. Every
 authorized mutating client can give those sources to any owned Box. Only
 enable this on a trusted controller. Native Project administrators have
 broader access than MCP clients once a device class is allowed.
+
+## First experiment
+
+Use an isolated test Project and a stopped disposable Box. Record the
+existing Project settings first. If this Project already grants devices,
+preserve its lists instead of overwriting them. On a fresh lab Project,
+the operator can grant just the null device for this exercise.
+
+```sh
+incus project set "$PROJECT" restricted.devices.unix-char=allow user.boxweave.unix-char=/dev/null
+```
+
+Call `box_device_apply` with the test Box UUID and a fresh key.
+
+```json
+{"box_id":"BOX_UUID","name":"probe","action":"add","config":{"type":"unix-char","source":"/dev/null","path":"/dev/lab-null"},"idempotency_key":"lab-null-add-00001"}
+```
+
+Wait for `operation_get` to report success after each change. Check
+`box_device_get`, start with `box_start`, then run this in the guest via
+`box_exec` and verify exit code zero.
+
+```sh
+test -c /dev/lab-null && printf probe >/dev/lab-null && test "$(wc -c </dev/lab-null)" = 0
+```
+
+Stop the Box, reread the device and use the returned configuration as
+`before`. If it still matches the example, remove it as follows.
+
+```json
+{"box_id":"BOX_UUID","name":"probe","action":"remove","before":{"type":"unix-char","source":"/dev/null","path":"/dev/lab-null"},"idempotency_key":"lab-null-remove-01"}
+```
+
+Confirm the entry is absent and restore the original Project settings.
 
 ## Operator opt-in
 
@@ -100,6 +152,21 @@ Apply and managed start refuse those properties before native dispatch.
 Duplicate physical guest NIC names and a management uplink,
 managed bridge or bridge-member parent are refused at `box_device_apply`
 admission.
+
+## Troubleshooting a start
+
+| Observation | What to do |
+| --- | --- |
+| `DEVICE_GRANT_DENIED` | Compare the current Project class permission and exact source list with the configured device. Remove stale entries while stopped. |
+| `DEVICE_REQUIRED_HOTPLUG_MISSING` | Check Host drivers and matching nodes. Reconnect the adapter or set `required` to `"false"` if the application can wait. |
+| `DEVICE_CONFLICT` | Check for another Box using the parent, a protected network path or changed configuration. |
+| `UNKNOWN` | Keep the original Operation ID. Inspect recovery evidence before taking action. Never replay an uncertain effect with another key. |
+
+The missing-device diagnosis applies to a verified failed start with one
+required hotplug device and an unchanged stopped Box. Mixed devices or
+incomplete native evidence can still require review. Older builds can
+report a LAN preflight error after a device grant changes. Check grants
+before changing networking. Upgrading does not release old claims.
 
 ## Lifecycle and upgrade
 
