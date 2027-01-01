@@ -18,10 +18,11 @@ BoxWeave offers a self-hosted infrastructure layer for these tasks. The client s
 | Image and clone | Ways to reuse a prepared root environment without rebuilding every dependency from scratch. |
 | Root snapshot / backup | Root-filesystem preservation and recovery mechanisms, with different portability and restore semantics. |
 | Independent volume | Storage with a lifecycle separate from a Box; useful for data that should survive replacement of a root environment. |
-| Host Shares (Layout v2) | [Trusted operator publication](../getting-started/HOST_SHARES.md) of selected Host data to a new Box's read-only share; not arbitrary Host access or a persistent guest volume. |
+| Host Shares (Layout v2) | [Trusted operator publication](../getting-started/HOST_SHARES.md) of selected Host data to a new Box's share; read-only inputs and explicitly delegated writable children on matching releases. Not arbitrary Host access or a persistent guest volume. |
+| Device passthrough | [Operator-granted hardware](../getting-started/DEVICES.md), attached to an owned Box through typed configuration on matching builds. |
 | Artifact | An independently sealed portable object for supported image, backup or file transfer. |
 | Operation | Durable receipt for a requested effect; contains status/evidence and, for guest Exec, bounded retained output. |
-| Peer / Endpoint Forward | Explicit directional private connectivity between owned Boxes, or a Host endpoint serving an owned guest service. TCP/UDP/Unix stream combinations are in published v1.10.2. |
+| Peer / Endpoint Forward | Explicit directional private connectivity between owned Boxes, or a Host endpoint serving an owned guest service. TCP/UDP/Unix stream combinations are in the published Schema 10 lineage. |
 
 This is a conceptual map. For formal terminology use the [glossary](../GLOSSARY.md); for exact behavior, [MCP contracts](../design/MCP_TOOL_CONTRACTS.md).
 
@@ -43,7 +44,8 @@ BoxWeave is deliberately smaller than a general infrastructure orchestrator. Its
 | --- | --- | --- |
 | Development | Guest commands, files, transfer and environment lifecycle | Git access, package selection, code changes, build/test logic and task decisions |
 | Application services | Linux environments, directional Peer grants and matching native Endpoint Forward | Application setup, service supervision in the guest, external DNS/TLS/proxies where needed |
-| Reuse and data | Owned images, root snapshots/backups, clones, import/rebuild, volumes and artifacts; operator-published read-only Host Shares on matching Layout v2 | Backup strategy, application-consistent data handling, input authorization, retention choices, off-host storage |
+| Reuse and data | Owned images, root snapshots/backups, clones, import/rebuild, volumes and artifacts; operator-published Host Shares, including explicit writable children on matching Layout v2 | Backup strategy, application-consistent data handling, input authorization, retention choices, off-host storage |
+| Hardware-connected workloads | Character and block nodes, USB Unix-node hotplug and physical NICs | Host drivers, exact class/source grants, safe storage ownership, independent network policy, workload verification |
 | Workspace organization | Bounded instance-local user metadata and exact owned-Box filtering | Nonsecret project/role/stage conventions, selection of the right UUID and task context |
 | Security | Authenticated owned-resource management and native isolation policy | Host hardening, client trust, credential distribution, authorized external access |
 | Recovery | Original durable operation status, bounded output and supported reviewed reconciliation | Task-level planning, interpretation of results, decisions about unverified or unsupported recovery |
@@ -77,7 +79,7 @@ Yes, if the Box and its data are retained. Reconnect to the same authorized cont
 
 ### How can an agent find an existing project workspace?
 
-Published v1.10.2 supports optional instance-local user metadata, such
+Published matching builds support optional instance-local user metadata, such
 as project, role or stage, and exact conjunctive filtering of owned Boxes.
 This helps agents reconnect to useful workspaces and avoid unnecessary
 duplicates. It is not permission delegation, a secret store or a memory
@@ -111,12 +113,23 @@ Yes, conditionally. Each nested installation runs its own controller, confined I
 ### Can an agent work with files already on my Host?
 
 On a matching Layout v2 installation, [Host Shares](../getting-started/HOST_SHARES.md)
-lets a trusted Host operator publish selected data read-only into the
-intended Box generation. The agent cannot select arbitrary Host paths
-through MCP. Keep outputs in the guest root or an independent Volume
-and choose [a separate delivery path](../getting-started/ARTIFACT_HANDOFF.md)
-for results. The share is not a writable volume, a secret store or a
-backup of the Host.
+lets a trusted Host operator publish selected data into the intended Box
+generation. Read-only input is the default. Since v1.11.0, the operator
+can explicitly publish writable children under the same guest root.
+The agent cannot select arbitrary Host paths through MCP. Use guest root
+or an independent Volume for outputs unless writing to the selected Host
+source is intended; consider [a separate delivery path](../getting-started/ARTIFACT_HANDOFF.md).
+Host Shares have no independent Volume lifecycle or backup guarantee.
+
+### Can I use a USB adapter, disk or network port in a Box?
+
+Yes, with the v1.11.0 device tools and matching native support. A trusted
+Host operator grants selected sources to the Project; authorized clients
+can manage those devices on stopped owned Boxes. A USB VID/PID rule
+matches Unix device nodes, not a complete USB controller. Physical NICs
+provide an additional network path outside managed eth0 policy. Raw block
+devices are operator-reserved and their data is not captured by root
+backups. Start with the [device guide](../getting-started/DEVICES.md).
 
 ### Which version should I install?
 

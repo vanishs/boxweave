@@ -20,7 +20,7 @@ There is no automatic cross-layer orchestration. If you want to manage an inner 
 
 ## First nested controller
 
-On a published v1.10.2 controller, the common first step is:
+On a matching published Schema 10 controller, the common first step is:
 
 1. Create a Box with `security.nesting=true`, enough CPU, memory and disk for Incus plus BoxWeave, internet access if the guest must download packages, and autostart off unless you need it.
 2. Wait until the Box is ready. Running is not the same as ready.
@@ -69,6 +69,8 @@ Each nested controller and its Boxes consume the parent Box's CPU, memory and di
 Follow [connection choices](CONNECT_MCP.md#choose-how-to-connect) separately at each layer. Protect each layer's credentials. Guest-local MCP success does not prove that an outer or physical client can reach the inner controller.
 
 Ordinary BoxWeave rules still apply: keep original Operation IDs, wait for readiness, and verify guest output. Nested install failures are diagnosed on the layer that failed. An inner repair does not fix an outer-host incident.
+
+An inner controller's hardware visibility depends on the outer environment and native driver support. It needs its own exact Project grants for device tools; hardware visibility is not automatically inherited. See [layer-local device passthrough](../design/NESTING.md#layer-local-device-passthrough).
 
 ## Where to read next
 

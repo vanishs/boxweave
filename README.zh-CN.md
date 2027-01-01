@@ -84,7 +84,7 @@ flowchart TB
 | 确认已安装版本真正支持哪些功能 | [版本兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md) · [已验证的 Stable 发行版](CURRENT_STABLE_RELEASE.md) |
 | 在 Box 内再运行一套 BoxWeave | [嵌套 BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md) |
 
-**版本提示：** 已发布的稳定版 [v1.10.2](CURRENT_STABLE_RELEASE.md) 使用 `scoped-evolution-v1` 全新安装谱系，采用 Schema 10 / Layout v2 和 Endpoint Forward。v1.8.0 是该谱系的首个正式发行版。v1.7.0 及以前版本不属于该谱系，即使数据格式编号一致。未来受支持的版本对须独立验证升级和降级。参见[发行版兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md)。
+**版本提示：** [当前已发布稳定版](CURRENT_STABLE_RELEASE.md) 使用 `scoped-evolution-v1` 全新安装谱系，采用 Schema 10 / Layout v2 和 Endpoint Forward；v1.11.0 新增由宿主机管理员授权的设备直通。v1.8.0 是该谱系的首个正式发行版。v1.7.0 及以前版本不属于该谱系，即使数据格式编号一致。未来受支持的版本对须独立验证升级和降级。参见[发行版兼容性](docs/getting-started/RELEASE_COMPATIBILITY.md)。
 
 ## 为什么选择 BoxWeave？
 
@@ -124,8 +124,9 @@ Agent 会发现当前可用的 MCP Tools，并结合 Box 内的常规 Linux 软�
 | 文件访问 | 浏览、搜索、读取文件，创建文件和目录；较大的数据可以使用原生传输能力或 Box 内的工具处理。 |
 | 环境复用 | 克隆现有环境，创建可重复使用的私有镜像，使用支持的根文件系统备份、导入及重建功能。 |
 | 存储 | 挂载独立 Volume（存储卷），使数据独立于 Box 的根文件系统保留。v1.3.0 新增可移植 Volume 备份及未挂载 Volume 的直接文件访问。 |
-| Host Shares（Layout v2） | 可信宿主机管理员可向新 Box 的只读 `/mnt/shares` 发布选定文件或挂载目录；MCP 不接受任意宿主机路径。[使用指南](docs/getting-started/HOST_SHARES.md)。 |
+| Host Shares（Layout v2） | 可信宿主机管理员可向新 Box 的 `/mnt/shares` 发布选定文件或挂载目录，默认只读；匹配版本还可显式发布可写子项。MCP 不接受任意宿主机路径。[使用指南](docs/getting-started/HOST_SHARES.md)。 |
 | 网络连接 | 控制 Box 的互联网访问，显式授予单向 Peer 访问。新基线的 Endpoint Forward 可将自有 Box 的 TCP / UDP / Unix 服务映射到获准的宿主机监听端点或私有受管 Unix Socket。[网络指南](docs/design/NETWORK.md#native-forwarding)。 |
+| [设备直通](docs/getting-started/DEVICES.md) | 将获准的串口、USB 设备节点、独立块设备或空闲物理网口交给 Linux Box，由 Agent 配置并验证实际访问。 |
 | GPU 与嵌套 | 在满足原生环境要求的宿主机和相应版本上，配置支持的共享 GPU、运行嵌套容器，或在 Box 内再安装一套 BoxWeave，并验证实际运行情况。详见 [嵌套 BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md)。 |
 | 任务接续 | 通过持久化 Operation ID 查询原操作，检查实际执行结果及有限保留的命令输出，对支持的中断操作进行恢复。 |
 
@@ -223,6 +224,12 @@ GPU 型号、驱动、嵌套环境以及原生权限会影响实际兼容性。G
 
 更多实际操作请参阅 [BoxWeave 使用指南](docs/getting-started/USE_BOXWEAVE.md)。
 
+### 10. 将真实硬件接入 Box
+
+在家居自动化 Box 内使用 Zigbee 串口适配器，在网络实验 Box 内使用独立物理网口，或用文件支持的独占 loop 设备测试存储软件。Agent 可以配置设备、启动 Box、检查节点并验证实际工作负载。
+
+设备直通按 Incus Project 显式授权。块设备可直接修改宿主机存储，独立物理网口不受受管 eth0 的 Peer 和 Internet 策略约束。使用前请阅读[设备直通与安全实验指南](docs/getting-started/DEVICES.md#first-experiment)。
+
 ## 工作原理
 
 ### 三个组成部分
@@ -276,7 +283,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-两条连接路径各有独立的授权和用途。Web Box → API Box → 数据库 Box 的箭头分别表示显式获准的 Peer 方向，并非默认私有连通或按端口 ACL。TCP / UDP / Unix Endpoint Forward 属于已发布的 v1.10.2，请检查已安装 Tools。可以让 Agent 连接私有控制器，而不对外发布应用；也可以对外提供 Box 内的某项服务，而不公开 MCP 端点。对于远程 MCP 客户端，应根据客户端实际运行的位置选择连接方式；对于 Box 内的服务，应单独配置 [应用端口映射](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside)。这两种情况都不需要向 Agent 提供通用宿主机 Shell。
+两条连接路径各有独立的授权和用途。Web Box → API Box → 数据库 Box 的箭头分别表示显式获准的 Peer 方向，并非默认私有连通或按端口 ACL。TCP / UDP / Unix Endpoint Forward 自已发布的 v1.8.0 起提供，请检查已安装 Tools。可以让 Agent 连接私有控制器，而不对外发布应用；也可以对外提供 Box 内的某项服务，而不公开 MCP 端点。对于远程 MCP 客户端，应根据客户端实际运行的位置选择连接方式；对于 Box 内的服务，应单独配置 [应用端口映射](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside)。这两种情况都不需要向 Agent 提供通用宿主机 Shell。
 
 ### 数据与工作环境的生命周期
 
@@ -313,7 +320,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-Box 并非一次性命令的运行环境：普通停止和启动会保留根文件。根快照是在本地保留状态的机制；受支持的根备份可以导出为已封存 Artifact。独立 Volume 不会自动包含在根快照、克隆或备份内，删除 Box 不会同时删除独立管理的 Volume。Host Shares 是管理员提供的输入，除非主动复制到 Box 根文件系统，否则不是根数据。请根据 [存储与数据指南](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) 选择需要保留、复制或导出的内容。
+Box 并非一次性命令的运行环境：普通停止和启动会保留根文件。根快照是在本地保留状态的机制；受支持的根备份可以导出为已封存 Artifact。独立 Volume 不会自动包含在根快照、克隆或备份内，删除 Box 不会同时删除独立管理的 Volume。Host Shares（含可写子项）仍属于管理员提供的外部数据。直通设备及其实际数据也不属于 Box 根文件系统；快照、备份或迁移前须解除直通。请根据 [存储与数据指南](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) 选择需要保留、复制或导出的内容。
 
 ### 哪些内容会保留，哪些不会？
 
@@ -462,11 +469,13 @@ MCP 是管理通道；应用流量和独立外部服务有各自的访问策略�
 
 ### 确认已安装版本
 
-[版本兼容性指南](docs/getting-started/RELEASE_COMPATIBILITY.md) 保留历史功能比较，并说明已发布的 Schema 10 / Layout v2 谱系。[当前稳定版发布记录](CURRENT_STABLE_RELEASE.md) 标明实际已发布版本及经过验证的发行文件。在使用 Endpoint Forward、Host Shares、GPU、Volume 可移植备份、Artifact 交付、用户元数据或嵌套 BoxWeave 前，请检查已安装的 host_status、工具发现结果及匹配版本文档。工具数量不变并不代表接口不变。发行版发布也不意味着所有宿主机、客户端、网络及工作负载都已完成兼容性验证。
+[版本兼容性指南](docs/getting-started/RELEASE_COMPATIBILITY.md) 保留历史功能比较，并说明已发布的 Schema 10 / Layout v2 谱系。[当前稳定版发布记录](CURRENT_STABLE_RELEASE.md) 标明实际已发布版本及经过验证的发行文件。在使用 Endpoint Forward、Host Shares、设备直通、GPU、Volume 可移植备份、Artifact 交付、用户元数据或嵌套 BoxWeave 前，请检查已安装的 host_status、工具发现结果及匹配版本文档。工具数量不变并不代表接口不变。发行版发布也不意味着所有宿主机、客户端、网络及工作负载都已完成兼容性验证。
 
 更多产品范围和能力边界，请参阅 [产品介绍与 FAQ](docs/product/PRODUCT.md)。
 
 ## 更多文档与参与贡献
+
+硬件接入请参阅[设备直通指南](docs/getting-started/DEVICES.md)及 [L0 实测记录](docs/verification/DEVICE_PASSTHROUGH_RESULTS.md)。
 
 | 我想要…… | 从这里开始 |
 | --- | --- |

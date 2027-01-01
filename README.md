@@ -84,7 +84,7 @@ The client can inspect the existing environment, perform the work inside Linux a
 | Check what your installed build can actually do | [Release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md) · [verified Stable distribution](CURRENT_STABLE_RELEASE.md) |
 | Run another BoxWeave controller inside a Box | [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md) |
 
-**Version note:** published stable [v1.10.2](CURRENT_STABLE_RELEASE.md) uses the `scoped-evolution-v1` clean-install lineage with Schema 10 / Layout v2 and Endpoint Forward. v1.8.0 was the first published release of that lineage. v1.7.0 and earlier are outside it, even if their format numbers match. Future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
+**Version note:** the [published stable release](CURRENT_STABLE_RELEASE.md) uses the `scoped-evolution-v1` clean-install lineage with Schema 10 / Layout v2, Endpoint Forward and, since v1.11.0, operator-granted device passthrough. v1.8.0 was the first published release of that lineage. v1.7.0 and earlier are outside it, even if their format numbers match. Future supported release pairs must independently qualify upgrades and downgrades. See [release compatibility](docs/getting-started/RELEASE_COMPATIBILITY.md).
 
 ## Why BoxWeave?
 
@@ -124,8 +124,9 @@ The agent discovers available MCP tools and combines them with ordinary Linux so
 | File access | Browse, search and read files; create files and directories; use native transfer or guest tools for larger work. |
 | Environment reuse | Clone an existing environment, create a private reusable image, or use supported root backup/import and rebuild operations. |
 | Storage | Attach independent volumes and preserve their data separately from a Box's root filesystem. v1.3.0 adds portable Volume backups and detached Volume file access. |
-| Host Shares (Layout v2) | Trusted Host operators can publish selected files or mounted directories into a new Box's read-only `/mnt/shares`; no arbitrary Host path is accepted from MCP. [Guide](docs/getting-started/HOST_SHARES.md). |
+| Host Shares (Layout v2) | Trusted Host operators can publish selected files or mounted directories under a new Box's `/mnt/shares` with read-only inputs and explicitly delegated writable children on matching builds; no arbitrary Host path is accepted from MCP. [Guide](docs/getting-started/HOST_SHARES.md). |
 | Connectivity | Control guest internet access and grant directional Peer access. On the new baseline, Endpoint Forward maps an owned guest TCP/UDP/Unix service to an approved Host listener or managed private Unix socket. [Network guide](docs/design/NETWORK.md#native-forwarding). |
+| [Device passthrough](docs/getting-started/DEVICES.md) | Connect a serial adapter, USB sensor, dedicated block device or spare network port to a Linux Box with operator-approved sources. |
 | GPU and nesting | On eligible native hosts and matching builds, configure supported shared GPU devices, run nested containers, or install another BoxWeave controller inside a Box. Verify the actual workload and nesting limits. [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md). |
 | Continuity | Follow durable Operation IDs, inspect actual outcomes and bounded retained command output, and use supported recovery for interrupted effects. |
 
@@ -223,6 +224,18 @@ GPU models, drivers, nested environments and native permissions vary. GPU sharin
 
 For more operational detail, see [Use BoxWeave](docs/getting-started/USE_BOXWEAVE.md).
 
+### 10. Connect a Box to real hardware
+
+Give a home automation service a Zigbee adapter at a predictable guest path.
+Run a network appliance lab with a dedicated Ethernet port while keeping
+the Host management interface separate. Test storage software against a
+disposable file-backed loop device. An agent can configure the device,
+start the Box and check that the workload actually sees it.
+
+Passthrough is opt-in for the entire Project. Raw storage permits writes
+to Host data and a dedicated NIC has its own network path. Start with the
+[device guide and first safe experiment](docs/getting-started/DEVICES.md#first-experiment).
+
 ## How it works
 
 ### The three parts
@@ -276,7 +289,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward is part of published v1.10.2; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
+The two paths have independent authorization and purpose. The Web Box → API Box → Database Box arrows illustrate separate explicitly granted Peer directions, not default private connectivity or a per-port ACL. TCP/UDP/Unix Endpoint Forward is part of published v1.8.0 and later; check your installed tool discovery. You can run an agent against a private controller without publishing your applications. You can also publish a guest service without publishing the MCP endpoint. For a remote client, choose a transport appropriate to where that client runs; for a guest service, choose a separate [application forward](docs/getting-started/USE_BOXWEAVE.md#reach-a-guest-service-from-outside). Neither requires giving the agent a general-purpose host shell.
 
 ### Data and workspace lifecycle
 
@@ -313,7 +326,7 @@ flowchart TB
     classDef state fill:#edf0fa,stroke:#9ca6cc,color:#344161
 ```
 
-A Box is not a disposable command: ordinary stop/start retains its root files. Root snapshots are local preservation points; supported root backups can be exported as sealed Artifacts. Independent volumes are not included automatically in a root snapshot, clone or backup. Deleting a Box does not delete its independently managed volume. Host Shares are operator-owned input, not part of root data unless you explicitly copy files into the guest. Use the [storage and data guide](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) to choose what to retain, copy or export.
+A Box is not a disposable command: ordinary stop/start retains its root files. Root snapshots are local preservation points; supported root backups can be exported as sealed Artifacts. Independent volumes are not included automatically in a root snapshot, clone or backup. Deleting a Box does not delete its independently managed volume. Host Shares remain operator-owned data, including writable children. Device nodes and raw device contents are also external to root data; remove passthrough before snapshot, backup or transfer. Use the [storage and data guide](docs/getting-started/USE_BOXWEAVE.md#choose-the-right-storage-primitive) to choose what to retain, copy or export.
 
 ### What persists, and what does not?
 
@@ -462,7 +475,7 @@ MCP is the control path; application traffic and independent external services h
 
 ### Check the installed version
 
-The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) retains historical feature comparisons and identifies the published Schema 10 / Layout v2 lineage. The [stable release record](CURRENT_STABLE_RELEASE.md) identifies the actual published version and verified assets. Check installed host_status, tool discovery and matching version documentation before relying on Endpoint Forward, Host Shares, GPU, Volume portability, Artifact delivery, user metadata or nested BoxWeave. An unchanged tool count does not imply an unchanged API. A published binary does not certify every host, client, network or workload.
+The [release compatibility guide](docs/getting-started/RELEASE_COMPATIBILITY.md) retains historical feature comparisons and identifies the published Schema 10 / Layout v2 lineage. The [stable release record](CURRENT_STABLE_RELEASE.md) identifies the actual published version and verified assets. Check installed host_status, tool discovery and matching version documentation before relying on Endpoint Forward, Host Shares, device passthrough, GPU, Volume portability, Artifact delivery, user metadata or nested BoxWeave. An unchanged tool count does not imply an unchanged API. A published binary does not certify every host, client, network or workload.
 
 Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the scope and limits.
 
@@ -473,6 +486,7 @@ Read the [product overview and FAQ](docs/product/PRODUCT.md) for more about the 
 | Understand the product and decide whether to try it | [Product overview and FAQ](docs/product/PRODUCT.md) |
 | Install, connect or maintain an installation | [Quick start](docs/getting-started/QUICK_START.md), [installation](docs/getting-started/MANUAL_INSTALL.md), [MCP connection](docs/getting-started/CONNECT_MCP.md) |
 | Use Boxes for my own projects | [Project recipes](docs/getting-started/PROJECT_RECIPES.md), [usage guide](docs/getting-started/USE_BOXWEAVE.md), [concrete MCP workflow examples](docs/getting-started/MCP_WORKFLOWS.md) |
+| Connect real devices to a Box | [Device passthrough guide](docs/getting-started/DEVICES.md), [recorded L0 acceptance](docs/verification/DEVICE_PASSTHROUGH_RESULTS.md) |
 | Run BoxWeave inside a Box | [Nested BoxWeave](docs/getting-started/NESTED_BOXWEAVE.md), [test results](docs/verification/NESTED_BOXWEAVE_RESULTS.md) |
 | Understand exact capabilities and safety boundaries | [MCP catalog](docs/design/MCP_TOOLS.md), [contracts](docs/design/MCP_TOOL_CONTRACTS.md), [security](docs/design/SECURITY.md) |
 | Check what is released or tested | [Stable distribution](CURRENT_STABLE_RELEASE.md), [status and evidence limits](docs/STATUS.md), [acceptance](docs/verification/ACCEPTANCE.md) |

@@ -6,6 +6,7 @@ See [status](../STATUS.md) and [acceptance](ACCEPTANCE.md). Original risk regist
 | --- | --- |
 | Stable | See [current stable record](../../CURRENT_STABLE_RELEASE.md), [status](../STATUS.md) and [release closeout](../process/RELEASE_CLOSEOUT.md). Publication is not universal host qualification. |
 | Physical/external | Bounded native CI and exact stable L1 public IPv4 TLS on/off/on support scoped network claims. No new independent raw packet capture, physical reboot, real LAN/public IPv6 or external UDP; L0 Btrfs/L1 dir quota unattested; historical actual ext4 EDQUOT retained. |
+| Device passthrough | L0 v1.11.0 confirmed Unix node I/O, sequential block sharing, isolated veth traffic and restart. Real USB VID/PID hotplug, concurrent block access, physical uplink and other target hardware remain unqualified. See [L0 device results](DEVICE_PASSTHROUGH_RESULTS.md). |
 | Capacity | See [current capacity bounds](../design/NETWORK.md#capacity). Historical synthetic 1,024-record evidence did not create 1,024 real instances; physical capacity and actual address availability remain distinct. |
 | RC13 retirement | Active Peer/Forward, original legacy Root unit/journals, native drift, incomplete/unverified artifacts can block retirement. Use matching old uninstaller, then newer purge only after COMPLETE. |
 | Reinstall | Same-Host Legacy-to-Scoped purge/reinstall passed CI, not actual operator Host or every legacy artifact; no automatic migration/bridge resize. |

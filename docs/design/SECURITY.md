@@ -60,3 +60,12 @@ hardware to trusted Box administrators. A Unix device can expose Host data,
 kernel drivers or raw storage. Physical interfaces can reach external
 networks regardless of managed egress. Never enable grants on an untrusted
 tenant. Keep the restricted Project, with exact per-class source grants.
+
+The grant is Project-wide for authorized mutating clients; it is not a
+per-Box credential policy. Unix character nodes may be shareable. Raw
+block access does not reserve a disk or protect its contents against other
+consumers. A physical NIC has a controller-scoped parent reservation but
+its traffic is outside the managed eth0 policy. Revocation does not detach
+an already running device. Stop, detach and restore the original policy
+with the operator before maintenance. Existing driver, kernel and native
+permission requirements still apply.

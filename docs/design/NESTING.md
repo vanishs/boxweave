@@ -72,6 +72,15 @@ Each controller selects only a currently observed, eligible GPU in its own host 
 
 The P5 Intel fixture demonstrated L0 workload and L0-to-L1 delegation, and L2 configuration; L2 Start/guest workload and inner configured-GPU upgrade remain unverified. Incus 7.7 source suggests a user-namespace native physical-device limitation, but the original failed Start receipt expired, so the historical cause is not established. Retain the original, avoid native replay and do not widen unix-char/device privileges or substitute a raw/admin path. The GPU contract does not introduce a separate nested admission restriction. See [GPU contract](MCP_TOOL_CONTRACTS.md#shared-gpu-candidate) and [P5 record](../development/GPU_SUPPORT_PLAN.md).
 
+## Layer-local device passthrough
+
+With matching v1.11.0 or later discovery, the containing Host may grant
+supported devices to its directly owned Boxes. An inner controller needs
+its own visible nodes or interfaces and its own Project grants. Outer
+authorization is not inherited. Incus in a user namespace refuses some
+Unix device ownership/mode overrides, and drivers, cgroups and available
+USB hardware must work at the relevant layer. See [device guide](../getting-started/DEVICES.md).
+
 ## Development and acceptance use
 
 Use a suitable authorized nested or reused lab for affected lifecycle, Exec, file, network, authentication, durable recovery and installation tests. Successful native functional tests count at their demonstrated scope. Test physical reachability, quota, fresh-host behavior or stronger isolation separately when the assertion requires it. See [quality gates](../process/QUALITY_GATES.md) and [acceptance](../verification/ACCEPTANCE.md).

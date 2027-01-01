@@ -16,7 +16,7 @@ The [task-based documentation map](../docs/INDEX.md#develop-and-verify) identifi
 | template.work | Portable task boundary and no-checkout record | [envelope](examples/WORK_ENVELOPE.json) | Initial |
 | knowledge.index | Find architecture, security, MCP, decisions | [docs index](../docs/INDEX.md) | Existing |
 | knowledge.product-overview | Evaluate BoxWeave capabilities, product use cases, fit, FAQ, what is BoxWeave | [product overview](../docs/product/PRODUCT.md) | Existing |
-| knowledge.user-guide | Use BoxWeave for own project, workspace, storage, app test, practical examples | [user guide](../docs/getting-started/USE_BOXWEAVE.md) | Existing |
+| knowledge.user-guide | Use BoxWeave for own project, workspace, storage, app test, practical examples | [user guide](../docs/getting-started/USE_BOXWEAVE.md), [device guide](../docs/getting-started/DEVICES.md) | Existing |
 | knowledge.artifact-handoff | Sealed Artifact delivery to controller Host or independent recipient | [Artifact handoff](../docs/getting-started/ARTIFACT_HANDOFF.md) | Existing |
 | knowledge.skill-distribution | Optional product Skill installation, provenance, client compatibility and canonical inventory | [product Skills](../docs/getting-started/AGENT_SKILLS.md), [registry](INDEX.md) | Existing |
 | knowledge.developer-start | Develop BoxWeave source, checkout, build candidate, any environment | [developer guide](../docs/development/README.md) | Existing |

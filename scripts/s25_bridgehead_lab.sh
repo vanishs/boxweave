@@ -90,8 +90,16 @@ test -n "$pkg"
 if [ "${P1B_S25_SCOPED:-0}" = 1 ]; then
  phase_started="$(date +%s)"
  ci_apt_config "$work/private/ci-apt.conf"
+ # Compile the independent lab client while the outer Host is prepared.
+ CGO_ENABLED=1 go build -trimpath -o "$work/staging/s25-lab-agent" ./scripts/s25_lab_agent.go &
+ agent_pid=$!
+ trap 'kill "$agent_pid" 2>/dev/null || :; wait "$agent_pid" 2>/dev/null || :' EXIT
  sudo timeout --kill-after=15s 720s env APT_CONFIG="$work/private/ci-apt.conf" P1B_S25_SCOPED=1 BW_S25_SETUP_LAYER=outer GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
    sh scripts/pr191_s25_scoped_setup.sh bootstrap /usr/local/bin/boxweave-s25-candidate "$candidate_sha" "$pkg" "$work/private"
+ agent_rc=0
+ wait "$agent_pid" || agent_rc=$?
+ trap - EXIT
+ test "$agent_rc" -eq 0 || exit "$agent_rc"
  echo "S25_STAGE_END=native-bootstrap elapsed_s=$(($(date +%s)-phase_started))"
 else
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "incus=$pkg" "incus-client=$pkg" "incus-base=$pkg" >/dev/null
@@ -146,7 +154,9 @@ elif [ -n "${S5B1_MODE:-}" ]; then
 else
   CGO_ENABLED=1 go build -trimpath -ldflags "-X main.version=1.0.25-s25lab -X main.commit=$(git rev-parse HEAD)" -o "$work/staging/boxweave" ./cmd/boxweave
 fi
-CGO_ENABLED=1 go build -trimpath -o "$work/staging/s25-lab-agent" ./scripts/s25_lab_agent.go
+if [ "${P1B_S25_SCOPED:-0}" != 1 ]; then
+  CGO_ENABLED=1 go build -trimpath -o "$work/staging/s25-lab-agent" ./scripts/s25_lab_agent.go
+fi
 cp scripts/s25_inner_setup.sh "$work/staging/s25_inner_setup.sh"
 cp scripts/pr191_ci_apt_sources.py "$work/staging/pr191_ci_apt_sources.py"
 apt_helper_sha="$(sha256sum "$work/staging/pr191_ci_apt_sources.py" | cut -d' ' -f1)"

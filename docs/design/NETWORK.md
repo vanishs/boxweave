@@ -108,7 +108,7 @@ An exact instance-owned non-NAT Incus proxy publishes an owned Box service to it
 | UDP | Not supported | Supported | Not supported |
 | Managed Unix stream | Supported | Supported | Supported |
 
-These are native supported endpoint pairs on published v1.10.2, not
+These are native supported endpoint pairs on matching published Schema 10 builds, not
 a promise that arbitrary applications understand the resulting transport.
 A compatible Host process can consume a managed Unix listener without
 requesting a user-chosen Host socket path. For a TCP browser preview,
@@ -124,3 +124,10 @@ the guest network administrator. ACL, Forward, Peer and internet status
 cover the managed eth0 path only. An OpenWrt guest can route between its
 ports. Treat all its reachable networks as exposed. The operator must
 reserve unused interfaces and verify their return after stopping the Box.
+
+Physical NICs use `box_device_apply` with `type=nic`, `nictype=physical`,
+the permitted Host parent and a separate guest interface name. Reservations
+cover this controller and Project; native administrators and other Projects
+are not locked by the controller. Managed networking and passthrough may
+coexist, but connection tests must bind to the intended interface. See
+[device configuration and verification](../getting-started/DEVICES.md).

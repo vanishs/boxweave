@@ -18,6 +18,7 @@ In a checkout use the matching source's documentation. Without one, use the offi
 | Tool inventory and precise behavior | `docs/design/MCP_TOOLS.md`, `docs/design/MCP_SCHEMA.json` if present, `docs/design/MCP_TOOL_CONTRACTS.md` |
 | Instance-local user metadata | `docs/design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata`; use the matching schema, not tool count or database version, to establish support. |
 | Original effects, permissions and network | `docs/design/OPERATIONS.md`, `docs/design/SECURITY.md`, `docs/design/NETWORK.md` |
+| Device passthrough and hardware grants | `docs/getting-started/DEVICES.md`, `docs/design/MCP_TOOL_CONTRACTS.md#box-devices` |
 | Independent Volume backup, portability and direct files | `docs/design/MCP_TOOL_CONTRACTS.md#independent-volume-portability` |
 | Sealed Artifact delivery to Host or independent recipient | `docs/getting-started/ARTIFACT_HANDOFF.md` |
 | Controller maintenance and client refresh | `docs/process/DOCTOR_RECOVER.md`, `docs/getting-started/MANUAL_INSTALL.md`, `docs/process/VERSIONING.md` |

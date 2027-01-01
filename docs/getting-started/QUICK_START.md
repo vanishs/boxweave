@@ -81,4 +81,6 @@ For a concrete sequence of typed MCP calls and safe example arguments, see [MCP 
 
 Try the [practical project recipes](PROJECT_RECIPES.md) for a reusable development Box, a private application preview, a dataset workflow or artifact delivery. The [usage guide](USE_BOXWEAVE.md) explains the resource and tool choices. To run another controller inside a Box, see [nested BoxWeave](NESTED_BOXWEAVE.md). To modify BoxWeave itself, see the separate [developer guide](../development/README.md). If a request is interrupted, find its original receipt rather than submitting it again with a different key.
 
+For hardware access beyond an ordinary Linux workspace, follow the optional [device passthrough guide](DEVICES.md). For sharing selected Host files, use [Host Shares](HOST_SHARES.md). Neither requires exposing a general Host administration API.
+
 If installation or connection fails, start with the [verification steps](MANUAL_INSTALL.md#4-verify-installation) and [Doctor/Recover](../process/DOCTOR_RECOVER.md). An anonymous HTTP 401 proves authentication is required, not that your client is authorized.

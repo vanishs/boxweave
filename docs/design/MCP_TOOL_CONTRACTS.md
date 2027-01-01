@@ -700,6 +700,8 @@ recovery. Physical changes also reserve the parent across concurrent Boxes.
 protected parent before admission. Caller field errors use `INVALID_INPUT`.
 Stale configuration, grant denial and missing host evidence are separate
 preflight failures. Removal needs the full before image but no active grant.
-Only stopped non-stateful containers can change configuration. Unix-block supports all four actions with operator-managed storage safety. Configuration success gives no I/O proof.
+Only stopped non-stateful containers can change configuration. Unix-block supports all four actions with operator-managed storage safety. Configuration success gives no I/O proof. An existing optional native device rule can receive hotplug events while running without a new MCP config mutation.
+
+In the PR #415 candidate, managed power rechecks configured grants before the root LAN audit and again before native dispatch. A verified revoked source produces `DEVICE_GRANT_DENIED`. A failed start with an absent required USB Unix-node rule settles as `DEVICE_REQUIRED_HOTPLUG_MISSING` only with the exact native task, matching single-device inventory, stopped owned container and verified lifecycle evidence. Other uncertain effects retain UNKNOWN. The candidate errors must not be assumed on earlier installed builds.
 When Incus runs in a user namespace, applying or starting a unix-char device
 that sets `mode`, `uid` or `gid` is a determinate native preflight refusal.

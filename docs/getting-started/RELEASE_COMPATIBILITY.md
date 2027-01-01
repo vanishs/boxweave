@@ -15,9 +15,9 @@ During publication, public assets may become visible before metadata closeout up
 
 ## Current published baseline
 
-Published stable is [v1.10.2](../../CURRENT_STABLE_RELEASE.md). The first published release of the Schema 10 / Layout v2 / `scoped-evolution-v1` lineage was [v1.8.0](https://github.com/vanishs/boxweave/releases/tag/v1.8.0), which added LAN access with scoped Box isolation. v1.9.0 stays on that lineage and adds UNKNOWN unlock plus nested lab helpers. Later published releases on that lineage, including v1.10.2, remain clean-install baselines relative to v1.7.0 and earlier. Eligible later maintenance still requires the matching reviewed pair; a higher version number is not upgrade permission.
+Use the [verified stable record](../../CURRENT_STABLE_RELEASE.md) for the current published version. The first published release of the Schema 10 / Layout v2 / `scoped-evolution-v1` lineage was [v1.8.0](https://github.com/vanishs/boxweave/releases/tag/v1.8.0), which added LAN access with scoped Box isolation. v1.9.0 stays on that lineage and adds UNKNOWN unlock plus nested lab helpers. Later published releases on that lineage, including v1.11.0, remain clean-install baselines relative to v1.7.0 and earlier. Eligible later maintenance still requires the matching reviewed pair; a higher version number is not upgrade permission.
 
-Current published capabilities include Endpoint Forward, Host Shares, instance-local user metadata, GPU configuration on eligible hosts, Volume portability, Artifact delivery, and nested BoxWeave on a suitable host. Confirm the installed `host_status` and tools/list. Nested depth and isolation limits are recorded in [nested test results](../verification/NESTED_BOXWEAVE_RESULTS.md).
+Current published capabilities include Endpoint Forward, Host Shares, device passthrough, instance-local user metadata, GPU configuration on eligible hosts, Volume portability, Artifact delivery, and nested BoxWeave on a suitable host. Confirm the installed `host_status` and tools/list. Nested depth and isolation limits are recorded in [nested test results](../verification/NESTED_BOXWEAVE_RESULTS.md).
 
 ## Historical feature comparison
 
@@ -67,11 +67,23 @@ count is not an API compatibility promise. For a user workflow, see
 and [network policy](../design/NETWORK.md#native-forwarding). Refresh
 client discovery after installing a supported version.
 
+### Hardware and Host Shares in v1.11.0
+
+[Released v1.11.0](https://github.com/vanishs/boxweave/releases/tag/v1.11.0)
+adds the two device tools `box_device_get` and `box_device_apply` for
+operator-approved Unix character/block devices, USB Unix-node hotplug and
+physical NICs. It also supports explicitly selected writable Host Shares
+children under the same guest root. Consult the [device guide](DEVICES.md)
+and [Host Shares](HOST_SHARES.md#writable-entries-under-the-same-guest-root).
+Earlier read-only publication remains available. New behavior described
+on the development branch, including refined start failure classification,
+requires its matching binary and should not be assumed on v1.11.0.
+
 ## Before upgrading
 
 1. Read the matching [forward upgrade contract](MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) and verify the installed identity and actual target release.
 2. Review the original plan for the exact Project, native prerequisites, unresolved operations and historical preparation requirements. A compatible schema version alone does not imply an eligible upgrade.
-3. Protect important data according to its own lifecycle. Root backups, independent Volume archives and controller disaster recovery are distinct.
+3. Protect important data according to its own lifecycle. Root backups, independent Volume archives and controller disaster recovery are distinct. Stop and detach passthrough devices and restore the recorded Project policy before maintenance. Plan separate protection for Host Shares and raw device data.
 4. Use the matching verified installer and explicit release tag. After completion, check local Doctor, authenticated host_status, tool discovery and an appropriate workload. See [client refresh](../process/VERSIONING.md#mcp-client-refresh-after-upgrade).
 
 No automatic rollback, unreviewed downgrade, adoption of foreign resources, or universal archive-format compatibility is implied. In particular, older consumers must not be assumed to accept zstd root archives emitted by newer controllers. Existing explicit compression settings remain authoritative; existing archives are not recompressed.

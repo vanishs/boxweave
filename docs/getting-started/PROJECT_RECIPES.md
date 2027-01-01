@@ -11,7 +11,7 @@ scheduling services.
 Start with a verified installation and an authenticated client. Use
 [installed discovery and release compatibility](RELEASE_COMPATIBILITY.md)
 to choose available tools. Host Shares and the TCP/UDP/Unix Endpoint
-Forward examples are in published v1.10.2; confirm installed discovery.
+Forward examples are in the published Schema 10 lineage; device examples require v1.11.0 or later. Confirm installed discovery.
 
 ## 1. Keep one development workspace across sessions
 
@@ -156,6 +156,25 @@ allows it.
 
 **A useful result:** the original operation, actual outcome and a
 specific next action or remaining limitation, not a guessed success.
+
+## 7. Connect a service to real hardware
+
+Use a dedicated Box for a known serial adapter or storage/network lab.
+Have the operator approve the exact source through the Project policy.
+For an initial exercise, use the harmless null character device instead
+of valuable storage or the management network.
+
+> Identify my disposable test Box. With the operator's existing device
+> grant, configure the approved device, wait for the original Operation,
+> start the Box and demonstrate real guest I/O. Report the exit code,
+> device configuration and any unresolved Operation. Stop and detach it
+> after the exercise.
+
+For a USB adapter that can be disconnected, select an optional hotplug
+rule when appropriate. For a block device, arrange exclusive access and
+verify identity before writes. For a physical NIC, preserve the Host
+management route and verify a separate test subnet. Follow the
+[device guide](DEVICES.md) for exact examples and cleanup.
 
 ## Choose one more capability when you need it
 

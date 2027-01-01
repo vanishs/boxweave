@@ -12,7 +12,7 @@ Starting from an empty host? Follow the [quick start](QUICK_START.md). If alread
 
 Tell the Agent the intended tasks and which resources it may manage. Ask it to retain a useful workspace or clean up disposable resources as appropriate. Installed tool discovery is authoritative; do not depend on memorizing parameters.
 
-For an existing installation, check the [published compatibility boundary](RELEASE_COMPATIBILITY.md#published-schema-10--layout-v2-lineage) before upgrading. The clean Schema 10 baseline is not a migration from earlier versions. Current guide examples describe published v1.10.2 unless installed discovery disagrees.
+For an existing installation, check the [published compatibility boundary](RELEASE_COMPATIBILITY.md#published-schema-10--layout-v2-lineage) before upgrading. The clean Schema 10 baseline is not a migration from earlier versions. Use the [published release record](../../CURRENT_STABLE_RELEASE.md) and installed discovery to select matching examples.
 
 ## Your first useful task
 
@@ -44,7 +44,7 @@ If you need an explicit local catalog alias, ask the authorized Incus operator t
 
 ### Before choosing an advanced capability
 
-This guide uses published v1.10.2 as its feature baseline. Independent Volume backups, archive export/import and detached Volume file access have been available since v1.3.0. Check the installed tool discovery and native capabilities before using a feature. For older controllers, use the [release compatibility guide](RELEASE_COMPATIBILITY.md) and the matching release's schemas.
+The examples cover the published Schema 10 / Layout v2 lineage, with device passthrough and writable Host Shares children available since v1.11.0. Independent Volume backups, archive export/import and detached Volume file access have been available since v1.3.0. Check the installed tool discovery and native capabilities before using a feature. For older controllers, use the [release compatibility guide](RELEASE_COMPATIBILITY.md) and the matching release's schemas.
 
 | Goal | Useful tools |
 | --- | --- |
@@ -78,7 +78,7 @@ bounded to 32 keys; an unverified map is not an empty map. Start/Stop,
 Rebuild and disk-only Snapshot Restore retain current metadata; Clone/Import
 use only explicitly supplied metadata. See [exact constraints and coverage](../design/MCP_TOOL_CONTRACTS.md#instance-local-user-metadata)
 and [workflow examples](MCP_WORKFLOWS.md#find-and-organize-boxes-with-user-metadata-matching-newer-build).
-This section describes published v1.10.2. Confirm the installed discovery before relying on it.
+This section describes the published Schema 10 / Layout v2 Endpoint Forward contract. Confirm the installed discovery before relying on it.
 
 ### Develop a project
 
@@ -112,6 +112,23 @@ Multiple owned Boxes can explicitly share a card; there is no exclusive reservat
 
 The scoped physical evidence is Intel HD Graphics 530 (i915, VA-API) on Incus 7.7, including sharing and supported configured-GPU forward upgrade. AMD/NVIDIA, nonroot access and nested L2 execution remain unverified. See [security](../design/SECURITY.md), [GPU contract](../design/MCP_TOOL_CONTRACTS.md#shared-gpu-candidate), and the [acceptance record](../development/GPU_SUPPORT_PLAN.md). Use the matching installed release's actual contract, not the current branch's instructions on an older build.
 
+### Connect physical devices (v1.11.0 and later)
+
+Choose the intended Box and ask the Host operator to approve the exact
+source and device class. Discover `box_device_get` and `box_device_apply`
+before editing. Stop the non-stateful Box, apply the configuration, wait
+for the original Operation and read the actual device configuration back.
+Start the Box and verify the intended node or interface and its real I/O
+using `box_exec`. The [device guide](DEVICES.md) has examples for serial
+and USB adapters, disposable block storage and dedicated NICs.
+
+Managed device configuration changes require a stopped Box; eligible
+existing optional rules can react to native hotplug while it is running.
+Stop and remove device assignments before root snapshots, backups,
+rebuild or transfer. Raw block storage is not independently reserved
+by BoxWeave and must have an exclusive operator-managed consumer.
+Physical NIC traffic is outside the managed eth0 isolation policy.
+
 ### Choose the right storage primitive
 
 Before a destructive change, ask the agent to inspect the existing Box, identify independent Volumes, report what data would be affected, and verify a suitable retained copy. Plan backups for the application, not only the container filesystem.
@@ -125,7 +142,8 @@ Before a destructive change, ask the agent to inspect the existing Box, identify
 | Return to an earlier root filesystem state | Review a root snapshot restore or rebuild and its replacement semantics |
 | Move a root environment to another compatible controller | Export a supported backup or image to a sealed Artifact, transfer and import |
 | Keep application data separate from root changes | Use an independent volume and plan its own snapshots/copies/backup |
-| Read operator-selected Host data (Layout v2) | [Host Shares](HOST_SHARES.md): the trusted Host operator publishes into the new generation's fixed input; the Box reads `/mnt/shares`. Not an MCP Host-path grant or a writable Volume. |
+| Read or explicitly edit operator-selected Host data (Layout v2) | [Host Shares](HOST_SHARES.md): fixed per-generation input under `/mnt/shares`; read-only by default, explicitly published writable children since v1.11.0. No arbitrary MCP path or Volume lifecycle. |
+| Exercise a storage driver against a raw device | [Device passthrough](DEVICES.md): operator-reserved Unix block node, not included in Box archives. Prefer an independent Volume for ordinary persistent filesystem data. |
 
 For independent filesystem Volume portability in v1.3.0 and matching later builds, detach the Volume before creating a backup, exporting or accessing its files. Use volume_apply backup_create/backup_delete and volume_list mode=backups for retained backups; use export with optional backup_id to seal a portable volume_backup Artifact. Import with artifact_id, a fresh name and explicit size_gib to create an independent Volume. Direct detached file access uses volume_list mode=files and volume_apply file_create/file_mkdir; use file_export/file_import with sealed file Artifacts for larger transfers. These do not create a helper Box or overwrite existing files. Attach only after file work settles. Usage mode separates configured size, native usage and shared pool/Project observations; it does not guarantee writable space. See the [Volume contracts](../design/MCP_TOOL_CONTRACTS.md#independent-volume-portability) for archive and transfer bounds.
 
@@ -244,4 +262,4 @@ Clients supporting MCP Resources can follow typed file links returned by support
 
 ## Clean up
 
-Keep any data or artifacts you need. Review attachments, forwards and peers, stop the Box, and delete only the intended owned resource. The supported dependency-aware delete path can remove confirmed owned forwards and peers as part of its original operation; inspect its receipt and final state. Independent volumes, images and artifacts have their own lifecycles. After cleanup, inspect the resulting inventory and the exact original receipts; check for intentionally retained storage and removed forwards. To end access for a client, follow [credential and connection cleanup](CONNECT_MCP.md#end-or-change-access).
+Keep any data or artifacts you need. Review attachments, device passthrough, forwards and peers, stop the Box, and delete only the intended owned resource. The supported dependency-aware delete path can remove confirmed owned forwards and peers as part of its original operation; inspect its receipt and final state. Independent volumes, images and artifacts have their own lifecycles. After cleanup, inspect the resulting inventory and the exact original receipts; check for intentionally retained storage and removed forwards. To end access for a client, follow [credential and connection cleanup](CONNECT_MCP.md#end-or-change-access).
