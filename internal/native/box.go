@@ -746,8 +746,12 @@ func VerifiedRestartOperation(op *api.Operation, id, project, name string) bool 
 }
 
 func verifiedNativeTask(op *api.Operation, id, project, description, resource, path string) bool {
+	return nativeTaskWithStatus(op, id, project, description, resource, path, api.Success)
+}
+
+func nativeTaskWithStatus(op *api.Operation, id, project, description, resource, path string, status api.StatusCode) bool {
 	if id == "" || project == "" || op == nil || op.ID != id ||
-		op.StatusCode != api.Success || op.Class != api.OperationClassTask || op.Description != description {
+		op.StatusCode != status || op.Class != api.OperationClassTask || op.Description != description {
 		return false
 	}
 	refs := op.Resources[resource]
