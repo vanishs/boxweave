@@ -1,6 +1,6 @@
 # Incus integration
 
-Official typed Incus Go SDK APIs supply native instances, Exec, operations, files, images, snapshots, backups, custom volumes, logs, proxy devices, ACLs and networking. BoxWeave provides ownership and durable domain operations, not a second Incus implementation or generic API passthrough.
+Official typed Incus Go SDK APIs supply native instances, Exec, operations, files, images, snapshots, backups, custom volumes, logs, proxy devices, ACLs, networking and supported operator-granted device configuration. BoxWeave provides ownership and durable domain operations, not a second Incus implementation or generic API passthrough.
 
 ## Authority
 

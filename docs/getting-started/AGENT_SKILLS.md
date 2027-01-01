@@ -4,7 +4,7 @@ BoxWeave provides tools through MCP, not a mandatory Agent workflow. The [usage 
 
 | Skill | Use when |
 | --- | --- |
-| [boxweave-usage](../../.agents/skills/boxweave-usage/SKILL.md) | Choosing or operating owned Linux workspaces for your own workload, understanding product capabilities, data and network choices. |
+| [boxweave-usage](../../.agents/skills/boxweave-usage/SKILL.md) | Choosing or operating owned Linux workspaces for your own workload, understanding product capabilities, device passthrough, data and network choices. |
 | [boxweave-diagnostics](../../.agents/skills/boxweave-diagnostics/SKILL.md) | Investigating a live controller, Box, operation, capacity, connectivity or version mismatch. |
 
 Both are optional, independent canonical folders. Neither requires the other, BoxWeave source development or the BDH harness. For BoxWeave's own development use the [developer guide](../development/README.md).

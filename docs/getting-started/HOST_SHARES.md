@@ -1,7 +1,7 @@
 # Host Shares (Filesystem Layout v2)
 
 Host Shares is a default feature of published Layout v2 installations,
-including v1.8.0, v1.9.0 and v1.10.2, not an additional MCP tool or enable switch.
+starting with v1.8.0. It does not require an additional MCP tool or enable switch. Since v1.11.0, the operator can explicitly publish writable children under the same guest root.
 Check the installed version before using this guide. New Boxes created by
 a compatible fresh installation receive an initially empty
 generation-specific share. Existing Boxes keep their original devices.
@@ -20,7 +20,8 @@ config:
 ---
 flowchart LR
     I["Host input<br/>Selected data"]:::data --> V["Managed view<br/>Read-only"]:::controller
-    V --> B["Box /mnt/shares<br/>Read-only"]:::workspace
+    V --> B["Box /mnt/shares<br/>Read-only root"]:::workspace
+    W["Host rw input<br/>Explicit writable entries"]:::data -->|Selected writable children| V
     classDef controller fill:#17365a,stroke:#6384aa,color:#ffffff,stroke-width:2px
     classDef workspace fill:#e8f6f2,stroke:#70aa9e,color:#184d45
     classDef data fill:#f0f3f8,stroke:#9bafc7,color:#334b68
@@ -129,6 +130,8 @@ deleting the Shares tree to satisfy a check.
 records the actual installed nested acceptance and its scope.
 
 ## Writable entries under the same guest root
+
+Requires a matching writable-Shares build (published v1.11.0 or later). The older read-only path remains valid.
 
 The local administrator selects the access mode by placing each top-level
 entry in exactly one private input. The existing input is always read-only

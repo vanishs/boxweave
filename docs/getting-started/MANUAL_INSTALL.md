@@ -542,7 +542,7 @@ This observation-only compatibility does not change retirement approval.
 
 The published Schema 10 / Layout 2 lineage is `scoped-evolution-v1`.
 v1.8.0 was the first published release of that fresh-install boundary;
-v1.10.2 is the current stable. v1.7.0 and earlier are excluded. Only
+the [current stable record](../../CURRENT_STABLE_RELEASE.md) identifies the published release. v1.7.0 and earlier are excluded. Only
 explicitly recognized post-baseline source/target pairs are eligible for
 reviewed maintenance. A published version number alone does not qualify a pair.
 The migration framework and historical schema definitions remain available
@@ -661,6 +661,5 @@ outside controller retirement and purge inventory. See
 
 ### Optional hardware grants
 
-Follow [device opt-in and upgrade preparation](DEVICES.md) after install.
-Before upgrade restore the exact recorded Project policy. Hardware grants
-are never automatically enabled or migrated.
+Starting with v1.11.0, follow [device opt-in and upgrade preparation](DEVICES.md) after install. Discover the actual restricted Project and record its settings before granting exact sources. No additional MCP listener or guest privilege switch is required.
+Before upgrade, repair or retirement, stop and detach devices and restore the exact recorded Project policy, including absent keys. Hardware grants are never automatically enabled or migrated. After maintenance, reapply only the reviewed grants and verify hardware inside the Box.

@@ -40,6 +40,14 @@ private SQLite WAL regression. Install these in the development environment,
 not by modifying an unrelated Host. A missing compiler fails before the
 long test suite.
 
+The PR #415 candidate runs the complete discovered Python suite in up to
+three module-preserving worker processes on Linux GitHub Actions. Local
+runs retain serial execution. Compare discovered/executed counts, group
+exit codes and actual elapsed time; do not treat the worker count as a
+speedup estimate. The separate OAuth regression still runs. The quality
+race target removes the Go race runtime's per-process exit sleep without
+removing race instrumentation or changing the requested test corpus.
+
 ## Native lane and build inputs
 
     python3 scripts/ci_native_modes.py list --stage pr

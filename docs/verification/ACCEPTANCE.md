@@ -11,6 +11,7 @@ Apply [AGENTS.md](../../AGENTS.md) and [functional acceptance policy](../process
 | Durable operations | Idempotency conflict/replay, separate original/native IDs, disconnect, exit/output retention, UNKNOWN recovery, claim protection and no duplicate dispatch. |
 | Identity | Token/OAuth revocation/refresh, Actor/Layer boundaries, foreign denial, restricted socket, exact Root original checks. |
 | Network | [Current Scoped network contract](../design/NETWORK.md), Legacy/shared-ACL/mixed refusal without effects, default deny, directional IPv4/IPv6, unrelated/reverse flows, Forward ownership/exposure, actual application packets, reboot and partial-policy fences. |
+| Device passthrough | Exact class grant and source, stopped mutation and native readback, guest I/O and interface-bound packets, optional node arrival/removal, restart, sharing/exclusivity, detached archive lifecycle and precise failure evidence. See [L0 results](DEVICE_PASSTHROUGH_RESULTS.md). |
 | Maintenance | Read-only preview, approval, drift refusal, full Scoped retirement/resume (normal and separately reviewed offline), completed-data purge, fresh install and old/mixed refusal with foreign native preservation. |
 | Nested/physical | Conditional native compatibility and independent controller; distinct target-specific physical/external/storage tests as required. Current nested depth and isolation evidence: [nested test results](NESTED_BOXWEAVE_RESULTS.md). |
 

@@ -22,6 +22,8 @@ Use this glossary in onboarding, design and acceptance documents. Older dated ex
 | **Doctor / Recover** | Local read-only diagnostic and evidence-bound recovery CLI entries; operation_recover also supports inspect, unlock, optional reconcile, fixed reviewed Project repair and eligible UNKNOWN Create abandonment. Unlock retires protection and leaves the original UNKNOWN. No general remote host administration. |
 | **Image / snapshot / backup** | Reusable owned root image, point-in-time owned root snapshot, or portable root-only backup; independent volumes have separate lifecycles. |
 | **Volume** | Independent custom filesystem storage with its own lifecycle, snapshots and, in v1.3.0, portable backups and detached file workflows on eligible hosts. |
+| **Device passthrough** | Operator-approved hardware node or NIC attached to an owned Box. Separate from GPU selection and filesystem sharing. |
+| **Host Shares** | Per-generation operator publication at `/mnt/shares`; read-only root with explicitly writable children on matching builds. |
 | **Artifact** | Controller-managed sealed portable data object; file, image, root backup or supported Volume backup. Not an arbitrary Host file or automatic client download. |
 | **Embedded OAuth** | Optional browser approval/credential-issuance path in same Go service, not an identity platform or separate MCP endpoint. |
 | **Public origin** | Exact external `https://hostname` configured locally for OAuth, **without** `/mcp`, query, or trailing path; full client MCP URL ends in `/mcp`. |

@@ -1,6 +1,6 @@
 # Box passthrough devices
 
-Connect a Linux container to resources on its Host. Use the device tools
+Available since published v1.11.0. Check the installed `host_status` and tool discovery for the matching contract before applying this guide. Connect a Linux container to resources on its Host. Use the device tools
 when the application needs a kernel device node or an interface. For
 ordinary files, see [Host Shares](HOST_SHARES.md).
 
@@ -117,6 +117,29 @@ box_device_apply with a real Box UUID and one of these configurations.
 | unix-hotplug | vendorid and productid, each four lowercase hex digits | uid, gid, mode, required |
 | nic | nictype=physical, parent=eno2, name=wan | none |
 
+The following examples show the config object only. Use the outer add
+request above with a new device name and key.
+
+| Use | Example config |
+| --- | --- |
+| Optional serial node | `{"type":"unix-char","source":"/dev/serial/by-id/REPLACE","path":"/dev/serial-lab","required":"false"}` |
+| Optional USB hotplug | `{"type":"unix-hotplug","vendorid":"1a86","productid":"7523","required":"false"}` |
+| Disposable loop block device | `{"type":"unix-block","source":"/dev/loop6","path":"/dev/lab-block"}` |
+| Spare interface | `{"type":"nic","nictype":"physical","parent":"bwtest0","name":"test0"}` |
+
+Record the actual Host backing file with `losetup`, and verify device
+major/minor and capacity inside the Box before writes. A file alone is
+not a block node. In an isolated network lab, a fresh veth pair provides
+a test interface without disturbing the management route. Assign one peer
+to the Box and use the other solely for test traffic. For actual USB
+hotplug, verify a matching Unix node arrives and disappears at the Host
+and in the Box with the same existing rule.
+
+After stopping and removing assignments, confirm the device or interface
+is released before detaching temporary loop storage or deleting the
+temporary veth pair. Never detach a reused loop device by guessed number.
+Restore the prior Project settings.
+
 Use box_device_get with box_id to list, add name to show one entry, or
 add name and key to read one property. Pass the complete devices[name]
 object as before for set (config patch), unset (keys array) or remove.
@@ -153,7 +176,24 @@ Duplicate physical guest NIC names and a management uplink,
 managed bridge or bridge-member parent are refused at `box_device_apply`
 admission.
 
+## Sharing, hotplug and restart
+
+| Behavior | Contract |
+| --- | --- |
+| Two Boxes use the same character source | Allowed; driver concurrency is device-specific. |
+| Two Boxes configure the same block source | Configuration can succeed on both; arrange exclusive use and prevent conflicting writes. |
+| Two Boxes claim the same physical parent | Conflict within the controller and Project. |
+| Change configuration while running | Refused; stop for add, set, unset or remove. |
+| Optional Unix character/block source disappears | Native hotplug can attach/detach an existing rule as the node appears/disappears. |
+| Restart with existing assignments | Configuration is retained; verify the source, node or interface after restart. Guest network addresses may need reconfiguration. |
+
+See [L0 acceptance results](../verification/DEVICE_PASSTHROUGH_RESULTS.md) for actual behavior and unverified cases. USB VID/PID matching and ordinary node-path hotplug are different mechanisms.
+
 ## Troubleshooting a start
+
+The two refined start diagnostics below describe the PR #415 candidate.
+Check the matching installed build. Published v1.11.0 can still return
+the older LAN error or retain UNKNOWN in these cases.
 
 | Observation | What to do |
 | --- | --- |
@@ -171,7 +211,8 @@ before changing networking. Upgrading does not release old claims.
 ## Lifecycle and upgrade
 
 Existing lifecycle fences still apply. Remove active Forwards before a
-device update. Stop and remove devices before snapshots, portable backup, rebuild or
+device update. Device data belongs to the Host or external hardware; neither
+root snapshots nor portable backups preserve its contents. Stop and remove devices before snapshots, portable backup, rebuild or
 transfer to another Host. Never assume an image contains device grants.
 Delete releases instance configuration. Before a forward upgrade, repair
 or retirement, detach and restore the exact recorded Project settings
