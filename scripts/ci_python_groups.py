@@ -1,4 +1,4 @@
-"""Run the complete offline suite in bounded, module-preserving groups."""
+"""Run the complete offline suite in bounded, groups with shared fixtures preserved."""
 
 import multiprocessing
 import os
@@ -11,6 +11,22 @@ def partition(suite, workers):
     groups = [unittest.TestSuite() for _ in range(workers)]
     loads = [0] * workers
     for module in suite:
+        # This large fixture uses a fresh TemporaryDirectory per test.
+        # Keep all other modules intact, including shared class fixtures.
+        cases = list(module) if type(module) is unittest.TestSuite else []
+        if len(cases) == 1 and type(cases[0]) is unittest.TestSuite:
+            tests = list(cases[0])
+            if tests and all(type(t).__module__ == "test_bwdev_duodiscover"
+                             and type(t).__name__ == "DuoDiscoverTests" for t in tests):
+                cls = type(tests[0])
+                source = sys.modules[cls.__module__]
+                if (not any(hasattr(source, key) for key in ("setUpModule", "tearDownModule"))
+                        and not any(key in vars(cls) for key in ("setUpClass", "tearDownClass"))):
+                    for index, group in enumerate(groups):
+                        part = tests[index::workers]
+                        group.addTests(part)
+                        loads[index] += len(part)
+                    continue
         index = loads.index(min(loads))
         groups[index].addTest(module)
         loads[index] += module.countTestCases()
@@ -35,7 +51,7 @@ def main():
         for error in unittest.defaultTestLoader.errors:
             print(error, file=sys.stderr)
         return 1
-    # Discover once. Keep each module's fixtures and custom suites together.
+    # Discover once. Preserve shared fixtures and custom suites.
     if sys.platform != "linux" or not os.environ.get("GITHUB_ACTIONS"):
         return int(not unittest.TextTestRunner(verbosity=0).run(suite).wasSuccessful())
     ctx = multiprocessing.get_context("fork")

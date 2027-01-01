@@ -247,7 +247,9 @@ class WorkflowRetention(unittest.TestCase):
 
     def test_canonical_groups_retain_commands(self):
         makefile = (ROOT / "Makefile").read_text()
-        for command in ("-p 'test_*.py'", "scripts/pr188_h3a_oauth.py", "TestN4ProjectCapacityAndNetworkAudit1024LocalBudget",
+        runner = (ROOT / "scripts/ci_python_groups.py").read_text()
+        self.assertIn('unittest.defaultTestLoader.discover("scripts", pattern="test_*.py")', runner)
+        for command in ("$(PYTHON) scripts/ci_python_groups.py", "scripts/pr188_h3a_oauth.py", "TestN4ProjectCapacityAndNetworkAudit1024LocalBudget",
                         "N3NativeProject1024ObjectsAnd1025FailureNoPartial", "N3NativeSnapshotFullNetworkLeaseRaceIsFailClosed",
                         "test -tags=s1lab -count=1 ./internal/install", "test -race -count=1 ./...", "mod tidy -diff",
                         "TestHTTPAuthorizationHostOriginAndRevocation", "TestOfficialMCPHandshakeAndS2ReadTools",

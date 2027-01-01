@@ -99,7 +99,22 @@ sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMEN
 # On a disposable VM, a timeout fails the lane; never retry an interrupted dpkg
 # or native bootstrap automatically. Preserve the package manager's output.
 . scripts/pr191_ci_apt_stage.sh
+# A sealed release still needs a locally compiled direction guard.
+# Overlap only the read-only package index refresh, never dpkg or tests.
+n3_prebuilt=0
+if test -n "$release_version" && test "${PR178_SCOPED_N2:-0}" = 1; then
+  CGO_ENABLED=1 go test -c -o "$work/n3-direction.test" ./internal/install &
+  n3_pid=$!
+  trap 'kill "$n3_pid" 2>/dev/null || :; wait "$n3_pid" 2>/dev/null || :' EXIT
+fi
 ci_apt_stage ubuntu-index 360 update
+if test -n "$release_version" && test "${PR178_SCOPED_N2:-0}" = 1; then
+  n3_rc=0
+  wait "$n3_pid" || n3_rc=$?
+  trap - EXIT
+  test "$n3_rc" -eq 0 || exit "$n3_rc"
+  n3_prebuilt=1
+fi
 ci_apt_stage ubuntu-packages 300 install -y --no-install-recommends ca-certificates curl gpg dnsmasq-base conntrack nftables iproute2
 # N3 guard prerequisite, not final installed Peer acceptance.
 if test "${PR178_SCOPED_N2:-0}" = 1; then
@@ -113,7 +128,9 @@ if test "${PR178_SCOPED_N2:-0}" = 1; then
     chmod 0700 "$work/n3-direction.test"
     echo N2_N3_BUILD_SOURCE=VERIFIED_SAME_RUN
   else
-    CGO_ENABLED=1 go test -c -o "$work/n3-direction.test" ./internal/install
+    if test "$n3_prebuilt" != 1; then
+      CGO_ENABLED=1 go test -c -o "$work/n3-direction.test" ./internal/install
+    fi
     echo N2_N3_BUILD_SOURCE=LOCAL
   fi
   for attempt in 1 2 3; do

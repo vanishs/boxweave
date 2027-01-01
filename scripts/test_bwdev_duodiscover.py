@@ -6396,7 +6396,7 @@ sys.exit(runner.main())
 
     def test_deleted_product_file_stays_visible_in_focused_inventory(self):
         root = Path(self.tmp.name) / "deleted"
-        subprocess.run(["git", "clone", "-q", "--no-local", str(ROOT), str(root)], check=True)
+        subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(ROOT), str(root)], check=True)
         for relative in (
             ".agents/skills/boxweave-duodiscover/scripts/round.py",
             ".agents/skills/boxweave-duodiscover/references/families.json",
@@ -6421,7 +6421,7 @@ sys.exit(runner.main())
 
     def test_renamed_product_file_keeps_the_old_path_visible(self):
         root = Path(self.tmp.name) / "renamed"
-        subprocess.run(["git", "clone", "-q", "--no-local", str(ROOT), str(root)], check=True)
+        subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(ROOT), str(root)], check=True)
         for relative in (
             ".agents/skills/boxweave-duodiscover/scripts/round.py",
             ".agents/skills/boxweave-duodiscover/references/families.json",
