@@ -176,6 +176,20 @@ Duplicate physical guest NIC names and a management uplink,
 managed bridge or bridge-member parent are refused at `box_device_apply`
 admission.
 
+## USB visibility after restart
+
+On Incus 7.7 a USB device already plugged in at Box start can be listed
+by `lsusb` even when the Box cannot open its USB bus node. Check the
+current bus and device numbers with `lsusb`, inspect `/dev/bus/usb` and
+run `lsusb -v -d VENDOR:PRODUCT` inside the Box. Watch for **Couldn't open
+device** even when descriptor text follows. Inspect application-specific
+nodes separately. A missing bus node does not rule out a block device.
+
+For an optional rule, start the Box first and connect an idle test device.
+Before unplugging storage, ensure all Host and guest users have stopped
+I/O and safely unmounted it. Recheck the new node number on reconnect.
+See the [physical USB test](../verification/DEVICE_PASSTHROUGH_RESULTS.md#physical-usb-follow-up).
+
 ## Sharing, hotplug and restart
 
 | Behavior | Contract |
@@ -214,8 +228,17 @@ Existing lifecycle fences still apply. Remove active Forwards before a
 device update. Device data belongs to the Host or external hardware; neither
 root snapshots nor portable backups preserve its contents. Stop and remove devices before snapshots, portable backup, rebuild or
 transfer to another Host. Never assume an image contains device grants.
-Delete releases instance configuration. Before a forward upgrade, repair
-or retirement, detach and restore the exact recorded Project settings
-(including unsetting keys originally absent). Maintenance deliberately
-retains exact Project drift checks. Reapply grants after the upgrade and
-reattach explicitly. No ledger migration or automatic widening of rights.
+Delete releases instance configuration.
+
+For a layout 2 forward upgrade with default Shares and no Project or LAN
+migration, the new planner accepts complete, valid device grants. Keep
+the devices attached. Check the target installer with `--upgrade --plan`
+first. Both Project settings and instance devices must stay unchanged
+through apply. No hardware is opened or reauthorized by this check.
+For an incomplete grant, compare the named restriction and allowlist.
+For an assignment error, compare local and expanded device settings with
+the allowlist. Never broaden permissions just to pass preflight.
+A retained local original alone does not require unlock. Check blockers
+separately and never replay an uncertain effect.
+For older planners, repair or retirement, detach devices and restore
+the exact recorded Project policy, including originally absent keys.

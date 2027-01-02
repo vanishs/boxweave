@@ -662,4 +662,15 @@ outside controller retirement and purge inventory. See
 ### Optional hardware grants
 
 Starting with v1.11.0, follow [device opt-in and upgrade preparation](DEVICES.md) after install. Discover the actual restricted Project and record its settings before granting exact sources. No additional MCP listener or guest privilege switch is required.
-Before upgrade, repair or retirement, stop and detach devices and restore the exact recorded Project policy, including absent keys. Hardware grants are never automatically enabled or migrated. After maintenance, reapply only the reviewed grants and verify hardware inside the Box.
+For a layout 2 forward upgrade with default Shares and no Project or LAN
+migration, the new planner accepts complete, valid device grants. Keep
+the devices attached. Check the target installer with `--upgrade --plan`
+first. Both Project settings and instance devices must stay unchanged
+through apply. No hardware is opened or reauthorized by this check.
+For an incomplete grant, compare the named restriction and allowlist.
+For an assignment error, compare local and expanded device settings with
+the allowlist. Never broaden permissions just to pass preflight.
+A retained local original alone does not require unlock. Check blockers
+separately and never replay an uncertain effect.
+For older planners, repair or retirement, detach devices and restore
+the exact recorded Project policy, including originally absent keys.

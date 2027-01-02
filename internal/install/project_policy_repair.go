@@ -43,7 +43,7 @@ func scopedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
 
 // Runtime create/delete must accept the documented physical-NIC opt-in, which
 // widens restricted.networks.access to the managed bridge plus granted parents.
-// Upgrade, repair and retirement keep the exact recorded Project policy.
+// Forward separately validates device overlays. Repair and retirement stay exact.
 func runtimeRestrictedProjectScopeMatches(config api.ConfigMap, bridge string) bool {
 	return native.DevicePolicy(config, bridge)
 }
