@@ -57,7 +57,7 @@ def project_id(path: str) -> int:
 
 def backing_device(path: str) -> str:
     source = subprocess.check_output(
-        ["findmnt", "-n", "-o", "SOURCE", "--target", path],
+        ["findmnt", "-n", "--nofsroot", "-o", "SOURCE", "--target", path],
         text=True,
     ).strip()
     if not source:
