@@ -48,11 +48,30 @@ durable terminal state and ability to remove the device, and preserve
 historical UNKNOWN originals. This record does not claim those fixes have
 passed installed acceptance.
 
+## Physical USB follow-up
+
+BoxWeave 1.11.1, Incus 7.7, running container, optional `unix-hotplug`
+rule for an Alcor flash drive (`058f:6387`). No storage writes were needed.
+
+| Action | Guest observation |
+| --- | --- |
+| Insert while running | `/dev/bus/usb/002/002` appeared (189,129). |
+| Disconnect | The node disappeared. The empty directory remained. |
+| Reconnect | Node 003 appeared (189,130). Verbose lsusb returned Device Status. |
+| Restart with drive connected | No USB bus directory. Plain lsusb still enumerated the drive. Verbose lsusb reported it could not open the device. |
+
+A direct Incus restart reproduced the last result. In the
+[Incus 7.7 implementation](https://github.com/lxc/incus/blob/v7.7.0/internal/server/device/unix_hotplug.go)
+startup lookup skips the USB subsystem while live events follow a
+different matching path. Verify both paths independently. This result
+does not establish which storage nodes were exposed or qualify other
+controllers, drivers or mandatory-device startup.
+
 ## Limits
 
-No concurrent block writes were attempted. No physical USB device was
+No concurrent block writes were attempted. In the original round no physical USB device was
 available and the Host lacked the dummy USB HCD kernel option, so USB
-VID/PID arrival/removal remains unverified. Portable backup import and
+VID/PID arrival/removal was initially unverified. Portable backup import and
 Host reboot persistence were outside this round. The veth fixture proves
 native interface transfer and packet traffic on an isolated test link;
 it does not qualify a physical external uplink or arbitrary NIC hardware.

@@ -69,6 +69,7 @@ type MaintenanceInstallation struct {
 	beforeProject, afterProject api.ProjectPut
 	beforeProfile, afterProfile api.ProfilePut
 	forwardProjectTarget        *api.ProjectPut
+	checkUpgradeDevices         bool
 	bridgePut                   *api.NetworkPut
 	aclPut                      *api.NetworkACLPut
 }
@@ -387,6 +388,7 @@ type MaintenanceNative struct {
 	ForwardReferences       string              `json:"forward_references"`
 	EpochNS                 int64               `json:"epoch_ns,omitempty"`
 	forwardStructureSHA256  string
+	invalidUpgradeDevices   bool
 	forwardRuntimeSHA256    string
 	forwardBootPowerMatches bool
 }
@@ -652,6 +654,9 @@ func observeMaintenanceNative(ctx context.Context, p Plan, i MaintenanceInstalla
 			expected[name+"/"+f.Device] = true
 		}
 		for name, v := range found {
+			if i.checkUpgradeDevices && !native.UpgradeGrantsMatch(&v, pr.Config, i.bridge) {
+				o.invalidUpgradeDevices = true
+			}
 			for dev, cfg := range v.ExpandedDevices {
 				if cfg["type"] == "proxy" && !expected[name+"/"+dev] {
 					o.ForwardReferences = "EXTRA_OR_UNVERIFIED_PROXY"
