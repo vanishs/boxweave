@@ -344,6 +344,9 @@ func forwardNativeObservationError(n MaintenanceNative, owned int) error {
 	if n.Unowned != 0 || len(n.OwnedUnverified) != 0 || len(n.OwnedMatched) != owned {
 		return errors.New("UPGRADE_NATIVE_OWNERSHIP_UNVERIFIED")
 	}
+	if n.invalidUpgradeDevices {
+		return errors.New("UPGRADE_DEVICE_ASSIGNMENT_UNVERIFIED: compare bwdev devices with Project grants and expanded devices")
+	}
 	if n.ProjectConfig != "AFTER" || n.ProfileConfig != "AFTER" ||
 		n.BridgeConfig != "RECORDED_PREIMAGE_MATCH" || n.BridgeConsumers != "OWNED_REFERENCES_ONLY" ||
 		n.BaseACLConfig != "RECORDED_PREIMAGE_MATCH" {
@@ -371,6 +374,16 @@ func forwardNativeObserved(ctx context.Context, p Plan, l state.MaintenanceLedge
 func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int) (ForwardNativeWitness, error) {
 	return forwardNativeObservedProject(ctx, p, l, advisePreparation, version, nil, "target")
 }
+
+type forwardDeviceReviewKey struct{}
+
+func withForwardDeviceReview(ctx context.Context, r ForwardUpgradeReview) context.Context {
+	if r.DeviceProjectSHA == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, forwardDeviceReviewKey{}, r.DeviceProjectSHA)
+}
+
 func forwardNativeObservedProject(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string) (ForwardNativeWitness, error) {
 	return forwardNativeObservedLayout(ctx, p, l, advisePreparation, version, evolution, required, hostlayout.LayoutV2)
 }
@@ -420,7 +433,25 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 	afterProject := pre.installedProject()
 	historical := false
 	var shares hostshares.Continuity
-	_, observedProject, nw, err := nativePeerFreshQuarantineRead(ctx, c, r, "")
+	checkDevices := layoutShares == nil && evolution == nil && migration == nil && layout == hostlayout.LayoutV2 && pre.defaultShares()
+	read := nativePeerFreshQuarantineRead
+	if expected, _ := ctx.Value(forwardDeviceReviewKey{}).(string); expected != "" {
+		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
+		if e != nil || pr == nil || pr.Name != p.Project || tag == "" {
+			return zero, errors.New("UPGRADE_PROJECT_ENDPOINT_UNVERIFIED")
+		}
+		if !checkDevices || forwardProjectSHA(pr.Writable()) != expected {
+			return zero, errors.New("UPGRADE_DEVICE_PROJECT_CHANGED")
+		}
+		if e := forwardDeviceProject(afterProject, pr.Writable(), r.Bridge); e != nil {
+			return zero, e
+		}
+		if native.DeviceOptIn(pr.Config) {
+			read = nativePeerFreshQuarantineReadRuntime
+			afterProject = pr.Writable()
+		}
+	}
+	_, observedProject, nw, err := read(ctx, c, r, "")
 	if layoutShares == nil && layout == hostlayout.LayoutV2 {
 		if observedProject != nil && hostshares.Enabled(observedProject.Config) && !pre.defaultShares() {
 			return zero, errors.New("UPGRADE_SHARES_REQUIRE_WITHDRAWAL")
@@ -507,6 +538,7 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 		bridge: r.Bridge, acl: pre.Quarantine.Name, beforeProject: pre.BeforeProject, afterProject: afterProject,
 		beforeProfile: pre.BeforeProfile, afterProfile: pre.AfterProfile, bridgePut: &pre.Bridge}
 	i.forwardProjectTarget = projectTarget
+	i.checkUpgradeDevices = checkDevices
 	q := pre.Quarantine.NetworkACLPut
 	i.aclPut = &q
 	n := observeMaintenanceNative(ctx, p, i, &l, layout)

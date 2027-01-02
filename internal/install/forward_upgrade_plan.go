@@ -29,6 +29,8 @@ type ForwardUpgradeIdentity struct {
 }
 
 type ForwardUpgradeReview struct {
+	DeviceProjectSHA   string                           `json:"device_project_sha256,omitempty"`
+	DeviceStructureSHA string                           `json:"device_structure_sha256,omitempty"`
 	LANMigration       *nativeLANRecord                 `json:"lan_migration,omitempty"`
 	LANSHA256          string                           `json:"lan_sha256,omitempty"`
 	LayoutUpgrade      *ForwardLayoutReview             `json:"layout_upgrade,omitempty"`
@@ -166,6 +168,11 @@ func writeForwardCandidate(path string, raw []byte) error {
 }
 
 func forwardReviewDigest(r ForwardUpgradeReview) string {
+	if r.DeviceProjectSHA != "" || r.DeviceStructureSHA != "" {
+		project, structure := r.DeviceProjectSHA, r.DeviceStructureSHA
+		r.DeviceProjectSHA, r.DeviceStructureSHA = "", ""
+		return nativePrepareStateDigest("forward-device-review-v1", forwardReviewDigest(r), project, structure)
+	}
 	if r.LANMigration != nil {
 		record := r.LANMigration
 		r.LANMigration = nil
@@ -468,7 +475,7 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 		if len(r.Blockers) == 0 && r.RetainedCreateID == "" && r.RetainedUpdateID == "" {
 			l, _, e := forwardLedger(ctx, p, false, r)
 			if e == nil {
-				r.ProjectEvolution, e = reviewForwardProjectEvolution(ctx, p)
+				r.ProjectEvolution, e = reviewForwardProjectPolicy(ctx, p, &r)
 				if e == nil && (r.Transition == "DOWNGRADE" || r.LANMigration != nil) && r.ProjectEvolution != nil {
 					e = errors.New("DOWNGRADE_NATIVE_POLICY_COMPATIBILITY_UNVERIFIED")
 				}
@@ -481,7 +488,11 @@ func ReviewForwardUpgrade(ctx context.Context, p Plan) (ForwardUpgradeReview, er
 				}
 			}
 			if e == nil {
-				_, e = forwardNativeObservedProject(ctx, p, l, true, source.StateSchema, r.ProjectEvolution, "source")
+				var witness ForwardNativeWitness
+				witness, e = forwardNativeObservedProject(withForwardDeviceReview(ctx, r), p, l, true, source.StateSchema, r.ProjectEvolution, "source")
+				if e == nil && r.DeviceProjectSHA != "" {
+					r.DeviceStructureSHA = witness.StructureSHA256
+				}
 				if r.LANMigration != nil && errors.Is(e, errLANPowerRequired) {
 					e = explainLANPreparation(ctx, p, source, e)
 				}

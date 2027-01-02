@@ -358,6 +358,24 @@ func deviceInventory(i *api.Instance) (map[string]map[string]string, bool) {
 	return out, true
 }
 
+// UpgradeGrantsMatch verifies all local and expanded device assignments
+// without opening hardware or requiring an optional device to be present.
+func UpgradeGrantsMatch(i *api.Instance, c map[string]string, bridge string) bool {
+	if i == nil || !DevicePolicy(c, bridge) {
+		return false
+	}
+	inv, ok := deviceInventory(i)
+	if !ok {
+		return false
+	}
+	for _, d := range inv {
+		if !granted(c, bridge, d) {
+			return false
+		}
+	}
+	return true
+}
+
 // PhysicalGrantsMatch checks the Project allowlist independently of eth0 ACLs.
 func PhysicalGrantsMatch(i *api.Instance, c map[string]string, bridge string) bool {
 	if i == nil || !DevicePolicy(c, bridge) {

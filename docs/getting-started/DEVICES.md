@@ -228,8 +228,19 @@ Existing lifecycle fences still apply. Remove active Forwards before a
 device update. Device data belongs to the Host or external hardware; neither
 root snapshots nor portable backups preserve its contents. Stop and remove devices before snapshots, portable backup, rebuild or
 transfer to another Host. Never assume an image contains device grants.
-Delete releases instance configuration. Before a forward upgrade, repair
-or retirement, detach and restore the exact recorded Project settings
-(including unsetting keys originally absent). Maintenance deliberately
-retains exact Project drift checks. Reapply grants after the upgrade and
-reattach explicitly. No ledger migration or automatic widening of rights.
+Delete releases instance configuration.
+
+For a layout 2 forward upgrade with default Shares and no schema, Project or LAN
+migration, the new planner accepts complete, valid device grants. Keep
+the devices attached. Check the target installer with `--upgrade --plan`
+first. Both Project settings and instance devices must stay unchanged
+through apply. The plan binds `device_project_sha256` and
+`device_structure_sha256` when carrying grants forward. Re-plan on drift.
+No hardware is opened or reauthorized by this check.
+For an incomplete grant, compare the named restriction and allowlist.
+For an assignment error, compare local and expanded device settings with
+the allowlist. Never broaden permissions just to pass preflight.
+A retained local original alone does not require unlock. Check blockers
+separately and never replay an uncertain effect.
+For older planners, repair or retirement, detach devices and restore
+the exact recorded Project policy, including originally absent keys.

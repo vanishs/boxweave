@@ -143,6 +143,10 @@ func verifyForwardProjectCompression(target api.ProjectPut, observe func(string,
 // Only collect this candidate after the normal installed identity/operation
 // review. Full scoped native observation below independently verifies it.
 func reviewForwardProjectEvolution(ctx context.Context, p Plan) (*ForwardProjectEvolution, error) {
+	return reviewForwardProjectPolicy(ctx, p, nil)
+}
+
+func reviewForwardProjectPolicy(ctx context.Context, p Plan, review *ForwardUpgradeReview) (*ForwardProjectEvolution, error) {
 	if diagnosticUnitState(diagnosticSystemd(ctx, "incus.service", "LoadState", "ActiveState")) != "ACTIVE" {
 		return nil, errors.New("UPGRADE_NATIVE_OR_GUARD_INACTIVE")
 	}
@@ -161,6 +165,14 @@ func reviewForwardProjectEvolution(ctx context.Context, p Plan) (*ForwardProject
 	pr, tag, err := c.UseProject(p.Project).GetProject(p.Project)
 	if err != nil || pr == nil || pr.Name != p.Project || tag == "" {
 		return nil, errors.New("UPGRADE_PROJECT_SOURCE_UNVERIFIED")
+	}
+	if review != nil && review.Transition == "FORWARD" && review.LANMigration == nil && len(review.SchemaRoute) == 0 &&
+		pre.defaultShares() && !reflect.DeepEqual(pr.Writable(), pre.installedProject()) {
+		if err := forwardDeviceProject(pre.installedProject(), pr.Writable(), r.Bridge); err != nil {
+			return nil, err
+		}
+		review.DeviceProjectSHA = forwardProjectSHA(pr.Writable())
+		return nil, nil
 	}
 	evolution, err := planForwardProjectEvolution(pre, pr.Writable(), r.Bridge)
 	if err != nil || evolution == nil {

@@ -450,6 +450,7 @@ func ExecuteForwardUpgrade(ctx context.Context, p Plan, command, reviewed string
 }
 
 func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) error {
+	ctx = withForwardDeviceReview(ctx, r.Review)
 	// Across a reviewed resume, a reboot can explain runtime changes only.
 	// Within this invocation, retain the strict same-epoch witness through
 	// activation and postflight; never rebase the original receipt.
@@ -482,6 +483,9 @@ func continueForward(ctx context.Context, p Plan, r *ForwardUpgradeReceipt) erro
 			n, e := forwardNativeObservedProject(ctx, p, l, false, r.Review.Source.Build.StateSchema, r.Review.ProjectEvolution, "source")
 			if e != nil {
 				return fmt.Errorf("UPGRADE_NATIVE_PREIMAGE_UNVERIFIED: %w", e)
+			}
+			if r.Review.DeviceStructureSHA != "" && r.Review.DeviceStructureSHA != n.StructureSHA256 {
+				return errors.New("UPGRADE_DEVICE_STRUCTURE_CHANGED")
 			}
 			if r.NativeBefore != nil && !forwardNativeMatches(*r.NativeBefore, n) {
 				return errors.New("UPGRADE_NATIVE_PREIMAGE_CHANGED")
