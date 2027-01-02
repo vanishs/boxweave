@@ -176,6 +176,20 @@ Duplicate physical guest NIC names and a management uplink,
 managed bridge or bridge-member parent are refused at `box_device_apply`
 admission.
 
+## USB visibility after restart
+
+On Incus 7.7 a USB device already plugged in at Box start can be listed
+by `lsusb` even when the Box cannot open its USB bus node. Check the
+current bus and device numbers with `lsusb`, inspect `/dev/bus/usb` and
+run `lsusb -v -d VENDOR:PRODUCT` inside the Box. Watch for **Couldn't open
+device** even when descriptor text follows. Inspect application-specific
+nodes separately. A missing bus node does not rule out a block device.
+
+For an optional rule, start the Box first and connect an idle test device.
+Before unplugging storage, ensure all Host and guest users have stopped
+I/O and safely unmounted it. Recheck the new node number on reconnect.
+See the [physical USB test](../verification/DEVICE_PASSTHROUGH_RESULTS.md#physical-usb-follow-up).
+
 ## Sharing, hotplug and restart
 
 | Behavior | Contract |
