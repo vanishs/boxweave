@@ -37,6 +37,22 @@ def run(args, **kw):
         result.check_returncode()
     return result
 
+def doctor_report(project):
+    """Retry only an explicitly unstable read-only diagnostic, never recovery."""
+    for attempt in range(5):
+        result = subprocess.run([BIN, "doctor", "-project", project],
+                                capture_output=True, text=True, timeout=100)
+        report = json.loads(result.stdout)["diagnostic"]
+        busy = any(i["code"] == "DIAGNOSTIC_DB_BUSY_OR_UNSTABLE"
+                   for i in report["issues"])
+        if not busy:
+            result.check_returncode()
+            return report
+        if attempt < 4:
+            time.sleep(0.25)
+    raise RuntimeError("Doctor database remained unstable: " + result.stdout[-10000:])
+
+
 def pid():
     return subprocess.check_output(["systemctl","show",CTL,"-p","MainPID","--value"],text=True).strip()
 
@@ -226,7 +242,7 @@ def main(project, receipt, testbin, mode):
                 unknown(reader,ids["d4-a"],original,mode)
 
         def review():
-            report=json.loads(run([BIN,"doctor","-project",project],capture_output=True,text=True).stdout)["diagnostic"]
+            report=doctor_report(project)
             issue=next(i["id"] for i in report["issues"] if i["code"] in ("PROJECT_PEER_BARRIER","UNRESOLVED_OPERATION") and i.get("original_id")==original)
             return issue,run([BIN,"recover","--plan","--issue",issue,"-project",project],capture_output=True,text=True)
 
@@ -300,7 +316,7 @@ def main(project, receipt, testbin, mode):
         else:
             status=json.loads(subprocess.check_output(["incus","list","d4-a","--project",project,"-f","json"],text=True))
             assert len(status)==1 and status[0]["status"]=="Stopped",status
-        doc=json.loads(run([BIN,"doctor","-project",project],capture_output=True,text=True).stdout)["diagnostic"]
+        doc=doctor_report(project)
         assert not any(i.get("original_id")==original and i["id"]==issue for i in doc["issues"])
         with LoopbackMCP("http://127.0.0.1:18650/mcp",token=token(receipt),timeout=60) as reader:
             recheck_original(reader,original,"SUCCEEDED",before[0][1] or None)

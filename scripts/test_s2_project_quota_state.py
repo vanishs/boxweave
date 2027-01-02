@@ -3,6 +3,7 @@ import importlib.util
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +18,14 @@ class ProjectQuotaStateTests(unittest.TestCase):
         self.assertEqual(quota_state.hard_limit_bytes(2097152), 2147483648)
         with self.assertRaises(ValueError):
             quota_state.hard_limit_bytes(0)
+
+    def test_backing_device_omits_bind_mount_filesystem_root(self):
+        with patch.object(quota_state.subprocess, "check_output", return_value="/dev/loop7\n") as call:
+            self.assertEqual(quota_state.backing_device("/fixture/exec-output"), "/dev/loop7")
+            call.assert_called_once_with(
+                ["findmnt", "-n", "--nofsroot", "-o", "SOURCE", "--target", "/fixture/exec-output"],
+                text=True,
+            )
 
     def test_helper_refuses_missing_path(self):
         result = subprocess.run(

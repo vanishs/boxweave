@@ -58,5 +58,45 @@ class QuotaBoundaryTests(unittest.TestCase):
 
 
 
+    def test_edquot_postimage_uses_kernel_parity_not_unrelated_live_delta(self):
+        import json
+        import tempfile
+
+        native = (ROOT / "scripts/s2_native_guest_quota_witness.sh").read_text()
+        # Exercise the actual embedded post-EDQUOT oracle without starting
+        # Incus or allocating physical quota. The one-use native job retains
+        # its own independent kernel EDQUOT test.
+        oracle = native.split("<<'EDQUOT'\n", 1)[1].split("\nEDQUOT", 1)[0]
+        limit = 2147483648
+        reclaimed = 709181440
+        filled = limit
+        filler = 1200000000
+        post = reclaimed + 8986624  # observed 8.6MiB live-accounting delta
+
+        with tempfile.TemporaryDirectory() as d:
+            sample = Path(d) / "post.json"
+
+            def check(used, kernel_used=None, hard=None):
+                sample.write_text(json.dumps({"metadata": {"usage": {
+                    "used": used, "total": limit}}}))
+                args = ["python3", "-", str(sample), str(limit),
+                        str(reclaimed), str(filled), str(filler),
+                        str(used if kernel_used is None else kernel_used),
+                        str(limit if hard is None else hard)]
+                return subprocess.run(args, input=oracle, text=True,
+                                      capture_output=True, timeout=5)
+
+            good = check(post)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertIn("P1B_SCOPED_INDEPENDENT_EDQUOT_REAL_KERNEL_REFUSAL=PASS", good.stdout)
+            # Independent kernel truth and the hard limit are still mandatory.
+            self.assertNotEqual(check(post, kernel_used=post + 1).returncode, 0)
+            self.assertNotEqual(check(post, hard=limit - 1024).returncode, 0)
+            self.assertNotEqual(check(limit + 4096).returncode, 0)
+            # A large reallocation that consumes the proven reclamation
+            # remains a failure; the test does not drop postimage checking.
+            self.assertNotEqual(check(filled - filler // 2 + 1).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

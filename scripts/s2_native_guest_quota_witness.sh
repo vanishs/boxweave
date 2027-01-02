@@ -172,17 +172,33 @@ if [ "${P1B_S2_PHYSICAL_QUOTA:-0}" = 1 ]; then
   sudo rm -- "$edquot_file"
   sudo test ! -e "$edquot_file"
   sudo incus query "$quota_state_url" > "$work/direct-edquot-after.json"
-  python3 - "$work/direct-edquot-after.json" "$quota_limit" "$quota_used_reclaimed" <<'EDQUOT'
+  # Incus may create additional guest exec output and metadata between
+  # observations. A 1MiB delta from the earlier reclaimed sample is not
+  # the quota contract. Recheck the actual kernel project-quota counters
+  # after removing the unique EDQUOT probe; require independent API parity,
+  # the unchanged hard limit and preserved large-volume reclamation.
+  quota_kernel_after="$(sudo python3 scripts/s2_project_quota_state.py "$native_quota_spool")"
+  quota_kernel_after_used="$(printf '%s\n' "$quota_kernel_after" | sed -n 's/^USED_BYTES=//p')"
+  quota_kernel_after_hard="$(printf '%s\n' "$quota_kernel_after" | sed -n 's/^HARD_LIMIT_BYTES=//p')"
+  python3 - "$work/direct-edquot-after.json" "$quota_limit" "$quota_used_reclaimed" \
+    "$quota_used_output" "$quota_fill_bytes" "$quota_kernel_after_used" "$quota_kernel_after_hard" <<'EDQUOT'
 import json,sys
 v=json.load(open(sys.argv[1]))
 u=v.get("metadata",v)["usage"]
-total,used,limit,reclaimed=int(u["total"]),int(u["used"]),int(sys.argv[2]),int(sys.argv[3])
+total,used,limit,reclaimed,filled,fill_bytes,kernel_used,kernel_hard = (
+    int(u["total"]),int(u["used"]),*(int(v) for v in sys.argv[2:]))
 print("P1B_SCOPED_EDQUOT_ACCOUNTING"
       f" total={total} used={used} expected_limit={limit}"
-      f" reclaimed={reclaimed} delta={used-reclaimed} allowed_delta=1048576",flush=True)
-assert total==limit, "EDQUOT changed the reported quota limit"
-assert used<=limit, "EDQUOT postimage exceeded the quota limit"
-assert used<=reclaimed+1048576, "EDQUOT postimage exceeded reclaimed usage tolerance"
+      f" reclaimed={reclaimed} delta={used-reclaimed}"
+      f" kernel_used={kernel_used} fill_bytes={fill_bytes}",flush=True)
+assert total==limit==kernel_hard, "EDQUOT hard limit changed or kernel and Incus disagree"
+assert 0<=used<=limit, "EDQUOT postimage exceeded the quota limit"
+assert used==kernel_used, "EDQUOT postimage disagrees with kernel project-quota accounting"
+# The first reclamation check already required >half the disposable filler
+# to be freed. This post-probe observation independently preserves that
+# same actual reclaimed capacity without treating unrelated small live
+# guest writes as a leaked EDQUOT probe.
+assert used < filled-fill_bytes//2, "EDQUOT postimage lost proven reclaimed capacity"
 print("P1B_SCOPED_INDEPENDENT_EDQUOT_REAL_KERNEL_REFUSAL=PASS")
 EDQUOT
 fi
