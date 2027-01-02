@@ -93,7 +93,8 @@ func readinessObservation(full *api.InstanceFull) (ReadyObservation, error) {
 }
 
 // Fixed probe only. No caller argv or stdout/stderr spool. The guest command
-// has a short deadline; absence of native receipt is always ambiguous.
+// exits in the shell itself without external applets. A missing native
+// receipt remains ambiguous; this tests exec, not timeout availability.
 func (r Reader) DispatchReadinessProbe(ctx context.Context, name, uuid string) (string, error) {
 	c, inst, _, e := r.confinedExactBox(ctx, name, uuid)
 	if e != nil {
@@ -106,7 +107,7 @@ func (r Reader) DispatchReadinessProbe(ctx context.Context, name, uuid string) (
 		return "", e
 	}
 	op, e := c.ExecInstance(name, api.InstanceExecPost{
-		Command:   []string{"/usr/bin/timeout", "--signal=TERM", "--kill-after=1s", "--", "5s", "/bin/true"},
+		Command:   []string{"/bin/sh", "-c", "exit 0"},
 		WaitForWS: false, RecordOutput: false,
 	}, nil)
 	if e != nil {
