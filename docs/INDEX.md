@@ -5,6 +5,7 @@ New to BoxWeave? Start with the [README](../README.md) ([简体中文](../README
 | Fact | Reference |
 | --- | --- |
 | Public tools and inventory | [Catalog](design/MCP_TOOLS.md), [exact JSON schemas](design/MCP_SCHEMA.json); installed discovery for a particular server |
+| Runtime metrics, minimal guests and watchdogs | [Runtime health](runtime-health.md) |
 | Exact wire behavior, parameters and limits | [MCP contracts](design/MCP_TOOL_CONTRACTS.md) |
 | Database schema version and compatible lineage | [State source](../internal/state/store.go), [installation/upgrade](getting-started/MANUAL_INSTALL.md#forward-only-controller-upgrade-new-baseline) |
 | Ownership, network policy and durable effects | [Security](design/SECURITY.md), [network](design/NETWORK.md), [operations](design/OPERATIONS.md) |

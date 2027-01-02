@@ -143,16 +143,16 @@ func TestRC3IncusLocalAndCatalogImagesNotUbuntuLocked(t *testing.T) {
 	}
 }
 
-func TestS2GuestTimeoutArgvHasOptionsSeparatorBeforeDuration(t *testing.T) {
+func TestS2GuestTimeoutUsesPositionalArguments(t *testing.T) {
 	argv, err := boundedGuestCommand(ExecSpec{Argv: []string{"/bin/sh", "-c", "printf safe"},
 		TimeoutMS: 5000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/usr/bin/timeout", "--signal=TERM", "--kill-after=5s",
-		"--", "5.000s", "/bin/sh", "-c", "printf safe"}
+	want := []string{"/bin/sh", "-c", guestTimeoutScript, "boxweave-timeout",
+		"5.000s", "5", "/bin/sh", "-c", "printf safe"}
 	if !reflect.DeepEqual(argv, want) {
-		t.Fatalf("GNU timeout argv prefix incorrectly placed: got=%v want=%v", argv, want)
+		t.Fatalf("unexpected timeout argv: got=%v want=%v", argv, want)
 	}
 	direct, err := boundedGuestCommand(ExecSpec{Argv: []string{"/bin/true"}})
 	if err != nil || !reflect.DeepEqual(direct, []string{"/bin/true"}) {

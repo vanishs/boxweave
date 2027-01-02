@@ -33,6 +33,7 @@ type InstanceOptions struct {
 	IDMapSize            *int64 `json:"security.idmap.size,omitempty" jsonschema:"Requested UID/GID range size. Must be at least 65536 and fit both verified parent pools and descendant budgets."`
 	IDMapBase            *int64 `json:"security.idmap.base,omitempty" jsonschema:"Explicit UID/GID map base. Requires verified parent bounds and collision-free reservation, including stopped and UNKNOWN boxes."`
 	ProtectionDelete     *bool  `json:"security.protection.delete,omitempty" jsonschema:"Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply."`
+	BootAutorestart      *bool  `json:"boot.autorestart,omitempty" jsonschema:"Incus instance_auto_restart. Restart on unexpected exit. Update only while stopped. Omit to preserve native policy."`
 	BootAutostart        *bool  `json:"boot.autostart,omitempty" jsonschema:"Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve."`
 	GuestAPI             *bool  `json:"security.guestapi,omitempty" jsonschema:"Enable or disable the Incus guest API. This does not grant access to the parent daemon socket."`
 	AppArmorAllowNesting *bool  `json:"lxc.apparmor.allow_nesting,omitempty" jsonschema:"Allow nesting in the generated LXC profile. Requires lxc.apparmor.profile=generated and Project permission, even for false."`
@@ -65,7 +66,7 @@ func DecodeRecordedInstanceOptionsV1(raw []byte) (InstanceOptions, error) {
 		case "limits.cpu.allowance_percent", "limits.cpu.priority", "limits.processes", "limits.memory.enforce", "limits.memory.swap",
 			"boot.autostart.delay", "boot.stop.priority", "boot.host_shutdown_timeout", "boot.autostart.priority",
 			"lxc.apparmor.profile", "security.privileged", "security.idmap.isolated", "security.idmap.size", "security.idmap.base",
-			"security.protection.delete", "boot.autostart", "security.guestapi", "lxc.apparmor.allow_nesting",
+			"security.protection.delete", "boot.autostart", "boot.autorestart", "security.guestapi", "lxc.apparmor.allow_nesting",
 			"security.syscalls.intercept.mknod", "security.syscalls.intercept.setxattr", "security.syscalls.intercept.bpf", "security.syscalls.intercept.bpf.devices":
 		default:
 			return zero, ErrNativeUnsupported
@@ -89,7 +90,7 @@ func (o InstanceOptions) ForCreate() InstanceOptions {
 func (o InstanceOptions) IsZero() bool {
 	return o.CPUAllowancePercent == nil && o.CPUPriority == nil && o.Processes == nil && o.MemoryEnforce == nil && o.MemorySwap == nil && o.BootDelay == nil && o.BootPriority == nil && o.StopPriority == nil && o.HostShutdownTimeout == nil && o.AppArmorProfile == nil && o.Privileged == nil &&
 		o.IDMapIsolated == nil && o.IDMapSize == nil && o.IDMapBase == nil &&
-		o.ProtectionDelete == nil && o.BootAutostart == nil && o.GuestAPI == nil &&
+		o.ProtectionDelete == nil && o.BootAutorestart == nil && o.BootAutostart == nil && o.GuestAPI == nil &&
 		o.AppArmorAllowNesting == nil && o.InterceptMknod == nil &&
 		o.InterceptSetxattr == nil && o.InterceptBPF == nil && o.InterceptBPFDevices == nil
 }
@@ -98,7 +99,7 @@ func (o InstanceOptions) IsZero() bool {
 // namespace mappings or all interception settings; leave a stopped-instance
 // operation as the explicit safe operator path.
 func (o InstanceOptions) RequiresStop() bool {
-	return o.AppArmorProfile != nil || o.Privileged != nil || o.IDMapIsolated != nil ||
+	return o.BootAutorestart != nil || o.AppArmorProfile != nil || o.Privileged != nil || o.IDMapIsolated != nil ||
 		o.IDMapSize != nil || o.IDMapBase != nil || o.AppArmorAllowNesting != nil ||
 		o.InterceptMknod != nil || o.InterceptSetxattr != nil || o.InterceptBPF != nil ||
 		o.InterceptBPFDevices != nil
@@ -145,14 +146,21 @@ func (o InstanceOptions) checkTuningVersion(version string, project map[string]s
 // CheckCreateTuningProject performs a read-only preflight before clone/import
 // publication. The create path repeats it against its own native view.
 func (r Reader) CheckCreateTuningProject(ctx context.Context, options InstanceOptions) error {
-	if options.MemorySwap == nil && options.BootDelay == nil && options.HostShutdownTimeout == nil {
+	if options.BootAutorestart == nil && options.MemorySwap == nil && options.BootDelay == nil && options.HostShutdownTimeout == nil {
 		return nil
 	}
 	status, _ := r.readConfined(ctx)
 	if err := strictStatus(status); err != nil {
 		return err
 	}
-	return options.checkTuningVersion(status.Version, status.projectConfig)
+	return options.checkServerTuning(status)
+}
+
+func (o InstanceOptions) checkServerTuning(status Status) error {
+	if o.BootAutorestart != nil && !status.OptionalAPIExtensions["instance_auto_restart"] {
+		return ErrNativeUnsupported
+	}
+	return o.checkTuningVersion(status.Version, status.projectConfig)
 }
 
 func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) error {
@@ -231,6 +239,9 @@ func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) 
 	if o.ProtectionDelete != nil {
 		config["security.protection.delete"] = strconv.FormatBool(*o.ProtectionDelete)
 	}
+	if o.BootAutorestart != nil {
+		config["boot.autorestart"] = strconv.FormatBool(*o.BootAutorestart)
+	}
 	if o.BootAutostart != nil {
 		config["boot.autostart"] = strconv.FormatBool(*o.BootAutostart)
 	}
@@ -264,7 +275,7 @@ func (o InstanceOptions) Apply(config api.ConfigMap, project map[string]string) 
 var instanceOptionNativeKeys = [...]string{
 	"limits.cpu.allowance", "limits.cpu.priority", "limits.processes", "limits.memory.enforce", "limits.memory.swap", "boot.autostart.delay", "boot.autostart.priority", "boot.stop.priority", "boot.host_shutdown_timeout",
 	"security.privileged", "security.idmap.isolated", "security.idmap.size",
-	"security.idmap.base", "security.protection.delete", "boot.autostart",
+	"security.idmap.base", "security.protection.delete", "boot.autostart", "boot.autorestart",
 	"security.guestapi", "security.syscalls.intercept.mknod",
 	"security.syscalls.intercept.setxattr", "security.syscalls.intercept.bpf",
 	"security.syscalls.intercept.bpf.devices",

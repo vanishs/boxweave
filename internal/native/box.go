@@ -458,7 +458,7 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	if a.Nesting {
 		config["security.nesting"] = "true"
 	}
-	if err := a.Options.checkTuningVersion(status.Version, projectConfig); err != nil {
+	if err := a.Options.checkServerTuning(status); err != nil {
 		return "", err
 	}
 	if err := a.Options.Apply(config, projectConfig); err != nil {
@@ -841,7 +841,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		if e := changes.Options.CheckInheritedAppArmor(); e != nil {
 			return "", e
 		}
-		if e := changes.Options.checkTuningVersion(status.Version, status.projectConfig); e != nil {
+		if e := changes.Options.checkServerTuning(status); e != nil {
 			return "", e
 		}
 		if e := changes.Options.Apply(config, status.projectConfig); e != nil {
@@ -969,9 +969,19 @@ func (r Reader) DeleteBox(ctx context.Context, name, uuid string) (string, error
 	return id, nil
 }
 
-// boundedGuestCommand is tested independently of a native server: the GNU
-// timeout end-of-options delimiter belongs BEFORE the duration argument.
-// The executed program and its argv always remain inside the exact guest.
+// Only fixed shell text is interpreted. Never retry a dispatched command:
+// its exit code (including 125-127) can belong to the caller's program.
+// BusyBox measures whole seconds and watches the direct process only.
+const guestTimeoutScript = `if [ -x /usr/bin/timeout ] && ! [ /usr/bin/timeout -ef /bin/busybox ]; then
+    duration=$1
+    shift 2
+    exec /usr/bin/timeout --signal=TERM --kill-after=5s -- "$duration" "$@"
+fi
+seconds=$2
+shift 2
+[ -x /bin/busybox ] || exit 127
+exec /bin/busybox timeout -k 5 "$seconds" "$@"`
+
 func boundedGuestCommand(spec ExecSpec) ([]string, error) {
 	if spec.TimeoutMS == 0 {
 		return spec.Argv, nil
@@ -982,8 +992,8 @@ func boundedGuestCommand(spec ExecSpec) ([]string, error) {
 	// Incus recorded output and native WaitForWS cannot be combined in 7.6.
 	// Guest timeout bounds the command but does not promise rollback or
 	// remote cancellation of already dispatched effects.
-	return append([]string{"/usr/bin/timeout", "--signal=TERM",
-		"--kill-after=5s", "--", fmt.Sprintf("%.3fs", float64(spec.TimeoutMS)/1000)},
+	return append([]string{"/bin/sh", "-c", guestTimeoutScript, "boxweave-timeout",
+		fmt.Sprintf("%.3fs", float64(spec.TimeoutMS)/1000), fmt.Sprint(spec.TimeoutMS / 1000)},
 		spec.Argv...), nil
 }
 

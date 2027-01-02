@@ -35,7 +35,7 @@ func (s *Service) readDetailedBox(ctx context.Context, req *mcp.CallToolRequest,
 	}
 	var metadata, metrics map[string]any
 	if metricsOnly {
-		metrics = boxMetrics(full.InstanceFull)
+		metrics = s.runtimeSamples.box(box.UUID, full.InstanceFull)
 	} else {
 		metadata, err = nativeFullJSON(full.InstanceFull)
 		if err != nil {
