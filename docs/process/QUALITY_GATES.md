@@ -129,11 +129,14 @@ new/shared/unknown/mixed inputs and stale or unverifiable event
 identity retain full applicable checks. Python regression itself may
 compile Go helpers.
 
-The PR #415 runner change partitions full Python discovery on Linux Actions.
-Every discovered group must complete successfully with the planned test
-count. Local runs remain serial. This changes scheduling, not which tests
-qualify for the gate. Race tests remain freshly executed and instrumented
-when reuse is ineligible.
+Full Python discovery on Linux Actions uses up to four worker groups,
+with intact module/custom-suite tasks except the reviewed independent
+DuoDiscover shards. Workers claim tasks in duration-aware priority order;
+optional cached timings are scheduling hints only. Every discovered task
+must complete successfully with the planned test count, and every worker
+must exit successfully. Local runs remain serial. This changes scheduling,
+not which tests qualify for the gate. Race tests remain freshly executed
+and instrumented when reuse is ineligible.
 
 On a verified same-tree protected merge/squash, optional Go race/model
 reuse additionally requires the pinned reviewed workflow, Makefile

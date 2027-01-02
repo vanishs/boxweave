@@ -40,15 +40,35 @@ private SQLite WAL regression. Install these in the development environment,
 not by modifying an unrelated Host. A missing compiler fails before the
 long test suite.
 
-The PR #415 candidate runs the complete discovered Python suite in up to
-three worker processes on Linux GitHub Actions. Modules stay intact except
-for the independent DuoDiscover test class with per-case temporary roots.
-Adding module or class fixtures restores whole-module scheduling. Local
-runs retain serial execution. Compare discovered/executed counts, group
-exit codes and actual elapsed time; do not treat the worker count as a
-speedup estimate. The separate OAuth regression still runs. The quality
-race target removes the Go race runtime's per-process exit sleep without
-removing race instrumentation or changing the requested test corpus.
+The complete discovered Python suite uses up to four worker processes on
+Linux GitHub Actions, limited by CPU affinity. Modules and custom suites
+stay intact except for the reviewed independent DuoDiscover test class
+with per-case temporary roots. Module/class fixtures (including inherited
+class fixtures) restore whole-module scheduling. Workers dynamically
+claim the next module task, prioritizing observed expensive modules;
+without timing history, larger test counts run first. Unseen modules
+use the median observed seconds per test as an estimate. Shared fixtures
+remain within one task and each task must report its original test count.
+
+The quality gate restores and saves an optional, runner-local timing JSON
+file using the Actions cache. Its keys identify the exact ordered test
+IDs of a module or DuoDiscover shard; durations are scheduling hints only,
+never test results or reusable acceptance. Missing, malformed or oversized
+history falls back to normal scheduling. Only successful complete discovery
+writes new timings. Local runs retain serial execution and the separate
+OAuth regression still runs.
+
+For a like-for-like CI comparison, use the original quality-gate job and
+its exact event/head: compare the `Complete offline Python regression
+(clean runner)` step, the optional timing restore/save steps, all
+`Python module` and `Python group` observations, and the final
+`Python complete` count. Compare the entire quality job separately and
+record other reused/skipped steps. A cold run exercises dynamic scheduling;
+a warm run also uses measured costs. Do not treat estimated cost or the
+worker count as observed speedup. A failed worker, incomplete task, failed
+test or count mismatch fails the gate even if all other tasks pass.
+The quality race target removes the Go race runtime's per-process exit
+sleep without removing instrumentation or changing the test corpus.
 
 For sealed N2 releases the local direction-guard compilation overlaps the
 Ubuntu index refresh and finishes before package installation. Scoped S2.5

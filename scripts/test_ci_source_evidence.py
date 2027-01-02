@@ -654,6 +654,17 @@ class WorkflowContract(unittest.TestCase):
                 closure.return_value = digest
                 self.assertEqual(ci.reviewed_regression(ROOT, "a"*40), digest != "f"*64)
 
+    def test_python_timing_recipe_keeps_exact_go_reuse_boundary(self):
+        current = (ROOT / ci.WORKFLOW).read_bytes()
+        if hashlib.sha256(current).hexdigest() != ci.REVIEWED_REGRESSION_WORKFLOW_PYTHON_TIMINGS:
+            self.skipTest("workflow recipe changed; optional reuse must be reviewed again")
+        with patch.object(ci, "recipe_mismatches", return_value=[]), \
+                patch.object(ci, "go_closure", return_value=ci.REVIEWED_GO_CLOSURE):
+            for raw, expected in ((current, True),
+                                  (current.replace(b"run: make ci-race", b"run: echo skipped"), False)):
+                with patch.object(ci, "git", return_value=raw):
+                    self.assertEqual(ci.reviewed_regression(ROOT, "a"*40), expected)
+
     def test_regression_reuse_requires_actual_step_and_unchanged_inputs(self):
         receipt = {"tree": "a"*40, "environment": ENV}
         expected = {"tree": "a"*40, "environment": ENV, "source": "b"*40}
