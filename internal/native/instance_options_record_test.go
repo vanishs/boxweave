@@ -31,7 +31,7 @@ func TestEvolutionBaselineRecordedInstanceOptionsV1(t *testing.T) {
 
 func TestAutoRestartRequiresExtensionAndPreservesFalse(t *testing.T) {
 	o, err := DecodeRecordedInstanceOptionsV1([]byte(`{"boot.autorestart":false}`))
-	if err != nil || o.IsZero() || o.checkServerTuning(Status{}) == nil {
+	if err != nil || o.IsZero() || !o.RequiresStop() || o.checkServerTuning(Status{}) == nil {
 		t.Fatal("explicit false must require extension support")
 	}
 	status := Status{OptionalAPIExtensions: map[string]bool{"instance_auto_restart": true}}

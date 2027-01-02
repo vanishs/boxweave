@@ -73,8 +73,39 @@ func (h *metricHistory) box(id string, full *api.InstanceFull) map[string]any {
 		values[name+".tx_bytes"] = int64(n.Counters.BytesSent)
 		values[name+".rx_packets"] = int64(n.Counters.PacketsReceived)
 		values[name+".tx_packets"] = int64(n.Counters.PacketsSent)
+		values[name+".rx_errors"] = n.Counters.ErrorsReceived
+		values[name+".tx_errors"] = n.Counters.ErrorsSent
+		values[name+".rx_dropped"] = n.Counters.PacketsDroppedInbound
+		values[name+".tx_dropped"] = n.Counters.PacketsDroppedOutbound
 	}
 	out["interfaces"] = links
+	// Compare only the intended guest names. A missing network observation
+	// is not evidence of an absent device or loss of physical carrier.
+	devices := map[string]any{}
+	names := slices.Sorted(maps.Keys(full.ExpandedDevices))
+	for _, name := range names[:min(64, len(names))] {
+		d := full.ExpandedDevices[name]
+		switch d["type"] {
+		case "nic":
+			guest := d["name"]
+			status := "UNVERIFIED"
+			if guest != "" && len(st.Network) > 0 {
+				status = "NOT_OBSERVED"
+				if _, found := st.Network[guest]; found {
+					status = "OBSERVED"
+				}
+			}
+			devices[name] = map[string]any{"type": "nic", "guest": guest, "status": status, "physical": d["nictype"] == "physical"}
+		case "gpu", "usb", "unix-char", "unix-block", "pci":
+			devices[name] = map[string]any{"type": d["type"], "status": "CONFIGURED_ONLY"}
+		}
+	}
+	if len(devices) != 0 {
+		out["device_observations"] = devices
+	}
+	if len(names) > 64 {
+		out["device_entries_truncated"] = true
+	}
 	if !st.StartedAt.IsZero() {
 		r := h.rates(id, metricPoint{time.Now(), st.StartedAt, values})
 		if ns, ok := r["cpu_ns"]; ok {

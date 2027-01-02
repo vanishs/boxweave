@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically check service health in Box %i
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

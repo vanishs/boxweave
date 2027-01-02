@@ -1,0 +1,22 @@
+[Unit]
+Description=Check service health in Box %i
+After=network.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+LoadCredential=token:/etc/boxweave-watchdog/%i.token
+ExecStart=/usr/local/bin/boxweave-watchdog -box %i -token-file %d/token -- /usr/local/bin/healthcheck
+TimeoutStartSec=260s
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=

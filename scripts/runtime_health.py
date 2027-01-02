@@ -87,10 +87,39 @@ def summarize(first, last):
     return last
 
 
+def watchdog_plan(index, root=Path("/")):
+    """Render only. Neither open a device nor edit manager configuration."""
+    if index not in range(8):
+        raise ValueError("watchdog index must be 0..7")
+    base = root / "sys/class/watchdog"
+    selected = base / f"watchdog{index}"
+    identity = read(selected / "identity")
+    if not identity or "soft" in identity.lower() or not (selected / "device").exists():
+        raise ValueError("no verified device backing, or software watchdog")
+    if read(selected / "nowayout") != "0":
+        raise ValueError("nowayout enabled or unknown")
+    for device in base.glob("watchdog[0-9]*"):
+        if read(device / "state") != "inactive":
+            raise ValueError("another watchdog active or state unknown")
+    return ("[Manager]\\n"
+            f"WatchdogDevice=/dev/watchdog{index}\\n"
+            "RuntimeWatchdogSec=60s\\n"
+            "RebootWatchdogSec=10min\\n")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--box")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--box")
+    group.add_argument("--watchdog-plan", type=int, metavar="INDEX",
+                       help="print a systemd manager drop-in for local review only")
     args = parser.parse_args()
+    if args.watchdog_plan is not None:
+        try:
+            print(watchdog_plan(args.watchdog_plan), end="")
+        except ValueError as exc:
+            parser.error(str(exc))
+        raise SystemExit(0)
     if args.box and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", args.box):
         parser.error("expected a local instance name")
     first = sample(args.box)

@@ -32,3 +32,18 @@ func TestBoxMetricsStoppedAndRunning(t *testing.T) {
 		t.Fatal("nil state must remain unavailable")
 	}
 }
+
+func TestRuntimeDeviceProjection(t *testing.T) {
+	full := &api.InstanceFull{State: &api.InstanceState{Status: "Running"}}
+	full.ExpandedDevices = api.DevicesMap{
+		"wan": {"type": "nic", "name": "eth1", "nictype": "physical", "parent": "PRIVATE"},
+		"lan": {"type": "nic", "name": "eth2"},
+		"gpu": {"type": "gpu", "pci": "PRIVATE"},
+	}
+	full.State.Network = map[string]api.InstanceStateNetwork{"eth1": {HostName: "PRIVATE", State: "down"}}
+	raw, err := json.Marshal(new(metricHistory).box("test", full))
+	if err != nil || strings.Contains(string(raw), "PRIVATE") || !strings.Contains(string(raw), "CONFIGURED_ONLY") ||
+		!strings.Contains(string(raw), "NOT_OBSERVED") || !strings.Contains(string(raw), `"status":"OBSERVED"`) {
+		t.Fatalf("bad device observation: %s", raw)
+	}
+}

@@ -33,7 +33,7 @@ type InstanceOptions struct {
 	IDMapSize            *int64 `json:"security.idmap.size,omitempty" jsonschema:"Requested UID/GID range size. Must be at least 65536 and fit both verified parent pools and descendant budgets."`
 	IDMapBase            *int64 `json:"security.idmap.base,omitempty" jsonschema:"Explicit UID/GID map base. Requires verified parent bounds and collision-free reservation, including stopped and UNKNOWN boxes."`
 	ProtectionDelete     *bool  `json:"security.protection.delete,omitempty" jsonschema:"Protect the instance from deletion. Turn off explicitly with authorization before a deliberate delete; ownership checks still apply."`
-	BootAutorestart      *bool  `json:"boot.autorestart,omitempty" jsonschema:"Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy."`
+	BootAutorestart      *bool  `json:"boot.autorestart,omitempty" jsonschema:"Incus instance_auto_restart. Restart on unexpected exit. Update only while stopped. Omit to preserve native policy."`
 	BootAutostart        *bool  `json:"boot.autostart,omitempty" jsonschema:"Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve."`
 	GuestAPI             *bool  `json:"security.guestapi,omitempty" jsonschema:"Enable or disable the Incus guest API. This does not grant access to the parent daemon socket."`
 	AppArmorAllowNesting *bool  `json:"lxc.apparmor.allow_nesting,omitempty" jsonschema:"Allow nesting in the generated LXC profile. Requires lxc.apparmor.profile=generated and Project permission, even for false."`
@@ -99,7 +99,7 @@ func (o InstanceOptions) IsZero() bool {
 // namespace mappings or all interception settings; leave a stopped-instance
 // operation as the explicit safe operator path.
 func (o InstanceOptions) RequiresStop() bool {
-	return o.AppArmorProfile != nil || o.Privileged != nil || o.IDMapIsolated != nil ||
+	return o.BootAutorestart != nil || o.AppArmorProfile != nil || o.Privileged != nil || o.IDMapIsolated != nil ||
 		o.IDMapSize != nil || o.IDMapBase != nil || o.AppArmorAllowNesting != nil ||
 		o.InterceptMknod != nil || o.InterceptSetxattr != nil || o.InterceptBPF != nil ||
 		o.InterceptBPFDevices != nil

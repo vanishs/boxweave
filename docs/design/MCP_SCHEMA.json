@@ -2371,7 +2371,7 @@
             "type": "string"
           },
           "boot.autorestart": {
-            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "description": "Incus instance_auto_restart. Restart on unexpected exit. Update only while stopped. Omit to preserve native policy.",
             "type": [
               "null",
               "boolean"
@@ -2863,7 +2863,7 @@
             "type": "string"
           },
           "boot.autorestart": {
-            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "description": "Incus instance_auto_restart. Restart on unexpected exit. Update only while stopped. Omit to preserve native policy.",
             "type": [
               "null",
               "boolean"
@@ -7897,7 +7897,7 @@
             "type": "string"
           },
           "boot.autorestart": {
-            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "description": "Incus instance_auto_restart. Restart on unexpected exit. Update only while stopped. Omit to preserve native policy.",
             "type": [
               "null",
               "boolean"
@@ -10368,7 +10368,7 @@
             "type": "string"
           },
           "boot.autorestart": {
-            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "description": "Incus instance_auto_restart. Restart on unexpected exit. Update only while stopped. Omit to preserve native policy.",
             "type": [
               "null",
               "boolean"
@@ -12608,8 +12608,21 @@
                   "architecture": {
                     "type": "string"
                   },
+                  "cores": {
+                    "type": "integer"
+                  },
                   "name": {
                     "type": "string"
+                  },
+                  "socket_mhz": {
+                    "items": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
                   },
                   "sockets": {
                     "type": "integer"

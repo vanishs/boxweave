@@ -115,9 +115,10 @@ func hostRuntime(root string, h *metricHistory) map[string]any {
 			continue
 		}
 		device := map[string]any{"index": i, "kind": "UNVERIFIED"}
-		if strings.Contains(strings.ToLower(read(base+"identity")), "softdog") {
+		identity := strings.ToLower(read(base + "identity"))
+		if strings.Contains(identity, "softdog") || strings.Contains(identity, "software watchdog") {
 			device["kind"] = "SOFTWARE"
-		} else if _, err := os.Stat(filepath.Join(root, base, "device")); err == nil {
+		} else if _, err := os.Stat(filepath.Join(root, base, "device")); err == nil && identity != "" {
 			device["kind"] = "DEVICE_BACKED"
 		}
 		if state := read(base + "state"); state == "active" || state == "inactive" {

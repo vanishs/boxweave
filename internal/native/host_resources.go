@@ -22,11 +22,13 @@ type HostResourceSummary struct {
 }
 
 type HostCPUSummary struct {
-	Architecture string `json:"architecture,omitempty"`
-	Total        uint64 `json:"total"`
-	Sockets      int    `json:"sockets"`
-	Name         string `json:"name,omitempty"`
-	Vendor       string `json:"vendor,omitempty"`
+	Cores        int      `json:"cores,omitempty"`
+	SocketMHz    []uint64 `json:"socket_mhz,omitempty"`
+	Architecture string   `json:"architecture,omitempty"`
+	Total        uint64   `json:"total"`
+	Sockets      int      `json:"sockets"`
+	Name         string   `json:"name,omitempty"`
+	Vendor       string   `json:"vendor,omitempty"`
 }
 
 type HostMemorySummary struct {
@@ -71,6 +73,14 @@ func projectHostResources(r *api.Resources) HostResourceSummary {
 		Architecture: r.CPU.Architecture,
 		Total:        r.CPU.Total,
 		Sockets:      len(r.CPU.Sockets),
+	}
+	for i, socket := range r.CPU.Sockets {
+		out.CPU.Cores += len(socket.Cores)
+		if i < hostResourceItemLimit {
+			out.CPU.SocketMHz = append(out.CPU.SocketMHz, socket.Frequency)
+		} else {
+			out.Truncated = true
+		}
 	}
 	if len(r.CPU.Sockets) > 0 {
 		out.CPU.Name = r.CPU.Sockets[0].Name

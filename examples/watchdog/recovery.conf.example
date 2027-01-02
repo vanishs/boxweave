@@ -1,0 +1,8 @@
+# Opt-in per-instance systemd service drop-in. Keep StateDirectory persistent.
+[Service]
+DynamicUser=no
+User=boxweave-watchdog
+StateDirectory=boxweave-watchdog-%i
+StateDirectoryMode=0700
+ExecStart=
+ExecStart=/usr/local/bin/boxweave-watchdog -box %i -token-file %d/token -restart-on-failure /var/lib/boxweave-watchdog-%i -- /usr/local/bin/healthcheck

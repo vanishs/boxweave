@@ -44,3 +44,22 @@ class RuntimeTests(unittest.TestCase):
         result = health.summarize(first, last)["box"]
         self.assertEqual(result["cpu_cores"], 1.5)
         self.assertEqual(result["interfaces"]["eth0"]["per_second"]["bytes_sent"], 0)
+
+    def test_manager_plan_refuses_unknown_active_and_nowayout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "sys/class/watchdog/watchdog0"
+            (path / "device").mkdir(parents=True)
+            (path / "identity").write_text("hardware")
+            for state, flag in [("active", "0"), ("inactive", "1"), ("", "0")]:
+                (path / "state").write_text(state)
+                (path / "nowayout").write_text(flag)
+                with self.assertRaises(ValueError):
+                    health.watchdog_plan(0, root)
+            (path / "state").write_text("inactive")
+            plan = health.watchdog_plan(0, root)
+            self.assertIn("WatchdogDevice=/dev/watchdog0", plan)
+            self.assertFalse((root / "etc").exists())
+            (path / "identity").write_text("Software Watchdog")
+            with self.assertRaises(ValueError):
+                health.watchdog_plan(0, root)
