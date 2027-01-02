@@ -84,6 +84,13 @@ def checked_report(row,value):
 
 def approval_ok(row,approval):
     if not enabled(row):
+        proof=approval.get("native_review",{})
+        if isinstance(proof,dict) and proof.get("format")==5:
+            from release_native_approval import CORE_POLICY,validate_proof
+            validate_proof(proof)
+            return (approval.get("approved_by")==CORE_POLICY
+                    and approval.get("additional_gates_verified") is False
+                    and not approval.get("distribution_only_verified"))
         return approval.get("additional_gates_verified") is True and not approval.get("distribution_only_verified")
     proof=approval.get("native_review",{})
     return (approval.get("distribution_only_verified") is True

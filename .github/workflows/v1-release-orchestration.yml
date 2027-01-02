@@ -1,7 +1,7 @@
 name: v1 release orchestration (candidate preparation and acceptance)
 run-name: "${{ inputs.request_comment_id != '' && format('Unified release request #{0}', inputs.request_comment_id) || format('Unified {0}', inputs.channel) }}"
 
-# Publication requires exact candidate acceptance and separately reviewed approval.
+# Publication requires exact candidate acceptance and protected publication authorization.
 # The protected preparation job must stay disabled until P0.2 isolated
 # authorization, event attribution, cancellation and merge proof is recorded.
 on:
@@ -383,6 +383,7 @@ jobs:
         with:
           name: ${{ matrix.arch == 'amd64' && needs.prepare.outputs.amd64_name || needs.prepare.outputs.arm64_name }}
           path: release-assets/
+          compression-level: 1
           if-no-files-found: error
           retention-days: 30
 
@@ -416,6 +417,7 @@ jobs:
         with:
           name: ${{ needs.prepare.outputs.artifact_name }}
           path: release-assets/
+          compression-level: 1
           if-no-files-found: error
           retention-days: 30
 
@@ -459,6 +461,7 @@ jobs:
       - name: Preflight Stable review configuration before native acceptance
         if: inputs.channel == 'stable' && vars.BOXWEAVE_RELEASE_PUBLICATION_ENABLED == 'true'
         env:
+          BOXWEAVE_RELEASE_AUTO_CORE: ${{ vars.BOXWEAVE_RELEASE_AUTO_CORE }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
           BW_BUILD_CLAIM: ${{ needs.prepare.outputs.claim }}
         run: |
@@ -468,10 +471,10 @@ jobs:
           from release_native_approval import environment
           from release_status import emit_failure
           try:
-              environment(Actions(os.environ["ACTIONS_READ_TOKEN"]))
+              environment(Actions(os.environ["ACTIONS_READ_TOKEN"]),allow_core=os.environ.get("BOXWEAVE_RELEASE_AUTO_CORE")=="true")
           except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
               raise SystemExit("STABLE_PUBLICATION_PREFLIGHT_BLOCKED: " + emit_failure(exc, "pre-native-publication-preflight")) from None
-          print("STABLE_PUBLICATION_PREFLIGHT=PASS (configuration only; final review and approval still required)")
+          print("STABLE_PUBLICATION_PREFLIGHT=PASS (configuration only; final packet verification still required)")
           PY
       - name: Verify original package and both architecture producer archives
         id: seal
@@ -844,6 +847,7 @@ jobs:
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
           BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
+          BOXWEAVE_RELEASE_AUTO_CORE: ${{ vars.BOXWEAVE_RELEASE_AUTO_CORE }}
           BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_native_approval.py --output "$RUNNER_TEMP/publication-review.json"
       - name: Retain immutable publication review packet
@@ -904,6 +908,7 @@ jobs:
           BW_PUBLICATION_RESUME: ${{ inputs.resume_publication }}
           BW_CONTROLLER_RECOVERY: ${{ needs.prepare.outputs.controller_recovery }}
           BW_CHANNEL: ${{ inputs.channel }}
+          BOXWEAVE_RELEASE_AUTO_CORE: ${{ vars.BOXWEAVE_RELEASE_AUTO_CORE }}
           BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC: ${{ vars.BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC }}
         run: python3 scripts/release_publish_prepared.py --output "$RUNNER_TEMP/publication-receipt.json"
       - uses: actions/upload-artifact@v4

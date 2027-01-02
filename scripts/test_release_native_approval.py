@@ -126,6 +126,32 @@ class NativeReviewTests(unittest.TestCase):
             done=intent.transition(f.store,f.row,"PUBLISHED",closeout={"format":1,"stage":"COMPLETE","scope":"RC_NO_STABLE_MUTATION"})
             self.assertFalse(n.recorded_resume(done,self.root,env,self.api,f.api)["closeout_only"])
 
+    def test_core_authorization_preserves_evidence_and_rechecks_policy(self):
+        self.env["BOXWEAVE_RELEASE_AUTO_CORE"]="true"
+        self.config["protection_rules"]=[]
+        packet=self.make()
+        self.assertEqual(packet["review_required"],[])
+        self.history=[]
+        approval,proof,recheck=self.verify()
+        self.assertEqual(proof["format"],5)
+        self.assertFalse(approval["additional_gates_verified"])
+        self.assertNotIn("reviewer_id",proof)
+        recheck()
+        self.f.approval=approval
+        self.f.begin()
+        with self.assertRaises(ValueError):
+            n.validate_proof({**proof,"policy":"unknown"})
+        self.config["protection_rules"]=[{"type":"wait_timer"}]
+        with self.assertRaises(ValueError):
+            recheck()
+
+    def test_core_setting_never_overrides_reviewers(self):
+        self.env["BOXWEAVE_RELEASE_AUTO_CORE"]="true"
+        self.make()
+        self.history=[]
+        with self.assertRaises(ValueError):
+            self.verify()
+
     def test_fresh_approval_bound_to_original_row_and_capsule(self):
         f=self.f;packet=self.make()
         self.assertFalse(packet["publication_authorized"])

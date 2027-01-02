@@ -2,11 +2,9 @@
 
 No write credential is needed to prepare or verify a packet. GitHub approval
 history is run-scoped, not attempt-scoped: native authorization is deliberately
-limited to fresh dispatch attempt 1 and exactly one publication environment
-approval. Stable and unresolved RC additional gates are human-reviewed by the
-approval button, bound to the immutable packet. A narrowly scoped RC may
-instead use an independently computed applicability policy. Historic format-1
-receipts retain their original validation.
+limited to fresh dispatch attempt 1. The protected publication Environment
+supports explicit unattended publication with a distinct core-only receipt.
+Existing reviewer rules and historical receipts retain their original checks.
 """
 from datetime import datetime, timezone
 from dataclasses import dataclass
@@ -96,7 +94,9 @@ def observe_run(api,env,*,scope=PRODUCTION_READ):
                    "native approval run identity or freshness changed")
     return run
 
-def environment(api,*,scope=PRODUCTION_READ):
+CORE_POLICY="PROTECTED_NATIVE_CORE_V1"
+
+def environment(api,*,scope=PRODUCTION_READ,allow_core=False):
     require_read_scope(scope,api)
     value=api.get("environments/"+scope.environment)
     policy.require(value.get("name")==scope.environment and candidate.positive(value.get("id")),
@@ -108,6 +108,10 @@ def environment(api,*,scope=PRODUCTION_READ):
     rules=value.get("protection_rules")
     policy.require(isinstance(rules,list),"publication environment protection unavailable")
     reviewers=[r for r in rules if r.get("type")=="required_reviewers"]
+    if allow_core and scope==PRODUCTION_READ and rules==[]:
+        return {"id":value["id"],"name":scope.environment,"policy":CORE_POLICY,
+                "protection_sha256":policy.fingerprint(rules),
+                "branch_policy_sha256":policy.fingerprint(branch)}
     policy.require(len(reviewers)==1,"native publication requires required reviewers")
     rule=reviewers[0]
     entries=rule.get("reviewers")
@@ -223,8 +227,10 @@ def publication_route(row,root,*,lightweight_auto=False):
     return decision
 
 
-def route_environment(api,decision):
-    return automatic_environment(api) if decision is not None else environment(api)
+def route_environment(api,decision,env,lightweight):
+    if decision is not None:
+        return automatic_environment(api)
+    return environment(api,allow_core=not lightweight and env.get("BOXWEAVE_RELEASE_AUTO_CORE")=="true")
 
 
 def history(api,run_id,config,*,scope=PRODUCTION_READ):
@@ -361,7 +367,7 @@ def make_packet(row,root,env,api,reader):
     from release_rc_distribution import enabled,SCOPE as RC_SCOPE,review_report
     lightweight=enabled(row)
     decision=publication_route(row,root,lightweight_auto=env.get("BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC")=="true")
-    config=route_environment(api,decision)
+    config=route_environment(api,decision,env,lightweight)
     policy.require(history(api,run["id"],config)==[],"publication review already exists; use new dispatch")
     bound=identity(row)
     controller=source_context(root,row,env,reader)
@@ -431,7 +437,7 @@ def make_packet(row,root,env,api,reader):
             "kind":review_kind,"run_id":run["id"],"attempt":1,"dispatch_source":run["head_sha"],
             "repository_id":candidate.REPO_ID,"workflow_id":run["workflow_id"],
             **bound,**controller,**acceptance,"environment":config,"coverage":coverage,
-            "review_context":review_context(row),"review_required":RC_SCOPE if lightweight else SCOPE,
+            "review_context":review_context(row),"review_required":[] if config.get("policy")==CORE_POLICY else RC_SCOPE if lightweight else SCOPE,
             "rc_applicability":decision,"publication_authorized":False}
 
 def load_packet(api,env,*,scope=PRODUCTION_READ):
@@ -480,7 +486,7 @@ def verify_packet(api,row,root,env,reader):
     lightweight=enabled(row)
     packet,original,run=load_packet(api,env)
     decision=publication_route(row,root,lightweight_auto=env.get("BOXWEAVE_RELEASE_LIGHTWEIGHT_RC_AUTOMATIC")=="true")
-    config=route_environment(api,decision)
+    config=route_environment(api,decision,env,lightweight)
     policy.require(env.get("BW_PUBLICATION_ENVIRONMENT")==config["name"],
                    "publication environment routing changed")
     policy.require(isinstance(packet,dict) and packet.get("format")==1
@@ -490,7 +496,7 @@ def verify_packet(api,row,root,env,reader):
                    and packet.get("dispatch_source")==run["head_sha"]
                    and packet.get("repository_id")==candidate.REPO_ID
                    and packet.get("workflow_id")==run["workflow_id"]
-                   and packet.get("environment")==config and packet.get("review_required")== (RC_SCOPE if lightweight else SCOPE)
+                   and packet.get("environment")==config and packet.get("review_required")== ([] if config.get("policy")==CORE_POLICY else RC_SCOPE if lightweight else SCOPE)
                    and "rc_applicability" in packet and packet["rc_applicability"]==decision
                    and packet.get("review_context")==review_context(row)
                    and packet.get("kind") in ("publication","public-reconciliation-only")
@@ -507,6 +513,9 @@ def verify_packet(api,row,root,env,reader):
         if decision is not None:
             policy.require(not observed,"unexpected automatic RC approval history")
             return {"format":4 if lightweight else 3,"rc_policy":decision,"policy_sha256":policy.fingerprint(decision)}
+        if config.get("policy")==CORE_POLICY:
+            policy.require(not observed,"unexpected core publication review")
+            return {"format":5,"policy":CORE_POLICY}
         policy.require(len(observed)==1,"missing or ambiguous native publication approval")
         human=button_approval(observed[0],config,current)
         return {"format":2,"reviewer_id":human["reviewer_id"],"review_sha256":human["review_sha256"],
@@ -515,7 +524,7 @@ def verify_packet(api,row,root,env,reader):
     proof={**common,**{k:v for k,v in auth.items() if k!="reviewer_login"}}
     def recheck():
         latest=observe_run(api,env)
-        policy.require(route_environment(api,decision)==config,"publication environment protection changed")
+        policy.require(route_environment(api,decision,env,lightweight)==config,"publication environment protection changed")
         policy.require(authorization(latest)==auth,"native publication approval changed")
     if packet["kind"]=="public-reconciliation-only":
         value=publication.validate_capsule(row)
@@ -531,8 +540,8 @@ def verify_packet(api,row,root,env,reader):
                    and policy.DIGEST.fullmatch(packet["acceptance_sha256"]),"native acceptance packet identity changed")
     approval={k:packet[k] for k in ("intent_id","plan_sha256","acceptance_sha256","acceptance_run_id",
                                    "acceptance_attempt","acceptance_dispatch_source")}
-    approval.update(additional_gates_verified=not lightweight,
-                    approved_by=auth.get("reviewer_login",LIGHTWEIGHT_POLICY if lightweight else RC_POLICY),
+    approval.update(additional_gates_verified=not lightweight and auth["format"]!=5,
+                    approved_by=auth.get("reviewer_login",auth.get("policy",LIGHTWEIGHT_POLICY if lightweight else RC_POLICY)),
                     evidence=["https://github.com/vanishs/boxweave/actions/runs/"+str(run["id"])],
                     native_review=proof)
     if lightweight:
@@ -548,6 +557,7 @@ def verify_packet(api,row,root,env,reader):
                                "acceptance_run_id","acceptance_attempt","acceptance_dispatch_source")),
                        "native approval cannot replace original legacy or different capsule")
         prior_format=stored["native_review"].get("format")
+        policy.require((prior_format==5)==(auth["format"]==5),"core authorization route changed")
         policy.require((prior_format==(4 if lightweight else 3))==(decision is not None),
                        "original publication authorization route changed")
         return stored,proof,recheck
@@ -558,9 +568,9 @@ def validate_proof(proof):
             "revision","row_sha256","acceptance_sha256","run_id","attempt","dispatch_source",
             "controller","packet_sha256","artifact_id","archive_sha256","environment_id"}
     policy.require(isinstance(proof,dict) and type(proof.get("format")) is int
-                   and proof["format"] in (1,2,3,4),"invalid native approval receipt")
+                   and proof["format"] in (1,2,3,4,5),"invalid native approval receipt")
     auto=proof["format"] in (3,4)
-    extra={"rc_policy","policy_sha256"} if auto else {"reviewer_id","review_sha256","attestation"}
+    extra={"policy"} if proof["format"]==5 else {"rc_policy","policy_sha256"} if auto else {"reviewer_id","review_sha256","attestation"}
     policy.require(set(proof)==common|extra and type(proof["attempt"]) is int and proof["attempt"]==1
                    and all(candidate.positive(proof[k]) for k in ("run_id","artifact_id","environment_id"))
                    and type(proof["revision"]) is int and proof["revision"]>=0
@@ -570,7 +580,9 @@ def validate_proof(proof):
                         "claim_sha256","candidate_seal_sha256","row_sha256","acceptance_sha256")),
                    "invalid native approval receipt")
     _,rc=policy.parse_tag(proof["tag"])
-    if proof["format"]==4:
+    if proof["format"]==5:
+        policy.require(proof["policy"]==CORE_POLICY,"invalid protected core policy")
+    elif proof["format"]==4:
         from release_rc_distribution import POLICY
         decision=proof["rc_policy"]
         policy.require(bool(rc) and isinstance(decision,dict)
@@ -704,6 +716,8 @@ def main():
                 out.write("Lightweight RC: distribution proof only; Native lifecycle, full regression and additional product gates were NOT_RUN. ")
                 out.write("Explicit protected automatic RC policy selected.\n" if result["rc_applicability"] else
                           "Approve the exact experimental prerelease through the existing publication Environment.\n")
+            elif result["environment"].get("policy")==CORE_POLICY:
+                out.write("Protected automatic publication after core acceptance. Additional gates are unverified.\n")
             elif result["rc_applicability"] is not None:
                 out.write("Automatic RC: exact reviewed delta does not change additional product gate inputs. "
                           "Core acceptance is mandatory; unrun arm64 lifecycle and separate public WAN are not PASS. "

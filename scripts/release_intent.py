@@ -243,7 +243,7 @@ def apply_event(record,state,facts):
         policy.require(original is not None,"cannot replace original legacy approval")
         validate_bound_proof(record,current[-1],capsule)
         def route(proof):
-            return proof.get("format") if proof.get("format") in (3,4) else "manual"
+            return proof.get("format") if proof.get("format") in (3,4,5) else "manual"
         policy.require(route(original)==route(current[-1]),"native authorization route changed")
         if original.get("format") in (3,4):
             policy.require(current[-1]["rc_policy"]==original["rc_policy"],

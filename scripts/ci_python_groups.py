@@ -55,7 +55,7 @@ def main():
     if sys.platform != "linux" or not os.environ.get("GITHUB_ACTIONS"):
         return int(not unittest.TextTestRunner(verbosity=0).run(suite).wasSuccessful())
     ctx = multiprocessing.get_context("fork")
-    groups = partition(suite, min(3, len(os.sched_getaffinity(0))))
+    groups = partition(suite, min(4, len(os.sched_getaffinity(0))))
     if sum(group.countTestCases() for group in groups) != total:
         return 1
     print(f"Discovered {total} tests in {len(groups)} groups", flush=True)
