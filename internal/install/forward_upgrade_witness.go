@@ -374,6 +374,15 @@ func forwardNativeObserved(ctx context.Context, p Plan, l state.MaintenanceLedge
 func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int) (ForwardNativeWitness, error) {
 	return forwardNativeObservedProject(ctx, p, l, advisePreparation, version, nil, "target")
 }
+type forwardDeviceReviewKey struct{}
+
+func withForwardDeviceReview(ctx context.Context, r ForwardUpgradeReview) context.Context {
+	if r.DeviceProjectSHA == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, forwardDeviceReviewKey{}, r.DeviceProjectSHA)
+}
+
 func forwardNativeObservedProject(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int, evolution *ForwardProjectEvolution, required string) (ForwardNativeWitness, error) {
 	return forwardNativeObservedLayout(ctx, p, l, advisePreparation, version, evolution, required, hostlayout.LayoutV2)
 }
@@ -425,10 +434,13 @@ func forwardNativeObservedLayoutWithShares(ctx context.Context, p Plan, l state.
 	var shares hostshares.Continuity
 	checkDevices := layoutShares == nil && evolution == nil && migration == nil && layout == hostlayout.LayoutV2 && pre.defaultShares()
 	read := nativePeerFreshQuarantineRead
-	if checkDevices {
+	if expected, _ := ctx.Value(forwardDeviceReviewKey{}).(string); expected != "" {
 		pr, tag, e := c.UseProject(p.Project).GetProject(p.Project)
 		if e != nil || pr == nil || pr.Name != p.Project || tag == "" {
 			return zero, errors.New("UPGRADE_PROJECT_ENDPOINT_UNVERIFIED")
+		}
+		if !checkDevices || forwardProjectSHA(pr.Writable()) != expected {
+			return zero, errors.New("UPGRADE_DEVICE_PROJECT_CHANGED")
 		}
 		if e := forwardDeviceProject(afterProject, pr.Writable(), r.Bridge); e != nil {
 			return zero, e

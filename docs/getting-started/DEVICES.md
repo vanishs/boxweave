@@ -230,11 +230,13 @@ root snapshots nor portable backups preserve its contents. Stop and remove devic
 transfer to another Host. Never assume an image contains device grants.
 Delete releases instance configuration.
 
-For a layout 2 forward upgrade with default Shares and no Project or LAN
+For a layout 2 forward upgrade with default Shares and no schema, Project or LAN
 migration, the new planner accepts complete, valid device grants. Keep
 the devices attached. Check the target installer with `--upgrade --plan`
 first. Both Project settings and instance devices must stay unchanged
-through apply. No hardware is opened or reauthorized by this check.
+through apply. The plan binds `device_project_sha256` and
+`device_structure_sha256` when carrying grants forward. Re-plan on drift.
+No hardware is opened or reauthorized by this check.
 For an incomplete grant, compare the named restriction and allowlist.
 For an assignment error, compare local and expanded device settings with
 the allowlist. Never broaden permissions just to pass preflight.

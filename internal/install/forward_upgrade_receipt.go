@@ -104,6 +104,14 @@ func validateForwardReceipt(r ForwardUpgradeReceipt) error {
 			!validRetirementReviewSHA(r.Review.RetainedUpdateSHA) || r.Review.Pending != 1 || r.Review.RetainedCreateID != "") {
 		return errors.New("UPGRADE_RECEIPT_RETAINED_UPDATE_INVALID")
 	}
+	if r.Review.DeviceProjectSHA != "" || r.Review.DeviceStructureSHA != "" {
+		if transition != "FORWARD" || len(route) != 0 || r.Review.ProjectEvolution != nil || r.Review.LANMigration != nil ||
+			r.Review.LayoutUpgrade != nil || !validRetirementReviewSHA(r.Review.DeviceProjectSHA) ||
+			!validRetirementReviewSHA(r.Review.DeviceStructureSHA) ||
+			(r.NativeBefore != nil && r.NativeBefore.StructureSHA256 != r.Review.DeviceStructureSHA) {
+			return errors.New("UPGRADE_DEVICE_RECEIPT_INVALID")
+		}
+	}
 	if r.NativeBefore != nil && !r.NativeBefore.valid() {
 		return errors.New("UPGRADE_RECEIPT_NATIVE_WITNESS_INVALID")
 	}

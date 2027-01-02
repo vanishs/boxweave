@@ -58,3 +58,16 @@ func TestForwardDeviceProject(t *testing.T) {
 		t.Fatal("missing expanded assignment accepted")
 	}
 }
+
+func TestForwardDeviceDigestBindsBothWitnesses(t *testing.T) {
+	r := ForwardUpgradeReview{DeviceProjectSHA: "project", DeviceStructureSHA: "devices"}
+	digest := forwardReviewDigest(r)
+	r.DeviceProjectSHA = "changed"
+	if forwardReviewDigest(r) == digest {
+		t.Fatal("project drift not bound")
+	}
+	r.DeviceProjectSHA, r.DeviceStructureSHA = "project", "changed"
+	if forwardReviewDigest(r) == digest {
+		t.Fatal("assignment drift not bound")
+	}
+}
