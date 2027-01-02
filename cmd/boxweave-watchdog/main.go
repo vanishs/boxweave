@@ -103,7 +103,7 @@ func (w watcher) dispatch(tool, action, k string, args request) (report, error) 
 // Only an explicit exit 1 is a negative service check. Transport failures,
 // timer signals, absent applets and UNKNOWN receipts must never trigger power.
 func (w watcher) check() error {
-	start, err := w.epoch(2*time.Minute)
+	start, err := w.epoch(2 * time.Minute)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (w watcher) check() error {
 		if i > 0 {
 			w.pause()
 		}
-		current, err := w.epoch(2*time.Minute)
+		current, err := w.epoch(2 * time.Minute)
 		if err != nil || !current.Equal(start) {
 			return uncertain
 		}
@@ -130,7 +130,7 @@ func (w watcher) check() error {
 	if w.latch == "" {
 		return unhealthy
 	}
-	current, err := w.epoch(2*time.Minute)
+	current, err := w.epoch(2 * time.Minute)
 	if err != nil || !current.Equal(start) {
 		return uncertain
 	}
