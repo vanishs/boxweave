@@ -66,6 +66,9 @@ REVIEWED_STATIC_PREFIX_PR_HEAD = "a1920707ae1fdd7876b7db74df47f17b6f4f2848ddc126
 REVIEWED_STATIC_PREFIX_GROUP_PLAN = "f645e984736c7cfc18d09035c1a68d405ba50e8d574c5ad989f1855d83fed366"
 REVIEWED_REGRESSION_WORKFLOW = "1795fe15e9f8f1b8b528c079326c5ec19772cb5c36e0af5d5568d5c1c693167b"
 REVIEWED_REGRESSION_WORKFLOW_P2 = "773bf9fa4f01badeed1fd0aa18ef499ff082ffce260ad232c0cea6dcf6c3c79f"
+# Only advisory Python timing restore/save and the Python step environment
+# changed; the Go commands, input closures and original witnesses are identical.
+REVIEWED_REGRESSION_WORKFLOW_PYTHON_TIMINGS = "1f64f103309712bdca297802cf216398bfbae732827033d46804e0198c284f4c"
 REVIEWED_REGRESSION_MAKEFILE = "46cee6dae630fae2f170ab484e14c49032404b6e"
 REVIEWED_GO_CLOSURE = "876656d2ccaeec023997d2aa68886af8cfcf20539aaf3b5b11b19852b9446f2b"
 # P6 reviewed the entire delta from the previous pin: only MCP description
@@ -539,7 +542,8 @@ def go_closure(root, source):
 def reviewed_regression(root, source):
     try:
         return (hashlib.sha256(git(root, "show", source + ":" + WORKFLOW)).hexdigest()
-                in (REVIEWED_REGRESSION_WORKFLOW, REVIEWED_REGRESSION_WORKFLOW_P2)
+                in (REVIEWED_REGRESSION_WORKFLOW, REVIEWED_REGRESSION_WORKFLOW_P2,
+                    REVIEWED_REGRESSION_WORKFLOW_PYTHON_TIMINGS)
                 and go_closure(root, source) in (REVIEWED_GO_CLOSURE, REVIEWED_GO_CLOSURE_MCP_DESCRIPTIONS)
                 and not recipe_mismatches(root, source, {"Makefile": REVIEWED_REGRESSION_MAKEFILE}))
     except FAILURES:

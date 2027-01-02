@@ -134,9 +134,30 @@ jobs:
       - name: Verify generated MCP catalog and exact schemas
         if: steps.scope.outputs.catalog == 'true'
         run: make mcp-catalog-check
+      # Scheduling hints only: no test results or executable inputs are reused.
+      - name: Restore advisory Python module timings
+        if: steps.scope.outputs.full == 'true' || steps.scope.outputs.python == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/boxweave-python-timings.json
+          key: bw-python-timing-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bw-python-timing-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Complete offline Python regression (clean runner)
+        id: python
         if: steps.scope.outputs.full == 'true' || steps.scope.outputs.python == 'true'
         run: make ci-python
+        env:
+          BOXWEAVE_PYTHON_TIMINGS: ${{ runner.temp }}/boxweave-python-timings.json
+      - name: Save advisory Python module timings
+        if: steps.python.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/boxweave-python-timings.json
+          key: bw-python-timing-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Bounded 1024 SQLite and native model acceptance (not physical scale)
         if: steps.scope.outputs.full == 'true' && (steps.static_plan.outcome != 'success' || steps.static_plan.outputs.model_reused != 'true')
         run: make ci-model
