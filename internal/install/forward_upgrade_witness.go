@@ -374,6 +374,7 @@ func forwardNativeObserved(ctx context.Context, p Plan, l state.MaintenanceLedge
 func forwardNativeObservedVersion(ctx context.Context, p Plan, l state.MaintenanceLedger, advisePreparation bool, version int) (ForwardNativeWitness, error) {
 	return forwardNativeObservedProject(ctx, p, l, advisePreparation, version, nil, "target")
 }
+
 type forwardDeviceReviewKey struct{}
 
 func withForwardDeviceReview(ctx context.Context, r ForwardUpgradeReview) context.Context {
