@@ -3,7 +3,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import runtime_health as health
+if __package__:
+    from . import runtime_health as health
+else:
+    import runtime_health as health
 
 
 class RuntimeTests(unittest.TestCase):

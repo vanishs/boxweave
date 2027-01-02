@@ -156,7 +156,7 @@ func (r Reader) readConfined(ctx context.Context) (Status, incus.InstanceServer)
 	}
 	s.Version = server.Environment.ServerVersion
 	s.OptionalAPIExtensions = map[string]bool{}
-	for _, ext := range []string{"instance_get_full", "instances_state_os_info", "snapshot_disk_usage", "storage_volume_state", "storage_volume_state_total", "storage_volume_full", "image_compression_algorithm", "container_backup", "snapshot_expiry_creation"} {
+	for _, ext := range []string{"instance_auto_restart", "instance_get_full", "instances_state_os_info", "snapshot_disk_usage", "storage_volume_state", "storage_volume_state_total", "storage_volume_full", "image_compression_algorithm", "container_backup", "snapshot_expiry_creation"} {
 		s.OptionalAPIExtensions[ext] = slices.Contains(server.APIExtensions, ext)
 	}
 	if !CompatibleIncusVersion(s.Version) {

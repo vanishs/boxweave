@@ -2370,6 +2370,13 @@
           "agent_ref": {
             "type": "string"
           },
+          "boot.autorestart": {
+            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "boot.autostart": {
             "description": "Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve.",
             "type": [
@@ -2854,6 +2861,13 @@
           "artifact_id": {
             "description": "Sealed portable archive ID; alternative to image or image_id.",
             "type": "string"
+          },
+          "boot.autorestart": {
+            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "boot.autostart": {
             "description": "Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve.",
@@ -7882,6 +7896,13 @@
           "artifact_id": {
             "type": "string"
           },
+          "boot.autorestart": {
+            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "boot.autostart": {
             "description": "Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve.",
             "type": [
@@ -10346,6 +10367,13 @@
           "agent_ref": {
             "type": "string"
           },
+          "boot.autorestart": {
+            "description": "Incus instance_auto_restart. Restart after guest-initiated exit including normal shutdown. Omit to preserve native policy.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "boot.autostart": {
             "description": "Start on Incus daemon restart. Defaults to true for new Boxes; omit on update to preserve.",
             "type": [
@@ -12252,7 +12280,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. native.host_apparmor reports this controller process AppArmor observation; native.project_permissions reports nesting and lowlevel. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. host_resources is a redacted CPU/memory/disk/NIC summary of this controller host; nested controllers may observe the outer host. Serials, MACs, UUIDs, WWNs and firmware serials are omitted. No foreign inventory.",
+      "description": "Discover the authenticated build/schema, confined Incus Project, readiness and native permissions. native.host_apparmor reports this controller process AppArmor observation; native.project_permissions reports nesting and lowlevel. attention reports bounded ledger blockers; project/address capacity includes unresolved claims, not allocation guarantees. Scoped identity/direction/history budgets warn before exhaustion. stage_capacity separates Project Artifact and controller file-stage reservations from observed storage; stage_capacity_status identifies incomplete observation. gpu_inventory reports eligible exact PCI devices with controller-visible DRM render nodes and exclusion counts, not reserved hardware or workload proof. host_resources is a redacted CPU/memory/disk/NIC summary of this controller host; nested controllers may observe the outer host. runtime samples controller-visible Linux CPU, memory, pressure, IO, thermal and watchdog state. Rates require repeated calls. Serials, MACs, UUIDs, WWNs and firmware serials are omitted. No foreign inventory.",
       "inputSchema": {
         "additionalProperties": false,
         "type": "object"
@@ -12960,6 +12988,10 @@
           },
           "ready": {
             "type": "boolean"
+          },
+          "runtime": {
+            "additionalProperties": true,
+            "type": "object"
           },
           "schema_version": {
             "type": "integer"

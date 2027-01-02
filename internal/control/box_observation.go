@@ -124,7 +124,7 @@ func (s *Service) listObservedBoxes(ctx context.Context, req *mcp.CallToolReques
 				if e == nil {
 					observed = full.Box
 					now = full.ObservedAt
-					item.Metrics = boxMetrics(full.InstanceFull)
+					item.Metrics = s.runtimeSamples.box(b.UUID, full.InstanceFull)
 				} else if observationFailure(e) != "NOT_FOUND_OR_NOT_OWNED" && ctx.Err() == nil {
 					coverage := observationFailure(e)
 					observed, e = session.Basic(b.Name, b.UUID)
@@ -253,7 +253,7 @@ func (s *Service) readBoxSections(ctx context.Context, req *mcp.CallToolRequest,
 			sec.Source = "INCUS_INSTANCE_FULL"
 			err = fullErr
 			if err == nil {
-				m := boxMetrics(full.InstanceFull)
+				m := s.runtimeSamples.box(b.UUID, full.InstanceFull)
 				sec.Data = m
 				sec.Coverage = m["coverage"].(string)
 				sec.ObservedAt = full.ObservedAt

@@ -458,7 +458,7 @@ func (r Reader) create(ctx context.Context, a InstanceAction, reserve ReserveCre
 	if a.Nesting {
 		config["security.nesting"] = "true"
 	}
-	if err := a.Options.checkTuningVersion(status.Version, projectConfig); err != nil {
+	if err := a.Options.checkServerTuning(status); err != nil {
 		return "", err
 	}
 	if err := a.Options.Apply(config, projectConfig); err != nil {
@@ -841,7 +841,7 @@ func (r Reader) UpdateBox(ctx context.Context, name, uuid string, changes Instan
 		if e := changes.Options.CheckInheritedAppArmor(); e != nil {
 			return "", e
 		}
-		if e := changes.Options.checkTuningVersion(status.Version, status.projectConfig); e != nil {
+		if e := changes.Options.checkServerTuning(status); e != nil {
 			return "", e
 		}
 		if e := changes.Options.Apply(config, status.projectConfig); e != nil {

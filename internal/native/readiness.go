@@ -92,9 +92,14 @@ func readinessObservation(full *api.InstanceFull) (ReadyObservation, error) {
 	return o, nil
 }
 
+const readinessScript = `if [ -x /usr/bin/timeout ] && ! [ /usr/bin/timeout -ef /bin/busybox ]; then
+    exec /usr/bin/timeout --signal=TERM --kill-after=1s -- 5s /bin/sh -c 'exit 0'
+fi
+exit 0`
+
 // Fixed probe only. No caller argv or stdout/stderr spool. The guest command
-// exits in the shell itself without external applets. A missing native
-// receipt remains ambiguous; this tests exec, not timeout availability.
+// exercises a bounded no-op when a timer is present. Minimal shells can
+// still prove basic exec without promising support for timed workloads.
 func (r Reader) DispatchReadinessProbe(ctx context.Context, name, uuid string) (string, error) {
 	c, inst, _, e := r.confinedExactBox(ctx, name, uuid)
 	if e != nil {
@@ -107,7 +112,7 @@ func (r Reader) DispatchReadinessProbe(ctx context.Context, name, uuid string) (
 		return "", e
 	}
 	op, e := c.ExecInstance(name, api.InstanceExecPost{
-		Command:   []string{"/bin/sh", "-c", "exit 0"},
+		Command:   []string{"/bin/sh", "-c", readinessScript},
 		WaitForWS: false, RecordOutput: false,
 	}, nil)
 	if e != nil {
