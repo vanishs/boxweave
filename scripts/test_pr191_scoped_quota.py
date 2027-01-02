@@ -66,7 +66,7 @@ class QuotaBoundaryTests(unittest.TestCase):
         # Exercise the actual embedded post-EDQUOT oracle without starting
         # Incus or allocating physical quota. The one-use native job retains
         # its own independent kernel EDQUOT test.
-        oracle = native.split("<<'EDQUOT'\\n", 1)[1].split("\\nEDQUOT", 1)[0]
+        oracle = native.split("<<'EDQUOT'\n", 1)[1].split("\nEDQUOT", 1)[0]
         limit = 2147483648
         reclaimed = 709181440
         filled = limit
